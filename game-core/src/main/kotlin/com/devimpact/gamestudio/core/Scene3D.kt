@@ -152,11 +152,33 @@ class Scene3D {
     }
 
     fun addNode(node: SceneNode) {
-        require(node.assetId in meshes) { "Unknown mesh asset: ${node.assetId}" }
-        require(roots.putIfAbsent(node.id, node) == null) { "Scene node already exists: ${node.id}" }
+        val subtree = buildList { collectNodes(node, this) }
+        require(subtree.all { it.assetId in meshes }) { "A scene node references an unregistered mesh asset." }
+        require(subtree.map { it.id }.distinct().size == subtree.size) { "Scene node IDs must be unique within a hierarchy." }
+        require(subtree.none { findNode(it.id) != null }) { "A scene node ID is already registered." }
+        roots[node.id] = node
     }
 
-    fun removeNode(id: String): Boolean = roots.remove(id) != null
+    fun addChild(parentId: String, child: SceneNode): Boolean {
+        val parent = findNode(parentId) ?: return false
+        val subtree = buildList { collectNodes(child, this) }
+        require(subtree.all { it.assetId in meshes }) { "A scene node references an unregistered mesh asset." }
+        require(subtree.map { it.id }.distinct().size == subtree.size && subtree.none { findNode(it.id) != null }) {
+            "Scene node IDs must be unique within the scene."
+        }
+        parent.children += child
+        return true
+    }
+
+    fun removeNode(id: String): Boolean {
+        if (roots.remove(id) != null) return true
+        fun removeFrom(parent: SceneNode): Boolean {
+            val child = parent.children.firstOrNull { it.id == id }
+            if (child != null) return parent.children.remove(child)
+            return parent.children.any { removeFrom(it) }
+        }
+        return roots.values.any { removeFrom(it) }
+    }
     fun asset(id: String): MeshAsset? = meshes[id]
     fun nodes(): List<SceneNode> = buildList {
         roots.values.forEach { root -> collectNodes(root, this) }

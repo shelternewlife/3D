@@ -168,6 +168,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedSnapshot by remember { mutableStateOf<SavedSpecification?>(null) }
     var snapshotText by remember { mutableStateOf("") }
     var showAndroidToolchainManager by remember { mutableStateOf(false) }
+    var projectSettingsSection by remember { mutableStateOf<String?>(null) }
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
@@ -317,9 +318,18 @@ private fun EditorScreen(onExit: () -> Unit) {
                         if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) try { val target = chooser.selectedFile; val zip = if (target.extension.equals("zip", true)) target else File(target.parentFile, target.name + ".zip"); DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.archiveProject(current, zip, packaged); status = "Created archive: " + zip.absolutePath } catch (e: Exception) { status = "Archive failed: " + e.message }
                     }
                 }
-                "Project Settings" -> {
-                    val current = projectDirectory
-                    if (current == null) status = "Open a project first." else { val pair = ProjectFileOperations.readSettings(current); val name = JOptionPane.showInputDialog(null, "Project name:", pair.first); if (name != null) { val desc = JOptionPane.showInputDialog(null, "Project description:", pair.second); if (desc != null) try { ProjectFileOperations.saveSettings(current, name, desc); status = "Project settings saved." } catch (e: Exception) { status = "Settings failed: " + e.message } } }
+                "Project Settings", "Build Settings", "Input Settings", "Physics Settings", "Graphics Settings",
+                "Audio Settings", "Quality Settings", "Platform Settings" -> {
+                    if (projectDirectory == null) status = "Open or create a project before editing project settings."
+                    else projectSettingsSection = command
+                }
+                "Project Validation" -> {
+                    if (projectDirectory == null) status = "Open a project before validating it."
+                    else projectSettingsSection = "Project Settings"
+                }
+                "Project Information" -> {
+                    if (projectDirectory == null) status = "Open a project before viewing project information."
+                    else projectSettingsSection = "Project Information"
                 }
                 "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); projectDirectory = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; status = "Project closed after saving its working copy." } catch (e: Exception) { status = "Close failed: " + e.message } }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
@@ -583,6 +593,19 @@ private fun EditorScreen(onExit: () -> Unit) {
 
     if (showAndroidToolchainManager) {
         AndroidToolchainManagerDialog(projectDirectory = projectDirectory, onDismiss = { showAndroidToolchainManager = false })
+    }
+
+    projectSettingsSection?.let { section ->
+        val current = projectDirectory
+        if (current != null) {
+            ProjectSettingsDialog(
+                projectDirectory = current,
+                prompt = source,
+                initialSection = section,
+                onDismiss = { projectSettingsSection = null },
+                onStatus = { status = it }
+            )
+        } else projectSettingsSection = null
     }
 
     selectedSnapshot?.let { saved ->

@@ -2,6 +2,9 @@ package com.devimpact.gamestudio.android
 
 import android.app.Activity
 import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import java.net.URLDecoder
 import android.graphics.Color
 import android.opengl.GLSurfaceView
 import android.os.Bundle
@@ -21,6 +24,7 @@ class MainActivity : Activity() {
     private val engine = EndlessRunnerEngine()
     private lateinit var runnerRenderer: RunnerRenderer
     private val importRequestCode = 7312
+    private val importFolderRequestCode = 7313
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -95,10 +99,22 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, importRequestCode)
             }
         }
+        val importFolderButton = Button(this).apply {
+            text = "IMPORT GLTF FOLDER"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(intent, importFolderRequestCode)
+            }
+        }
         val topBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(hud, LinearLayout.LayoutParams(0, -2, 1f))
-            addView(importButton, LinearLayout.LayoutParams(-2, -2))
+            orientation = LinearLayout.VERTICAL
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(hud, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(importButton, LinearLayout.LayoutParams(-2, -2))
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
         }
         val root = FrameLayout(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
@@ -111,14 +127,98 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API; retained for compatibility with the minSdk baseline")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != importRequestCode || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == importFolderRequestCode) {
+            try {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                Thread({
+                    try {
+                        val gltfDocument = findFirstGltfDocument(uri)
+                            ?: error("The selected folder does not contain a .gltf file.")
+                        val bytes = contentResolver.openInputStream(gltfDocument)?.use { it.readBytes() }
+                            ?: error("Could not read the selected .gltf document.")
+                        runnerRenderer.loadGltf(bytes) { relativePath -> readTreeResource(uri, relativePath) }
+                    } catch (failure: Exception) {
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this, failure.message ?: "glTF folder import failed", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }, "gltf-folder-import").start()
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Could not access the selected folder", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode != importRequestCode) return
         try {
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("Could not read the selected GLB file.")
-            Thread({ runnerRenderer.loadGltf(bytes) }, "gltf-import").start()
+            Thread({
+                try {
+                    runnerRenderer.loadGltf(bytes)
+                } catch (failure: Exception) {
+                    runOnUiThread {
+                        android.widget.Toast.makeText(this, failure.message ?: "GLB import failed", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }, "gltf-import").start()
         } catch (failure: Exception) {
             android.widget.Toast.makeText(this, failure.message ?: "GLB import failed", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun findFirstGltfDocument(treeUri: Uri): Uri? {
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
+        return findGltfInDirectory(treeUri, rootId, 0)
+    }
+
+    private fun findGltfInDirectory(treeUri: Uri, directoryId: String, depth: Int): Uri? {
+        if (depth > 12) return null
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, directoryId)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+        contentResolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getString(0)
+                val name = cursor.getString(1) ?: continue
+                val mime = cursor.getString(2)
+                if (name.endsWith(".gltf", ignoreCase = true)) {
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                }
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    val nested = findGltfInDirectory(treeUri, id, depth + 1)
+                    if (nested != null) return nested
+                }
+            }
+        }
+        return null
+    }
+
+    private fun readTreeResource(treeUri: Uri, relativePath: String): ByteArray? {
+        val decoded = URLDecoder.decode(relativePath.replace("+", "%2B"), "UTF-8")
+        if (decoded.startsWith("/") || decoded.contains(":")) return null
+        val segments = decoded.split("/").filter { it.isNotEmpty() && it != "." }
+        if (segments.isEmpty() || segments.any { it == ".." }) return null
+        var parentId = DocumentsContract.getTreeDocumentId(treeUri)
+        var found: Uri? = null
+        segments.forEachIndexed { index, segment ->
+            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
+            val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            var childId: String? = null
+            contentResolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    if (cursor.getString(1) == segment) {
+                        childId = cursor.getString(0)
+                        break
+                    }
+                }
+            }
+            val id = childId ?: return null
+            found = DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+            if (index < segments.lastIndex) parentId = id
+        }
+        return found?.let { documentUri ->
+            contentResolver.openInputStream(documentUri)?.use { it.readBytes() }
         }
     }
 

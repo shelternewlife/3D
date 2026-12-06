@@ -8,7 +8,9 @@ object AndroidProjectGenerator {
     fun generate(spec:RunnerProjectSpec,parent:File):GenerationReport {
         require(spec.validate().isEmpty()){spec.validate().joinToString("\n")}
         val folder=spec.title.lowercase().replace(Regex("[^a-z0-9]+"),"-").trim('-').ifBlank{"runner-game"}
-        val root=File(parent,folder)
+        var root=File(parent,folder)
+        var suffix=2
+        while(root.exists()){root=File(parent,"$folder-$suffix");suffix++}
         val pkg=spec.packageName.replace('.','/')
         val files=mutableListOf<File>()
         fun write(path:String,text:String){val f=File(root,path);f.parentFile?.mkdirs();f.writeText(text.trimIndent()+"\n");files+=f}

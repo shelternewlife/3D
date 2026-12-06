@@ -267,7 +267,7 @@ object GltfImporter {
                 val output = readFloats(sampler.int("output") ?: error("Animation output accessor is missing."), accessors, views, buffers)
                 val components = if (path == "rotation") 4 else 3
                 val multiplier = if (interpolation == "CUBICSPLINE") 3 else 1
-                require(input.isNotEmpty() && input.zipWithNext().all { (a, b) -> b > a }) { "Animation input key times must be strictly increasing." }
+                require(input.isNotEmpty() && (1 until input.size).all { input[it] > input[it - 1] }) { "Animation input key times must be strictly increasing." }
                 require(input.isNotEmpty() && output.size == input.size * components * multiplier) { "Animation input/output accessor counts do not match." }
                 GltfAnimationChannel(nodeIndex, path, interpolation, input, output, components)
             }

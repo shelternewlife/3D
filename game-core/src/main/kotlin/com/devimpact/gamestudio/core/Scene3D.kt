@@ -158,8 +158,26 @@ class Scene3D {
 
     fun removeNode(id: String): Boolean = roots.remove(id) != null
     fun asset(id: String): MeshAsset? = meshes[id]
-    fun nodes(): List<SceneNode> = roots.values.toList()
-    fun visibleNodes(): List<Pair<SceneNode, MeshAsset>> = roots.values.filter { it.visible }.mapNotNull { node -> meshes[node.assetId]?.let { node to it } }
+    fun nodes(): List<SceneNode> = buildList {
+        roots.values.forEach { root -> collectNodes(root, this) }
+    }
+
+    fun findNode(id: String): SceneNode? = nodes().firstOrNull { it.id == id }
+
+    fun visibleNodes(): List<Pair<SceneNode, MeshAsset>> = buildList {
+        fun collect(node: SceneNode, parentVisible: Boolean) {
+            val visible = parentVisible && node.visible
+            if (visible) meshes[node.assetId]?.let { add(node to it) }
+            node.children.forEach { collect(it, visible) }
+        }
+        roots.values.forEach { collect(it, true) }
+    }
+
+    private fun collectNodes(node: SceneNode, output: MutableList<SceneNode>) {
+        output += node
+        node.children.forEach { collectNodes(it, output) }
+    }
+
     fun clear() { roots.clear(); meshes.clear() }
 }
 

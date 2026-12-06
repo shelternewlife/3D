@@ -52,8 +52,11 @@ object GltfSkinning {
         }
         val identity = identity()
         model.sceneRoots.forEach { visit(it, identity) }
-        // Include valid nodes outside the active scene so joint nodes still receive their hierarchy transforms.
-        model.nodes.indices.filter { !visited[it] }.forEach { visit(it, identity) }
+        // Include joint hierarchies outside the active scene, starting only at true hierarchy roots.
+        val hasParent = BooleanArray(model.nodes.size)
+        model.nodes.forEach { node -> node.children.forEach { hasParent[it] = true } }
+        model.nodes.indices.filter { !visited[it] && !hasParent[it] }.forEach { visit(it, identity) }
+        require(visited.all { it }) { "glTF node hierarchy contains a cycle or an unreachable node." }
         val palettes = mutableMapOf<Int, List<FloatArray>>()
         model.nodes.forEachIndexed { nodeIndex, node ->
             val skin = node.skinIndex?.let { model.skins.getOrNull(it) } ?: return@forEachIndexed
@@ -72,6 +75,7 @@ object GltfSkinning {
         val n = floatArrayOf(vertex.normal.x, vertex.normal.y, vertex.normal.z, 0f)
         val outP = FloatArray(4)
         val outN = FloatArray(4)
+        val inversePalettes = palette.map { inverse(it) }
         var total = 0f
         for (influence in 0..3) {
             val weight = vertex.weights[influence]
@@ -79,7 +83,7 @@ object GltfSkinning {
             if (weight <= 0f || joint !in palette.indices) continue
             val matrix = palette[joint]
             val tp = transform(matrix, p)
-            val tn = transform(matrix, n)
+            val tn = transformNormal(inversePalettes[joint], n)
             for (axis in 0..3) {
                 outP[axis] += tp[axis] * weight
                 outN[axis] += tn[axis] * weight
@@ -133,6 +137,13 @@ object GltfSkinning {
     private fun transform(m: FloatArray, v: FloatArray) = FloatArray(4) { row ->
         m[row]*v[0] + m[4+row]*v[1] + m[8+row]*v[2] + m[12+row]*v[3]
     }
+
+    private fun transformNormal(inverseMatrix: FloatArray, normal: FloatArray) = floatArrayOf(
+        inverseMatrix[0]*normal[0] + inverseMatrix[1]*normal[1] + inverseMatrix[2]*normal[2],
+        inverseMatrix[4]*normal[0] + inverseMatrix[5]*normal[1] + inverseMatrix[6]*normal[2],
+        inverseMatrix[8]*normal[0] + inverseMatrix[9]*normal[1] + inverseMatrix[10]*normal[2],
+        0f
+    )
 
     /** General 4x4 inverse with a guarded pivot for non-singular glTF transforms. */
     fun inverse(matrix: FloatArray): FloatArray {

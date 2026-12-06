@@ -1,0 +1,206 @@
+package com.devimpact.gamestudio.desktop
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.devimpact.gamestudio.core.PromptParser
+import java.io.File
+import java.util.Properties
+
+private data class ProjectSettingField(val key: String, val label: String, val defaultValue: String, val help: String = "")
+
+private val projectSettingGroups = linkedMapOf(
+    "Project Settings" to listOf(
+        ProjectSettingField("project.name", "Project name", "", "Display name used by the editor"),
+        ProjectSettingField("project.description", "Description", "", "Project description"),
+        ProjectSettingField("project.version", "Project version", "1.0.0"),
+        ProjectSettingField("project.company", "Company / developer", "DevImpact")
+    ),
+    "Build Settings" to listOf(
+        ProjectSettingField("build.applicationId", "Android application ID", "com.devimpact.generated.game", "Reverse-DNS package identifier"),
+        ProjectSettingField("build.compileSdk", "Compile SDK", "35"),
+        ProjectSettingField("build.minSdk", "Minimum SDK", "26"),
+        ProjectSettingField("build.targetSdk", "Target SDK", "35"),
+        ProjectSettingField("build.variant", "Build variant", "debug", "debug or release"),
+        ProjectSettingField("build.outputDirectory", "Build output directory", "build/outputs")
+    ),
+    "Input Settings" to listOf(
+        ProjectSettingField("input.scheme", "Input scheme", "touch", "touch, keyboard, or gamepad"),
+        ProjectSettingField("input.sensitivity", "Look / touch sensitivity", "1.0"),
+        ProjectSettingField("input.invertY", "Invert Y axis", "false", "true or false"),
+        ProjectSettingField("input.deadZone", "Gamepad dead zone", "0.15")
+    ),
+    "Physics Settings" to listOf(
+        ProjectSettingField("physics.gravityX", "Gravity X", "0"),
+        ProjectSettingField("physics.gravityY", "Gravity Y", "-9.81"),
+        ProjectSettingField("physics.gravityZ", "Gravity Z", "0"),
+        ProjectSettingField("physics.fixedDelta", "Fixed timestep (seconds)", "0.02"),
+        ProjectSettingField("physics.solverIterations", "Solver iterations", "8")
+    ),
+    "Graphics Settings" to listOf(
+        ProjectSettingField("graphics.renderer", "Renderer", "OpenGL ES 3"),
+        ProjectSettingField("graphics.vsync", "Vertical sync", "true", "true or false"),
+        ProjectSettingField("graphics.frameLimit", "Frame-rate limit", "60"),
+        ProjectSettingField("graphics.hdr", "HDR", "false", "true or false")
+    ),
+    "Audio Settings" to listOf(
+        ProjectSettingField("audio.enabled", "Enable audio", "true", "true or false"),
+        ProjectSettingField("audio.master", "Master volume", "1.0"),
+        ProjectSettingField("audio.music", "Music volume", "0.8"),
+        ProjectSettingField("audio.effects", "Effects volume", "1.0")
+    ),
+    "Quality Settings" to listOf(
+        ProjectSettingField("quality.preset", "Quality preset", "high", "low, medium, high, ultra"),
+        ProjectSettingField("quality.texture", "Texture quality", "high"),
+        ProjectSettingField("quality.shadows", "Shadow quality", "high"),
+        ProjectSettingField("quality.antiAliasing", "MSAA samples", "4", "0, 2, 4, or 8")
+    ),
+    "Platform Settings" to listOf(
+        ProjectSettingField("platform.android", "Android enabled", "true", "true or false"),
+        ProjectSettingField("platform.windows", "Windows enabled", "true", "true or false"),
+        ProjectSettingField("platform.linux", "Linux enabled", "false", "true or false"),
+        ProjectSettingField("platform.web", "Web enabled", "false", "true or false"),
+        ProjectSettingField("platform.orientation", "Android orientation", "portrait", "portrait or landscape")
+    )
+)
+
+private fun readProjectSettings(project: File): Properties = Properties().apply {
+    val file = File(project, ".devimpact/settings.properties")
+    if (file.isFile) file.inputStream().use(::load)
+}
+
+private fun writeProjectSettings(project: File, values: Properties) {
+    val file = File(project, ".devimpact/settings.properties")
+    require(file.parentFile.exists() || file.parentFile.mkdirs()) { "Cannot create .devimpact settings folder." }
+    file.outputStream().use { values.store(it, "DevImpact 3D project configuration") }
+}
+
+private fun validateProjectConfiguration(project: File, prompt: String, values: Properties): List<String> {
+    val errors = mutableListOf<String>()
+    try {
+        val spec = PromptParser.parse(prompt)
+        errors += spec.validate().map { "Game specification: $it" }
+    } catch (e: Exception) {
+        errors += "Game specification cannot be parsed: ${e.message}"
+    }
+    fun int(key: String, min: Int, max: Int) {
+        val value = values.getProperty(key, projectSettingGroups.values.flatten().firstOrNull { it.key == key }?.defaultValue ?: "")
+        val parsed = value.toIntOrNull()
+        if (parsed == null || parsed !in min..max) errors += "$key must be an integer between $min and $max."
+    }
+    fun decimal(key: String, min: Double, max: Double) {
+        val value = values.getProperty(key, projectSettingGroups.values.flatten().firstOrNull { it.key == key }?.defaultValue ?: "")
+        val parsed = value.toDoubleOrNull()
+        if (parsed == null || !parsed.isFinite() || parsed !in min..max) errors += "$key must be a number between $min and $max."
+    }
+    int("build.compileSdk", 26, 100)
+    int("build.minSdk", 21, 100)
+    int("build.targetSdk", 21, 100)
+    val minSdk = values.getProperty("build.minSdk", "26").toIntOrNull()
+    val targetSdk = values.getProperty("build.targetSdk", "35").toIntOrNull()
+    val compileSdk = values.getProperty("build.compileSdk", "35").toIntOrNull()
+    if (minSdk != null && targetSdk != null && minSdk > targetSdk) errors += "Minimum SDK cannot exceed target SDK."
+    if (targetSdk != null && compileSdk != null && targetSdk > compileSdk) errors += "Target SDK cannot exceed compile SDK."
+    decimal("input.sensitivity", 0.01, 10.0)
+    decimal("input.deadZone", 0.0, 0.9)
+    decimal("physics.fixedDelta", 0.001, 0.1)
+    decimal("audio.master", 0.0, 1.0)
+    decimal("audio.music", 0.0, 1.0)
+    decimal("audio.effects", 0.0, 1.0)
+    int("physics.solverIterations", 1, 128)
+    int("graphics.frameLimit", 1, 1000)
+    val appId = values.getProperty("build.applicationId", "com.devimpact.generated.game")
+    if (!appId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) errors += "Android application ID is not a valid package name."
+    if (values.getProperty("build.variant", "debug") !in setOf("debug", "release")) errors += "Build variant must be debug or release."
+    if (values.getProperty("input.scheme", "touch") !in setOf("touch", "keyboard", "gamepad")) errors += "Input scheme must be touch, keyboard, or gamepad."
+    if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
+    if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
+    listOf("input.invertY", "graphics.vsync", "graphics.hdr", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
+        if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
+    }
+    if (!project.isDirectory || !project.canWrite()) errors += "Project directory is missing or not writable."
+    errors
+}
+
+@Composable
+internal fun ProjectSettingsDialog(
+    projectDirectory: File,
+    prompt: String,
+    initialSection: String,
+    onDismiss: () -> Unit,
+    onStatus: (String) -> Unit
+) {
+    val values = remember(projectDirectory) { readProjectSettings(projectDirectory) }
+    var section by remember { mutableStateOf(initialSection.takeIf { it in projectSettingGroups } ?: "Project Settings") }
+    var validation by remember { mutableStateOf<List<String>?>(null) }
+    var info by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (info) "Project Information" else section) },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
+                if (info) {
+                    val files = projectDirectory.walkTopDown().filter { it.isFile }.toList()
+                    val bytes = files.sumOf { it.length() }
+                    Text("Name: ${values.getProperty("project.name", projectDirectory.name)}")
+                    Text("Location: ${projectDirectory.absolutePath}")
+                    Text("Files: ${files.size}")
+                    Text("Total size: ${"%.2f".format(bytes / 1024.0 / 1024.0)} MiB")
+                    Text("Specification characters: ${prompt.length}")
+                    Text("Assets: ${File(projectDirectory, "assets").walkTopDown().count { it.isFile }}")
+                    Text("Configuration: .devimpact/settings.properties")
+                    Text("Original specification: ${File(projectDirectory, "specifications/original.txt").exists()}")
+                    Text("Working copy: ${File(projectDirectory, "specifications/working-copy.txt").exists()}")
+                } else {
+                    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                        projectSettingGroups.keys.forEach { name ->
+                            TextButton(onClick = { section = name; validation = null }) { Text(name.removeSuffix(" Settings")) }
+                        }
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        projectSettingGroups[section].orEmpty().forEach { field ->
+                            OutlinedTextField(
+                                value = values.getProperty(field.key, field.defaultValue),
+                                onValueChange = { values.setProperty(field.key, it); validation = null },
+                                label = { Text(field.label) },
+                                supportingText = { if (field.help.isNotBlank()) Text(field.help) },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                        }
+                    }
+                    validation?.let { issues ->
+                        Text(if (issues.isEmpty()) "Validation passed: no configuration or specification errors." else issues.joinToString("\n"), color = if (issues.isEmpty()) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!info) {
+                    TextButton(onClick = {
+                        val errors = validateProjectConfiguration(projectDirectory, prompt, values)
+                        validation = errors
+                        onStatus(if (errors.isEmpty()) "Project validation passed." else "Project validation found ${errors.size} issue(s).")
+                    }) { Text("Validate") }
+                    Button(onClick = {
+                        try {
+                            writeProjectSettings(projectDirectory, values)
+                            onStatus("Project settings saved to .devimpact/settings.properties.")
+                            onDismiss()
+                        } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
+                    }) { Text("Save settings") }
+                } else TextButton(onClick = onDismiss) { Text("Close") }
+            }
+        },
+        dismissButton = {
+            if (!info) TextButton(onClick = { info = true; validation = null }) { Text("Project Information") }
+            else TextButton(onClick = { info = false }) { Text("Back to settings") }
+        }
+    )
+}

@@ -363,10 +363,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                 OutlinedTextField(
                     value = TextFieldValue(source, textSelection),
                     onValueChange = {
-                        textSelection = it.selection
                         if (it.text != source) setEditorText(it.text)
+                        textSelection = it.selection
                         try {
-                            val liveSpec = PromptParser.parse(it)
+                            val liveSpec = PromptParser.parse(it.text)
                             if (liveSpec.validate().isEmpty()) {
                                 spec = liveSpec
                                 status = "Live preview updated. Save this as a new version to preserve it."

@@ -186,14 +186,19 @@ object GltfImporter {
                 val jointAccessor = attributes.int("JOINTS_0")
                 val weightAccessor = attributes.int("WEIGHTS_0")
                 jointAccessor?.let { accessorIndex ->
-                    val type = accessors.getOrNull(accessorIndex)?.int("componentType")
-                    require(type == 5121 || type == 5123) { "JOINTS_0 must use UNSIGNED_BYTE or UNSIGNED_SHORT." }
+                    val accessor = accessors.getOrNull(accessorIndex) ?: error("Invalid JOINTS_0 accessor.")
+                    val type = accessor.int("componentType")
+                    require(accessor.string("type") == "VEC4" && (type == 5121 || type == 5123) && accessor.bool("normalized") != true) {
+                        "JOINTS_0 must be an unnormalized UNSIGNED_BYTE or UNSIGNED_SHORT VEC4."
+                    }
                 }
                 weightAccessor?.let { accessorIndex ->
                     val accessor = accessors.getOrNull(accessorIndex) ?: error("Invalid WEIGHTS_0 accessor.")
                     val type = accessor.int("componentType")
-                    require(type == 5126 || ((type == 5121 || type == 5123) && accessor.bool("normalized") == true)) {
-                        "WEIGHTS_0 must use FLOAT or normalized UNSIGNED_BYTE/UNSIGNED_SHORT."
+                    require(accessor.string("type") == "VEC4" &&
+                        (type == 5126 && accessor.bool("normalized") != true ||
+                         (type == 5121 || type == 5123) && accessor.bool("normalized") == true)) {
+                        "WEIGHTS_0 must be FLOAT VEC4 or normalized UNSIGNED_BYTE/UNSIGNED_SHORT VEC4."
                     }
                 }
                 val jointData = jointAccessor?.let { readFloats(it, 4, accessors, views, buffers) }
@@ -262,6 +267,7 @@ object GltfImporter {
                 val output = readFloats(sampler.int("output") ?: error("Animation output accessor is missing."), accessors, views, buffers)
                 val components = if (path == "rotation") 4 else 3
                 val multiplier = if (interpolation == "CUBICSPLINE") 3 else 1
+                require(input.isNotEmpty() && input.zipWithNext().all { (a, b) -> b > a }) { "Animation input key times must be strictly increasing." }
                 require(input.isNotEmpty() && output.size == input.size * components * multiplier) { "Animation input/output accessor counts do not match." }
                 GltfAnimationChannel(nodeIndex, path, interpolation, input, output, components)
             }
@@ -271,17 +277,26 @@ object GltfImporter {
         val skins = root.array("skins").mapIndexed { skinIndex, element ->
             val skin = element.jsonObject
             val joints = skin.array("joints").map { it.jsonPrimitive.int }.toIntArray()
-            require(joints.isNotEmpty() && joints.all { it in nodes.indices }) { "Skin " + skinIndex + " contains an invalid or empty joint list." }
+            require(joints.isNotEmpty() && joints.distinct().size == joints.size && joints.all { it in nodes.indices }) {
+                "Skin " + skinIndex + " contains an invalid, duplicate or empty joint list."
+            }
+            val skeleton = skin.int("skeleton")
+            require(skeleton == null || skeleton in nodes.indices) { "Skin " + skinIndex + " references an invalid skeleton node." }
             val inverseAccessor = skin.int("inverseBindMatrices")
             val inverse = if (inverseAccessor == null) List(joints.size) { identityMatrix() } else {
+                val accessor = accessors.getOrNull(inverseAccessor) ?: error("Invalid inverseBindMatrices accessor.")
+                require(accessor.string("type") == "MAT4" && accessor.int("componentType") == 5126 && accessor.bool("normalized") != true) {
+                    "inverseBindMatrices must use a FLOAT MAT4 accessor."
+                }
                 val values = readFloats(inverseAccessor, accessors, views, buffers)
                 require(values.size == joints.size * 16) { "Skin inverseBindMatrices count must equal joint count." }
                 List(joints.size) { i -> values.copyOfRange(i * 16, (i + 1) * 16) }
             }
-            GltfSkin(skin.string("name") ?: "skin-" + skinIndex, joints, inverse, skin.int("skeleton"))
+            GltfSkin(skin.string("name") ?: "skin-" + skinIndex, joints, inverse, skeleton)
         }
         nodes.forEachIndexed { index, node ->
             require(node.skinIndex == null || node.skinIndex in skins.indices) { "Node " + index + " references an invalid skin." }
+            require(node.skinIndex == null || node.meshIndex != null) { "Node " + index + " has a skin but no mesh." }
             if (node.skinIndex != null && node.meshIndex != null) {
                 val jointCount = skins[node.skinIndex].joints.size
                 primitives.filter { it.meshIndex == node.meshIndex }.forEach { primitive ->

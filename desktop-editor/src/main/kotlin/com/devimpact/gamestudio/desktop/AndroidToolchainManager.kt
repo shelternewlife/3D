@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import java.io.File
 import java.util.concurrent.TimeUnit
+import java.awt.EventQueue
 
 private data class AndroidSdkPackage(
     val id: String,
@@ -104,10 +105,17 @@ private object AndroidSdkToolchain {
         } else {
             process.outputStream.close()
         }
-        val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        if (!process.waitFor(30, TimeUnit.MINUTES)) {
-            process.destroyForcibly()
-            error("sdkmanager timed out.")
+        val outputFile = File.createTempFile("devimpact-sdkmanager-", ".log")
+        val output = try {
+            process.inputStream.use { input -> outputFile.outputStream().use { output -> input.copyTo(output) } }
+            if (!process.waitFor(30, TimeUnit.MINUTES)) {
+                process.destroy()
+                if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()
+                error("sdkmanager timed out after 30 minutes.")
+            }
+            outputFile.readText(Charsets.UTF_8)
+        } finally {
+            outputFile.delete()
         }
         check(process.exitValue() == 0) {
             "sdkmanager failed with exit code ${process.exitValue()}.\n$output"
@@ -117,7 +125,7 @@ private object AndroidSdkToolchain {
 }
 
 @Composable
-internal fun AndroidToolchainManagerDialog(onDismiss: () -> Unit) {
+internal fun AndroidToolchainManagerDialog(projectDirectory: File?, onDismiss: () -> Unit) {
     var sdkRoot by remember { mutableStateOf("") }
     var packages by remember { mutableStateOf<List<AndroidSdkPackage>>(emptyList()) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -126,6 +134,8 @@ internal fun AndroidToolchainManagerDialog(onDismiss: () -> Unit) {
     var confirmInstall by remember { mutableStateOf(false) }
     var confirmLicenses by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("All") }
+    var cmakeInstallations by remember { mutableStateOf<List<CMakeInstallation>>(emptyList()) }
+    var selectedCmakeVersion by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         busy = true
@@ -135,8 +145,10 @@ internal fun AndroidToolchainManagerDialog(onDismiss: () -> Unit) {
                 val result = AndroidSdkToolchain.listPackages()
                 sdkRoot = result.first.absolutePath
                 packages = result.second
+                cmakeInstallations = CMakeStability.discover(result.first)
+                selectedCmakeVersion = cmakeInstallations.firstOrNull()?.version
                 selected = emptySet()
-                log = "Loaded ${result.second.size} official package entries. SDK root: ${result.first.absolutePath}"
+                log = "Loaded ${result.second.size} official package entries and ${cmakeInstallations.size} CMake candidate(s). SDK root: ${result.first.absolutePath}"
             } catch (e: Exception) {
                 log = "Catalog error: ${e.message}"
             } finally {

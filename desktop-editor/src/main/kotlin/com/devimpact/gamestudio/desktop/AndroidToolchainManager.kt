@@ -1,0 +1,260 @@
+package com.devimpact.gamestudio.desktop
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import java.io.File
+import java.util.concurrent.TimeUnit
+
+private data class AndroidSdkPackage(
+    val id: String,
+    val version: String,
+    val description: String,
+    val installed: Boolean
+) {
+    val label: String get() = "$id  •  $version"
+}
+
+private object AndroidSdkToolchain {
+    fun sdkManager(): Pair<File, File>? {
+        val roots = listOfNotNull(
+            System.getenv("ANDROID_SDK_ROOT"),
+            System.getenv("ANDROID_HOME"),
+            System.getenv("LOCALAPPDATA")?.let { "$it\\Android\\Sdk" },
+            System.getenv("USERPROFILE")?.let { "$it\\AppData\\Local\\Android\\Sdk" }
+        ).distinct().map(::File)
+        for (root in roots) {
+            if (!root.isDirectory) continue
+            val candidates = mutableListOf<File>()
+            candidates += File(root, "cmdline-tools/latest/bin/sdkmanager.bat")
+            File(root, "cmdline-tools").listFiles()?.filter { it.isDirectory }?.forEach {
+                candidates += File(it, "bin/sdkmanager.bat")
+            }
+            candidates += File(root, "tools/bin/sdkmanager.bat")
+            val executable = candidates.firstOrNull { it.isFile }
+            if (executable != null) return executable to root
+        }
+        return null
+    }
+
+    fun listPackages(): Pair<File, List<AndroidSdkPackage>> {
+        val located = sdkManager() ?: error(
+            "Android SDK Command-line Tools were not found. Install the official Android SDK Command-line Tools from Android Studio, then reopen this manager."
+        )
+        val (executable, sdkRoot) = located
+        val output = run(executable, sdkRoot, listOf("--list", "--channel=0"))
+        val packages = mutableListOf<AndroidSdkPackage>()
+        var section = ""
+        val row = Regex("^\\s*([^\\s|]+)\\s*\\|\\s*([^|]*?)\\s*\\|\\s*(.*?)\\s*$")
+        output.lineSequence().forEach { line ->
+            when {
+                line.contains("Installed Packages:") -> section = "installed"
+                line.contains("Available Packages:") -> section = "available"
+                else -> {
+                    val match = row.matchEntire(line) ?: return@forEach
+                    val id = match.groupValues[1].trim()
+                    if (!(id.startsWith("platforms;") || id.startsWith("build-tools;") ||
+                        id.startsWith("platform-tools") || id.startsWith("cmdline-tools;") ||
+                        id.startsWith("emulator") || id.startsWith("ndk;") || id.startsWith("cmake;"))) return@forEach
+                    val version = match.groupValues[2].trim().ifBlank { id.substringAfterLast(';', id) }
+                    val description = match.groupValues[3].trim()
+                    val installed = section == "installed"
+                    val existing = packages.indexOfFirst { it.id == id }
+                    if (existing >= 0) {
+                        val old = packages[existing]
+                        packages[existing] = old.copy(installed = old.installed || installed)
+                    } else {
+                        packages += AndroidSdkPackage(id, version, description, installed)
+                    }
+                }
+            }
+        }
+        return sdkRoot to packages.sortedWith(compareBy<AndroidSdkPackage>({ categoryOrder(it.id) }, { it.id }))
+    }
+
+    private fun categoryOrder(id: String): Int = when {
+        id.startsWith("platforms;") -> 0
+        id.startsWith("build-tools;") -> 1
+        id.startsWith("platform-tools") -> 2
+        id.startsWith("cmdline-tools;") -> 3
+        id.startsWith("ndk;") -> 4
+        id.startsWith("cmake;") -> 5
+        else -> 6
+    }
+
+    fun execute(arguments: List<String>, onOutput: (String) -> Unit) {
+        val located = sdkManager() ?: error("Android SDK Command-line Tools were not found.")
+        val (executable, sdkRoot) = located
+        val output = run(executable, sdkRoot, arguments)
+        onOutput(output)
+    }
+
+    private fun run(executable: File, sdkRoot: File, arguments: List<String>): String {
+        val command = mutableListOf(executable.absolutePath, "--sdk_root=${sdkRoot.absolutePath}")
+        command += arguments
+        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        if (!process.waitFor(30, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            error("sdkmanager timed out.")
+        }
+        check(process.exitValue() == 0) {
+            "sdkmanager failed with exit code ${process.exitValue()}.\n$output"
+        }
+        return output
+    }
+}
+
+@Composable
+internal fun AndroidToolchainManagerDialog(onDismiss: () -> Unit) {
+    var sdkRoot by remember { mutableStateOf("") }
+    var packages by remember { mutableStateOf<List<AndroidSdkPackage>>(emptyList()) }
+    var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var log by remember { mutableStateOf("Choose Refresh to read stable packages from Google's official Android SDK repository.") }
+    var busy by remember { mutableStateOf(false) }
+    var confirmInstall by remember { mutableStateOf(false) }
+    var confirmLicenses by remember { mutableStateOf(false) }
+    var filter by remember { mutableStateOf("All") }
+
+    fun refresh() {
+        busy = true
+        log = "Reading official stable package catalog (sdkmanager --channel=0)…"
+        Thread {
+            try {
+                val result = AndroidSdkToolchain.listPackages()
+                sdkRoot = result.first.absolutePath
+                packages = result.second
+                selected = emptySet()
+                log = "Loaded ${result.second.size} official package entries. SDK root: ${result.first.absolutePath}"
+            } catch (e: Exception) {
+                log = "Catalog error: ${e.message}"
+            } finally {
+                busy = false
+            }
+        }.start()
+    }
+
+    fun runAction(arguments: List<String>, successLabel: String) {
+        busy = true
+        log = "$successLabel…"
+        Thread {
+            try {
+                AndroidSdkToolchain.execute(arguments) { output ->
+                    log = "$successLabel completed.\n$output"
+                }
+            } catch (e: Exception) {
+                log = "$successLabel failed: ${e.message}"
+            } finally {
+                busy = false
+            }
+        }.start()
+    }
+
+    val visiblePackages = packages.filter {
+        when (filter) {
+            "SDK" -> it.id.startsWith("platforms;") || it.id.startsWith("build-tools;") ||
+                it.id.startsWith("platform-tools") || it.id.startsWith("cmdline-tools;") || it.id.startsWith("emulator")
+            "NDK" -> it.id.startsWith("ndk;")
+            "CMake" -> it.id.startsWith("cmake;")
+            else -> true
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth().fillMaxHeight(0.9f),
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface
+        ) {
+            Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Android Toolchain Manager", style = MaterialTheme.typography.titleLarge)
+                        Text("Official stable SDK • NDK • CMake packages", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = onDismiss) { Text("Close") }
+                }
+                Text("SDK location: ${sdkRoot.ifBlank { "Not detected yet" }}", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { refresh() }, enabled = !busy) { Text("Refresh official catalog") }
+                    OutlinedButton(onClick = { confirmLicenses = true }, enabled = !busy) { Text("Accept SDK licenses") }
+                }
+                SingleChoiceSegmentedButtonRow {
+                    listOf("All", "SDK", "NDK", "CMake").forEachIndexed { index, item ->
+                        SegmentedButton(
+                            selected = filter == item,
+                            onClick = { filter = item },
+                            shape = SegmentedButtonDefaults.itemShape(index, 4)
+                        ) { Text(item) }
+                    }
+                }
+                Text("Select versions to install. Installed versions are retained; installs are side-by-side.", style = MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+                    items(visiblePackages, key = { it.id }) { pkg ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(
+                                checked = pkg.id in selected,
+                                onCheckedChange = { checked ->
+                                    selected = if (checked) selected + pkg.id else selected - pkg.id
+                                },
+                                enabled = !pkg.installed && !busy
+                            )
+                            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                                Text(pkg.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    (if (pkg.installed) "Installed • " else "Available • ") + pkg.description,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.secondary
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { confirmInstall = true }, enabled = selected.isNotEmpty() && !busy) {
+                        Text("Install selected (${selected.size})")
+                    }
+                    OutlinedButton(onClick = { selected = emptySet() }, enabled = selected.isNotEmpty() && !busy) { Text("Clear selection") }
+                }
+                if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text(log, style = MaterialTheme.typography.bodySmall, maxLines = 5)
+            }
+        }
+    }
+
+    if (confirmInstall) {
+        AlertDialog(
+            onDismissRequest = { confirmInstall = false },
+            title = { Text("Install selected official packages?") },
+            text = { Text("The selected packages will be downloaded using Google's official sdkmanager from the configured SDK repository. Existing versions will not be removed. Any unaccepted license may cause installation to stop; use Accept SDK licenses after reviewing Google's terms.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmInstall = false
+                    runAction(listOf("--channel=0", "--install") + selected.toList(), "Installing selected packages")
+                }) { Text("Install") }
+            },
+            dismissButton = { TextButton(onClick = { confirmInstall = false }) { Text("Cancel") } }
+        )
+    }
+
+    if (confirmLicenses) {
+        AlertDialog(
+            onDismissRequest = { confirmLicenses = false },
+            title = { Text("Accept official Android SDK licenses") },
+            text = { Text("This runs sdkmanager --licenses and automatically answers yes to the license prompts. Continue only if you have reviewed and agree to the applicable Google Android SDK license terms.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmLicenses = false
+                    runAction(listOf("--licenses"), "Accepting Android SDK licenses")
+                }) { Text("I agree — accept licenses") }
+            },
+            dismissButton = { TextButton(onClick = { confirmLicenses = false }) { Text("Cancel") } }
+        )
+    }
+}

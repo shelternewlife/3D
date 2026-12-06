@@ -136,12 +136,12 @@ internal fun ProjectSettingsDialog(
 ) {
     val values = remember(projectDirectory) { readProjectSettings(projectDirectory) }
     var section by remember { mutableStateOf(initialSection.takeIf { it in projectSettingGroups } ?: "Project Settings") }
-    var validation by remember { mutableStateOf<List<String>?>(null) }
+    var validation by remember { mutableStateOf<List<String>?>(if (initialSection == "Project Validation") validateProjectConfiguration(projectDirectory, prompt, values) else null) }
     var info by remember { mutableStateOf(initialSection == "Project Information") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (info) "Project Information" else section) },
+        title = { Text(if (info) "Project Information" else if (initialSection == "Project Validation") "Project Validation" else section) },
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
                 if (info) {

@@ -92,7 +92,6 @@ object Ktx2BasisTranscoder {
             )
         } finally {
             info.close()
-            BasisuWrapper.releaseEncodedData(encoded)
         }
     }
 
@@ -160,7 +159,6 @@ object Ktx2BasisTranscoder {
             return Ktx2TextureContainer(info.getImageWidth(), info.getImageHeight(), layers, faces, images)
         } finally {
             info.close()
-            BasisuWrapper.releaseEncodedData(encoded)
         }
     }
 
@@ -204,7 +202,6 @@ object Ktx2BasisTranscoder {
             }
         } finally {
             info.close()
-            BasisuWrapper.releaseEncodedData(encoded)
         }
     }
 

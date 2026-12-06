@@ -75,7 +75,7 @@ internal class GltfDesktopRenderer {
             glScalef(sx, sy, sz)
         }
         node.meshIndex?.let { meshIndex ->
-            model.primitives.filter { it.meshIndex == meshIndex }.forEach(::drawPrimitive)
+            model.primitives.filter { it.meshIndex == meshIndex }.forEach { drawPrimitive(it) }
         }
         node.children.forEach { drawNode(model, it, elapsedSeconds) }
         glPopMatrix()

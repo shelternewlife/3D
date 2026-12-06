@@ -75,13 +75,31 @@ data class GltfAnimationChannel(
         } else {
             val a = values.copyOfRange(previous * components, (previous + 1) * components)
             val b = values.copyOfRange(next * components, (next + 1) * components)
-            FloatArray(components) { i -> a[i] + (b[i] - a[i]) * amount }
+            if (path == "rotation" && components == 4 && interpolation == "LINEAR") slerp(a, b, amount)
+            else FloatArray(components) { i -> a[i] + (b[i] - a[i]) * amount }
         }
         if (path == "rotation" && components == 4) {
             val length = kotlin.math.sqrt(result.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.000001f)
             for (i in result.indices) result[i] /= length
         }
         return result
+    }
+
+    private fun slerp(a: FloatArray, b: FloatArray, amount: Float): FloatArray {
+        var dot = 0f
+        for (i in 0..3) dot += a[i] * b[i]
+        val sign = if (dot < 0f) -1f else 1f
+        dot = kotlin.math.abs(dot).coerceIn(-1f, 1f)
+        if (dot > 0.9995f) {
+            val linear = FloatArray(4) { i -> a[i] + (b[i] * sign - a[i]) * amount }
+            val length = sqrt(linear.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.000001f)
+            return FloatArray(4) { linear[it] / length }
+        }
+        val theta = acos(dot)
+        val denominator = sin(theta).coerceAtLeast(0.000001f)
+        val left = sin((1f - amount) * theta) / denominator
+        val right = sin(amount * theta) / denominator * sign
+        return FloatArray(4) { i -> a[i] * left + b[i] * right }
     }
 }
 data class GltfAnimation(val name: String, val durationSeconds: Float, val channels: List<GltfAnimationChannel>)

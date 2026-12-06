@@ -159,7 +159,7 @@ data class ParticleSystemComponent(
 enum class ColliderShape { BOX, SPHERE, CAPSULE }
 
 @Serializable
-data class MeshRendererComponent(val enabled: Boolean = true, val castShadows: Boolean = true, val receiveLighting: Boolean = true)
+data class MeshRendererComponent(val enabled: Boolean = true)
 
 @Serializable
 data class MeshFilterComponent(val primitive: GameObjectType = GameObjectType.CUBE, val visible: Boolean = true) {
@@ -193,7 +193,7 @@ data class RigidBodyComponent(
 }
 
 @Serializable
-data class AudioSourceComponent(val filePath: String = "", val volume: Float = 1f, val loop: Boolean = false, val playOnStart: Boolean = false, val spatial: Boolean = false) {
+data class AudioSourceComponent(val filePath: String = "", val volume: Float = 1f, val loop: Boolean = false, val playOnStart: Boolean = false) {
     init { require(volume.isFinite() && volume in 0f..1f) }
 }
 

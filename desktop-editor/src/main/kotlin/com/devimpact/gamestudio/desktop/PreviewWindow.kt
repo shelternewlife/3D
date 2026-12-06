@@ -316,7 +316,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 GameObjectType.PARTICLE_SYSTEM -> {
                     val settings = obj.particleSystem!!
                     val emitter = sceneParticleEmitters.getOrPut(obj.id) {
-                        ParticleEmitter3D(settings.capacity, settings.lifetimeSeconds, obj.id.hashCode().toLong(), settings.gravity)
+                        ParticleEmitter3D(settings.capacity, settings.lifetimeSeconds, obj.id.hashCode().toLong(), settings.gravity, settings.startSpeed)
                     }
                     val accumulated = (sceneParticleEmission[obj.id] ?: 0f) + settings.emissionRate * deltaSeconds
                     val emissionCount = accumulated.toInt()

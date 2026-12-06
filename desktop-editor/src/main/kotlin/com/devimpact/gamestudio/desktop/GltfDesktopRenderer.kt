@@ -1,0 +1,97 @@
+package com.devimpact.gamestudio.desktop
+
+import com.devimpact.gamestudio.core.GltfMaterial
+import com.devimpact.gamestudio.core.GltfModel
+import com.devimpact.gamestudio.core.GltfPrimitive
+import org.lwjgl.opengl.GL11.*
+import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
+import javax.imageio.ImageIO
+
+/** Uploads imported glTF geometry and embedded/external images to the desktop OpenGL context. */
+internal class GltfDesktopRenderer {
+    private val textureIds = mutableMapOf<Int, Int>()
+    private val materialTextures = mutableMapOf<String, Int>()
+
+    fun draw(model: GltfModel) {
+        model.sceneRoots.forEach { root -> drawNode(model, root) }
+    }
+
+    fun dispose() {
+        textureIds.values.forEach(::glDeleteTextures)
+        textureIds.clear()
+        materialTextures.clear()
+    }
+
+    private fun drawNode(model: GltfModel, nodeIndex: Int) {
+        val node = model.nodes[nodeIndex]
+        glPushMatrix()
+        glTranslatef(node.translation.x, node.translation.y, node.translation.z)
+        val q = node.rotation
+        val angle = Math.toDegrees((2.0 * kotlin.math.acos(q[3].coerceIn(-1f, 1f))).toDouble()).toFloat()
+        val axisLength = kotlin.math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+        if (axisLength > 0.00001f && angle.isFinite()) glRotatef(angle, q[0] / axisLength, q[1] / axisLength, q[2] / axisLength)
+        glScalef(node.scale.x, node.scale.y, node.scale.z)
+        node.meshIndex?.let { meshIndex ->
+            model.primitives.filter { it.meshIndex == meshIndex }.forEach(::drawPrimitive)
+        }
+        node.children.forEach { drawNode(model, it) }
+        glPopMatrix()
+    }
+
+    private fun drawPrimitive(primitive: GltfPrimitive) {
+        val material = primitive.material
+        val texture = material.baseColorImage?.let { image ->
+            val key = System.identityHashCode(image)
+            textureIds[key] ?: uploadTexture(image).also { textureIds[key] = it }
+        }
+        if (texture != null) {
+            glEnable(GL_TEXTURE_2D)
+            glBindTexture(GL_TEXTURE_2D, texture)
+        } else {
+            glDisable(GL_TEXTURE_2D)
+        }
+        val c = material.baseColor
+        glColor4f(c.x, c.y, c.z, material.alpha)
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - material.roughness.coerceIn(0.04f, 1f)) * 120f)
+        glBegin(GL_TRIANGLES)
+        primitive.indices.forEach { index ->
+            val vertex = primitive.vertices[index]
+            glNormal3f(vertex.normal.x, vertex.normal.y, vertex.normal.z)
+            glTexCoord2f(vertex.uv.first, vertex.uv.second)
+            glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)
+        }
+        glEnd()
+        glBindTexture(GL_TEXTURE_2D, 0)
+        glDisable(GL_TEXTURE_2D)
+    }
+
+    private fun uploadTexture(bytes: ByteArray): Int {
+        val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")
+        val width = image.width
+        val height = image.height
+        val rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+        for (y in height - 1 downTo 0) for (x in 0 until width) {
+            val argb = image.getRGB(x, y)
+            rgba.put(((argb shr 16) and 255).toByte())
+            rgba.put(((argb shr 8) and 255).toByte())
+            rgba.put((argb and 255).toByte())
+            rgba.put(((argb ushr 24) and 255).toByte())
+        }
+        rgba.flip()
+        val ids = IntArray(1)
+        glGenTextures(ids)
+        glBindTexture(GL_TEXTURE_2D, ids[0])
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
+        glGenerateMipmap(GL_TEXTURE_2D)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        return ids[0]
+    }
+}

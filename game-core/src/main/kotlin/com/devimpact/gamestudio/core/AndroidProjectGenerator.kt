@@ -96,6 +96,7 @@ object AndroidProjectGenerator {
             class MainActivity : Activity() {
                 private lateinit var engine: EndlessRunnerEngine
                 private lateinit var surface: GLSurfaceView
+                private lateinit var topHud: TextView
 
                 override fun onCreate(savedInstanceState: Bundle?) {
                     super.onCreate(savedInstanceState)
@@ -112,6 +113,13 @@ object AndroidProjectGenerator {
                             obstacleColor = rgb(GeneratedGameConfig.OBSTACLE_COLORS.first())
                         )
                     )
+                    topHud = TextView(this).apply {
+                        text = "${spec.title}  •  SCORE 0  •  COINS 0"
+                        setTextColor(Color.WHITE)
+                        textSize = 16f
+                        setPadding(24, 20, 24, 20)
+                        setBackgroundColor(0x66081120)
+                    }
                     surface = object : GLSurfaceView(this) {
                         private var downX = 0f
                         private var downY = 0f
@@ -139,18 +147,19 @@ object AndroidProjectGenerator {
                         }
                     }.apply {
                         setEGLContextClientVersion(3)
-                        setRenderer(RunnerRenderer(engine))
+                        setRenderer(RunnerRenderer(engine) { frame ->
+                            runOnUiThread {
+                                topHud.text = if (frame.isGameOver) {
+                                    "GAME OVER  •  SCORE ${frame.score}  •  SWIPE TO RESTART"
+                                } else {
+                                    "SCORE ${frame.score}  •  COINS ${frame.coins}  •  SPEED ${"%.1f".format(frame.speed)}"
+                                }
+                            }
+                        })
                         renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                     }
                     val root = FrameLayout(this)
                     root.addView(surface, FrameLayout.LayoutParams(-1, -1))
-                    val topHud = TextView(this).apply {
-                        text = "${spec.title}  •  HIGH QUALITY"
-                        setTextColor(Color.WHITE)
-                        textSize = 16f
-                        setPadding(24, 20, 24, 20)
-                        setBackgroundColor(0x66081120)
-                    }
                     root.addView(topHud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
                     val bottomHud = TextView(this).apply {
                         text = "SWIPE LEFT / RIGHT TO MOVE  •  UP TO JUMP  •  DOWN TO SLIDE"

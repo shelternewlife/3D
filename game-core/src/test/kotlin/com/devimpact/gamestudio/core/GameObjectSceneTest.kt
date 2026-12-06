@@ -48,6 +48,21 @@ class GameObjectSceneTest {
         assertEquals("Capsule Copy", copy.name)
     }
 
+    @Test fun characterControllerMovesJumpsAndReturnsToGround() {
+        val controller = CharacterController3D(CharacterComponent(moveSpeed = 4f, jumpHeight = 1f, gravity = 10f))
+        val moved = controller.move(1f, 0f, 0.5f)
+        assertEquals(2f, moved.x, 0.0001f)
+        assertTrue(controller.jump())
+        assertFalse(controller.jump())
+        repeat(80) { controller.update(0.05f) }
+        val landed = controller.snapshot()
+        assertEquals(0f, landed.position.y, 0.0001f)
+        assertTrue(landed.grounded)
+        assertEquals(2f, landed.position.x, 0.0001f)
+        controller.reset()
+        assertEquals(0f, controller.snapshot().position.x, 0.0001f)
+    }
+
     @Test fun sceneStoreRoundTripsAllTypedComponents() {
         val directory = Files.createTempDirectory("devimpact-scene").toFile()
         try {

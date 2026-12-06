@@ -1,14 +1,20 @@
 package com.devimpact.gamestudio.android
 
 import android.app.Activity
+import android.graphics.Color
 import android.opengl.GLSurfaceView
 import android.os.Bundle
+import android.view.Gravity
 import android.view.MotionEvent
+import android.widget.FrameLayout
+import android.widget.TextView
 import com.devimpact.gamestudio.core.EndlessRunnerEngine
+import com.devimpact.gamestudio.core.EngineSnapshot
 import kotlin.math.abs
 
 class MainActivity : Activity() {
     private lateinit var surface: GLSurfaceView
+    private lateinit var hud: TextView
     private val engine = EndlessRunnerEngine()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,12 +31,19 @@ class MainActivity : Activity() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        val dx = event.x - downX
-                        val dy = event.y - downY
-                        if (abs(dx) > abs(dy)) {
-                            if (dx < 0f) engine.moveLeft() else engine.moveRight()
+                        if (engine.snapshot().isGameOver) {
+                            engine.reset()
+                            hud.text = "SCORE 0     COINS 0"
                         } else {
-                            if (dy < 0f) engine.jump() else engine.slide()
+                            val dx = event.x - downX
+                            val dy = event.y - downY
+                            if (abs(dx) > abs(dy)) {
+                                if (dx < 0f) engine.moveLeft() else engine.moveRight()
+                            } else if (dy < 0f) {
+                                engine.jump()
+                            } else {
+                                engine.slide()
+                            }
                         }
                         return true
                     }
@@ -39,10 +52,38 @@ class MainActivity : Activity() {
             }
         }.apply {
             setEGLContextClientVersion(3)
-            setRenderer(RunnerRenderer(engine))
+            setRenderer(RunnerRenderer(engine) { frame: EngineSnapshot ->
+                runOnUiThread {
+                    hud.text = if (frame.isGameOver) {
+                        "GAME OVER  •  SCORE ${frame.score}  •  SWIPE TO RESTART"
+                    } else {
+                        "SCORE ${frame.score}     COINS ${frame.coins}     SPEED ${"%.1f".format(frame.speed)}"
+                    }
+                }
+            })
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
-        setContentView(surface)
+
+        hud = TextView(this).apply {
+            text = "SCORE 0     COINS 0     SWIPE TO MOVE"
+            setTextColor(Color.WHITE)
+            textSize = 15f
+            setPadding(22, 18, 22, 18)
+            setBackgroundColor(0x77081120)
+        }
+        val controls = TextView(this).apply {
+            text = "SWIPE LEFT / RIGHT TO MOVE     UP TO JUMP     DOWN TO SLIDE"
+            setTextColor(Color.WHITE)
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setPadding(12, 14, 12, 18)
+            setBackgroundColor(0x77081120)
+        }
+        val root = FrameLayout(this)
+        root.addView(surface, FrameLayout.LayoutParams(-1, -1))
+        root.addView(hud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        setContentView(root)
     }
 
     override fun onPause() {

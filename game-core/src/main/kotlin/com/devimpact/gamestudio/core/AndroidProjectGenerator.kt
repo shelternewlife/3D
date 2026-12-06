@@ -46,6 +46,7 @@ object AndroidProjectGenerator {
                 compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
                 kotlinOptions { jvmTarget = "17" }
             }
+            dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0") }
         """)
         write("app/src/main/AndroidManifest.xml","""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">

@@ -183,8 +183,8 @@ internal fun GameObjectEditorPanel(
                             OutlinedTextField(source, { source=it; mutate { it.find(selected.id)?.script=script.copy(source=it) } }, label={Text("Per-frame script")}, minLines=3, modifier=Modifier.fillMaxWidth())
                             Text("Commands: move x y z | rotate x y z | set-active true/false", style=MaterialTheme.typography.bodySmall)
                         }
-                        when (selected.type) {
-                            GameObjectType.CAMERA -> {
+                        when {
+                            selected.camera != null -> {
                                 val c = selected.camera!!
                                 var fov by remember(selected.id, c.fieldOfViewDegrees) { mutableStateOf(c.fieldOfViewDegrees.toString()) }
                                 OutlinedTextField(fov, { fov = it; it.toFloatOrNull()?.takeIf { v -> v in 25f..110f }?.let { v -> mutate { it.find(selected.id)?.camera = c.copy(fieldOfViewDegrees = v) } } }, label = { Text("Field of view") })
@@ -194,7 +194,7 @@ internal fun GameObjectEditorPanel(
                                 OutlinedTextField(far, { far=it; it.toFloatOrNull()?.takeIf { v -> v > c.nearPlane }?.let { v -> mutate { it.find(selected.id)?.camera=c.copy(farPlane=v) } } }, label={Text("Far clip")})
                                 Row { Checkbox(c.primary, { value -> mutate { it.find(selected.id)?.camera = c.copy(primary = value) } }); Text("Primary camera") }
                             }
-                            GameObjectType.LIGHT -> {
+                            selected.light != null -> {
                                 val l = selected.light!!
                                 var intensity by remember(selected.id, l.intensity) { mutableStateOf(l.intensity.toString()) }
                                 OutlinedTextField(intensity, { intensity = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..16f }?.let { v -> mutate { it.find(selected.id)?.light = l.copy(intensity = v) } } }, label = { Text("Intensity (0–16)") })
@@ -206,12 +206,12 @@ internal fun GameObjectEditorPanel(
                                 var kind by remember(selected.id, l.kind) { mutableStateOf(l.kind) }
                                 OutlinedTextField(kind, { kind = it; val normalized = it.uppercase(); if (normalized in setOf("DIRECTIONAL", "POINT", "SPOT")) mutate { it.find(selected.id)?.light = l.copy(kind = normalized) } }, label = { Text("Type: DIRECTIONAL / POINT / SPOT") })
                             }
-                            GameObjectType.TERRAIN -> {
+                            selected.type == GameObjectType.TERRAIN -> {
                                 val t = selected.terrain!!
                                 var resolution by remember(selected.id, t.resolution) { mutableStateOf(t.resolution.toString()) }
                                 OutlinedTextField(resolution, { resolution = it; it.toIntOrNull()?.takeIf { v -> v in 2..256 }?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(resolution = v) } } }, label = { Text("Terrain resolution (2–256)") })
                             }
-                            GameObjectType.CHARACTER -> {
+                            selected.type == GameObjectType.CHARACTER -> {
                                 val c = selected.character!!
                                 var speed by remember(selected.id, c.moveSpeed) { mutableStateOf(c.moveSpeed.toString()) }
                                 OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.character = c.copy(moveSpeed = v) } } }, label = { Text("Movement speed") })
@@ -226,7 +226,7 @@ internal fun GameObjectEditorPanel(
                                     OutlinedButton(onClick = { onCharacterCommand(selected.id, "RESET") }) { Text("Reset") }
                                 }
                             }
-                            GameObjectType.PARTICLE_SYSTEM -> {
+                            selected.type == GameObjectType.PARTICLE_SYSTEM -> {
                                 val p = selected.particleSystem!!
                                 var capacity by remember(selected.id, p.capacity) { mutableStateOf(p.capacity.toString()) }
                                 OutlinedTextField(capacity, { capacity = it; it.toIntOrNull()?.takeIf { v -> v in 1..100000 }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(capacity = v) } } }, label = { Text("Particle capacity (1–4096)") })

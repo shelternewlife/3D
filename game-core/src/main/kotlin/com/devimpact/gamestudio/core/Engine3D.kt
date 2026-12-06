@@ -184,6 +184,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
             entities.forEach { it.z += speed * dt }
             collectCoins(playerNow)
             detectCollisions(playerNow)
+            score = distanceMeters.toInt() + coins * 25
             entities.removeAll { it.z > 12f || it.collected }
             while (distanceMeters >= spawnDistance) {
                 spawnPattern()

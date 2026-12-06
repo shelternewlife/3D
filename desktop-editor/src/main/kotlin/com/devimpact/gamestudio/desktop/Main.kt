@@ -7,6 +7,17 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.StringSelection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Window
@@ -138,6 +149,12 @@ private fun EditorScreen(onExit: () -> Unit) {
         "The player can jump, slide, and move left or right. Add trains and barriers, " +
         "glowing coins, buildings, and a starting speed of 9.5."
     var source by remember { mutableStateOf(initialPrompt) }
+    var textSelection by remember { mutableStateOf(TextRange(0, 0)) }
+    var undoIndex by remember { mutableIntStateOf(0) }
+    val undoHistory = remember { mutableStateListOf(initialPrompt) }
+    var autoSaveEdits by remember { mutableStateOf(projectPreferences.getBoolean("edit.autoSave", true)) }
+    var showPreferencesDialog by remember { mutableStateOf(false) }
+    var showShortcutsDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
     var projectDirectory by remember { mutableStateOf<File?>(null) }
@@ -152,8 +169,23 @@ private fun EditorScreen(onExit: () -> Unit) {
     var snapshotText by remember { mutableStateOf("") }
     var showAndroidToolchainManager by remember { mutableStateOf(false) }
 
+    fun setEditorText(value: String, recordUndo: Boolean = true) {
+        if (value == source) return
+        source = value
+        textSelection = TextRange(value.length)
+        if (recordUndo) {
+            while (undoHistory.size > undoIndex + 1) undoHistory.removeAt(undoHistory.lastIndex)
+            undoHistory.add(value)
+            if (undoHistory.size > 200) undoHistory.removeAt(0)
+            undoIndex = undoHistory.lastIndex
+        }
+        if (autoSaveEdits) projectDirectory?.let { directory -> runCatching { DevImpactProjectStore.saveWorkingCopy(directory, value) } }
+    }
+    fun resetEditorHistory(value: String) {
+        source = value; textSelection = TextRange(0, 0); undoHistory.clear(); undoHistory.add(value); undoIndex = 0
+    }
     fun applyPrompt(prompt: String) {
-        source = prompt
+        resetEditorHistory(prompt)
         try {
             val parsed = PromptParser.parse(prompt)
             if (parsed.validate().isEmpty()) {

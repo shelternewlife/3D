@@ -37,7 +37,7 @@ class GltfImporterTest {
 
     @Test fun importsGltfJsonWithDataUriAndPbrMaterial() {
         val encoded = Base64.getEncoder().encodeToString(triangleBytes())
-        val model = GltfImporter.import(document("data:application/octet-stream;base64,$encoded").toByteArray())
+        val model = GltfImporter.load(document("data:application/octet-stream;base64,$encoded").toByteArray())
         assertEquals("2.0", model.assetVersion)
         assertEquals(1, model.primitives.size)
         assertEquals(3, model.primitives.single().vertices.size)

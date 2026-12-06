@@ -49,7 +49,17 @@ fun EmbeddedPreview(spec: GameSpec?) {
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestSpec = AtomicReference(GameSpec())
     private var startedAt = System.nanoTime()
-    private val repaintTimer = Timer(16) { render() }.apply { isRepeats = true; start() }
+    private val repaintTimer = Timer(16) { render() }.apply { isRepeats = true }
+
+    override fun addNotify() {
+        super.addNotify()
+        if (!repaintTimer.isRunning) repaintTimer.start()
+    }
+
+    override fun removeNotify() {
+        repaintTimer.stop()
+        super.removeNotify()
+    }
 
     fun update(spec: GameSpec) {
         latestSpec.set(spec)

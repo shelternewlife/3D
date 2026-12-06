@@ -8,10 +8,14 @@ class Scene3DTest {
         val scene = Scene3D()
         val material = Material3D("steel", Vec3(0.3f, 0.5f, 0.8f), metallic = 0.8f, roughness = 0.22f)
         scene.registerAsset(MeshAsset("train", MeshPrimitive.CUBE, material))
-        scene.addNode(SceneNode("train-01", "train"))
-        assertEquals(1, scene.visibleNodes().size)
-        scene.nodes().single().visible = false
+        val train = SceneNode("train-01", "train")
+        train.children += SceneNode("train-window", "train")
+        scene.addNode(train)
+        assertEquals(2, scene.visibleNodes().size)
+        train.visible = false
         assertTrue(scene.visibleNodes().isEmpty())
+        train.visible = true
+        assertEquals("train-window", scene.findNode("train-window")?.id)
         assertTrue(scene.removeNode("train-01"))
         assertFalse(scene.removeNode("train-01"))
         try {

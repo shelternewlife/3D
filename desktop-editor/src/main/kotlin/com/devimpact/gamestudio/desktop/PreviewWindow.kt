@@ -323,11 +323,11 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 if (audio.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
                 startedAudioSources += obj.id
             }
-            audioClips[obj.id]?.let { clip ->
+            audioClips[obj.id]?.let { clip -> runCatching {
                 (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
                     control.value = if (audio.volume <= 0f) control.minimum else (20f * kotlin.math.log10(audio.volume)).coerceIn(control.minimum, control.maximum)
                 }
-            }
+            } }
         }
         val activeParticleIds = runtimeDocument.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
         sceneParticleEmitters.keys.retainAll(activeParticleIds)

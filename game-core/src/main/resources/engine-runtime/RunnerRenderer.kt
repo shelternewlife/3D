@@ -324,27 +324,30 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
      * Uploads all six faces and all mip levels of a KTX2 cubemap.
      * Call only while this renderer's GL context is current; the caller owns the returned id.
      */
-    fun uploadKtx2Cubemap(bytes: ByteArray): Int {
-        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
-        require(container.faceCount == 6 && container.layerCount == 1) {
-            "The KTX2 payload is not a single cubemap."
-        }
+    /**
+     * Builds a GPU cubemap from six separate 2D KTX2 face images in +X,-X,+Y,-Y,+Z,-Z order.
+     * The third-party Basis JNI wrapper currently cannot select faces inside one cubemap KTX2 file.
+     * Call only while this renderer's GL context is current; the caller owns the returned id.
+     */
+    fun uploadKtx2Cubemap(faces: List<ByteArray>): Int {
+        require(faces.size == 6) { "A cubemap requires exactly six KTX2 face images." }
+        val images = faces.map { Ktx2BasisTranscoder.transcodeEtc2(it) }
+        val first = images.first()
+        require(first.width == first.height && images.all {
+            it.width == first.width && it.height == first.height && it.levels.size == first.levels.size
+        }) { "Cubemap KTX2 faces must be square and have identical dimensions and mip counts." }
         val id = IntArray(1)
         GLES30.glGenTextures(1, id, 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, id[0])
-        val mipCount = container.images.first().levels.size
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MIN_FILTER,
-            if (mipCount > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
+            if (first.levels.size > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
-        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAX_LEVEL, mipCount - 1)
-        for (face in 0 until 6) {
-            val image = container.images[face]
-            require(image.levels.size == mipCount) { "KTX2 cubemap faces have inconsistent mip counts." }
-            for (level in 0 until mipCount) {
-                val mip = image.levels[level]
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAX_LEVEL, first.levels.size - 1)
+        images.forEachIndexed { face, image ->
+            image.levels.forEachIndexed { level, mip ->
                 val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { position(0) }
                 GLES30.glCompressedTexImage2D(
                     GLES30.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,

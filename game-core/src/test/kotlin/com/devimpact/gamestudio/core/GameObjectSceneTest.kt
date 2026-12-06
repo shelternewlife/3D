@@ -83,6 +83,8 @@ class GameObjectSceneTest {
             graph.addComponent(componentObject.id, "AUDIO_SOURCE")
             graph.addComponent(componentObject.id, "ANIMATOR")
             graph.addComponent(componentObject.id, "SCRIPT")
+            graph.addComponent(componentObject.id, "CAMERA")
+            graph.addComponent(componentObject.id, "LIGHT")
             GameObjectSceneStore.save(directory, graph)
             val loaded = GameObjectSceneStore.load(directory)
             assertEquals(graph.all().map { it.type }, loaded.all().map { it.type })
@@ -97,6 +99,8 @@ class GameObjectSceneTest {
             assertNotNull(loadedComponents.audioSource)
             assertNotNull(loadedComponents.animator)
             assertNotNull(loadedComponents.script)
+            assertNotNull(loadedComponents.camera)
+            assertNotNull(loadedComponents.light)
         } finally {
             directory.deleteRecursively()
         }

@@ -201,7 +201,24 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    fun updateGameObjectScene(document: GameObjectSceneDocument) {\n        gameObjectScene = document\n        val directory = projectDirectory\n        if (directory != null) runCatching { GameObjectSceneStore.save(directory, GameObjectScene(document)) }\n            .onFailure { status = "Scene save failed: ${it.message}" }\n    }\n    fun createGameObject(type: GameObjectType) {\n        try {\n            val graph = GameObjectScene(gameObjectScene)\n            val created = graph.create(type)\n            updateGameObjectScene(graph.document())\n            selectedGameObjectId = created.id\n            showGameObjectEditor = true\n            status = "Created ${created.name} with ${created.type} component data in the active scene."\n        } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }\n    }\n\n    fun saveProjectNow() {
+    fun updateGameObjectScene(document: GameObjectSceneDocument) {\n        gameObjectScene = document\n        val directory = projectDirectory\n        if (directory != null) runCatching { GameObjectSceneStore.save(directory, GameObjectScene(document)) }\n            .onFailure { status = "Scene save failed: ${it.message}" }\n    }\n    fun createGameObject(type: GameObjectType) {
+        try {
+            val graph = GameObjectScene(gameObjectScene)
+            val previousSelection = selectedGameObjectId?.let(graph::find)
+            val created = graph.create(type)
+            if (type == GameObjectType.EMPTY_PARENT && previousSelection != null) {
+                graph.setParent(previousSelection.id, created.id)
+            }
+            updateGameObjectScene(graph.document())
+            selectedGameObjectId = created.id
+            showGameObjectEditor = true
+            status = if (type == GameObjectType.EMPTY_PARENT && previousSelection != null)
+                "Created an Empty Parent and moved ${previousSelection.name} under it."
+            else "Created ${created.name} with ${created.type} component data in the active scene."
+        } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }
+    }
+
+    fun saveProjectNow() {
         try {
             var directory = projectDirectory
             if (directory == null) {
@@ -549,6 +566,8 @@ private fun EditorScreen(onExit: () -> Unit) {
                         savedSpecifications.clear()
                         resetEditorHistory("")
                         spec = null
+                        gameObjectScene = GameObjectSceneDocument()
+                        selectedGameObjectId = null
                         status = "Created ${game.name}. Describe this new game; it is stored separately from every other game."
                         showNewProjectDialog = false
                     } catch (e: Exception) { status = "Could not create game project: ${e.message}" }

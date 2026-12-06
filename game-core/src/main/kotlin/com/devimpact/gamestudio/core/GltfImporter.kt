@@ -178,9 +178,9 @@ object GltfImporter {
         fun imageForTexture(info: JsonObject?): ByteArray? {
             val textureIndex = info?.int("index") ?: return null
             val texture = textures.getOrNull(textureIndex)?.jsonObject ?: error("Material references an invalid texture index.")
-            val sourceIndex = texture.int("source")
-                ?: texture["extensions"]?.jsonObject?.get("KHR_texture_basisu")?.jsonObject?.int("source")
-                ?: error("Texture has neither a core image source nor KHR_texture_basisu source.")
+            val sourceIndex = texture["extensions"]?.jsonObject?.get("KHR_texture_basisu")?.jsonObject?.int("source")
+                ?: texture.int("source")
+                ?: error("Texture has neither a KHR_texture_basisu nor a core image source.")
             return images.getOrNull(sourceIndex) ?: run {
                 warnings += "Texture image " + sourceIndex + " is unavailable."
                 null

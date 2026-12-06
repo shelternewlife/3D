@@ -107,7 +107,7 @@ object AndroidProjectGenerator {
             }
         """)
         write("app/src/main/java/$pkg/MainActivity.kt","""
-            package ${spec.packageName}
+            package $applicationId
 
             import android.app.Activity
             import android.graphics.Color

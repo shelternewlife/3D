@@ -274,7 +274,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
 
 
     private fun primarySceneCamera(document: GameObjectSceneDocument): Camera3D? {
-        val obj = document.objects.firstOrNull { it.active && it.type == GameObjectType.CAMERA && it.camera?.primary == true } ?: return null
+        val obj = document.objects.firstOrNull { it.active && it.camera?.primary == true } ?: return null
         val p = obj.transform.position; val r = obj.transform.rotationDegrees
         val yaw = Math.toRadians(r.y.toDouble()); val pitch = Math.toRadians(r.x.toDouble())
         val forward = Vec3((kotlin.math.sin(yaw)*kotlin.math.cos(pitch)).toFloat(), (-kotlin.math.sin(pitch)).toFloat(), (-kotlin.math.cos(yaw)*kotlin.math.cos(pitch)).toFloat())
@@ -351,7 +351,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             lastCharacterCommandSequence = command.third
         }
         val children = runtimeDocument.objects.filter { it.parentId != null }.groupBy { it.parentId }
-        runtimeDocument.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
+        runtimeDocument.objects.firstOrNull { it.active && it.light != null }?.let { obj ->
             val light = obj.light!!
             val p = obj.transform.position
             val rotation = obj.transform.rotationDegrees

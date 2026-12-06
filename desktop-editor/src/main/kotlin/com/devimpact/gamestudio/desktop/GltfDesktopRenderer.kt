@@ -10,6 +10,8 @@ import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL13.glCompressedTexImage2D
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
+import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL
+import org.lwjgl.opengl.GL30.glGenerateMipmap
 import org.lwjgl.opengl.GL14.GL_MIRRORED_REPEAT
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -159,6 +161,7 @@ internal class GltfDesktopRenderer {
                 val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, compressed.levels.size - 1)
                 compressed.levels.forEachIndexed { level, mip ->
                     val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
                     glCompressedTexImage2D(
@@ -172,6 +175,7 @@ internal class GltfDesktopRenderer {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, decoded.width, decoded.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
+                glGenerateMipmap(GL_TEXTURE_2D)
             }
         } else {
             val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")
@@ -187,6 +191,7 @@ internal class GltfDesktopRenderer {
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
+            glGenerateMipmap(GL_TEXTURE_2D)
         }
         glBindTexture(GL_TEXTURE_2D, 0)
         return textureId

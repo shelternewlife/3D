@@ -148,7 +148,8 @@ internal fun AndroidToolchainManagerDialog(projectDirectory: File?, onDismiss: (
                     sdkRoot = result.first.absolutePath
                     packages = result.second
                     cmakeInstallations = cmake
-                    selectedCmakeVersion = cmake.firstOrNull()?.version
+                    val pinnedVersion = CMakeStability.readProjectPin(projectDirectory)
+                    selectedCmakeVersion = cmake.firstOrNull { it.version == pinnedVersion }?.version ?: cmake.firstOrNull()?.version
                     selected = emptySet()
                     log = "Loaded ${result.second.size} official package entries and ${cmake.size} CMake candidate(s). SDK root: ${result.first.absolutePath}"
                     busy = false

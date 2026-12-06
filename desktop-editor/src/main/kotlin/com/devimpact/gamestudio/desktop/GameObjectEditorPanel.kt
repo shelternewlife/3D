@@ -120,7 +120,6 @@ internal fun GameObjectEditorPanel(
                         }
                         selected.meshRenderer?.let { renderer ->
                             Row { Checkbox(renderer.enabled, { v -> mutate { it.find(selected.id)?.meshRenderer=renderer.copy(enabled=v) } }); Text("Mesh Renderer enabled") }
-                            Row { Checkbox(renderer.receiveLighting, { v -> mutate { it.find(selected.id)?.meshRenderer=renderer.copy(receiveLighting=v) } }); Text("Receive lighting") }
                         }
                         selected.meshFilter?.let { filter ->
                             var primitive by remember(selected.id, filter.primitive) { mutableStateOf(filter.primitive.name) }
@@ -164,6 +163,10 @@ internal fun GameObjectEditorPanel(
                                 val c = selected.camera!!
                                 var fov by remember(selected.id, c.fieldOfViewDegrees) { mutableStateOf(c.fieldOfViewDegrees.toString()) }
                                 OutlinedTextField(fov, { fov = it; it.toFloatOrNull()?.takeIf { v -> v in 25f..110f }?.let { v -> mutate { it.find(selected.id)?.camera = c.copy(fieldOfViewDegrees = v) } } }, label = { Text("Field of view") })
+                                var near by remember(selected.id, c.nearPlane) { mutableStateOf(c.nearPlane.toString()) }
+                                OutlinedTextField(near, { near=it; it.toFloatOrNull()?.takeIf { v -> v > 0f && v < c.farPlane }?.let { v -> mutate { it.find(selected.id)?.camera=c.copy(nearPlane=v) } } }, label={Text("Near clip")})
+                                var far by remember(selected.id, c.farPlane) { mutableStateOf(c.farPlane.toString()) }
+                                OutlinedTextField(far, { far=it; it.toFloatOrNull()?.takeIf { v -> v > c.nearPlane }?.let { v -> mutate { it.find(selected.id)?.camera=c.copy(farPlane=v) } } }, label={Text("Far clip")})
                                 Row { Checkbox(c.primary, { value -> mutate { it.find(selected.id)?.camera = c.copy(primary = value) } }); Text("Primary camera") }
                             }
                             GameObjectType.LIGHT -> {

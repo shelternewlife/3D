@@ -1,17 +1,26 @@
 package com.devimpact.gamestudio.core
 
 import java.io.File
+import java.util.Properties
 
 data class GenerationReport(val directory:File,val files:List<File>)
 
 object AndroidProjectGenerator {
-    fun generate(spec:RunnerProjectSpec,parent:File):GenerationReport {
+    fun generate(spec:RunnerProjectSpec,parent:File,settings:Properties = Properties()):GenerationReport {
         require(spec.validate().isEmpty()){spec.validate().joinToString("\n")}
+        val applicationId = settings.getProperty("build.applicationId", spec.packageName).trim().ifBlank { spec.packageName }
+        require(applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "Invalid Android application ID: $applicationId" }
+        val compileSdk = settings.getProperty("build.compileSdk", "35").toIntOrNull() ?: error("Invalid compile SDK")
+        val minSdk = settings.getProperty("build.minSdk", "26").toIntOrNull() ?: error("Invalid minimum SDK")
+        val targetSdk = settings.getProperty("build.targetSdk", "35").toIntOrNull() ?: error("Invalid target SDK")
+        require(minSdk >= 21 && minSdk <= targetSdk && targetSdk <= compileSdk) { "SDK values must satisfy 21 <= minSdk <= targetSdk <= compileSdk." }
+        val orientation = settings.getProperty("platform.orientation", "portrait")
+        require(orientation == "portrait" || orientation == "landscape") { "Android orientation must be portrait or landscape." }
         val folder=spec.title.lowercase().replace(Regex("[^a-z0-9]+"),"-").trim('-').ifBlank{"runner-game"}
         var root=File(parent,folder)
         var suffix=2
         while(root.exists()){root=File(parent,"$folder-$suffix");suffix++}
-        val pkg=spec.packageName.replace('.','/')
+        val pkg=applicationId.replace('.','/')
         val files=mutableListOf<File>()
         fun write(path:String,text:String){val f=File(root,path);f.parentFile?.mkdirs();f.writeText(text.trimIndent()+"\n");files+=f}
 
@@ -40,9 +49,9 @@ object AndroidProjectGenerator {
         write("app/build.gradle.kts","""
             plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
             android {
-                namespace = "${spec.packageName}"
-                compileSdk = 35
-                defaultConfig { applicationId = "${spec.packageName}"; minSdk = 26; targetSdk = 35; versionCode = 1; versionName = "1.0" }
+                namespace = "$applicationId"
+                compileSdk = $compileSdk
+                defaultConfig { applicationId = "$applicationId"; minSdk = $minSdk; targetSdk = $targetSdk; versionCode = 1; versionName = "1.0" }
                 compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
                 kotlinOptions { jvmTarget = "17" }
             }
@@ -73,14 +82,14 @@ object AndroidProjectGenerator {
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">
                 <uses-feature android:glEsVersion="0x00030000" android:required="true" />
                 <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${spec.title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")}">
-                    <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true">
+                    <activity android:name=".MainActivity" android:screenOrientation="$orientation" android:exported="true">
                         <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
                     </activity>
                 </application>
             </manifest>
         """)
         write("app/src/main/java/$pkg/GeneratedGameConfig.kt","""
-            package ${spec.packageName}
+            package $applicationId
             object GeneratedGameConfig {
                 const val TITLE = "${spec.title.replace("\\","\\\\").replace("\"","\\\"")}"
                 const val THEME = "${spec.theme}"

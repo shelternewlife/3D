@@ -616,10 +616,13 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         mesh.textureBindings.forEachIndexed { slot, binding ->
             GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uTextureUvSet[$slot]"), binding.texCoord.coerceIn(0, 7))
             val c = kotlin.math.cos(binding.rotation); val sn = kotlin.math.sin(binding.rotation)
+            // UV V is flipped during import for OpenGL image-row orientation;
+            // conjugate the glTF transform by that flip so offset/rotation remain spec-correct.
             val matrix = floatArrayOf(
-                c * binding.scale.first, sn * binding.scale.first, 0f,
-                -sn * binding.scale.second, c * binding.scale.second, 0f,
-                binding.offset.first, binding.offset.second, 1f
+                c * binding.scale.first, -sn * binding.scale.first, 0f,
+                sn * binding.scale.second, c * binding.scale.second, 0f,
+                binding.offset.first - sn * binding.scale.second,
+                1f - binding.offset.second - c * binding.scale.second, 1f
             )
             GLES30.glUniformMatrix3fv(GLES30.glGetUniformLocation(program, "uTextureTransform[$slot]"), 1, false, matrix, 0)
         }

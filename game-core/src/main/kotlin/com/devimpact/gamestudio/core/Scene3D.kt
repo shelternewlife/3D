@@ -106,11 +106,12 @@ data class Particle3D(val position: Vec3, val velocity: Vec3, val ageSeconds: Fl
 class ParticleEmitter3D(
     private val capacity: Int = 96,
     private val lifetimeSeconds: Float = 0.8f,
-    private val seed: Long = 0x51A7L
+    private val seed: Long = 0x51A7L,
+    private val gravity: Float = 4.5f
 ) {
     private val particles = mutableListOf<Particle3D>()
     private var randomState = seed
-    init { require(capacity in 1..4096 && lifetimeSeconds > 0f) }
+    init { require(capacity in 1..100000 && lifetimeSeconds.isFinite() && lifetimeSeconds > 0f && gravity.isFinite() && gravity >= 0f) }
 
     fun burst(origin: Vec3, count: Int) {
         repeat(count.coerceIn(0, capacity - particles.size)) {
@@ -126,7 +127,7 @@ class ParticleEmitter3D(
         val next = particles.mapNotNull { p ->
             val age = p.ageSeconds + dt
             if (age >= p.lifetimeSeconds) null
-            else p.copy(position = p.position + p.velocity * dt + Vec3(0f, -4.5f * dt * dt * 0.5f, 0f), velocity = p.velocity + Vec3(0f, -4.5f * dt, 0f), ageSeconds = age)
+            else p.copy(position = p.position + p.velocity * dt + Vec3(0f, -gravity * dt * dt * 0.5f, 0f), velocity = p.velocity + Vec3(0f, -gravity * dt, 0f), ageSeconds = age)
         }
         particles.clear()
         particles.addAll(next)

@@ -1,9 +1,11 @@
 package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
@@ -20,6 +22,9 @@ import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.awt.AWTGLCanvas
 import org.lwjgl.opengl.awt.GLData
 import java.awt.BorderLayout
+import java.io.File
+import javax.swing.JFileChooser
+import javax.swing.filechooser.FileNameExtensionFilter
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -47,12 +52,14 @@ fun EmbeddedPreview(spec: GameSpec?) {
             },
             modifier = Modifier.fillMaxSize()
         )
-        Text(
-            "HIGH QUALITY  •  CINEMATIC CAMERA  •  SHARED ENGINE",
-            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
-            color = Color.White,
-            style = MaterialTheme.typography.labelMedium
-        )
+        Column(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+            Button(onClick = { canvas.chooseAndLoadModel() }) { Text("Import glTF / GLB") }
+            Text(
+                "HIGH QUALITY  •  CINEMATIC CAMERA  •  SHARED ENGINE",
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium
+            )
+        }
     }
 }
 
@@ -70,6 +77,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     )
     private val particles = ParticleEmitter3D(96, 0.7f, 0x3D5EED)
     private val cameraRig = CameraRig()
+    private val importedModel = AtomicReference<GltfModel?>(null)
+    private val gltfRenderer = GltfDesktopRenderer()
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
     private var lastCoinCount = 0
@@ -86,6 +95,28 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     }
 
     fun update(spec: GameSpec) { latestSpec.set(spec) }
+
+    fun chooseAndLoadModel() {
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Import a glTF 2.0 or GLB model"
+            fileFilter = FileNameExtensionFilter("glTF / GLB models (*.gltf, *.glb)", "gltf", "glb")
+            isAcceptAllFileFilterUsed = false
+        }
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return
+        val selected = chooser.selectedFile
+        try {
+            val base = selected.parentFile.canonicalFile
+            val model = GltfImporter.load(selected.readBytes()) { uri ->
+                val resource = File(base, uri).canonicalFile
+                require(resource.toPath().startsWith(base.toPath())) { "External glTF resource escapes the model directory." }
+                resource.takeIf { it.isFile }?.readBytes()
+            }
+            importedModel.set(model)
+        } catch (failure: Exception) {
+            javax.swing.JOptionPane.showMessageDialog(this, failure.message ?: "Could not import model", "glTF import failed", javax.swing.JOptionPane.ERROR_MESSAGE)
+        }
+    }
+
     fun stop() { repaintTimer.stop() }
 
     override fun initGL() {
@@ -159,6 +190,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
         drawSceneBase(scene, spec)
+        importedModel.get()?.let { gltfRenderer.draw(it) }
         val player = frame.player
         val playerX = player.position.x
         val playerY = player.position.y + animated.position.y

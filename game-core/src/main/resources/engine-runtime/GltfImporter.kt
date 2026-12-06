@@ -6,7 +6,28 @@ import java.nio.ByteOrder
 import java.util.Base64
 import kotlin.math.*
 
-data class GltfVertex(val position: Vec3, val normal: Vec3, val uv: Pair<Float, Float>, val joints: IntArray = intArrayOf(0, 0, 0, 0), val weights: FloatArray = floatArrayOf(1f, 0f, 0f, 0f))
+data class GltfVertex(
+    val position: Vec3,
+    val normal: Vec3,
+    val uv: Pair<Float, Float>,
+    val joints: IntArray = intArrayOf(0, 0, 0, 0),
+    val weights: FloatArray = floatArrayOf(1f, 0f, 0f, 0f),
+    val uvSets: Map<Int, Pair<Float, Float>> = mapOf(0 to uv)
+) {
+    fun uvSet(index: Int): Pair<Float, Float> = uvSets[index] ?: (0f to 0f)
+}
+
+data class GltfTextureBinding(
+    val texCoord: Int = 0,
+    val offset: Pair<Float, Float> = 0f to 0f,
+    val scale: Pair<Float, Float> = 1f to 1f,
+    val rotation: Float = 0f,
+    val wrapS: Int = 10497,
+    val wrapT: Int = 10497,
+    val minFilter: Int = 9987,
+    val magFilter: Int = 9729
+)
+
 data class GltfMaterial(
     val name: String,
     val baseColor: Vec3,
@@ -22,7 +43,12 @@ data class GltfMaterial(
     val emissiveImage: ByteArray? = null,
     val normalScale: Float = 1f,
     val occlusionStrength: Float = 1f,
-    val emissiveFactor: Vec3 = emissive
+    val emissiveFactor: Vec3 = emissive,
+    val baseColorTextureBinding: GltfTextureBinding = GltfTextureBinding(),
+    val metallicRoughnessTextureBinding: GltfTextureBinding = GltfTextureBinding(),
+    val normalTextureBinding: GltfTextureBinding = GltfTextureBinding(),
+    val occlusionTextureBinding: GltfTextureBinding = GltfTextureBinding(),
+    val emissiveTextureBinding: GltfTextureBinding = GltfTextureBinding()
 )
 data class GltfPrimitive(
     val name: String,
@@ -175,6 +201,23 @@ object GltfImporter {
             }
         }
         val textures = root.array("textures")
+        val samplers = root.array("samplers")
+        fun textureBinding(info: JsonObject?): GltfTextureBinding {
+            if (info == null) return GltfTextureBinding()
+            val textureIndex = info.int("index") ?: return GltfTextureBinding()
+            val texture = textures.getOrNull(textureIndex)?.jsonObject ?: error("Material references an invalid texture index.")
+            val sampler = texture.int("sampler")?.let { samplers.getOrNull(it)?.jsonObject }
+            val transform = info["extensions"]?.jsonObject?.get("KHR_texture_transform")?.jsonObject
+            val offset = transform?.array("offset")?.floatsOr(listOf(0f, 0f)) ?: listOf(0f, 0f)
+            val scale = transform?.array("scale")?.floatsOr(listOf(1f, 1f)) ?: listOf(1f, 1f)
+            return GltfTextureBinding(
+                transform?.int("texCoord") ?: info.int("texCoord") ?: 0,
+                offset[0] to offset[1], scale[0] to scale[1],
+                transform?.float("rotation") ?: 0f,
+                sampler?.int("wrapS") ?: 10497, sampler?.int("wrapT") ?: 10497,
+                sampler?.int("minFilter") ?: 9987, sampler?.int("magFilter") ?: 9729
+            )
+        }
         fun imageForTexture(info: JsonObject?): ByteArray? {
             val textureIndex = info?.int("index") ?: return null
             val texture = textures.getOrNull(textureIndex)?.jsonObject ?: error("Material references an invalid texture index.")
@@ -208,7 +251,12 @@ object GltfImporter {
                 imageForTexture(obj["emissiveTexture"]?.jsonObject),
                 normalInfo?.float("scale") ?: 1f,
                 occlusionInfo?.float("strength") ?: 1f,
-                Vec3(emissive[0], emissive[1], emissive[2])
+                Vec3(emissive[0], emissive[1], emissive[2]),
+                textureBinding(pbr?.get("baseColorTexture")?.jsonObject),
+                textureBinding(pbr?.get("metallicRoughnessTexture")?.jsonObject),
+                textureBinding(normalInfo),
+                textureBinding(occlusionInfo),
+                textureBinding(obj["emissiveTexture"]?.jsonObject)
             )
         }
         val defaultMaterial = GltfMaterial("default", Vec3(1f, 1f, 1f))
@@ -224,7 +272,10 @@ object GltfImporter {
                 val positionAccessor = attributes.int("POSITION") ?: error("Primitive has no POSITION attribute.")
                 val positions = readFloats(positionAccessor, 3, accessors, views, buffers)
                 val normals = attributes.int("NORMAL")?.let { readFloats(it, 3, accessors, views, buffers) }
-                val uvs = attributes.int("TEXCOORD_0")?.let { readFloats(it, 2, accessors, views, buffers) }
+                val uvSets = (0..7).mapNotNull { set ->
+                    attributes.int("TEXCOORD_$set")?.let { set to readFloats(it, 2, accessors, views, buffers) }
+                }.toMap()
+                val uvs = uvSets[0]
                 val jointAccessor = attributes.int("JOINTS_0")
                 val weightAccessor = attributes.int("WEIGHTS_0")
                 jointAccessor?.let { accessorIndex ->
@@ -254,12 +305,13 @@ object GltfImporter {
                 val vertices = (0 until count).map { i ->
                     val p = Vec3(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
                     val n = if (normals != null) Vec3(normals[i * 3], normals[i * 3 + 1], normals[i * 3 + 2]) else Vec3(0f, 1f, 0f)
-                    val uv = if (uvs != null) uvs[i * 2] to (1f - uvs[i * 2 + 1]) else 0f to 0f
+                    val uvMap = uvSets.mapValues { (_, values) -> values[i * 2] to (1f - values[i * 2 + 1]) }
+                    val uv = uvMap[0] ?: (0f to 0f)
                     val joints = jointData?.let { values -> IntArray(4) { k -> values[i * 4 + k].also { require(it >= 0f && it % 1f == 0f) { "JOINTS_0 values must be non-negative integers." } }.toInt() } } ?: intArrayOf(0, 0, 0, 0)
                     val rawWeights = weightData?.let { values -> FloatArray(4) { k -> values[i * 4 + k].coerceAtLeast(0f) } } ?: floatArrayOf(1f, 0f, 0f, 0f)
                     val weightSum = rawWeights.sum()
                     val normalizedWeights = if (weightSum > 0.000001f) FloatArray(4) { k -> rawWeights[k] / weightSum } else floatArrayOf(1f, 0f, 0f, 0f)
-                    GltfVertex(p, n, uv, joints, normalizedWeights)
+                    GltfVertex(p, n, uv, joints, normalizedWeights, uvMap)
                 }
                 val indexAccessor = primitive.int("indices")
                 val indices = if (indexAccessor != null) readIndices(indexAccessor, accessors, views, buffers) else IntArray(count) { it }

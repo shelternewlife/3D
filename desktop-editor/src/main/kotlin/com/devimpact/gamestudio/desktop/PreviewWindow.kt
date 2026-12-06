@@ -69,6 +69,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         ))
     )
     private val particles = ParticleEmitter3D(96, 0.7f, 0x3D5EED)
+    private val cameraRig = CameraRig()
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
     private var lastCoinCount = 0
@@ -140,7 +141,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
 
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
-        val camera = frame.camera
+        cameraRig.follow(frame)
+        val camera = cameraRig.camera
         val aspect = width.toDouble() / height.toDouble()
         val halfHeight = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)) * camera.nearPlane
         glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, camera.nearPlane.toDouble(), camera.farPlane.toDouble())

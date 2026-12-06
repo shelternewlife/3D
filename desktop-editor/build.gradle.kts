@@ -11,9 +11,14 @@ dependencies {
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
 
-    // Keep all LWJGL modules on the version expected by lwjgl3-awt.
-    // AWTGLCanvas is supplied by LWJGLX, not by lwjgl-opengl itself.
-    implementation("org.lwjglx:lwjgl3-awt:0.2.4")
+    // LWJGLX provides the AWTGLCanvas / GLData integration used by the
+    // embedded preview. Its published POM can propagate the unresolved
+    // ${lwjgl.natives} classifier; exclude its LWJGL modules and declare
+    // the exact compile/runtime artifacts below for this Windows build.
+    implementation("org.lwjglx:lwjgl3-awt:0.2.4") {
+        exclude(group = "org.lwjgl")
+    }
+
     implementation("org.lwjgl:lwjgl:3.4.2")
     implementation("org.lwjgl:lwjgl-glfw:3.4.2")
     implementation("org.lwjgl:lwjgl-opengl:3.4.2")

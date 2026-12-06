@@ -234,7 +234,26 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    LaunchedEffect(Unit) {
+    fun editCommand(command: String) {
+        val start = minOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
+        val end = maxOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
+        val selected = source.substring(start, end)
+        when (command) {
+            "Undo" -> if (undoIndex > 0) { undoIndex--; source = undoHistory[undoIndex]; textSelection = TextRange(source.length); status = "Undo completed." } else status = "Nothing to undo."
+            "Redo" -> if (undoIndex < undoHistory.lastIndex) { undoIndex++; source = undoHistory[undoIndex]; textSelection = TextRange(source.length); status = "Redo completed." } else status = "Nothing to redo."
+            "Copy", "Cut" -> if (selected.isEmpty()) status = "Select text first." else try { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(selected), null); if (command == "Cut") setEditorText(source.removeRange(start, end)); status = command + " completed." } catch (e: Exception) { status = command + " failed: " + e.message }
+            "Paste" -> try { val clipboard = Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String; if (clipboard == null) status = "Clipboard does not contain text." else { setEditorText(source.replaceRange(start, end, clipboard)); textSelection = TextRange(start + clipboard.length); status = "Paste completed." } } catch (e: Exception) { status = "Paste failed: " + e.message }
+            "Duplicate" -> if (selected.isEmpty()) status = "Select text to duplicate." else { setEditorText(source.substring(0, end) + selected + source.substring(end)); textSelection = TextRange(end, end + selected.length); status = "Selection duplicated." }
+            "Delete" -> if (selected.isEmpty()) status = "Select text to delete." else { setEditorText(source.removeRange(start, end)); status = "Selected text deleted." }
+            "Select All" -> { textSelection = TextRange(0, source.length); status = "All specification text selected." }
+            "Find" -> { val query = JOptionPane.showInputDialog(null, "Find text in the game specification:"); if (!query.isNullOrEmpty()) { val first = source.indexOf(query, start.coerceAtMost(source.length)); val index = if (first >= 0) first else source.indexOf(query); if (index >= 0) { textSelection = TextRange(index, index + query.length); status = "Found at character " + (index + 1) } else status = "Text not found." } }
+            "Replace" -> { val query = JOptionPane.showInputDialog(null, "Text to find:"); if (!query.isNullOrEmpty()) { val replacement = JOptionPane.showInputDialog(null, "Replace with:"); if (replacement != null) { val count = Regex(Regex.escape(query)).findAll(source).count(); if (count > 0) { setEditorText(source.replace(query, replacement)); status = "Replaced " + count + " occurrence(s)." } else status = "Text not found." } } }
+            "Preferences" -> showPreferencesDialog = true
+            "Keyboard Shortcuts" -> showShortcutsDialog = true
+        }
+    }
+
+        LaunchedEffect(Unit) {
         val workspacePath = projectPreferences.get("lastWorkspaceDirectory", null)
         if (workspacePath != null) {
             val workspace = File(workspacePath)

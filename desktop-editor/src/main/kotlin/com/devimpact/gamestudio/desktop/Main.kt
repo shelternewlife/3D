@@ -1,5 +1,6 @@
 package com.devimpact.gamestudio.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,7 +32,7 @@ private fun EditorScreen() {
     }
     var spec by remember { mutableStateOf<GameSpec?>(null) }
     var status by remember {
-        mutableStateOf("Describe your game in ordinary text, then open the live 3D preview.")
+        mutableStateOf("Edit the game description. The embedded 3D preview updates automatically.")
     }
 
     fun parseCurrentPrompt(): GameSpec {
@@ -42,67 +43,90 @@ private fun EditorScreen() {
     }
 
     Column(
-        Modifier.fillMaxSize().padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
-        Text("DESCRIBE YOUR GAME → PARSE TEXT → LIVE 3D PREVIEW → ANDROID PROJECT")
-        OutlinedTextField(
-            value = source,
-            onValueChange = {
-                source = it
-                try {
-                    val liveSpec = PromptParser.parse(it)
-                    if (liveSpec.validate().isEmpty()) {
-                        spec = liveSpec
-                        PreviewWindow.update(liveSpec)
-                    } else {
-                        spec = null
-                    }
-                } catch (_: Exception) {
-                    spec = null
-                }
-            },
+        Text("DESCRIBE YOUR GAME → LIVE 3D PREVIEW → ANDROID PROJECT")
+        Row(
             modifier = Modifier.fillMaxWidth().weight(1f),
-            label = { Text("Game description (ordinary text)") },
-            placeholder = {
-                Text("Example: Create a 3D racing game in a desert with three lanes, traffic, ramps and coins...")
-            },
-            minLines = 12,
-            maxLines = 24
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                try {
-                    spec = parseCurrentPrompt()
-                    status = "Description understood. Ready to preview or generate."
-                } catch (e: Exception) {
-                    spec = null
-                    status = e.message ?: "Could not understand the game description."
-                }
-            }) {
-                Text("Understand description")
-            }
-
-            OutlinedButton(
-                enabled = source.isNotBlank(),
-                onClick = {
-                    try {
-                        val parsed = parseCurrentPrompt()
-                        spec = parsed
-                        status = "Launching 3D preview..."
-                        PreviewWindow.open(parsed) { previewStatus ->
-                            status = previewStatus
+            horizontalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Column(
+                modifier = Modifier.weight(0.48f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("GAME SPECIFICATION", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = source,
+                    onValueChange = {
+                        source = it
+                        try {
+                            val liveSpec = PromptParser.parse(it)
+                            if (liveSpec.validate().isEmpty()) {
+                                spec = liveSpec
+                                status = "Live preview updated."
+                            } else {
+                                status = "Keep editing: the preview shows the last valid description."
+                            }
+                        } catch (_: Exception) {
+                            status = "Keep editing: the preview shows the last valid description."
                         }
-                    } catch (e: Exception) {
-                        spec = null
-                        status = e.message ?: "Preview could not be started."
+                    },
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    label = { Text("Game description (ordinary text)") },
+                    placeholder = {
+                        Text("Example: Create a 3D racing game in a desert with three lanes, traffic, ramps and coins...")
+                    },
+                    minLines = 12,
+                    maxLines = 24
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = {
+                        try {
+                            spec = parseCurrentPrompt()
+                            status = "Description understood. The embedded preview is synchronized."
+                        } catch (e: Exception) {
+                            status = e.message ?: "Could not understand the game description."
+                        }
+                    }) {
+                        Text("Understand description")
+                    }
+                    OutlinedButton(
+                        enabled = source.isNotBlank(),
+                        onClick = {
+                            try {
+                                spec = parseCurrentPrompt()
+                                status = "Description validated. The embedded 3D preview is ready."
+                            } catch (e: Exception) {
+                                status = e.message ?: "Description is not valid yet."
+                            }
+                        }
+                    ) {
+                        Text("Validate")
                     }
                 }
-            ) {
-                Text("Open 3D preview")
             }
 
+            Column(
+                modifier = Modifier.weight(0.52f).fillMaxHeight(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
+                Box(
+                    modifier = Modifier.fillMaxWidth().weight(1f)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    EmbeddedPreview(spec)
+                }
+                Text(
+                    "The scene refreshes in this panel whenever the description parses successfully.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(
                 enabled = source.isNotBlank(),
                 onClick = {
@@ -129,8 +153,7 @@ private fun EditorScreen() {
                         val dir = dialog.directory
                         if (dir != null) {
                             val result = AndroidProjectGenerator.generate(projectSpec, File(dir))
-                            PreviewWindow.open(parsed) { previewStatus -> status = previewStatus }
-                            status = "Generated ${result.files.size} files. The generated game's live 3D preview is open."
+                            status = "Generated ${result.files.size} files. The embedded 3D preview remains visible and synchronized."
                         } else {
                             status = "Project generation cancelled."
                         }
@@ -141,17 +164,18 @@ private fun EditorScreen() {
             ) {
                 Text("Generate Android project")
             }
+            Text(
+                "Write naturally in English, Arabic, or French. JSON is not required or shown.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
         Text(status, color = MaterialTheme.colorScheme.secondary)
         spec?.let {
             Text(
                 "${it.title} • ${it.theme} • ${it.laneCount} lanes • " +
-                    "${it.startSpeed} speed • ${it.obstacles.size} obstacle types"
+                    "${it.startSpeed} speed • ${it.obstacles.size} obstacle types",
+                style = MaterialTheme.typography.bodySmall
             )
         }
-        Text(
-            "Write naturally in English, Arabic, or French. JSON is not required or shown.",
-            style = MaterialTheme.typography.bodySmall
-        )
     }
 }

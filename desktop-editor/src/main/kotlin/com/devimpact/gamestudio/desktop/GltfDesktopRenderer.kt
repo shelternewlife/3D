@@ -16,8 +16,8 @@ internal class GltfDesktopRenderer {
     private val textureIds = mutableMapOf<Int, Int>()
     private val materialTextures = mutableMapOf<String, Int>()
 
-    fun draw(model: GltfModel) {
-        model.sceneRoots.forEach { root -> drawNode(model, root) }
+    fun draw(model: GltfModel, elapsedSeconds: Float) {
+        model.sceneRoots.forEach { root -> drawNode(model, root, elapsedSeconds) }
     }
 
     fun dispose() {
@@ -26,19 +26,33 @@ internal class GltfDesktopRenderer {
         materialTextures.clear()
     }
 
-    private fun drawNode(model: GltfModel, nodeIndex: Int) {
+    private fun drawNode(model: GltfModel, nodeIndex: Int, elapsedSeconds: Float) {
         val node = model.nodes[nodeIndex]
+        var tx = node.translation.x; var ty = node.translation.y; var tz = node.translation.z
+        var sx = node.scale.x; var sy = node.scale.y; var sz = node.scale.z
+        var q = node.rotation
+        val animation = model.animations.firstOrNull()
+        if (animation != null && animation.durationSeconds > 0f) {
+            val time = elapsedSeconds % animation.durationSeconds
+            animation.channels.filter { it.nodeIndex == nodeIndex }.forEach { channel ->
+                val value = channel.sample(time)
+                when (channel.path) {
+                    "translation" -> { tx = value[0]; ty = value[1]; tz = value[2] }
+                    "scale" -> { sx = value[0]; sy = value[1]; sz = value[2] }
+                    "rotation" -> q = value
+                }
+            }
+        }
         glPushMatrix()
-        glTranslatef(node.translation.x, node.translation.y, node.translation.z)
-        val q = node.rotation
+        glTranslatef(tx, ty, tz)
         val angle = Math.toDegrees((2.0 * kotlin.math.acos(q[3].coerceIn(-1f, 1f))).toDouble()).toFloat()
         val axisLength = kotlin.math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
         if (axisLength > 0.00001f && angle.isFinite()) glRotatef(angle, q[0] / axisLength, q[1] / axisLength, q[2] / axisLength)
-        glScalef(node.scale.x, node.scale.y, node.scale.z)
+        glScalef(sx, sy, sz)
         node.meshIndex?.let { meshIndex ->
             model.primitives.filter { it.meshIndex == meshIndex }.forEach(::drawPrimitive)
         }
-        node.children.forEach { drawNode(model, it) }
+        node.children.forEach { drawNode(model, it, elapsedSeconds) }
         glPopMatrix()
     }
 

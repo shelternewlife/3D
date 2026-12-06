@@ -268,7 +268,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
         }
         collect(id)
-        (descendants + id).forEach(entries::remove)
+        (descendants + id).forEach { entries.remove(it) }
         return true
     }
 

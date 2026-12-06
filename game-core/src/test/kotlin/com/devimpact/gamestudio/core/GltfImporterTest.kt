@@ -49,6 +49,14 @@ class GltfImporterTest {
         assertEquals(listOf(0), model.sceneRoots)
     }
 
+    @Test fun resolvesExternalBufferUrisThroughCallerResolver() {
+        val model = GltfImporter.load(document("mesh.bin").toByteArray()) { uri ->
+            if (uri == "mesh.bin") triangleBytes() else null
+        }
+        assertEquals(1, model.triangleCount)
+        assertEquals(3, model.vertexCount)
+    }
+
     @Test fun importsGlbBinaryContainer() {
         val binary = triangleBytes()
         val json = document("").replace(",\"uri\":\"\"", "")

@@ -75,7 +75,7 @@ class GltfImporterTest {
 
     @Test fun rejectsUnsupportedAssetVersionAndInvalidIndices() {
         try {
-            GltfImporter.import("""{"asset":{"version":"1.0"}}""".toByteArray())
+            GltfImporter.load("""{"asset":{"version":"1.0"}}""".toByteArray())
             fail("glTF 1.0 must not be accepted")
         } catch (expected: IllegalArgumentException) { }
     }

@@ -118,7 +118,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec4 world = uModel * localPosition;
                 vWorldPosition = world.xyz;
                 vUv = aUv;
-                vNormal = normalize(mat3(uModel) * mat3(skin) * aNormal);
+                vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * aNormal);
                 gl_Position = uMvp * localPosition;
             }
         """.trimIndent())

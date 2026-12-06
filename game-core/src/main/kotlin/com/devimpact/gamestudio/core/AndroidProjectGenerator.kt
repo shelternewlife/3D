@@ -46,15 +46,28 @@ object AndroidProjectGenerator {
                 compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
                 kotlinOptions { jvmTarget = "17" }
             }
+            val basisuAndroidNatives by configurations.creating
             dependencies {
                 implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
                 implementation("com.badlogicgames.gdx:gdx:1.14.2")
                 implementation("com.crashinvaders.basisu:basisu-wrapper:1.1.2")
-                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-arm64-v8a")
-                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-armeabi-v7a")
-                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86")
-                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86_64")
+                basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-arm64-v8a")
+                basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-armeabi-v7a")
+                basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86")
+                basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86_64")
             }
+            android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/basisu-jni"))
+            tasks.register<Copy>("extractBasisuAndroidNatives") {
+                from(basisuAndroidNatives.map { zipTree(it) })
+                include("**/*.so")
+                eachFile {
+                    val segments = relativePath.segments
+                    relativePath = org.gradle.api.file.RelativePath(true, *segments.takeLast(2).toTypedArray())
+                }
+                includeEmptyDirs = false
+                into(layout.buildDirectory.dir("generated/basisu-jni"))
+            }
+            tasks.named("preBuild").configure { dependsOn("extractBasisuAndroidNatives") }
         """)
         write("app/src/main/AndroidManifest.xml","""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">

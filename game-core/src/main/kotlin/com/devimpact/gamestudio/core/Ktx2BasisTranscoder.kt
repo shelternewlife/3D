@@ -122,6 +122,12 @@ object Ktx2BasisTranscoder {
                 for (level in 0 until mipCount) {
                     val levelInfo = BasisuWrapper.ktx2GetImageLevelInfo(encoded, imageIndex, level)
                     try {
+                        if (level == 0) {
+                            require(levelInfo.getLayerIndex() == imageIndex / faces &&
+                                levelInfo.getFaceIndex() == imageIndex % faces) {
+                                "Basis Universal returned an unexpected KTX2 layer/face index."
+                            }
+                        }
                         val width = levelInfo.getOrigWidth()
                         val height = levelInfo.getOrigHeight()
                         val physicalWidth = levelInfo.getWidth()

@@ -46,7 +46,15 @@ object AndroidProjectGenerator {
                 compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
                 kotlinOptions { jvmTarget = "17" }
             }
-            dependencies { implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0") }
+            dependencies {
+                implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+                implementation("com.badlogicgames.gdx:gdx:1.14.2")
+                implementation("com.crashinvaders.basisu:basisu-wrapper:1.1.2")
+                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-arm64-v8a")
+                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-armeabi-v7a")
+                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86")
+                runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86_64")
+            }
         """)
         write("app/src/main/AndroidManifest.xml","""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -183,6 +191,7 @@ object AndroidProjectGenerator {
         copyRuntime("Engine3D.kt", "app/src/main/java/com/devimpact/gamestudio/core/Engine3D.kt")
         copyRuntime("Scene3D.kt", "app/src/main/java/com/devimpact/gamestudio/core/Scene3D.kt")
         copyRuntime("GltfImporter.kt", "app/src/main/java/com/devimpact/gamestudio/core/GltfImporter.kt")
+        copyRuntime("Ktx2BasisTranscoder.kt", "app/src/main/java/com/devimpact/gamestudio/core/Ktx2BasisTranscoder.kt")
         copyRuntime("GltfSkinning.kt", "app/src/main/java/com/devimpact/gamestudio/core/GltfSkinning.kt")
         copyRuntime("RunnerRenderer.kt", "app/src/main/java/com/devimpact/gamestudio/android/RunnerRenderer.kt")
         write("app/src/main/assets/game-spec.txt", """

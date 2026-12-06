@@ -23,7 +23,8 @@ data class GltfPrimitive(
     val indices: IntArray,
     val material: GltfMaterial,
     val meshIndex: Int,
-    val mode: Int = 4
+    val mode: Int = 4,
+    val hasSkinAttributes: Boolean = false
 )
 data class GltfNode(
     val name: String,
@@ -219,7 +220,8 @@ object GltfImporter {
                 val materialIndex = primitive.int("material")
                 primitives += GltfPrimitive(
                     (mesh.string("name") ?: "mesh-" + meshIndex) + "-" + primitiveIndex,
-                    vertices, indices, materialIndex?.let { materials.getOrNull(it) } ?: defaultMaterial, meshIndex
+                    vertices, indices, materialIndex?.let { materials.getOrNull(it) } ?: defaultMaterial, meshIndex,
+                    hasSkinAttributes = jointData != null
                 )
             }
         }
@@ -283,8 +285,9 @@ object GltfImporter {
             if (node.skinIndex != null && node.meshIndex != null) {
                 val jointCount = skins[node.skinIndex].joints.size
                 primitives.filter { it.meshIndex == node.meshIndex }.forEach { primitive ->
+                    require(primitive.hasSkinAttributes) { "Skinned node " + index + " references a primitive without JOINTS_0/WEIGHTS_0." }
                     primitive.vertices.forEach { vertex ->
-                        require(vertex.joints.indices.all { k -> vertex.weights[k] <= 0f || vertex.joints[k] in 0 until jointCount }) {
+                        require(vertex.joints.all { joint -> joint in 0 until jointCount }) {
                             "Mesh " + node.meshIndex + " contains a JOINTS_0 index outside skin " + node.skinIndex + "."
                         }
                     }
@@ -293,7 +296,7 @@ object GltfImporter {
         }
         primitives.forEach { primitive ->
             require(primitive.vertices.none { it.weights.any { weight -> !weight.isFinite() } }) { "Skin weights must be finite." }
-            if (primitive.vertices.any { it.weights.any { weight -> weight > 0f } && it.joints.any { joint -> joint != 0 } }) {
+            if (primitive.hasSkinAttributes) {
                 require(nodes.any { it.meshIndex == primitive.meshIndex && it.skinIndex != null }) {
                     "Skinned mesh " + primitive.meshIndex + " must be attached to a node with a skin."
                 }

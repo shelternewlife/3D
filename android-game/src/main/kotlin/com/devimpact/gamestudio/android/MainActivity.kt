@@ -198,10 +198,16 @@ class MainActivity : Activity() {
         val decoded = URLDecoder.decode(relativePath.replace("+", "%2B"), "UTF-8")
         if (decoded.startsWith("/") || decoded.contains(":")) return null
         val segments = decoded.split("/").filter { it.isNotEmpty() && it != "." }
-        if (segments.isEmpty() || segments.any { it == ".." }) return null
+        if (segments.isEmpty()) return null
+        val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         var parentId = baseDirectoryId
         var found: Uri? = null
         segments.forEachIndexed { index, segment ->
+            if (segment == "..") {
+                parentId = findParentDirectory(treeUri, rootId, parentId, 0) ?: return null
+                found = DocumentsContract.buildDocumentUriUsingTree(treeUri, parentId)
+                return@forEachIndexed
+            }
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)
             val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME)
             var childId: String? = null
@@ -220,6 +226,23 @@ class MainActivity : Activity() {
         return found?.let { documentUri ->
             contentResolver.openInputStream(documentUri)?.use { it.readBytes() }
         }
+    }
+
+    private fun findParentDirectory(treeUri: Uri, rootId: String, targetId: String, depth: Int): String? {
+        if (depth > 12 || targetId == rootId) return null
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, rootId)
+        val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_MIME_TYPE)
+        contentResolver.query(childrenUri, columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val childId = cursor.getString(0)
+                if (childId == targetId) return rootId
+                if (cursor.getString(1) == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    val nested = findParentDirectory(treeUri, childId, targetId, depth + 1)
+                    if (nested != null) return nested
+                }
+            }
+        }
+        return null
     }
 
     override fun onPause() {

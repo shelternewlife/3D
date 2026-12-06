@@ -73,6 +73,83 @@ class GltfImporterTest {
         assertArrayEquals(floatArrayOf(0f, 0f, 0f), step.sample(1f), 0.0001f)
     }
 
+
+    @Test fun samplesCubicSplineWithHermiteAndExactEndpoints() {
+        val channel = GltfAnimationChannel(
+            0, "translation", "CUBICSPLINE", floatArrayOf(0f, 1f),
+            floatArrayOf(
+                0f,0f,0f, 0f,0f,0f, 0f,0f,0f,
+                0f,0f,0f, 2f,0f,0f, 0f,0f,0f
+            ), 3
+        )
+        assertArrayEquals(floatArrayOf(0f,0f,0f), channel.sample(0f), 0.0001f)
+        assertArrayEquals(floatArrayOf(1f,0f,0f), channel.sample(0.5f), 0.0001f)
+        assertArrayEquals(floatArrayOf(2f,0f,0f), channel.sample(1f), 0.0001f)
+    }
+
+    @Test fun blendsTwoAnimationClipsAndBuildsHierarchicalJointPalette() {
+        val node = GltfNode("mesh", 0, Vec3(), floatArrayOf(0f,0f,0f,1f), Vec3(1f,1f,1f), emptyList(), null, 0)
+        val joint = GltfNode("joint", null, Vec3(1f,0f,0f), floatArrayOf(0f,0f,0f,1f), Vec3(1f,1f,1f), emptyList())
+        val channelA = GltfAnimationChannel(1, "translation", "LINEAR", floatArrayOf(0f,1f), floatArrayOf(0f,0f,0f,0f,0f,0f), 3)
+        val channelB = GltfAnimationChannel(1, "translation", "LINEAR", floatArrayOf(0f,1f), floatArrayOf(2f,0f,0f,2f,0f,0f), 3)
+        val model = GltfModel("2.0", emptyList(), listOf(node,joint), listOf(0,1), emptyList(),
+            listOf(GltfAnimation("idle",1f,listOf(channelA)), GltfAnimation("run",1f,listOf(channelB))),
+            listOf(GltfSkin("rig", intArrayOf(1), listOf(GltfSkinning.identity()), null)))
+        val pose = GltfSkinning.evaluate(model, 0.5f, 0, 1, 0.5f)
+        assertEquals(2f, pose.skinMatrices(0).single()[12], 0.0001f)
+    }
+
+    @Test fun cpuSkinningAppliesJointPaletteToPositionsAndNormals() {
+        val vertex = GltfVertex(Vec3(1f,0f,0f), Vec3(0f,1f,0f), 0f to 0f,
+            intArrayOf(0,0,0,0), floatArrayOf(1f,0f,0f,0f))
+        val translated = GltfSkinning.identity().also { it[12] = 3f }
+        val result = GltfSkinning.skinOnCpu(listOf(vertex), listOf(translated)).single()
+        assertEquals(4f, result.position.x, 0.0001f)
+        assertEquals(1f, result.normal.y, 0.0001f)
+    }
+
+    @Test fun importsJointWeightsAndInverseBindMatrices() {
+        val binary = ByteBuffer.allocate(168).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) { i ->
+            binary.putFloat(if (i == 1) 1f else 0f).putFloat(if (i == 2) 1f else 0f).putFloat(0f)
+        }
+        repeat(3) { repeat(4) { binary.put(0.toByte()) } }
+        repeat(3) { binary.putFloat(1f).putFloat(0f).putFloat(0f).putFloat(0f) }
+        binary.putShort(0).putShort(1).putShort(2)
+        binary.putShort(0)
+        repeat(16) { i -> binary.putFloat(if (i % 5 == 0) 1f else 0f) }
+        val encoded = Base64.getEncoder().encodeToString(binary.array())
+        val json = """
+          {
+            "asset":{"version":"2.0"},
+            "buffers":[{"byteLength":168,"uri":"data:application/octet-stream;base64,$encoded"}],
+            "bufferViews":[
+              {"buffer":0,"byteOffset":0,"byteLength":36},
+              {"buffer":0,"byteOffset":36,"byteLength":12},
+              {"buffer":0,"byteOffset":48,"byteLength":48},
+              {"buffer":0,"byteOffset":96,"byteLength":6},
+              {"buffer":0,"byteOffset":104,"byteLength":64}
+            ],
+            "accessors":[
+              {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+              {"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},
+              {"bufferView":2,"componentType":5126,"count":3,"type":"VEC4"},
+              {"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"},
+              {"bufferView":4,"componentType":5126,"count":1,"type":"MAT4"}
+            ],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":2},"indices":3}]}],
+            "nodes":[{"mesh":0,"skin":0},{"translation":[0,1,0]}],
+            "skins":[{"joints":[1],"inverseBindMatrices":4}],
+            "scenes":[{"nodes":[0,1]}],"scene":0
+          }
+        """.trimIndent()
+        val model = GltfImporter.load(json.toByteArray())
+        assertEquals(1, model.skins.size)
+        assertEquals(1, model.skins.single().joints.single())
+        assertEquals(1f, model.primitives.single().vertices.first().weights.first(), 0.0001f)
+        assertEquals(1f, model.skins.single().inverseBindMatrices.single()[0], 0.0001f)
+    }
+
     @Test fun rejectsUnsupportedAssetVersionAndInvalidIndices() {
         try {
             GltfImporter.load("""{"asset":{"version":"1.0"}}""".toByteArray())

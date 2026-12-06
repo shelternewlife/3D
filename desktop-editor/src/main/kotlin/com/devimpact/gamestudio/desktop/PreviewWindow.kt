@@ -38,9 +38,9 @@ import kotlin.math.sqrt
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument) {
     val canvas = remember { EmbeddedGameCanvas() }
-    SideEffect { if (spec != null) canvas.update(spec) }
+    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
         SwingPanel(
@@ -65,6 +65,7 @@ fun EmbeddedPreview(spec: GameSpec?) {
 
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestSpec = AtomicReference(GameSpec())
+    private val latestGameObjectScene = AtomicReference(GameObjectSceneDocument())
     private var activeSpec: GameSpec? = null
     private var engine = createEngine(latestSpec.get())
     private val scene = createScene(latestSpec.get())
@@ -95,6 +96,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     }
 
     fun update(spec: GameSpec) { latestSpec.set(spec) }
+    fun updateScene(scene: GameObjectSceneDocument) { latestGameObjectScene.set(scene) }
 
     fun chooseAndLoadModel() {
         val chooser = JFileChooser().apply {
@@ -173,7 +175,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
         cameraRig.follow(frame)
-        val camera = cameraRig.camera
+        val objectScene = latestGameObjectScene.get()
+        val camera = primarySceneCamera(objectScene) ?: cameraRig.camera
         val aspect = width.toDouble() / height.toDouble()
         val halfHeight = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)) * camera.nearPlane
         glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, camera.nearPlane.toDouble(), camera.farPlane.toDouble())
@@ -190,6 +193,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
         drawSceneBase(scene, spec)
+        drawGameObjectScene(objectScene, elapsedSeconds)
         importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
         val player = frame.player
         val playerX = player.position.x
@@ -250,6 +254,111 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glDisable(GL_LIGHTING)
         glDisable(GL_FOG)
         swapBuffers()
+    }
+
+
+    private fun primarySceneCamera(document: GameObjectSceneDocument): Camera3D? {
+        val obj = document.objects.firstOrNull { it.active && it.type == GameObjectType.CAMERA && it.camera?.primary == true } ?: return null
+        val p = obj.transform.position; val r = obj.transform.rotationDegrees
+        val yaw = Math.toRadians(r.y.toDouble()); val pitch = Math.toRadians(r.x.toDouble())
+        val forward = Vec3((kotlin.math.sin(yaw)*kotlin.math.cos(pitch)).toFloat(), (-kotlin.math.sin(pitch)).toFloat(), (-kotlin.math.cos(yaw)*kotlin.math.cos(pitch)).toFloat())
+        val c = obj.camera!!
+        return Camera3D(Vec3(p.x,p.y,p.z), Vec3(p.x,p.y,p.z)+forward*10f, c.fieldOfViewDegrees,c.nearPlane,c.farPlane)
+    }
+
+    private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float) {
+        val children = document.objects.filter { it.parentId != null }.groupBy { it.parentId }
+        document.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
+            val light = obj.light!!; val p = obj.transform.position
+            glEnable(GL_LIGHTING); glEnable(GL_LIGHT0)
+            glLightfv(GL_LIGHT0, GL_POSITION, floatBuffer(floatArrayOf(p.x,p.y,p.z,if(light.kind=="DIRECTIONAL") 0f else 1f)))
+            glLightfv(GL_LIGHT0, GL_DIFFUSE, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
+        }
+        fun drawObject(obj: GameObject) {
+            if (!obj.active) return
+            val t=obj.transform
+            glPushMatrix()
+            glTranslatef(t.position.x,t.position.y,t.position.z)
+            glRotatef(t.rotationDegrees.x,1f,0f,0f); glRotatef(t.rotationDegrees.y,0f,1f,0f); glRotatef(t.rotationDegrees.z,0f,0f,1f)
+            glScalef(t.scale.x,t.scale.y,t.scale.z)
+            when(obj.type) {
+                GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
+                    val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z))); drawPrimitive(m.primitive)
+                }
+                GameObjectType.TERRAIN -> { val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z),roughness=.95f)); drawTerrain(obj.terrain!!) }
+                GameObjectType.CHARACTER -> {
+                    val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z))); drawCapsule(.35f,.5f)
+                    setMaterial(Material3D("character head",Vec3(.88f,.66f,.48f))); glPushMatrix(); glTranslatef(0f,.72f,0f); drawSphere(.23f); glPopMatrix()
+                }
+                GameObjectType.CAMERA -> drawCameraGizmo()
+                GameObjectType.LIGHT -> { setMaterial(Material3D("light gizmo",Vec3(1f,.86f,.24f),emissive=Vec3(.25f,.18f,.02f))); drawSphere(.12f) }
+                GameObjectType.PARTICLE_SYSTEM -> {
+                    val p=obj.particleSystem!!; setMaterial(Material3D("particle preview",Vec3(1f,.58f,.12f),emissive=Vec3(.28f,.12f,.02f)))
+                    val count=minOf(p.capacity,(p.emissionRate*p.lifetimeSeconds).toInt(),240)
+                    for(i in 0 until count) {
+                        val phase=elapsed*p.startSpeed+i*.618f; val age=(elapsed+i*.137f)%p.lifetimeSeconds
+                        val x=kotlin.math.sin(phase*1.7f)*age*.55f; val y=age*p.startSpeed-.5f*p.gravity*age*age; val z=kotlin.math.cos(phase*1.3f)*age*.55f
+                        if(y>=-.2f){glPushMatrix();glTranslatef(x,y,z);drawSphere(.035f);glPopMatrix()}
+                    }
+                }
+                GameObjectType.EMPTY,GameObjectType.EMPTY_PARENT -> Unit
+            }
+            children[obj.id].orEmpty().forEach(::drawObject)
+            glPopMatrix()
+        }
+        document.objects.filter { it.parentId==null }.forEach(::drawObject)
+    }
+
+    private fun drawPrimitive(type: GameObjectType) {
+        when(type) {
+            GameObjectType.CUBE -> drawBox(.5f,.5f,.5f)
+            GameObjectType.SPHERE -> drawSphere(.5f)
+            GameObjectType.PLANE -> drawBox(1f,.015f,1f)
+            GameObjectType.CYLINDER -> drawCylinder(.5f,.5f)
+            GameObjectType.CAPSULE -> drawCapsule(.35f,.5f)
+            else -> Unit
+        }
+    }
+    private fun drawSphere(radius: Float) {
+        val slices=20; val stacks=14
+        for(stack in 0 until stacks) {
+            val lat0=-Math.PI/2+Math.PI*stack/stacks; val lat1=-Math.PI/2+Math.PI*(stack+1)/stacks
+            glBegin(GL_QUAD_STRIP)
+            for(slice in 0..slices) {
+                val lon=Math.PI*2*slice/slices
+                for(lat in doubleArrayOf(lat0,lat1)) {
+                    val nx=kotlin.math.cos(lat)*kotlin.math.cos(lon); val ny=kotlin.math.sin(lat); val nz=kotlin.math.cos(lat)*kotlin.math.sin(lon)
+                    glNormal3d(nx,ny,nz); glVertex3d(nx*radius,ny*radius,nz*radius)
+                }
+            }
+            glEnd()
+        }
+    }
+    private fun drawCylinder(radius: Float, halfHeight: Float) {
+        val slices=24; glBegin(GL_QUAD_STRIP)
+        for(i in 0..slices) { val a=i*Math.PI*2/slices; val x=kotlin.math.cos(a); val z=kotlin.math.sin(a); glNormal3d(x,0.0,z); glVertex3d(x*radius,-halfHeight.toDouble(),z*radius); glVertex3d(x*radius,halfHeight.toDouble(),z*radius) }
+        glEnd()
+        for(sign in intArrayOf(-1,1)) { glBegin(GL_TRIANGLE_FAN); glNormal3f(0f,sign.toFloat(),0f); glVertex3f(0f,sign*halfHeight,0f); for(i in 0..slices){val a=i*Math.PI*2/slices;glVertex3d(kotlin.math.cos(a)*radius,sign*halfHeight.toDouble(),kotlin.math.sin(a)*radius)};glEnd() }
+    }
+    private fun drawCapsule(radius: Float, halfCylinder: Float) {
+        drawCylinder(radius,halfCylinder)
+        glPushMatrix();glTranslatef(0f,halfCylinder,0f);drawSphere(radius);glPopMatrix()
+        glPushMatrix();glTranslatef(0f,-halfCylinder,0f);drawSphere(radius);glPopMatrix()
+    }
+    private fun drawTerrain(t: TerrainComponent) {
+        val n=t.resolution.coerceIn(2,96)
+        fun h(x:Float,z:Float)=((kotlin.math.sin((x+t.seed)*.21f)*kotlin.math.cos((z-t.seed)*.17f))+(kotlin.math.sin((x+z)*.09f)*.35f))*t.amplitude
+        for(row in 0 until n) {
+            val z0=-t.depth/2+t.depth*row/n; val z1=-t.depth/2+t.depth*(row+1)/n
+            glBegin(GL_TRIANGLE_STRIP)
+            for(col in 0..n) { val x=-t.width/2+t.width*col/n; glNormal3f(0f,1f,0f);glVertex3f(x,h(x,z0),z0);glVertex3f(x,h(x,z1),z1) }
+            glEnd()
+        }
+    }
+    private fun drawCameraGizmo() {
+        glDisable(GL_LIGHTING); glColor3f(.25f,.82f,1f); glBegin(GL_LINES)
+        val v=arrayOf(floatArrayOf(-.22f,-.15f,-.25f),floatArrayOf(.22f,-.15f,-.25f),floatArrayOf(.22f,-.15f,-.25f),floatArrayOf(.22f,.15f,-.25f),floatArrayOf(.22f,.15f,-.25f),floatArrayOf(-.22f,.15f,-.25f),floatArrayOf(-.22f,.15f,-.25f),floatArrayOf(-.22f,-.15f,-.25f),floatArrayOf(-.22f,-.15f,-.25f),floatArrayOf(0f,0f,-.85f),floatArrayOf(.22f,-.15f,-.25f),floatArrayOf(0f,0f,-.85f),floatArrayOf(.22f,.15f,-.25f),floatArrayOf(0f,0f,-.85f),floatArrayOf(-.22f,.15f,-.25f),floatArrayOf(0f,0f,-.85f))
+        v.forEach { glVertex3f(it[0],it[1],it[2]) }; glEnd(); glEnable(GL_LIGHTING)
     }
 
     private fun createEngine(spec: GameSpec) = EndlessRunnerEngine(

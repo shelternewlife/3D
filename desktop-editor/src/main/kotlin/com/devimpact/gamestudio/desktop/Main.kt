@@ -468,7 +468,7 @@ private fun EditorScreen() {
     }
 
     if (showAndroidToolchainManager) {
-        AndroidToolchainManagerDialog(onDismiss = { showAndroidToolchainManager = false })
+        AndroidToolchainManagerDialog(projectDirectory = projectDirectory, onDismiss = { showAndroidToolchainManager = false })
     }
 
     selectedSnapshot?.let { saved ->

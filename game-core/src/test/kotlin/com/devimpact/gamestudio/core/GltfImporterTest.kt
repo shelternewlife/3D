@@ -115,8 +115,8 @@ class GltfImporterTest {
         }
         repeat(3) { repeat(4) { binary.put(0.toByte()) } }
         repeat(3) { binary.putFloat(1f).putFloat(0f).putFloat(0f).putFloat(0f) }
-        binary.putShort(0).putShort(1).putShort(2)
-        binary.putShort(0)
+        binary.putShort(0.toShort()).putShort(1.toShort()).putShort(2.toShort())
+        binary.putShort(0.toShort())
         repeat(16) { i -> binary.putFloat(if (i % 5 == 0) 1f else 0f) }
         val encoded = Base64.getEncoder().encodeToString(binary.array())
         val json = """

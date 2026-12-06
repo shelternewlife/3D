@@ -131,11 +131,11 @@ object AndroidProjectGenerator {
                                     return true
                                 }
                                 MotionEvent.ACTION_UP -> {
-                                    if (engine.snapshot().isGameOver) engine.reset()
-                                    else {
-                                        val dx = event.x - downX
-                                        val dy = event.y - downY
-                                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                                    val dx = event.x - downX
+                                    val dy = event.y - downY
+                                    queueEvent {
+                                        if (engine.snapshot().isGameOver) engine.reset()
+                                        else if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
                                             if (dx < 0f) engine.moveLeft() else engine.moveRight()
                                         } else if (dy < 0f && "jump" in GeneratedGameConfig.ACTIONS) engine.jump()
                                         else if (dy >= 0f && "slide" in GeneratedGameConfig.ACTIONS) engine.slide()

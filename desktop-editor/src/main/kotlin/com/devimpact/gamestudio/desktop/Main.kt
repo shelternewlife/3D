@@ -51,7 +51,17 @@ private fun EditorScreen() {
             value = source,
             onValueChange = {
                 source = it
-                spec = null
+                try {
+                    val liveSpec = PromptParser.parse(it)
+                    if (liveSpec.validate().isEmpty()) {
+                        spec = liveSpec
+                        PreviewWindow.update(liveSpec)
+                    } else {
+                        spec = null
+                    }
+                } catch (_: Exception) {
+                    spec = null
+                }
             },
             modifier = Modifier.fillMaxWidth().weight(1f),
             label = { Text("Game description (ordinary text)") },
@@ -119,7 +129,8 @@ private fun EditorScreen() {
                         val dir = dialog.directory
                         if (dir != null) {
                             val result = AndroidProjectGenerator.generate(projectSpec, File(dir))
-                            status = "Generated ${result.files.size} files at ${result.directory.absolutePath}"
+                            PreviewWindow.open(parsed) { previewStatus -> status = previewStatus }
+                            status = "Generated ${result.files.size} files. The generated game's live 3D preview is open."
                         } else {
                             status = "Project generation cancelled."
                         }

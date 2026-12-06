@@ -77,6 +77,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         ))
     )
     private val particles = ParticleEmitter3D(96, 0.7f, 0x3D5EED)
+    private val sceneParticleEmitters = mutableMapOf<String, ParticleEmitter3D>()
+    private val sceneParticleEmission = mutableMapOf<String, Float>()
     private val cameraRig = CameraRig()
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
@@ -193,7 +195,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
         drawSceneBase(scene, spec)
-        drawGameObjectScene(objectScene, elapsedSeconds)
+        drawGameObjectScene(objectScene, elapsedSeconds, dt)
         importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
         val player = frame.player
         val playerX = player.position.x
@@ -266,7 +268,10 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         return Camera3D(Vec3(p.x,p.y,p.z), Vec3(p.x,p.y,p.z)+forward*10f, c.fieldOfViewDegrees,c.nearPlane,c.farPlane)
     }
 
-    private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float) {
+    private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
+        val activeParticleIds = document.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
+        sceneParticleEmitters.keys.retainAll(activeParticleIds)
+        sceneParticleEmission.keys.retainAll(activeParticleIds)
         val children = document.objects.filter { it.parentId != null }.groupBy { it.parentId }
         document.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
             val light = obj.light!!; val p = obj.transform.position
@@ -293,12 +298,20 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 GameObjectType.CAMERA -> drawCameraGizmo()
                 GameObjectType.LIGHT -> { setMaterial(Material3D("light gizmo",Vec3(1f,.86f,.24f),emissive=Vec3(.25f,.18f,.02f))); drawSphere(.12f) }
                 GameObjectType.PARTICLE_SYSTEM -> {
-                    val p=obj.particleSystem!!; setMaterial(Material3D("particle preview",Vec3(1f,.58f,.12f),emissive=Vec3(.28f,.12f,.02f)))
-                    val count=minOf(p.capacity,(p.emissionRate*p.lifetimeSeconds).toInt(),240)
-                    for(i in 0 until count) {
-                        val phase=elapsed*p.startSpeed+i*.618f; val age=(elapsed+i*.137f)%p.lifetimeSeconds
-                        val x=kotlin.math.sin(phase*1.7f)*age*.55f; val y=age*p.startSpeed-.5f*p.gravity*age*age; val z=kotlin.math.cos(phase*1.3f)*age*.55f
-                        if(y>=-.2f){glPushMatrix();glTranslatef(x,y,z);drawSphere(.035f);glPopMatrix()}
+                    val settings = obj.particleSystem!!
+                    val emitter = sceneParticleEmitters.getOrPut(obj.id) {
+                        ParticleEmitter3D(settings.capacity, settings.lifetimeSeconds, obj.id.hashCode().toLong(), settings.gravity)
+                    }
+                    val accumulated = (sceneParticleEmission[obj.id] ?: 0f) + settings.emissionRate * deltaSeconds
+                    val emissionCount = accumulated.toInt()
+                    sceneParticleEmission[obj.id] = accumulated - emissionCount
+                    if (emissionCount > 0) emitter.burst(Vec3(), emissionCount)
+                    setMaterial(Material3D("particle preview", Vec3(1f, .58f, .12f), emissive = Vec3(.28f, .12f, .02f)))
+                    emitter.update(deltaSeconds).forEach { particle ->
+                        glPushMatrix()
+                        glTranslatef(particle.position.x, particle.position.y, particle.position.z)
+                        drawSphere(.035f)
+                        glPopMatrix()
                     }
                 }
                 GameObjectType.EMPTY,GameObjectType.EMPTY_PARENT -> Unit

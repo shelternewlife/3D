@@ -190,7 +190,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
         drawSceneBase(scene, spec)
-        importedModel.get()?.let { gltfRenderer.draw(it) }
+        importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
         val player = frame.player
         val playerX = player.position.x
         val playerY = player.position.y + animated.position.y

@@ -97,7 +97,8 @@ private object AndroidSdkToolchain {
 
     private fun run(executable: File, sdkRoot: File, arguments: List<String>): String {
         val commandLine = "\"${executable.absolutePath}\" --sdk_root=\"${sdkRoot.absolutePath}\" ${arguments.joinToString(" ") { "\"$it\"" }}
-        val process = ProcessBuilder("cmd.exe", "/c", commandLine).redirectErrorStream(true).start()
+        val outputFile = File.createTempFile("devimpact-sdkmanager-", ".log")
+        val process = ProcessBuilder("cmd.exe", "/d", "/s", "/c", commandLine).redirectErrorStream(true).redirectOutput(outputFile).start()
         if ("--licenses" in arguments) {
             process.outputStream.bufferedWriter(Charsets.UTF_8).use {
                 repeat(100) { _ -> it.write("y\n") }
@@ -107,7 +108,7 @@ private object AndroidSdkToolchain {
         }
         val outputFile = File.createTempFile("devimpact-sdkmanager-", ".log")
         val output = try {
-            process.inputStream.use { input -> outputFile.outputStream().use { output -> input.copyTo(output) } }
+            // Output is redirected before process start to avoid pipe deadlocks.
             if (!process.waitFor(30, TimeUnit.MINUTES)) {
                 process.destroy()
                 if (!process.waitFor(3, TimeUnit.SECONDS)) process.destroyForcibly()

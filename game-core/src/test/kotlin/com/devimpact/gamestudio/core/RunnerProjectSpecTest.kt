@@ -16,7 +16,7 @@ class RunnerProjectSpecTest {
    assertTrue(File(r.directory,"app/src/main/assets/game-spec.json").isFile)
    assertTrue(File(r.directory,"app/src/main/assets/game-spec.txt").isFile)
    assertTrue(File(r.directory,"assets/player.svg").isFile)
-   assertTrue(File(r.directory,"app/src/main/assets/game-spec.json").readText().contains("\\\"title\\\": \\\"Metro\\\""))
+   assertTrue(File(r.directory,"app/src/main/assets/game-spec.json").readText().contains("\"title\": \"Metro\""))
   } finally {
    temp.deleteRecursively()
   }

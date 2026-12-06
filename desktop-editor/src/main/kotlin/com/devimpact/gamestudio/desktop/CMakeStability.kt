@@ -48,6 +48,14 @@ internal object CMakeStability {
         return "CMake ${installation.version} verified. Executable: ${installation.executable.absolutePath}"
     }
 
+    fun readProjectPin(projectDirectory: File?): String? {
+        if (projectDirectory == null) return null
+        val file = File(projectDirectory, ".devimpact/android-toolchain.properties")
+        if (!file.isFile) return null
+        val properties = Properties()
+        file.inputStream().use(properties::load)
+        return properties.getProperty("cmake.version")
+    }
     fun saveProjectPin(projectDirectory: File, cmakeVersion: String, ndkVersion: String? = null): File {
         require(projectDirectory.isDirectory) { "Save the game project before assigning a CMake version." }
         require(versionPattern.matches(cmakeVersion)) { "Invalid CMake version: $cmakeVersion" }

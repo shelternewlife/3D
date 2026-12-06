@@ -19,6 +19,7 @@ import java.util.prefs.Preferences
 import javax.swing.JFileChooser
 
 private data class SavedSpecification(val name: String, val file: File, val original: Boolean)
+private data class GameProject(val name: String, val directory: File)
 
 private val projectPreferences = Preferences.userNodeForPackage(DevImpactProjectStore::class.java)
 
@@ -33,6 +34,33 @@ private object DevImpactProjectStore {
         val result = if (existingOnly) chooser.showOpenDialog(null) else chooser.showSaveDialog(null)
         return if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
     }
+
+    fun createProject(workspace: File, requestedName: String): GameProject {
+        require(workspace.isDirectory) { "Choose an existing workspace folder." }
+        val cleanName = requestedName.trim().replace(Regex("[\\\\/:*?\"<>|]+"), "-")
+            .replace(Regex("\\s+"), " ").trim().take(80)
+        require(cleanName.isNotBlank()) { "Enter a game name." }
+        var directory = File(workspace, cleanName)
+        var suffix = 2
+        while (directory.exists()) { directory = File(workspace, "$cleanName ($suffix)"); suffix++ }
+        require(directory.mkdirs()) { "Could not create the game project folder." }
+        File(directory, ".devimpact-game-project").writeText(cleanName, Charsets.UTF_8)
+        val specs = File(directory, "specifications")
+        require(specs.mkdirs()) { "Could not create specifications folder." }
+        File(specs, "working-copy.txt").writeText("", Charsets.UTF_8)
+        projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)
+        projectPreferences.put("lastProjectDirectory", directory.absolutePath)
+        projectPreferences.flush()
+        return GameProject(cleanName, directory)
+    }
+
+    fun listProjects(workspace: File): List<GameProject> =
+        workspace.listFiles { file -> file.isDirectory && File(file, ".devimpact-game-project").isFile }
+            ?.mapNotNull { directory ->
+                runCatching {
+                    GameProject(File(directory, ".devimpact-game-project").readText(Charsets.UTF_8).trim().ifBlank { directory.name }, directory)
+                }.getOrNull()
+            }?.sortedBy { it.name.lowercase() } ?: emptyList()
 
     fun saveProject(directory: File, currentPrompt: String) {
         require(directory.exists() || directory.mkdirs()) { "Could not create project folder." }
@@ -71,7 +99,6 @@ private object DevImpactProjectStore {
         val specs = File(directory, "specifications")
         require(specs.isDirectory) { "This folder does not contain a saved DevImpact 3D project." }
         val original = File(specs, "original.txt")
-        require(original.isFile) { "The original game specification was not found." }
         val working = File(specs, "working-copy.txt")
         val versions = mutableListOf(
             SavedSpecification("Original specifications", original, true)
@@ -80,8 +107,9 @@ private object DevImpactProjectStore {
             ?.sortedBy { it.lastModified() }
             ?.forEach { versions += SavedSpecification(it.nameWithoutExtension, it, false) }
         val prompt = if (working.isFile) working.readText(Charsets.UTF_8)
-            else original.readText(Charsets.UTF_8)
+            else if (original.isFile) original.readText(Charsets.UTF_8) else ""
         projectPreferences.put("lastProjectDirectory", directory.absolutePath)
+        projectPreferences.put("lastWorkspaceDirectory", directory.parentFile.absolutePath)
         projectPreferences.flush()
         return prompt to versions
     }
@@ -106,6 +134,10 @@ private fun EditorScreen() {
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
     var projectDirectory by remember { mutableStateOf<File?>(null) }
+    var workspaceDirectory by remember { mutableStateOf<File?>(null) }
+    val gameProjects = remember { mutableStateListOf<GameProject>() }
+    var showNewProjectDialog by remember { mutableStateOf(false) }
+    var newProjectName by remember { mutableStateOf("") }
     val savedSpecifications = remember { mutableStateListOf<SavedSpecification>() }
     var showVersionNameDialog by remember { mutableStateOf(false) }
     var newVersionName by remember { mutableStateOf("") }
@@ -150,6 +182,9 @@ private fun EditorScreen() {
         try {
             val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)
             projectDirectory = directory
+            workspaceDirectory = directory.parentFile
+            gameProjects.clear()
+            gameProjects.addAll(DevImpactProjectStore.listProjects(directory.parentFile))
             savedSpecifications.clear()
             savedSpecifications.addAll(snapshots)
             applyPrompt(prompt)
@@ -160,6 +195,14 @@ private fun EditorScreen() {
     }
 
     LaunchedEffect(Unit) {
+        val workspacePath = projectPreferences.get("lastWorkspaceDirectory", null)
+        if (workspacePath != null) {
+            val workspace = File(workspacePath)
+            if (workspace.isDirectory) {
+                workspaceDirectory = workspace
+                gameProjects.addAll(DevImpactProjectStore.listProjects(workspace))
+            }
+        }
         val lastPath = projectPreferences.get("lastProjectDirectory", null)
         if (lastPath != null) {
             val directory = File(lastPath)
@@ -174,6 +217,24 @@ private fun EditorScreen() {
         Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
         Text("GAME SPECIFICATIONS → LIVE 3D PREVIEW → VERSIONED PROJECT")
         Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(onClick = { newProjectName = ""; showNewProjectDialog = true }) { Text("+ New Game Project") }
+            gameProjects.forEach { game ->
+                OutlinedButton(
+                    onClick = {
+                        try {
+                            projectDirectory?.let { current -> DevImpactProjectStore.saveWorkingCopy(current, source) }
+                            loadProjectFrom(game.directory)
+                            status = "Opened game project: ${game.name}"
+                        } catch (e: Exception) { status = "Could not switch game project: ${e.message}" }
+                    },
+                    enabled = game.directory != projectDirectory
+                ) { Text(game.name) }
+            }
+        }
+        Row(
             modifier = Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -186,6 +247,7 @@ private fun EditorScreen() {
                     value = source,
                     onValueChange = {
                         source = it
+                        projectDirectory?.let { directory -> runCatching { DevImpactProjectStore.saveWorkingCopy(directory, it) } }
                         try {
                             val liveSpec = PromptParser.parse(it)
                             if (liveSpec.validate().isEmpty()) {
@@ -304,6 +366,39 @@ private fun EditorScreen() {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+
+    if (showNewProjectDialog) {
+        AlertDialog(
+            onDismissRequest = { showNewProjectDialog = false },
+            title = { Text("Create a completely new game project") },
+            text = {
+                OutlinedTextField(value = newProjectName, onValueChange = { newProjectName = it },
+                    label = { Text("Game name") }, placeholder = { Text("Example: Neon Drift") }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        var workspace = workspaceDirectory
+                        if (workspace == null) {
+                            workspace = DevImpactProjectStore.chooseDirectory("Choose the games workspace folder")
+                            if (workspace == null) return@TextButton
+                            workspaceDirectory = workspace
+                        }
+                        projectDirectory?.let { current -> DevImpactProjectStore.saveWorkingCopy(current, source) }
+                        val game = DevImpactProjectStore.createProject(workspace, newProjectName)
+                        gameProjects.add(game)
+                        projectDirectory = game.directory
+                        savedSpecifications.clear()
+                        source = ""
+                        spec = null
+                        status = "Created ${game.name}. Describe this new game; it is stored separately from every other game."
+                        showNewProjectDialog = false
+                    } catch (e: Exception) { status = "Could not create game project: ${e.message}" }
+                }, enabled = newProjectName.isNotBlank()) { Text("Create game") }
+            },
+            dismissButton = { TextButton(onClick = { showNewProjectDialog = false }) { Text("Cancel") } }
+        )
     }
 
     if (showVersionNameDialog) {

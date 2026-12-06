@@ -151,6 +151,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
     private var nextEntityId = 1L
     private var spawnDistance = 28f
     private var cameraPosition = Vec3(0f, 5.2f, 10.5f)
+    private var currentCamera = Camera3D(cameraPosition, Vec3(0f, 1f, -8f), if (settings.cameraStyle == CameraStyle.CINEMATIC) 56f else 60f)
     private var elapsedSeconds = 0f
 
     var distanceMeters: Float = 0f
@@ -181,6 +182,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
             distanceMeters += speed * dt
             speed = min(settings.maxSpeed, speed + settings.acceleration * dt)
             val playerNow = player.update(dt)
+            updateCamera(playerNow)
             entities.forEach { it.z += speed * dt }
             collectCoins(playerNow)
             detectCollisions(playerNow)
@@ -196,8 +198,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
 
     fun snapshot(): EngineSnapshot {
         val p = player.snapshot()
-        val camera = updateCamera(p)
-        return EngineSnapshot(p, camera, entities.map { it.copy() }, distanceMeters, score, coins, speed, isGameOver)
+        return EngineSnapshot(p, currentCamera, entities.map { it.copy() }, distanceMeters, score, coins, speed, isGameOver)
     }
 
     fun reset() {
@@ -207,6 +208,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
         nextEntityId = 1L
         spawnDistance = 28f
         cameraPosition = Vec3(0f, 5.2f, 10.5f)
+        currentCamera = Camera3D(cameraPosition, Vec3(0f, 1f, -8f), if (settings.cameraStyle == CameraStyle.CINEMATIC) 56f else 60f)
         elapsedSeconds = 0f
         distanceMeters = 0f
         score = 0
@@ -226,7 +228,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
         }
         cameraPosition = cameraPosition.lerp(targetPosition, if (style == CameraStyle.CINEMATIC) 0.055f else 0.12f)
         val target = Vec3(p.position.x * 0.28f, 1.0f + p.position.y * 0.35f, -8f)
-        return Camera3D(cameraPosition, target, if (style == CameraStyle.CINEMATIC) 56f else 60f)
+        currentCamera = Camera3D(cameraPosition, target, if (style == CameraStyle.CINEMATIC) 56f else 60f)
     }
 
     private fun spawnPattern(distanceAhead: Float = 42f) {
@@ -262,7 +264,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
     private fun detectCollisions(p: PlayerSnapshot) {
         val collision = entities.firstOrNull { entity ->
             entity.type != WorldEntityType.COIN && !entity.collected &&
-                entity.lane == p.lane && abs(entity.z) < 0.8f &&
+                entity.lane == p.lane && abs(entity.z) < (entity.depth * 0.5f + 0.4f) &&
                 when (entity.type) {
                     WorldEntityType.BARRIER -> p.position.y < entity.height * 0.72f && !p.isSliding
                     WorldEntityType.TRAIN -> true

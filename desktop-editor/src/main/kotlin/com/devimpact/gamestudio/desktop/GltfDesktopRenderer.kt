@@ -5,9 +5,12 @@ import com.devimpact.gamestudio.core.GltfModel
 import com.devimpact.gamestudio.core.GltfPrimitive
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
+import com.devimpact.gamestudio.core.GltfTextureBinding
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL13.glCompressedTexImage2D
 import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
+import org.lwjgl.opengl.GL14.GL_MIRRORED_REPEAT
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer
@@ -89,7 +92,7 @@ internal class GltfDesktopRenderer {
         val material = primitive.material
         val texture = material.baseColorImage?.let { image ->
             val key = System.identityHashCode(image)
-            textureIds[key] ?: uploadTexture(image).also { textureIds[key] = it }
+            textureIds[key] ?: uploadTexture(image, material.baseColorTextureBinding).also { textureIds[key] = it }
         }
         if (texture != null) {
             glEnable(GL_TEXTURE_2D)
@@ -112,7 +115,12 @@ internal class GltfDesktopRenderer {
         primitive.indices.forEach { index ->
             val vertex = vertices[index]
             glNormal3f(vertex.normal.x, vertex.normal.y, vertex.normal.z)
-            glTexCoord2f(vertex.uv.first, vertex.uv.second)
+            val binding = material.baseColorTextureBinding
+            val uv = vertex.uvSet(binding.texCoord.coerceIn(0, 7))
+            val c = kotlin.math.cos(binding.rotation); val sn = kotlin.math.sin(binding.rotation)
+            val u = binding.offset.first + c * binding.scale.first * uv.first - sn * binding.scale.second * uv.second
+            val v = binding.offset.second + sn * binding.scale.first * uv.first + c * binding.scale.second * uv.second
+            glTexCoord2f(u, v)
             glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)
         }
         glEnd()
@@ -120,21 +128,37 @@ internal class GltfDesktopRenderer {
         glDisable(GL_TEXTURE_2D)
     }
 
+    private fun glWrap(value: Int): Int = when (value) {
+        33071 -> GL_CLAMP_TO_EDGE
+        33648 -> GL_MIRRORED_REPEAT
+        else -> GL_REPEAT
+    }
+
+    private fun glMagFilter(value: Int): Int = if (value == 9728) GL_NEAREST else GL_LINEAR
+
+    private fun glMinFilter(value: Int): Int = when (value) {
+        9728 -> GL_NEAREST
+        9729 -> GL_LINEAR
+        9984 -> GL_NEAREST_MIPMAP_NEAREST
+        9985 -> GL_LINEAR_MIPMAP_NEAREST
+        9986 -> GL_NEAREST_MIPMAP_LINEAR
+        else -> GL_LINEAR_MIPMAP_LINEAR
+    }
+
     private fun floatBuffer(values: FloatArray): FloatBuffer =
         ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
 
-    private fun uploadTexture(bytes: ByteArray): Int {
+    private fun uploadTexture(bytes: ByteArray, sampler: GltfTextureBinding): Int {
         val textureId = glGenTextures()
         glBindTexture(GL_TEXTURE_2D, textureId)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, glWrap(sampler.wrapS))
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, glWrap(sampler.wrapT))
         if (Ktx2BasisTranscoder.isKtx2(bytes)) {
             val caps = GL.getCapabilities()
             if (caps.OpenGL43 || caps.GL_ARB_ES3_compatibility) {
                 val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
-                    if (compressed.levels.size > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
                 compressed.levels.forEachIndexed { level, mip ->
                     val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
                     glCompressedTexImage2D(
@@ -145,8 +169,8 @@ internal class GltfDesktopRenderer {
             } else {
                 val decoded = Ktx2BasisTranscoder.decode(bytes)
                 val rgba = ByteBuffer.allocateDirect(decoded.pixels.size).put(decoded.pixels).apply { flip() }
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
                 glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, decoded.width, decoded.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
             }
         } else {
@@ -160,8 +184,8 @@ internal class GltfDesktopRenderer {
                 rgba.put(((argb ushr 24) and 255).toByte())
             }
             rgba.flip()
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
         }
         glBindTexture(GL_TEXTURE_2D, 0)

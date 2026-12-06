@@ -132,12 +132,20 @@ internal fun GameObjectEditorPanel(
                             var shape by remember(selected.id, collider.shape) { mutableStateOf(collider.shape.name) }
                             OutlinedTextField(shape, { value -> shape=value; runCatching { ColliderShape.valueOf(value.uppercase()) }.getOrNull()?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(shape=v) } } }, label={Text("Collider shape: BOX / SPHERE / CAPSULE")})
                             Row { Checkbox(collider.isTrigger, { v -> mutate { it.find(selected.id)?.collider=collider.copy(isTrigger=v) } }); Text("Trigger (no physical response)") }
+                            var radius by remember(selected.id, collider.radius) { mutableStateOf(collider.radius.toString()) }
+                            OutlinedTextField(radius, { radius=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(radius=v) } } }, label={Text("Collider radius")})
+                            var height by remember(selected.id, collider.height) { mutableStateOf(collider.height.toString()) }
+                            OutlinedTextField(height, { height=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(height=v) } } }, label={Text("Collider height")})
                         }
                         selected.rigidBody?.let { body ->
                             var mass by remember(selected.id, body.mass) { mutableStateOf(body.mass.toString()) }
                             OutlinedTextField(mass, { mass=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(mass=v) } } }, label={Text("Mass")})
                             Row { Checkbox(body.useGravity, { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(useGravity=v) } }); Text("Use gravity") }
                             Row { Checkbox(body.isKinematic, { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(isKinematic=v) } }); Text("Kinematic") }
+                            var damping by remember(selected.id, body.linearDamping) { mutableStateOf(body.linearDamping.toString()) }
+                            OutlinedTextField(damping, { damping=it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(linearDamping=v) } } }, label={Text("Linear damping")})
+                            var bounce by remember(selected.id, body.restitution) { mutableStateOf(body.restitution.toString()) }
+                            OutlinedTextField(bounce, { bounce=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(restitution=v) } } }, label={Text("Restitution 0–1")})
                         }
                         selected.audioSource?.let { audio ->
                             var file by remember(selected.id, audio.filePath) { mutableStateOf(audio.filePath) }
@@ -187,6 +195,9 @@ internal fun GameObjectEditorPanel(
                                 OutlinedTextField(intensity, { intensity = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..16f }?.let { v -> mutate { it.find(selected.id)?.light = l.copy(intensity = v) } } }, label = { Text("Intensity (0–16)") })
                                 var range by remember(selected.id, l.range) { mutableStateOf(l.range.toString()) }
                                 OutlinedTextField(range, { range = it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.light = l.copy(range = v) } } }, label = { Text("Range") })
+                                VectorEditor("Light color (0–1)", l.color.x, l.color.y, l.color.z) { x,y,z ->
+                                    if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.light=l.copy(color=Float3(x,y,z)) }
+                                }
                                 var kind by remember(selected.id, l.kind) { mutableStateOf(l.kind) }
                                 OutlinedTextField(kind, { kind = it; val normalized = it.uppercase(); if (normalized in setOf("DIRECTIONAL", "POINT", "SPOT")) mutate { it.find(selected.id)?.light = l.copy(kind = normalized) } }, label = { Text("Type: DIRECTIONAL / POINT / SPOT") })
                             }

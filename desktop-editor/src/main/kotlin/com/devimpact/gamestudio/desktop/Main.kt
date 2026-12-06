@@ -17,6 +17,7 @@ import java.awt.Frame
 import java.io.File
 import java.util.prefs.Preferences
 import javax.swing.JFileChooser
+import javax.swing.JOptionPane
 
 private data class SavedSpecification(val name: String, val file: File, val original: Boolean)
 private data class GameProject(val name: String, val directory: File)
@@ -122,13 +123,13 @@ private object DevImpactProjectStore {
 fun main() = application {
     Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio") {
         MaterialTheme(colorScheme = darkColorScheme()) {
-            EditorScreen()
+            EditorScreen(onExit = ::exitApplication)
         }
     }
 }
 
 @Composable
-private fun EditorScreen() {
+private fun EditorScreen(onExit: () -> Unit) {
     val initialPrompt = "Create a futuristic endless runner in a neon city with three lanes. " +
         "The player can jump, slide, and move left or right. Add trains and barriers, " +
         "glowing coins, buildings, and a starting speed of 9.5."
@@ -219,35 +220,54 @@ private fun EditorScreen() {
     ) {
         EditorMenuBar { command ->
             when (command) {
-                "New Project" -> { newProjectName = ""; showNewProjectDialog = true }
-                "Open Project" -> {
-                    val directory = DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)
-                    if (directory != null) loadProjectFrom(directory)
+                "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
+                "Open Project" -> DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)?.let { loadProjectFrom(it) }
+                "Open Recent" -> {
+                    val recent = (0 until 10).mapNotNull { projectPreferences.get("recentProject" + it, null) }.map { File(it) }.filter { it.isDirectory && File(it, "specifications").isDirectory }
+                    val labels = recent.map { it.name + " — " + it.absolutePath }.toTypedArray()
+                    if (labels.isEmpty()) status = "There are no recent projects yet." else {
+                        val selected = JOptionPane.showInputDialog(null, "Choose a recent project", "Open Recent", JOptionPane.PLAIN_MESSAGE, null, labels, null)
+                        val index = labels.indexOf(selected); if (index >= 0) loadProjectFrom(recent[index])
+                    }
                 }
                 "Save", "Save All" -> saveProjectNow()
                 "Save As" -> {
-                    val directory = DevImpactProjectStore.chooseDirectory("Choose a folder for this DevImpact 3D project")
-                    if (directory != null) { projectDirectory = directory; saveProjectNow() }
+                    val current = projectDirectory
+                    if (current == null) status = "Save the project once before using Save As." else {
+                        val target = DevImpactProjectStore.chooseDirectory("Choose a new or empty folder for Save As")
+                        if (target != null) try { DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.copyProject(current, target); projectDirectory = target; loadProjectFrom(target); status = "Save As completed; original project preserved." } catch (e: Exception) { status = "Save As failed: " + e.message }
+                    }
                 }
-                "Save new version" -> {
-                    if (projectDirectory == null) status = "Save the project first, then create a named specification version."
-                    else { newVersionName = ""; showVersionNameDialog = true }
+                "Import File" -> {
+                    val current = projectDirectory
+                    if (current == null) status = "Open or create a project before importing files." else {
+                        val chooser = JFileChooser().apply { dialogTitle = "Import project files"; isMultiSelectionEnabled = true }
+                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) try { val added = ProjectFileOperations.importFiles(current, chooser.selectedFiles.toList()); status = "Imported " + added.size + " file(s) into assets/imported." } catch (e: Exception) { status = "Import failed: " + e.message }
+                    }
                 }
-                "Project Validation" -> {
-                    status = runCatching {
-                        val parsed = PromptParser.parse(source)
-                        val errors = parsed.validate()
-                        if (errors.isEmpty()) "Project validation passed." else "Validation issues: " + errors.joinToString("; ")
-                    }.getOrElse { "Validation failed: " + it.message }
+                "Export Project", "Package Project" -> {
+                    val current = projectDirectory
+                    if (current == null) status = "Open or create a project first." else {
+                        val packaged = command == "Package Project"
+                        val chooser = JFileChooser().apply { dialogTitle = command; dialogType = JFileChooser.SAVE_DIALOG; selectedFile = File(current.parentFile, current.name + if (packaged) "-package.zip" else "-export.zip") }
+                        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) try { val target = chooser.selectedFile; val zip = if (target.extension.equals("zip", true)) target else File(target.parentFile, target.name + ".zip"); DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.archiveProject(current, zip, packaged); status = "Created archive: " + zip.absolutePath } catch (e: Exception) { status = "Archive failed: " + e.message }
+                    }
                 }
+                "Project Settings" -> {
+                    val current = projectDirectory
+                    if (current == null) status = "Open a project first." else { val pair = ProjectFileOperations.readSettings(current); val name = JOptionPane.showInputDialog(null, "Project name:", pair.first); if (name != null) { val desc = JOptionPane.showInputDialog(null, "Project description:", pair.second); if (desc != null) try { ProjectFileOperations.saveSettings(current, name, desc); status = "Project settings saved." } catch (e: Exception) { status = "Settings failed: " + e.message } } }
+                }
+                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); projectDirectory = null; savedSpecifications.clear(); source = ""; spec = null; status = "Project closed after saving its working copy." } catch (e: Exception) { status = "Close failed: " + e.message } }
+                "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
+                "Project Validation" -> { status = runCatching { val parsed = PromptParser.parse(source); val errors = parsed.validate(); if (errors.isEmpty()) "Project validation passed." else errors.joinToString("; ") }.getOrElse { "Validation failed: " + it.message } }
                 "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools", "Tool Manager" -> showAndroidToolchainManager = true
                 "Open 3D Preview", "Game View", "3D Viewport" -> status = "The live 3D preview is embedded in the editor viewport."
-                "Exit" -> status = "Close the application window to exit DevImpact 3D Game Studio."
-                else -> status = command + ": this menu command is reserved in the editor menu; its dedicated editor tool is not implemented yet."
+                "Exit" -> { try { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } } catch (e: Exception) { status = "Exit cancelled: " + e.message; return@EditorMenuBar }; onExit() }
+                else -> status = command + ": this command is not implemented yet."
             }
         }
-        Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
+                Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
         Text("GAME SPECIFICATIONS → LIVE 3D PREVIEW → VERSIONED PROJECT")
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),

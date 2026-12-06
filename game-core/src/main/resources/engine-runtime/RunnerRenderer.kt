@@ -77,7 +77,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 float shininess = mix(96.0, 5.0, roughness);
                 float specular = pow(max(dot(n, halfDir), 0.0), shininess);
                 float metallic = clamp(uMaterial.x, 0.0, 1.0);
-                vec3 base = uColor.rgb;
+                float surfaceGrain = sin(vWorldPosition.x * 34.0) * sin(vWorldPosition.y * 29.0) * sin(vWorldPosition.z * 31.0);
+                vec3 base = uColor.rgb * (0.975 + surfaceGrain * 0.025);
                 vec3 diffuseColor = base * (0.22 + 0.78 * diffuse);
                 vec3 specularColor = mix(vec3(0.32), base, metallic) * specular * (1.0 - roughness * 0.55);
                 vec3 lit = diffuseColor + specularColor + base * uMaterial.z;

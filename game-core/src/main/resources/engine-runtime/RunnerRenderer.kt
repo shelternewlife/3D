@@ -19,6 +19,8 @@ import com.devimpact.gamestudio.core.ParticleEmitter3D
 import com.devimpact.gamestudio.core.Vec3
 import com.devimpact.gamestudio.core.GltfVertex
 import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
+import com.devimpact.gamestudio.core.Ktx2TextureContainer
+import com.devimpact.gamestudio.core.GltfTextureBinding
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.WorldEntityType
 import java.nio.ByteBuffer
@@ -60,7 +62,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val pendingGltf = AtomicReference<com.devimpact.gamestudio.core.GltfModel?>(null)
     private var activeGltf: com.devimpact.gamestudio.core.GltfModel? = null
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
-    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray)
+    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>)
 
     init {
         scene.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, Material3D("track surface", engine.settings.groundColor, metallic = 0.22f, roughness = 0.86f)))
@@ -100,7 +102,21 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             layout(location=2) in vec2 aUv;
             layout(location=3) in vec4 aJoints;
             layout(location=4) in vec4 aWeights;
-            out vec2 vUv;
+            layout(location=5) in vec2 aUv1;
+            layout(location=6) in vec2 aUv2;
+            layout(location=7) in vec2 aUv3;
+            layout(location=8) in vec2 aUv4;
+            layout(location=9) in vec2 aUv5;
+            layout(location=10) in vec2 aUv6;
+            layout(location=11) in vec2 aUv7;
+            out vec2 vUv0;
+            out vec2 vUv1;
+            out vec2 vUv2;
+            out vec2 vUv3;
+            out vec2 vUv4;
+            out vec2 vUv5;
+            out vec2 vUv6;
+            out vec2 vUv7;
             uniform mat4 uMvp;
             uniform mat4 uModel;
             uniform mat4 uJointMatrices[48];
@@ -119,7 +135,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec4 localPosition = skin * vec4(aPosition, 1.0);
                 vec4 world = uModel * localPosition;
                 vWorldPosition = world.xyz;
-                vUv = aUv;
+                vUv0 = aUv; vUv1 = aUv1; vUv2 = aUv2; vUv3 = aUv3;
+                vUv4 = aUv4; vUv5 = aUv5; vUv6 = aUv6; vUv7 = aUv7;
                 vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * aNormal);
                 gl_Position = uMvp * localPosition;
             }
@@ -129,7 +146,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             precision highp float;
             in vec3 vNormal;
             in vec3 vWorldPosition;
-            in vec2 vUv;
+            in vec2 vUv0; in vec2 vUv1; in vec2 vUv2; in vec2 vUv3;
+            in vec2 vUv4; in vec2 vUv5; in vec2 vUv6; in vec2 vUv7;
             uniform sampler2D uBaseColorTexture;
             uniform sampler2D uMetallicRoughnessTexture;
             uniform sampler2D uNormalTexture;
@@ -147,15 +165,26 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             uniform vec3 uMaterial;
             uniform vec3 uCamera;
             out vec4 fragColor;
+            uniform int uTextureUvSet[5];
+            uniform mat3 uTextureTransform[5];
+            vec2 selectUv(int setIndex) {
+                if (setIndex == 1) return vUv1; if (setIndex == 2) return vUv2;
+                if (setIndex == 3) return vUv3; if (setIndex == 4) return vUv4;
+                if (setIndex == 5) return vUv5; if (setIndex == 6) return vUv6;
+                if (setIndex == 7) return vUv7; return vUv0;
+            }
+            vec2 textureUv(int slot) {
+                return (uTextureTransform[slot] * vec3(selectUv(uTextureUvSet[slot]), 1.0)).xy;
+            }
             vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
             vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
             void main() {
-                vec4 baseSample = uHasBaseColorTexture == 1 ? texture(uBaseColorTexture, vUv) : vec4(1.0);
+                vec4 baseSample = uHasBaseColorTexture == 1 ? texture(uBaseColorTexture, textureUv(0)) : vec4(1.0);
                 vec3 base = srgbToLinear(baseSample.rgb) * uColor.rgb;
                 float metallic = uMaterial.x;
                 float roughness = uMaterial.y;
                 if (uHasMetallicRoughnessTexture == 1) {
-                    vec4 mr = texture(uMetallicRoughnessTexture, vUv);
+                    vec4 mr = texture(uMetallicRoughnessTexture, textureUv(1));
                     roughness *= mr.g;
                     metallic *= mr.b;
                 }
@@ -165,17 +194,18 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 if (uHasNormalTexture == 1) {
                     vec3 dp1 = dFdx(vWorldPosition);
                     vec3 dp2 = dFdy(vWorldPosition);
-                    vec2 duv1 = dFdx(vUv);
-                    vec2 duv2 = dFdy(vUv);
+                    vec2 normalUv = textureUv(2);
+                    vec2 duv1 = dFdx(normalUv);
+                    vec2 duv2 = dFdy(normalUv);
                     vec3 tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
                     vec3 bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
-                    vec3 mapped = texture(uNormalTexture, vUv).xyz * 2.0 - 1.0;
+                    vec3 mapped = texture(uNormalTexture, textureUv(2)).xyz * 2.0 - 1.0;
                     mapped.xy *= uNormalScale;
                     n = normalize(mat3(tangent, bitangent, n) * normalize(mapped));
                 }
                 float occlusion = 1.0;
                 if (uHasOcclusionTexture == 1) {
-                    float sampledOcclusion = texture(uOcclusionTexture, vUv).r;
+                    float sampledOcclusion = texture(uOcclusionTexture, textureUv(3)).r;
                     occlusion = mix(1.0, sampledOcclusion, clamp(uOcclusionStrength, 0.0, 1.0));
                 }
                 vec3 lightDir = normalize(vec3(-0.38, 0.82, 0.44));
@@ -199,7 +229,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec3 direct = (diffuse + specular) * ndotl;
                 vec3 ambient = base * (0.16 * occlusion);
                 vec3 emissiveSample = uHasEmissiveTexture == 1
-                    ? srgbToLinear(texture(uEmissiveTexture, vUv).rgb) : vec3(1.0);
+                    ? srgbToLinear(texture(uEmissiveTexture, textureUv(4)).rgb) : vec3(1.0);
                 vec3 emissive = uEmissiveFactor * emissiveSample;
                 vec3 color = direct + ambient + emissive;
                 fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a);
@@ -246,6 +276,88 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         vertices = ByteBuffer.allocateDirect(interleaved.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         vertices.put(interleaved).position(0)
         activeGltf?.let { pendingGltf.set(it) }
+    }
+
+    /**
+     * Uploads a KTX2 2D texture array. Call only while this renderer's GL context is current.
+     * The returned GL_TEXTURE_2D_ARRAY id is owned by the caller.
+     */
+    fun uploadKtx2TextureArray(bytes: ByteArray): Int {
+        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
+        require(container.faceCount == 1 && container.layerCount > 1) {
+            "The KTX2 payload is not a multi-layer 2D texture array."
+        }
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, id[0])
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MIN_FILTER,
+            if (container.images.first().levels.size > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        val mipCount = container.images.first().levels.size
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        for (level in 0 until mipCount) {
+            val layerLevels = container.images.map { image ->
+                require(image.levels.size == mipCount) { "KTX2 array layers have inconsistent mip counts." }
+                image.levels[level]
+            }
+            val width = layerLevels.first().width
+            val height = layerLevels.first().height
+            require(layerLevels.all { it.width == width && it.height == height }) {
+                "KTX2 array layer mip dimensions do not match."
+            }
+            val totalBytes = layerLevels.sumOf { it.blocks.size }
+            val packed = ByteBuffer.allocateDirect(totalBytes)
+            layerLevels.forEach { packed.put(it.blocks) }
+            packed.flip()
+            GLES30.glCompressedTexImage3D(
+                GLES30.GL_TEXTURE_2D_ARRAY, level, container.images.first().glInternalFormat,
+                width, height, container.layerCount, 0, totalBytes, packed
+            )
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, 0)
+        return id[0]
+    }
+
+    /**
+     * Uploads all six faces and all mip levels of a KTX2 cubemap.
+     * Call only while this renderer's GL context is current; the caller owns the returned id.
+     */
+    fun uploadKtx2Cubemap(bytes: ByteArray): Int {
+        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
+        require(container.faceCount == 6 && container.layerCount == 1) {
+            "The KTX2 payload is not a single cubemap."
+        }
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, id[0])
+        val mipCount = container.images.first().levels.size
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MIN_FILTER,
+            if (mipCount > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        for (face in 0 until 6) {
+            val image = container.images[face]
+            require(image.levels.size == mipCount) { "KTX2 cubemap faces have inconsistent mip counts." }
+            for (level in 0 until mipCount) {
+                val mip = image.levels[level]
+                val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { position(0) }
+                GLES30.glCompressedTexImage2D(
+                    GLES30.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
+                    mip.width, mip.height, 0, mip.blocks.size, blocks
+                )
+            }
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, 0)
+        return id[0]
+    }
+
+    fun deleteKtx2Texture(textureId: Int) {
+        if (textureId != 0) GLES30.glDeleteTextures(1, intArrayOf(textureId), 0)
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
@@ -369,9 +481,9 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         }
         gltfMeshes.clear()
         next.primitives.forEach { primitive ->
-            val interleaved = FloatArray(primitive.vertices.size * 16)
+            val interleaved = FloatArray(primitive.vertices.size * 30)
             primitive.vertices.forEachIndexed { index, vertex ->
-                val offset = index * 16
+                val offset = index * 30
                 interleaved[offset] = vertex.position.x
                 interleaved[offset + 1] = vertex.position.y
                 interleaved[offset + 2] = vertex.position.z
@@ -383,6 +495,11 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 for (k in 0..3) {
                     interleaved[offset + 8 + k] = vertex.joints[k].toFloat()
                     interleaved[offset + 12 + k] = vertex.weights[k]
+                }
+                for (set in 1..7) {
+                    val uv = vertex.uvSet(set)
+                    interleaved[offset + 16 + (set - 1) * 2] = uv.first
+                    interleaved[offset + 17 + (set - 1) * 2] = uv.second
                 }
             }
             val vertexData = ByteBuffer.allocateDirect(interleaved.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(interleaved).apply { position(0) }
@@ -396,32 +513,37 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
             val material = primitive.material
-            fun uploadImage(bytes: ByteArray?): Int {
+            fun uploadImage(bytes: ByteArray?, binding: GltfTextureBinding): Int {
                 if (bytes == null) return 0
-                val bitmap = if (Ktx2BasisTranscoder.isKtx2(bytes)) {
-                    val decoded = Ktx2BasisTranscoder.decode(bytes)
-                    val argb = IntArray(decoded.width * decoded.height) { pixel ->
-                        val offset = pixel * 4
-                        val red = decoded.pixels[offset].toInt() and 255
-                        val green = decoded.pixels[offset + 1].toInt() and 255
-                        val blue = decoded.pixels[offset + 2].toInt() and 255
-                        val alpha = decoded.pixels[offset + 3].toInt() and 255
-                        (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+                if (Ktx2BasisTranscoder.isKtx2(bytes)) {
+                    val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
+                    val texture = IntArray(1)
+                    GLES30.glGenTextures(1, texture, 0)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, glMinFilter(binding.minFilter))
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, glMagFilter(binding.magFilter))
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, glWrap(binding.wrapS))
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, glWrap(binding.wrapT))
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAX_LEVEL, compressed.levels.size - 1)
+                    compressed.levels.forEachIndexed { level, mip ->
+                        val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { position(0) }
+                        GLES30.glCompressedTexImage2D(
+                            GLES30.GL_TEXTURE_2D, level, compressed.glInternalFormat,
+                            mip.width, mip.height, 0, mip.blocks.size, blocks
+                        )
                     }
-                    Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).apply {
-                        setPixels(argb, 0, decoded.width, 0, 0, decoded.width, decoded.height)
-                    }
-                } else {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: error("Could not decode a glTF material texture image.")
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                    return texture[0]
                 }
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: error("Could not decode a glTF material texture image.")
                 val texture = IntArray(1)
                 GLES30.glGenTextures(1, texture, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_LINEAR_MIPMAP_LINEAR)
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
-                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, glMinFilter(binding.minFilter))
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, glMagFilter(binding.magFilter))
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, glWrap(binding.wrapS))
+                GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, glWrap(binding.wrapT))
                 GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
                 GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -430,12 +552,17 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             }
             gltfMeshes += GpuGltfPrimitive(
                 primitive.meshIndex, ids[0], ids[1], primitive.indices.size,
-                uploadImage(material.baseColorImage), uploadImage(material.metallicRoughnessImage),
-                uploadImage(material.normalImage), uploadImage(material.occlusionImage), uploadImage(material.emissiveImage),
+                uploadImage(material.baseColorImage, material.baseColorTextureBinding),
+                uploadImage(material.metallicRoughnessImage, material.metallicRoughnessTextureBinding),
+                uploadImage(material.normalImage, material.normalTextureBinding),
+                uploadImage(material.occlusionImage, material.occlusionTextureBinding),
+                uploadImage(material.emissiveImage, material.emissiveTextureBinding),
                 floatArrayOf(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.alpha),
                 material.metallic, material.roughness,
                 floatArrayOf(material.emissive.x, material.emissive.y, material.emissive.z),
-                material.normalScale, material.occlusionStrength, primitive.vertices, interleaved)
+                material.normalScale, material.occlusionStrength, primitive.vertices, interleaved,
+                listOf(material.baseColorTextureBinding, material.metallicRoughnessTextureBinding,
+                    material.normalTextureBinding, material.occlusionTextureBinding, material.emissiveTextureBinding))
         }
         activeGltf = next
     }
@@ -456,13 +583,18 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         }
         val upload = if (cpuFallback) {
             val deformed = GltfSkinning.skinOnCpu(mesh.sourceVertices, palette)
-            FloatArray(deformed.size * 16).also { data ->
+            FloatArray(deformed.size * 30).also { data ->
                 deformed.forEachIndexed { index, vertex ->
-                    val offset = index * 16
+                    val offset = index * 30
                     data[offset] = vertex.position.x; data[offset + 1] = vertex.position.y; data[offset + 2] = vertex.position.z
                     data[offset + 3] = vertex.normal.x; data[offset + 4] = vertex.normal.y; data[offset + 5] = vertex.normal.z
                     data[offset + 6] = vertex.uv.first; data[offset + 7] = vertex.uv.second
                     data[offset + 12] = 1f
+                    for (set in 1..7) {
+                        val uv = vertex.uvSet(set)
+                        data[offset + 16 + (set - 1) * 2] = uv.first
+                        data[offset + 17 + (set - 1) * 2] = uv.second
+                    }
                 }
             }
         } else mesh.sourceVertexData
@@ -481,15 +613,34 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uNormalScale"), mesh.normalScale)
         GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uOcclusionStrength"), mesh.occlusionStrength)
         GLES30.glUniform3fv(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), 1, mesh.emissive, 0)
+        mesh.textureBindings.forEachIndexed { slot, binding ->
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uTextureUvSet[$slot]"), binding.texCoord.coerceIn(0, 7))
+            val c = kotlin.math.cos(binding.rotation); val sn = kotlin.math.sin(binding.rotation)
+            // UV V is flipped during import for OpenGL image-row orientation;
+            // conjugate the glTF transform by that flip so offset/rotation remain spec-correct.
+            val matrix = floatArrayOf(
+                c * binding.scale.first, -sn * binding.scale.first, 0f,
+                sn * binding.scale.second, c * binding.scale.second, 0f,
+                binding.offset.first - sn * binding.scale.second,
+                1f - binding.offset.second - c * binding.scale.second, 1f
+            )
+            GLES30.glUniformMatrix3fv(GLES30.glGetUniformLocation(program, "uTextureTransform[$slot]"), 1, false, matrix, 0)
+        }
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2)
-        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 64, 0)
-        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 64, 12)
-        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, 64, 24)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 120, 0)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 120, 12)
+        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, 120, 24)
         GLES30.glEnableVertexAttribArray(3); GLES30.glEnableVertexAttribArray(4)
-        GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 64, 32)
-        GLES30.glVertexAttribPointer(4, 4, GLES30.GL_FLOAT, false, 64, 48)
+        GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 120, 32)
+        GLES30.glVertexAttribPointer(4, 4, GLES30.GL_FLOAT, false, 120, 48)
+        for (set in 1..7) {
+            val location = 4 + set
+            GLES30.glEnableVertexAttribArray(location)
+            GLES30.glVertexAttribPointer(location, 2, GLES30.GL_FLOAT, false, 120, (64 + (set - 1) * 8))
+        }
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
+        for (location in 5..11) GLES30.glDisableVertexAttribArray(location)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (unit in 0..4) {
@@ -497,6 +648,24 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         }
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+    }
+
+    private fun glWrap(value: Int): Int = when (value) {
+        33071 -> GLES30.GL_CLAMP_TO_EDGE
+        33648 -> GLES30.GL_MIRRORED_REPEAT
+        else -> GLES30.GL_REPEAT
+    }
+
+    private fun glMagFilter(value: Int): Int =
+        if (value == 9728) GLES30.GL_NEAREST else GLES30.GL_LINEAR
+
+    private fun glMinFilter(value: Int): Int = when (value) {
+        9728 -> GLES30.GL_NEAREST
+        9729 -> GLES30.GL_LINEAR
+        9984 -> GLES30.GL_NEAREST_MIPMAP_NEAREST
+        9985 -> GLES30.GL_LINEAR_MIPMAP_NEAREST
+        9986 -> GLES30.GL_NEAREST_MIPMAP_LINEAR
+        else -> GLES30.GL_LINEAR_MIPMAP_LINEAR
     }
 
     private fun drawBox(

@@ -95,15 +95,11 @@ private object AndroidSdkToolchain {
     }
 
     private fun run(executable: File, sdkRoot: File, arguments: List<String>): String {
-        val commandLine = buildString {
-            append("\\\"").append(executable.absolutePath).append("\\\"")
-            append(" --sdk_root=\\\"").append(sdkRoot.absolutePath).append("\\\"")
-            arguments.forEach { append(" \\").append(it).append("\\") }
-        }
+        val commandLine = "\"${executable.absolutePath}\" --sdk_root=\"${sdkRoot.absolutePath}\" ${arguments.joinToString(" ") { "\"$it\"" }}
         val process = ProcessBuilder("cmd.exe", "/c", commandLine).redirectErrorStream(true).start()
         if ("--licenses" in arguments) {
             process.outputStream.bufferedWriter(Charsets.UTF_8).use {
-                repeat(100) { _ -> it.write("y\\n") }
+                repeat(100) { _ -> it.write("y\n") }
             }
         } else {
             process.outputStream.close()

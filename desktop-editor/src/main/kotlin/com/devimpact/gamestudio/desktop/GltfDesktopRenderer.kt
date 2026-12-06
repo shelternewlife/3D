@@ -3,6 +3,7 @@ package com.devimpact.gamestudio.desktop
 import com.devimpact.gamestudio.core.GltfMaterial
 import com.devimpact.gamestudio.core.GltfModel
 import com.devimpact.gamestudio.core.GltfPrimitive
+import com.devimpact.gamestudio.core.GltfSkinning
 import org.lwjgl.opengl.GL11.*
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -16,8 +17,26 @@ internal class GltfDesktopRenderer {
     private val textureIds = mutableMapOf<Int, Int>()
     private val materialTextures = mutableMapOf<String, Int>()
 
-    fun draw(model: GltfModel, elapsedSeconds: Float) {
-        model.sceneRoots.forEach { root -> drawNode(model, root, elapsedSeconds) }
+    fun draw(
+        model: GltfModel,
+        elapsedSeconds: Float,
+        primaryAnimation: Int = 0,
+        secondaryAnimation: Int = -1,
+        blendWeight: Float = 0f
+    ) {
+        val pose = GltfSkinning.evaluate(model, elapsedSeconds, primaryAnimation, secondaryAnimation, blendWeight)
+        model.nodes.forEachIndexed { nodeIndex, node ->
+            val meshIndex = node.meshIndex ?: return@forEachIndexed
+            val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            matrix.put(pose.worldMatrices[nodeIndex]).flip()
+            glPushMatrix()
+            glMultMatrixf(matrix)
+            val palette = pose.skinMatrices(nodeIndex)
+            model.primitives.filter { it.meshIndex == meshIndex }.forEach { primitive ->
+                drawPrimitive(primitive, palette)
+            }
+            glPopMatrix()
+        }
     }
 
     fun dispose() {
@@ -62,7 +81,8 @@ internal class GltfDesktopRenderer {
         glPopMatrix()
     }
 
-    private fun drawPrimitive(primitive: GltfPrimitive) {
+    private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList()) {
+        val vertices = if (skinPalette.isNotEmpty()) GltfSkinning.skinOnCpu(primitive.vertices, skinPalette) else primitive.vertices
         val material = primitive.material
         val texture = material.baseColorImage?.let { image ->
             val key = System.identityHashCode(image)
@@ -87,7 +107,7 @@ internal class GltfDesktopRenderer {
         )))
         glBegin(GL_TRIANGLES)
         primitive.indices.forEach { index ->
-            val vertex = primitive.vertices[index]
+            val vertex = vertices[index]
             glNormal3f(vertex.normal.x, vertex.normal.y, vertex.normal.z)
             glTexCoord2f(vertex.uv.first, vertex.uv.second)
             glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)

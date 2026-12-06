@@ -59,9 +59,9 @@ jobs:
           $ErrorActionPreference = "Stop"
           choco install wixtoolset --no-progress -y
           if ($LASTEXITCODE -ne 0) { throw "WiX Toolset installation failed" }
-          $wix = Get-ChildItem "C:\\Program Files (x86)" -Directory -Filter "WiX Toolset*" | Sort-Object Name -Descending | Select-Object -First 1
+          $wix = Get-ChildItem "C:\Program Files (x86)" -Directory -Filter "WiX Toolset*" | Sort-Object Name -Descending | Select-Object -First 1
           if ($null -eq $wix) { throw "WiX Toolset directory was not found after installation" }
-          "$($wix.FullName)\\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+          "$($wix.FullName)\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Run JVM tests
         shell: pwsh

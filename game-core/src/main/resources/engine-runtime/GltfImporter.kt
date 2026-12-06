@@ -15,7 +15,14 @@ data class GltfMaterial(
     val roughness: Float = 1f,
     val emissive: Vec3 = Vec3(),
     val doubleSided: Boolean = false,
-    val baseColorImage: ByteArray? = null
+    val baseColorImage: ByteArray? = null,
+    val metallicRoughnessImage: ByteArray? = null,
+    val normalImage: ByteArray? = null,
+    val occlusionImage: ByteArray? = null,
+    val emissiveImage: ByteArray? = null,
+    val normalScale: Float = 1f,
+    val occlusionStrength: Float = 1f,
+    val emissiveFactor: Vec3 = emissive
 )
 data class GltfPrimitive(
     val name: String,
@@ -167,24 +174,39 @@ object GltfImporter {
                 else -> null
             }
         }
+        val textures = root.array("textures")
+        fun imageForTexture(info: JsonObject?): ByteArray? {
+            val textureIndex = info?.int("index") ?: return null
+            val texture = textures.getOrNull(textureIndex)?.jsonObject ?: error("Material references an invalid texture index.")
+            val sourceIndex = texture.int("source") ?: error("Texture has no core image source.")
+            return images.getOrNull(sourceIndex) ?: run {
+                warnings += "Texture image " + sourceIndex + " is unavailable."
+                null
+            }
+        }
         val materials = root.array("materials").mapIndexed { index, element ->
             val obj = element.jsonObject
             val pbr = obj["pbrMetallicRoughness"]?.jsonObject
             val color = pbr?.array("baseColorFactor")?.floats() ?: listOf(1f, 1f, 1f, 1f)
-            val textureIndex = pbr?.get("baseColorTexture")?.jsonObject?.int("index")
-            val imageIndex = textureIndex?.let { texture ->
-                val textures = root.array("textures")
-                textures.getOrNull(texture)?.jsonObject?.int("source")
-            }
+            val emissive = obj.array("emissiveFactor").floatsOr(listOf(0f, 0f, 0f))
+            val normalInfo = obj["normalTexture"]?.jsonObject
+            val occlusionInfo = obj["occlusionTexture"]?.jsonObject
             GltfMaterial(
                 obj.string("name") ?: "material-" + index,
                 Vec3(color[0], color[1], color[2]),
                 color.getOrElse(3) { 1f },
                 pbr?.float("metallicFactor") ?: 1f,
                 pbr?.float("roughnessFactor") ?: 1f,
-                obj.array("emissiveFactor").floatsOr(listOf(0f, 0f, 0f)).let { Vec3(it[0], it[1], it[2]) },
+                Vec3(emissive[0], emissive[1], emissive[2]),
                 obj.bool("doubleSided") ?: false,
-                imageIndex?.let { images.getOrNull(it) }
+                imageForTexture(pbr?.get("baseColorTexture")?.jsonObject),
+                imageForTexture(pbr?.get("metallicRoughnessTexture")?.jsonObject),
+                imageForTexture(normalInfo),
+                imageForTexture(occlusionInfo),
+                imageForTexture(obj["emissiveTexture"]?.jsonObject),
+                normalInfo?.float("scale") ?: 1f,
+                occlusionInfo?.float("strength") ?: 1f,
+                Vec3(emissive[0], emissive[1], emissive[2])
             )
         }
         val defaultMaterial = GltfMaterial("default", Vec3(1f, 1f, 1f))

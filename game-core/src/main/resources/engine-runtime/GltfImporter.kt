@@ -22,6 +22,7 @@ data class GltfPrimitive(
     val vertices: List<GltfVertex>,
     val indices: IntArray,
     val material: GltfMaterial,
+    val meshIndex: Int,
     val mode: Int = 4
 )
 data class GltfNode(
@@ -30,7 +31,8 @@ data class GltfNode(
     val translation: Vec3,
     val rotation: FloatArray,
     val scale: Vec3,
-    val children: List<Int>
+    val children: List<Int>,
+    val matrix: FloatArray? = null
 )
 data class GltfModel(
     val assetVersion: String,
@@ -141,19 +143,21 @@ object GltfImporter {
                 val materialIndex = primitive.int("material")
                 primitives += GltfPrimitive(
                     (mesh.string("name") ?: "mesh-" + meshIndex) + "-" + primitiveIndex,
-                    vertices, indices, materialIndex?.let { materials.getOrNull(it) } ?: defaultMaterial
+                    vertices, indices, materialIndex?.let { materials.getOrNull(it) } ?: defaultMaterial, meshIndex
                 )
             }
         }
         val nodes = root.array("nodes").mapIndexed { index, element ->
             val obj = element.jsonObject
+            val matrix = obj.array("matrix").floats().takeIf { it.isNotEmpty() }
+            require(matrix == null || matrix.size == 16) { "Node " + index + " matrix must contain 16 values." }
             val t = obj.array("translation").floatsOr(listOf(0f, 0f, 0f))
             val r = obj.array("rotation").floatsOr(listOf(0f, 0f, 0f, 1f))
             val s = obj.array("scale").floatsOr(listOf(1f, 1f, 1f))
             require(t.size == 3 && r.size == 4 && s.size == 3) { "Node " + index + " has an invalid TRS transform." }
             GltfNode(obj.string("name") ?: "node-" + index, obj.int("mesh"),
                 Vec3(t[0], t[1], t[2]), r.toFloatArray(), Vec3(s[0], s[1], s[2]),
-                obj.array("children").map { it.jsonPrimitive.int })
+                obj.array("children").map { it.jsonPrimitive.int }, matrix?.toFloatArray())
         }
         nodes.forEachIndexed { index, node ->
             require(node.meshIndex == null || node.meshIndex in meshes.indices) { "Node " + index + " references an invalid mesh." }

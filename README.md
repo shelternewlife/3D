@@ -6,34 +6,32 @@ The repository has one GitHub Actions workflow: **DevImpact 3D Studio - Manual B
 
 1. Open the [Actions page](https://github.com/shelternewlife/3D/actions/workflows/manual-build.yml).
 2. Select **DevImpact 3D Studio - Manual Build**.
-3. Press **Run workflow**, keep the branch set to `main`, and confirm **Run workflow**.
-4. When the run succeeds, open it and download the artifact named `devimpact-3d-studio-all-builds`.
+3. Keep the branch set to `main`, then press **Run workflow**.
+4. After a successful run, download `devimpact-3d-studio-all-builds`.
 
-The single workflow runs the JVM tests, packages the Windows desktop editor as EXE and MSI, creates a portable Windows ZIP, and builds the Android debug APK and release AAB. The artifact is retained for 14 days. The workflow is manual-only: it does not run on pushes, pull requests, or a schedule.
+The workflow is manual-only and runs JVM tests, Windows desktop packaging, and Android APK/AAB builds. It does not run on pushes, pull requests, or a schedule. Repository changes do not start it automatically.
 
-The desktop app requires Windows x64 and includes a bundled Java runtime through the Compose Desktop packaging task. SmartScreen may show an unknown-publisher warning because the build is not code-signed; only install builds downloaded from this repository's Actions artifacts.
+## Shared engine architecture
 
-## Engine architecture
-
-- `:game-core` contains platform-independent game specifications, validation, project generation and the shared `EndlessRunnerEngine` simulation.
-- `EndlessRunnerEngine` owns player lane movement, jump/slide physics, speed progression, world entity spawning, coin collection, collision detection, scoring and camera snapshots.
-- `EngineSettings` defaults to HIGH render quality and a CINEMATIC camera profile. The simulation is deterministic for a fixed random seed and can be tested on the JVM without Android or OpenGL.
-- `:android-game` renders engine snapshots with OpenGL ES 3.0. Touch swipes send lane, jump and slide commands to the shared engine.
-- `:desktop-editor` hosts the live OpenGL preview inside the editor and retains project/specification versioning.
+- `:game-core` owns the platform-independent simulation, scene graph, asset registry, materials, camera rig, animation clips, animator, particle emitter, game specification validation and Android project generator.
+- `EndlessRunnerEngine` is the authoritative gameplay simulation: lane movement, jump/slide physics, speed progression, deterministic obstacle/coin spawning, collection, collisions, scoring and cinematic camera snapshots.
+- `Scene3D` manages mesh assets and scene nodes. `Material3D` describes base color, metallic response, roughness and emissive contribution. `CameraRig`, `AnimationClip`, `Animator3D` and `ParticleEmitter3D` provide reusable scene runtime systems.
+- `:android-game` renders the shared engine snapshots through OpenGL ES 3.0. The renderer includes directional per-pixel lighting, specular/roughness material response, subtle procedural surface grain, animated runner movement, coin rotation and collection particles. The Android UI displays live score, coins, speed, controls and restart state.
+- `:desktop-editor` runs the same simulation in its embedded OpenGL preview. It uses a cinematic camera, lighting, fog, material response, scene-managed ground/player assets, a running animation and particle effects.
+- Generated Android projects copy the shared engine, scene graph and Android renderer source into the generated app. Their MainActivity constructs `EndlessRunnerEngine` with the parsed lane and speed settings and sends touch gestures to that engine. They are standalone Android Studio projects and do not depend on the Studio repository at build time.
 
 ## Current implementation boundary
 
-The shared simulation and Android rendering path are now connected, but this is an early engine milestone, not a finished commercial-quality 3D engine. The current Android renderer still uses primitive geometry and flat colors. Advanced lighting, physically based materials, textured/rigged assets, animation blending, audio, menus/HUD, richer procedural level generation, editor scene tools, and complete generated-project runtime integration remain to be implemented and verified.
+This is a substantial working engine foundation, not a finished AAA or commercial 3D engine. The current renderers use procedural primitive geometry and shader/material lighting. Production asset import (glTF/GLB), real texture maps, skeletal character rigs and animation blending, shadow maps, post-processing, spatial audio, advanced scene editing tools and broader gameplay systems remain future work. The Android generated project includes the same current engine source, but it still uses the supplied primitive renderer and needs imported production assets for a polished release.
 
 ## Development
 
-Open this repository in Android Studio or IntelliJ IDEA with JDK 17. The Windows packaging tasks are:
-- `gradle :desktop-editor:createDistributable`
+Open this repository in Android Studio or IntelliJ IDEA with JDK 17. Useful tasks:
+
+- `gradle :game-core:test`
 - `gradle :desktop-editor:packageExe`
 - `gradle :desktop-editor:packageMsi`
+- `gradle :android-game:assembleDebug`
+- `gradle :android-game:bundleRelease`
 
-The desktop editor accepts ordinary-language game descriptions, validates the parsed specification, maintains separate projects and saved versions, and can export an Android Studio project. The generated Android project is still a scaffold; it does not yet embed the complete shared runtime engine.
-
-## Verification
-
-Run `gradle :game-core:test` for the platform-independent simulation and specification tests. Run the single manual GitHub Actions workflow to verify JVM tests, Windows packaging, and Android APK/AAB builds. No workflow is started automatically by repository changes.
+No paid hosting, external asset service or paid engine dependency is required.

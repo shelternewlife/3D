@@ -118,7 +118,7 @@ internal class GltfDesktopRenderer {
             image.levels.forEachIndexed { level, mip ->
                 val data = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
                 glCompressedTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
-                    mip.width, mip.height, 0, data)
+                    mip.width, mip.height, 0, data.remaining(), data)
             }
         }
         glBindTexture(GL_TEXTURE_CUBE_MAP, 0)

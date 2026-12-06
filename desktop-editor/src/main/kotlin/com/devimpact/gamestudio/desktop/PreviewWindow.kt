@@ -59,8 +59,8 @@ fun EmbeddedPreview(spec: GameSpec?) {
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestSpec = AtomicReference(GameSpec())
     private var activeSpec: GameSpec? = null
-    private var engine = createEngine(latestSpec)
-    private val scene = createScene(latestSpec)
+    private var engine = createEngine(latestSpec.get())
+    private val scene = createScene(latestSpec.get())
     private val runAnimation = Animator3D(
         AnimationClip("runner-run", 0.5f, listOf(
             AnimationKeyframe(0f, Transform3D(position = Vec3(0f, 0f, 0f), rotationDegrees = Vec3(0f, 0f, -5f))),

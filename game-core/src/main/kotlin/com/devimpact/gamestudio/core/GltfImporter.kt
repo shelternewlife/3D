@@ -243,8 +243,10 @@ object GltfImporter {
         val materials = root.array("materials").mapIndexed { index, element ->
             val obj = element.jsonObject
             val pbr = obj["pbrMetallicRoughness"]?.jsonObject
-            val color = pbr?.array("baseColorFactor")?.floats() ?: listOf(1f, 1f, 1f, 1f)
+            val color = pbr?.array("baseColorFactor")?.floatsOr(listOf(1f, 1f, 1f, 1f)) ?: listOf(1f, 1f, 1f, 1f)
             val emissive = obj.array("emissiveFactor").floatsOr(listOf(0f, 0f, 0f))
+            require(color.size == 4) { "Material baseColorFactor must contain four components." }
+            require(emissive.size == 3) { "Material emissiveFactor must contain three components." }
             val normalInfo = obj["normalTexture"]?.jsonObject
             val occlusionInfo = obj["occlusionTexture"]?.jsonObject
             GltfMaterial(

@@ -239,8 +239,16 @@ private fun EditorScreen(onExit: () -> Unit) {
         val end = maxOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
         val selected = source.substring(start, end)
         when (command) {
-            "Undo" -> if (undoIndex > 0) { undoIndex--; source = undoHistory[undoIndex]; textSelection = TextRange(source.length); status = "Undo completed." } else status = "Nothing to undo."
-            "Redo" -> if (undoIndex < undoHistory.lastIndex) { undoIndex++; source = undoHistory[undoIndex]; textSelection = TextRange(source.length); status = "Redo completed." } else status = "Nothing to redo."
+            "Undo" -> if (undoIndex > 0) {
+                undoIndex--; source = undoHistory[undoIndex]; textSelection = TextRange(source.length)
+                projectDirectory?.let { if (autoSaveEdits) runCatching { DevImpactProjectStore.saveWorkingCopy(it, source) } }
+                runCatching { spec = PromptParser.parse(source) }; status = "Undo completed."
+            } else status = "Nothing to undo."
+            "Redo" -> if (undoIndex < undoHistory.lastIndex) {
+                undoIndex++; source = undoHistory[undoIndex]; textSelection = TextRange(source.length)
+                projectDirectory?.let { if (autoSaveEdits) runCatching { DevImpactProjectStore.saveWorkingCopy(it, source) } }
+                runCatching { spec = PromptParser.parse(source) }; status = "Redo completed."
+            } else status = "Nothing to redo."
             "Copy", "Cut" -> if (selected.isEmpty()) status = "Select text first." else try { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(selected), null); if (command == "Cut") setEditorText(source.removeRange(start, end)); status = command + " completed." } catch (e: Exception) { status = command + " failed: " + e.message }
             "Paste" -> try { val clipboard = Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String; if (clipboard == null) status = "Clipboard does not contain text." else { setEditorText(source.replaceRange(start, end, clipboard)); textSelection = TextRange(start + clipboard.length); status = "Paste completed." } } catch (e: Exception) { status = "Paste failed: " + e.message }
             "Duplicate" -> if (selected.isEmpty()) status = "Select text to duplicate." else { setEditorText(source.substring(0, end) + selected + source.substring(end)); textSelection = TextRange(end, end + selected.length); status = "Selection duplicated." }
@@ -490,6 +498,19 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
+    if (showPreferencesDialog) {
+        AlertDialog(onDismissRequest = { showPreferencesDialog = false }, title = { Text("Editor Preferences") },
+            text = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Checkbox(checked = autoSaveEdits, onCheckedChange = { enabled -> autoSaveEdits = enabled; projectPreferences.putBoolean("edit.autoSave", enabled); projectPreferences.flush() })
+                Text("Automatically save edits to the project working copy")
+            } }, confirmButton = { TextButton(onClick = { showPreferencesDialog = false }) { Text("Done") } })
+    }
+    if (showShortcutsDialog) {
+        AlertDialog(onDismissRequest = { showShortcutsDialog = false }, title = { Text("Keyboard Shortcuts") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                listOf("Ctrl+Z — Undo", "Ctrl+Y — Redo", "Ctrl+X — Cut", "Ctrl+C — Copy", "Ctrl+V — Paste", "Ctrl+A — Select All", "Ctrl+F — Find", "Ctrl+H — Replace", "Ctrl+D — Duplicate").forEach { Text(it) }
+            } }, confirmButton = { TextButton(onClick = { showShortcutsDialog = false }) { Text("Close") } })
+    }
     if (showNewProjectDialog) {
         AlertDialog(
             onDismissRequest = { showNewProjectDialog = false },
@@ -516,7 +537,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                         projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)
                         projectPreferences.flush()
                         savedSpecifications.clear()
-                        source = ""
+                        resetEditorHistory("")
                         spec = null
                         status = "Created ${game.name}. Describe this new game; it is stored separately from every other game."
                         showNewProjectDialog = false

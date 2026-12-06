@@ -15,6 +15,7 @@ import org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL
+import org.lwjgl.opengl.GL12.GL_TEXTURE_WRAP_R
 import org.lwjgl.opengl.GL30.glGenerateMipmap
 import org.lwjgl.opengl.GL14.GL_MIRRORED_REPEAT
 import java.awt.image.BufferedImage
@@ -108,6 +109,7 @@ internal class GltfDesktopRenderer {
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, mipCount - 1)
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
         for (face in 0 until 6) {
             val image = container.images[face]
             for (level in 0 until mipCount) {
@@ -162,7 +164,7 @@ internal class GltfDesktopRenderer {
         val vertices = if (skinPalette.isNotEmpty()) GltfSkinning.skinOnCpu(primitive.vertices, skinPalette) else primitive.vertices
         val material = primitive.material
         val texture = material.baseColorImage?.let { image ->
-            val key = System.identityHashCode(image)
+            val key = 31 * System.identityHashCode(image) + material.baseColorTextureBinding.hashCode()
             textureIds[key] ?: uploadTexture(image, material.baseColorTextureBinding).also { textureIds[key] = it }
         }
         if (texture != null) {

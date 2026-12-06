@@ -19,6 +19,7 @@ import com.devimpact.gamestudio.core.ParticleEmitter3D
 import com.devimpact.gamestudio.core.Vec3
 import com.devimpact.gamestudio.core.GltfVertex
 import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
+import com.devimpact.gamestudio.core.Ktx2TextureContainer
 import com.devimpact.gamestudio.core.GltfTextureBinding
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.WorldEntityType
@@ -277,6 +278,88 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         activeGltf?.let { pendingGltf.set(it) }
     }
 
+    /**
+     * Uploads a KTX2 2D texture array. Call only while this renderer's GL context is current.
+     * The returned GL_TEXTURE_2D_ARRAY id is owned by the caller.
+     */
+    fun uploadKtx2TextureArray(bytes: ByteArray): Int {
+        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
+        require(container.faceCount == 1 && container.layerCount > 1) {
+            "The KTX2 payload is not a multi-layer 2D texture array."
+        }
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, id[0])
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MIN_FILTER,
+            if (container.images.first().levels.size > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+        val mipCount = container.images.first().levels.size
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D_ARRAY, GLES30.GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        for (level in 0 until mipCount) {
+            val layerLevels = container.images.map { image ->
+                require(image.levels.size == mipCount) { "KTX2 array layers have inconsistent mip counts." }
+                image.levels[level]
+            }
+            val width = layerLevels.first().width
+            val height = layerLevels.first().height
+            require(layerLevels.all { it.width == width && it.height == height }) {
+                "KTX2 array layer mip dimensions do not match."
+            }
+            val totalBytes = layerLevels.sumOf { it.blocks.size }
+            val packed = ByteBuffer.allocateDirect(totalBytes)
+            layerLevels.forEach { packed.put(it.blocks) }
+            packed.flip()
+            GLES30.glCompressedTexImage3D(
+                GLES30.GL_TEXTURE_2D_ARRAY, level, container.images.first().glInternalFormat,
+                width, height, container.layerCount, 0, totalBytes, packed
+            )
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D_ARRAY, 0)
+        return id[0]
+    }
+
+    /**
+     * Uploads all six faces and all mip levels of a KTX2 cubemap.
+     * Call only while this renderer's GL context is current; the caller owns the returned id.
+     */
+    fun uploadKtx2Cubemap(bytes: ByteArray): Int {
+        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
+        require(container.faceCount == 6 && container.layerCount == 1) {
+            "The KTX2 payload is not a single cubemap."
+        }
+        val id = IntArray(1)
+        GLES30.glGenTextures(1, id, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, id[0])
+        val mipCount = container.images.first().levels.size
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MIN_FILTER,
+            if (mipCount > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_WRAP_R, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_CUBE_MAP, GLES30.GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        for (face in 0 until 6) {
+            val image = container.images[face]
+            require(image.levels.size == mipCount) { "KTX2 cubemap faces have inconsistent mip counts." }
+            for (level in 0 until mipCount) {
+                val mip = image.levels[level]
+                val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { position(0) }
+                GLES30.glCompressedTexImage2D(
+                    GLES30.GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
+                    mip.width, mip.height, 0, mip.blocks.size, blocks
+                )
+            }
+        }
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, 0)
+        return id[0]
+    }
+
+    fun deleteKtx2Texture(textureId: Int) {
+        if (textureId != 0) GLES30.glDeleteTextures(1, intArrayOf(textureId), 0)
+    }
+
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
         aspectRatio = width.toFloat() / height.coerceAtLeast(1)
@@ -441,6 +524,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                     GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, glMagFilter(binding.magFilter))
                     GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, glWrap(binding.wrapS))
                     GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, glWrap(binding.wrapT))
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAX_LEVEL, compressed.levels.size - 1)
                     compressed.levels.forEachIndexed { level, mip ->
                         val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { position(0) }
                         GLES30.glCompressedTexImage2D(

@@ -13,7 +13,7 @@ class GameObjectSceneTest {
             GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.TERRAIN,
             GameObjectType.CHARACTER, GameObjectType.PARTICLE_SYSTEM, GameObjectType.EMPTY_PARENT
         )
-        val created = types.map(scene::create)
+        val created = types.map { scene.create(it) }
         assertEquals(types.toSet(), created.map { it.type }.toSet())
         assertNotNull(created.first { it.type == GameObjectType.CUBE }.mesh)
         assertNotNull(created.first { it.type == GameObjectType.CAMERA }.camera)

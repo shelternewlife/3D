@@ -18,6 +18,12 @@ object GltfSkinning {
         secondaryAnimation: Int = -1,
         blendWeight: Float = 0f
     ): GltfPose {
+        require(timeSeconds.isFinite()) { "Animation time must be finite." }
+        require(blendWeight.isFinite()) { "Animation blend weight must be finite." }
+        if (model.animations.isNotEmpty()) {
+            require(primaryAnimation in model.animations.indices) { "Primary animation index is out of range." }
+            require(secondaryAnimation == -1 || secondaryAnimation in model.animations.indices) { "Secondary animation index is out of range." }
+        }
         val primary = model.animations.getOrNull(primaryAnimation)
         val secondary = model.animations.getOrNull(secondaryAnimation)
         val weight = blendWeight.coerceIn(0f, 1f)
@@ -69,33 +75,34 @@ object GltfSkinning {
     }
 
     /** CPU reference/fallback path; applies the same four-influence linear blend skinning as the GPU shader. */
-    fun skinOnCpu(vertices: List<GltfVertex>, palette: List<FloatArray>): List<GltfVertex> = vertices.map { vertex ->
-        if (palette.isEmpty()) return@map vertex
-        val p = floatArrayOf(vertex.position.x, vertex.position.y, vertex.position.z, 1f)
-        val n = floatArrayOf(vertex.normal.x, vertex.normal.y, vertex.normal.z, 0f)
-        val outP = FloatArray(4)
-        val outN = FloatArray(4)
+    fun skinOnCpu(vertices: List<GltfVertex>, palette: List<FloatArray>): List<GltfVertex> {
+        if (palette.isEmpty()) return vertices
         val inversePalettes = palette.map { inverse(it) }
-        var total = 0f
-        for (influence in 0..3) {
-            val weight = vertex.weights[influence]
-            val joint = vertex.joints[influence]
-            if (weight <= 0f || joint !in palette.indices) continue
-            val matrix = palette[joint]
-            val tp = transform(matrix, p)
-            val tn = transformNormal(inversePalettes[joint], n)
-            for (axis in 0..3) {
-                outP[axis] += tp[axis] * weight
-                outN[axis] += tn[axis] * weight
+        return vertices.map { vertex ->
+            val p = floatArrayOf(vertex.position.x, vertex.position.y, vertex.position.z, 1f)
+            val n = floatArrayOf(vertex.normal.x, vertex.normal.y, vertex.normal.z, 0f)
+            val outP = FloatArray(4)
+            val outN = FloatArray(4)
+            var total = 0f
+            for (influence in 0..3) {
+                val weight = vertex.weights[influence]
+                val joint = vertex.joints[influence]
+                if (weight <= 0f || joint !in palette.indices) continue
+                val tp = transform(palette[joint], p)
+                val tn = transformNormal(inversePalettes[joint], n)
+                for (axis in 0..3) {
+                    outP[axis] += tp[axis] * weight
+                    outN[axis] += tn[axis] * weight
+                }
+                total += weight
             }
-            total += weight
+            if (total <= 0.000001f) return@map vertex
+            val invLength = 1f / sqrt((outN[0] * outN[0] + outN[1] * outN[1] + outN[2] * outN[2]).coerceAtLeast(0.000001f))
+            vertex.copy(
+                position = Vec3(outP[0] / total, outP[1] / total, outP[2] / total),
+                normal = Vec3(outN[0] * invLength, outN[1] * invLength, outN[2] * invLength)
+            )
         }
-        if (total <= 0.000001f) return@map vertex
-        val invLength = 1f / sqrt((outN[0] * outN[0] + outN[1] * outN[1] + outN[2] * outN[2]).coerceAtLeast(0.000001f))
-        vertex.copy(
-            position = Vec3(outP[0] / total, outP[1] / total, outP[2] / total),
-            normal = Vec3(outN[0] * invLength, outN[1] * invLength, outN[2] * invLength)
-        )
     }
 
     private fun sampleLooped(channel: GltfAnimationChannel, time: Float, duration: Float): FloatArray {

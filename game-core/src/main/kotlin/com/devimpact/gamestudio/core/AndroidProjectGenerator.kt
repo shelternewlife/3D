@@ -49,7 +49,7 @@ object AndroidProjectGenerator {
         """)
         write("app/src/main/AndroidManifest.xml","""
             <manifest xmlns:android="http://schemas.android.com/apk/res/android">\n                <uses-feature android:glEsVersion="0x00030000" android:required="true" />
-                <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${spec.title.replace("&","&amp;").replace("<","&lt;")}">
+                <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${spec.title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")}">
                     <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true">
                         <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
                     </activity>
@@ -90,6 +90,7 @@ object AndroidProjectGenerator {
             import com.devimpact.gamestudio.core.EndlessRunnerEngine
             import com.devimpact.gamestudio.core.EngineSettings
             import com.devimpact.gamestudio.core.RenderQuality
+            import com.devimpact.gamestudio.core.Vec3
 
             class MainActivity : Activity() {
                 private lateinit var engine: EndlessRunnerEngine
@@ -102,7 +103,12 @@ object AndroidProjectGenerator {
                             laneCount = GeneratedGameConfig.LANES,
                             startSpeed = GeneratedGameConfig.START_SPEED,
                             quality = RenderQuality.HIGH,
-                            cameraStyle = CameraStyle.CINEMATIC
+                            cameraStyle = CameraStyle.CINEMATIC,
+                            playerColor = rgb(GeneratedGameConfig.PLAYER_COLOR),
+                            groundColor = rgb(GeneratedGameConfig.GROUND_COLOR),
+                            skyColor = rgb(GeneratedGameConfig.SKY_COLOR),
+                            coinColor = rgb(GeneratedGameConfig.COIN_COLOR),
+                            obstacleColor = rgb(GeneratedGameConfig.OBSTACLE_COLORS.first())
                         )
                     )
                     surface = object : GLSurfaceView(this) {
@@ -156,6 +162,8 @@ object AndroidProjectGenerator {
                     root.addView(bottomHud, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
                     setContentView(root)
                 }
+
+                private fun rgb(color: Int) = Vec3(((color shr 16) and 255) / 255f, ((color shr 8) and 255) / 255f, (color and 255) / 255f)
 
                 override fun onPause() { super.onPause(); surface.onPause() }
                 override fun onResume() { super.onResume(); surface.onResume() }

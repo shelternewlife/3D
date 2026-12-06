@@ -417,6 +417,85 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 }
 
+
+/** Deterministic scene component runtime used by the desktop preview and JVM tests. */
+class GameObjectRuntime3D {
+    private val velocities = mutableMapOf<String, Float3>()
+    private val clocks = mutableMapOf<String, Float>()
+
+    fun update(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
+        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 0.05f) else 0f
+        val objects = document.objects.map { it.copy() }.toMutableList()
+        val byId = objects.associateBy { it.id }
+        objects.indices.forEach { index ->
+            val obj = objects[index]
+            if (!obj.active) return@forEach
+            var transform = obj.transform
+            obj.rigidBody?.takeUnless { it.isKinematic }?.let { body ->
+                var velocity = velocities[obj.id] ?: Float3()
+                if (body.useGravity) velocity = velocity.copy(y = velocity.y - 9.81f * dt)
+                val damping = (1f - body.linearDamping * dt).coerceAtLeast(0f)
+                velocity = Float3(velocity.x*damping, velocity.y*damping, velocity.z*damping)
+                var position = Float3(transform.position.x + velocity.x*dt, transform.position.y + velocity.y*dt, transform.position.z + velocity.z*dt)
+                val floor = obj.collider?.let { if (it.shape == ColliderShape.SPHERE) it.radius else it.height * 0.5f } ?: 0f
+                if (body.useGravity && position.y < floor) {
+                    position = position.copy(y = floor)
+                    velocity = velocity.copy(y = if (velocity.y < -0.5f) -velocity.y * body.restitution else 0f)
+                }
+                transform = transform.copy(position = position)
+                velocities[obj.id] = velocity
+            }
+            obj.animator?.takeIf { it.enabled && it.keyframes.isNotEmpty() }?.let { animator ->
+                val duration = animator.keyframes.last().timeSeconds
+                val clock = (clocks[obj.id] ?: 0f) + dt * animator.speed
+                val time = if (animator.loop && duration > 0f) clock % duration else clock.coerceAtMost(duration)
+                clocks[obj.id] = if (animator.loop) time else clock
+                val next = animator.keyframes.firstOrNull { it.timeSeconds >= time } ?: animator.keyframes.last()
+                val previous = animator.keyframes.lastOrNull { it.timeSeconds <= time } ?: animator.keyframes.first()
+                val span = (next.timeSeconds - previous.timeSeconds).coerceAtLeast(0.0001f)
+                val alpha = ((time - previous.timeSeconds) / span).coerceIn(0f,1f)
+                fun mix(a: Float, b: Float) = a + (b-a)*alpha
+                fun mix3(a: Float3,b: Float3) = Float3(mix(a.x,b.x),mix(a.y,b.y),mix(a.z,b.z))
+                transform = ObjectTransform(mix3(previous.position,next.position),mix3(previous.rotationDegrees,next.rotationDegrees),mix3(previous.scale,next.scale))
+            }
+            obj.script?.takeIf { it.enabled }?.source?.lineSequence()?.map { it.substringBefore("#").trim() }?.filter { it.isNotEmpty() }?.forEach { line ->
+                val parts = line.split(Regex("\\s+"))
+                fun vector() = Float3(parts.getOrNull(1)?.toFloatOrNull() ?: 0f, parts.getOrNull(2)?.toFloatOrNull() ?: 0f, parts.getOrNull(3)?.toFloatOrNull() ?: 0f)
+                when (parts.first().lowercase()) {
+                    "move" -> { val v=vector(); transform=transform.copy(position=Float3(transform.position.x+v.x*dt,transform.position.y+v.y*dt,transform.position.z+v.z*dt)) }
+                    "rotate" -> { val v=vector(); transform=transform.copy(rotationDegrees=Float3(transform.rotationDegrees.x+v.x*dt,transform.rotationDegrees.y+v.y*dt,transform.rotationDegrees.z+v.z*dt)) }
+                    "set-active" -> if (parts.getOrNull(1)?.toBooleanStrictOrNull() != null) obj.active = parts[1].toBoolean()
+                }
+            }
+            obj.transform = transform
+            objects[index] = obj
+        }
+        // Basic sphere-vs-sphere overlap response for dynamic, non-trigger bodies.
+        for (i in objects.indices) for (j in i+1 until objects.size) {
+            val a=objects[i]; val b=objects[j]
+            if (!a.active || !b.active || a.collider == null || b.collider == null || a.collider!!.isTrigger || b.collider!!.isTrigger) continue
+            val body = when { a.rigidBody != null && a.rigidBody!!.isKinematic.not() -> a; b.rigidBody != null && b.rigidBody!!.isKinematic.not() -> b; else -> null } ?: continue
+            val other = if (body.id == a.id) b else a
+            val ba=body.collider!!; val bb=other.collider!!
+            val ra=if(ba.shape==ColliderShape.SPHERE) ba.radius else max(ba.radius,ba.height*0.5f)
+            val rb=if(bb.shape==ColliderShape.SPHERE) bb.radius else max(bb.radius,bb.height*0.5f)
+            val dx=body.transform.position.x-other.transform.position.x
+            val dy=body.transform.position.y-other.transform.position.y
+            val dz=body.transform.position.z-other.transform.position.z
+            val distance=sqrt(dx*dx+dy*dy+dz*dz)
+            val minimum=ra+rb
+            if(distance < minimum && distance > 0.0001f) {
+                val correction=(minimum-distance)/distance
+                body.transform=body.transform.copy(position=Float3(body.transform.position.x+dx*correction,body.transform.position.y+dy*correction,body.transform.position.z+dz*correction))
+                velocities[body.id]=Float3()
+            }
+        }
+        return GameObjectSceneDocument(document.formatVersion, objects)
+    }
+
+    fun reset() { velocities.clear(); clocks.clear() }
+}
+
 object GameObjectSceneStore {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
 

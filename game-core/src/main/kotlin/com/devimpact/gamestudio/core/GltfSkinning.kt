@@ -40,12 +40,7 @@ object GltfSkinning {
                     "rotation" -> node.rotation
                     else -> FloatArray(0)
                 }
-                sampled[path] = when {
-                    av == null && bv == null -> base
-                    av == null -> blendValues(path, base, bv!!, weight)
-                    bv == null -> blendValues(path, av, base, weight)
-                    else -> blendValues(path, av, bv, weight)
-                }
+                sampled[path] = blendValues(path, av ?: base, bv ?: base, weight)
             }
             if (node.matrix != null && sampled.isEmpty()) node.matrix.copyOf()
             else compose(

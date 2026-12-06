@@ -34,12 +34,40 @@ data class GltfNode(
     val children: List<Int>,
     val matrix: FloatArray? = null
 )
+data class GltfAnimationChannel(
+    val nodeIndex: Int,
+    val path: String,
+    val interpolation: String,
+    val times: FloatArray,
+    val values: FloatArray,
+    val components: Int
+) {
+    fun sample(timeSeconds: Float): FloatArray {
+        if (times.isEmpty()) return FloatArray(components)
+        if (timeSeconds <= times.first()) return values.copyOfRange(0, components)
+        if (timeSeconds >= times.last()) return values.copyOfRange(values.size - components, values.size)
+        val next = times.indexOfFirst { it >= timeSeconds }.coerceAtLeast(1)
+        val previous = next - 1
+        val amount = if (interpolation == "STEP") 0f else ((timeSeconds - times[previous]) / (times[next] - times[previous]).coerceAtLeast(0.000001f)).coerceIn(0f, 1f)
+        val a = values.copyOfRange(previous * components, (previous + 1) * components)
+        val b = values.copyOfRange(next * components, (next + 1) * components)
+        val result = FloatArray(components) { i -> a[i] + (b[i] - a[i]) * amount }
+        if (path == "rotation" && components == 4) {
+            val length = kotlin.math.sqrt(result.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.000001f)
+            for (i in result.indices) result[i] /= length
+        }
+        return result
+    }
+}
+data class GltfAnimation(val name: String, val durationSeconds: Float, val channels: List<GltfAnimationChannel>)
+
 data class GltfModel(
     val assetVersion: String,
     val primitives: List<GltfPrimitive>,
     val nodes: List<GltfNode>,
     val sceneRoots: List<Int>,
-    val warnings: List<String>
+    val warnings: List<String>,
+    val animations: List<GltfAnimation> = emptyList()
 ) {
     val vertexCount: Int get() = primitives.sumOf { it.vertices.size }
     val triangleCount: Int get() = primitives.sumOf { it.indices.size / 3 }
@@ -167,9 +195,30 @@ object GltfImporter {
         val sceneRoots = root.array("scenes").getOrNull(sceneIndex)?.jsonObject?.array("nodes")?.map { it.jsonPrimitive.int }
             ?: nodes.indices.filter { candidate -> nodes.none { candidate in it.children } }
         require(sceneRoots.all { it in nodes.indices }) { "Scene references an invalid root node." }
-        if (root.array("skins").isNotEmpty()) warnings += "Skins are present; skeletal skinning is not yet evaluated."
-        if (root.array("animations").isNotEmpty()) warnings += "Animation data is present; animation channel playback is not yet evaluated."
-        return GltfModel(version, primitives, nodes, sceneRoots, warnings)
+        val animations = root.array("animations").mapIndexed { animationIndex, animationElement ->
+            val animation = animationElement.jsonObject
+            val samplers = animation.array("samplers")
+            val channels = animation.array("channels").map { channelElement ->
+                val channel = channelElement.jsonObject
+                val sampler = samplers[channel.int("sampler") ?: error("Animation sampler index is missing.")].jsonObject
+                val target = channel["target"]?.jsonObject ?: error("Animation target is missing.")
+                val nodeIndex = target.int("node") ?: error("Animation target node is missing.")
+                require(nodeIndex in nodes.indices) { "Animation references an invalid node." }
+                val path = target.string("path") ?: error("Animation target path is missing.")
+                require(path == "translation" || path == "rotation" || path == "scale") { "Unsupported animation target path: " + path }
+                val interpolation = sampler.string("interpolation") ?: "LINEAR"
+                require(interpolation == "LINEAR" || interpolation == "STEP") { "Only LINEAR and STEP animation interpolation are supported." }
+                val input = readFloats(sampler.int("input") ?: error("Animation input accessor is missing."), accessors, views, buffers)
+                val output = readFloats(sampler.int("output") ?: error("Animation output accessor is missing."), accessors, views, buffers)
+                val components = if (path == "rotation") 4 else 3
+                require(input.isNotEmpty() && output.size == input.size * components) { "Animation input/output accessor counts do not match." }
+                GltfAnimationChannel(nodeIndex, path, interpolation, input, output, components)
+            }
+            GltfAnimation(animation.string("name") ?: "animation-" + animationIndex,
+                channels.flatMap { it.times.toList() }.maxOrNull() ?: 0f, channels)
+        }
+        if (root.array("skins").isNotEmpty()) warnings += "Skin definitions are recognized in the file, but vertex joint-weight deformation is not yet enabled."
+        return GltfModel(version, primitives, nodes, sceneRoots, warnings, animations)
     }
 
     private fun parseContainer(bytes: ByteArray): Pair<String, ByteArray?> {

@@ -23,6 +23,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
     private val viewProjection = FloatArray(16)
     private val mvp = FloatArray(16)
     private var lastFrameNanos = 0L
+    private var aspectRatio = 1f
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         GLES30.glClearColor(0.025f, 0.035f, 0.065f, 1f)
@@ -67,7 +68,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
-        Matrix.perspectiveM(projection, 0, 56f, width.toFloat() / height.coerceAtLeast(1), 0.1f, 180f)
+        aspectRatio = width.toFloat() / height.coerceAtLeast(1)
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -79,6 +80,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
         }
         lastFrameNanos = now
         val camera = frame.camera
+        Matrix.perspectiveM(projection, 0, camera.fieldOfViewDegrees, aspectRatio, camera.nearPlane, camera.farPlane)
         Matrix.setLookAtM(
             view, 0,
             camera.position.x, camera.position.y, camera.position.z,
@@ -94,10 +96,10 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 12, vertices)
 
         val halfTrack = engine.settings.laneCount * engine.settings.laneWidth * 0.5f + 0.8f
-        drawBox(0f, -0.18f, -48f, halfTrack, 0.18f, 58f, 0.12f, 0.16f, 0.23f)
+        drawBox(0f, -0.18f, -75f, halfTrack, 0.18f, 100f, 0.12f, 0.16f, 0.23f)
         for (lane in 1 until engine.settings.laneCount) {
             val x = (lane - engine.settings.laneCount / 2f - 0.5f) * engine.settings.laneWidth
-            drawBox(x, -0.015f, -48f, 0.025f, 0.02f, 58f, 0.25f, 0.72f, 0.86f)
+            drawBox(x, -0.015f, -75f, 0.025f, 0.02f, 100f, 0.25f, 0.72f, 0.86f)
         }
 
         val player = frame.player

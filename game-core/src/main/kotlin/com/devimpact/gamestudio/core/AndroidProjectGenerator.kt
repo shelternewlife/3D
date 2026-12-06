@@ -48,7 +48,8 @@ object AndroidProjectGenerator {
             }
         """)
         write("app/src/main/AndroidManifest.xml","""
-            <manifest xmlns:android="http://schemas.android.com/apk/res/android">\n                <uses-feature android:glEsVersion="0x00030000" android:required="true" />
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+                <uses-feature android:glEsVersion="0x00030000" android:required="true" />
                 <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${spec.title.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;").replace("\"","&quot;")}">
                     <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true">
                         <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

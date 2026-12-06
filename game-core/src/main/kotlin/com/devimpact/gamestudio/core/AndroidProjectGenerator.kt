@@ -181,6 +181,7 @@ object AndroidProjectGenerator {
         """)
         copyRuntime("Engine3D.kt", "app/src/main/java/com/devimpact/gamestudio/core/Engine3D.kt")
         copyRuntime("Scene3D.kt", "app/src/main/java/com/devimpact/gamestudio/core/Scene3D.kt")
+        copyRuntime("GltfImporter.kt", "app/src/main/java/com/devimpact/gamestudio/core/GltfImporter.kt")
         copyRuntime("RunnerRenderer.kt", "app/src/main/java/com/devimpact/gamestudio/android/RunnerRenderer.kt")
         write("app/src/main/assets/game-spec.txt", """
             Game: ${spec.title}

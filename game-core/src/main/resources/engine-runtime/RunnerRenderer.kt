@@ -137,6 +137,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         lastFrameNanos = now
         elapsedSeconds += dt
         val frame = if (dt > 0f) engine.update(dt) else engine.snapshot()
+        if (frame.coins < lastCoinCount) particles.clear()
         if (frame.coins > lastCoinCount) particles.burst(frame.player.position + Vec3(0f, 1.1f, 0f), 16 * (frame.coins - lastCoinCount))
         lastCoinCount = frame.coins
         frameCounter++

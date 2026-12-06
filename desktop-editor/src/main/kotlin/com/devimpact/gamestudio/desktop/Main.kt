@@ -99,10 +99,12 @@ private object DevImpactProjectStore {
         val specs = File(directory, "specifications")
         require(specs.isDirectory) { "This folder does not contain a saved DevImpact 3D project." }
         val original = File(specs, "original.txt")
+        if (!File(directory, ".devimpact-game-project").exists()) {
+            File(directory, ".devimpact-game-project").writeText(directory.name, Charsets.UTF_8)
+        }
         val working = File(specs, "working-copy.txt")
-        val versions = mutableListOf(
-            SavedSpecification("Original specifications", original, true)
-        )
+        val versions = mutableListOf<SavedSpecification>()
+        if (original.isFile) versions += SavedSpecification("Original specifications", original, true)
         File(specs, "versions").listFiles { f -> f.isFile && f.extension.equals("txt", true) }
             ?.sortedBy { it.lastModified() }
             ?.forEach { versions += SavedSpecification(it.nameWithoutExtension, it, false) }

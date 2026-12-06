@@ -145,6 +145,7 @@ private fun EditorScreen() {
     var newVersionName by remember { mutableStateOf("") }
     var selectedSnapshot by remember { mutableStateOf<SavedSpecification?>(null) }
     var snapshotText by remember { mutableStateOf("") }
+    var showAndroidToolchainManager by remember { mutableStateOf(false) }
 
     fun applyPrompt(prompt: String) {
         source = prompt
@@ -216,6 +217,36 @@ private fun EditorScreen() {
         Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        EditorMenuBar { command ->
+            when (command) {
+                "New Project" -> { newProjectName = ""; showNewProjectDialog = true }
+                "Open Project" -> {
+                    val directory = DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)
+                    if (directory != null) loadProjectFrom(directory)
+                }
+                "Save", "Save All" -> saveProjectNow()
+                "Save As" -> {
+                    val directory = DevImpactProjectStore.chooseDirectory("Choose a folder for this DevImpact 3D project")
+                    if (directory != null) { projectDirectory = directory; saveProjectNow() }
+                }
+                "Save new version" -> {
+                    if (projectDirectory == null) status = "Save the project first, then create a named specification version."
+                    else { newVersionName = ""; showVersionNameDialog = true }
+                }
+                "Project Validation" -> {
+                    status = runCatching {
+                        val parsed = PromptParser.parse(source)
+                        val errors = parsed.validate()
+                        if (errors.isEmpty()) "Project validation passed." else "Validation issues: " + errors.joinToString("; ")
+                    }.getOrElse { "Validation failed: " + it.message }
+                }
+                "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
+                "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools", "Tool Manager" -> showAndroidToolchainManager = true
+                "Open 3D Preview", "Game View", "3D Viewport" -> status = "The live 3D preview is embedded in the editor viewport."
+                "Exit" -> status = "Close the application window to exit DevImpact 3D Game Studio."
+                else -> status = command + ": this menu command is reserved in the editor menu; its dedicated editor tool is not implemented yet."
+            }
+        }
         Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
         Text("GAME SPECIFICATIONS → LIVE 3D PREVIEW → VERSIONED PROJECT")
         Row(
@@ -434,6 +465,10 @@ private fun EditorScreen() {
                 TextButton(onClick = { showVersionNameDialog = false }) { Text("Cancel") }
             }
         )
+    }
+
+    if (showAndroidToolchainManager) {
+        AndroidToolchainManagerDialog(onDismiss = { showAndroidToolchainManager = false })
     }
 
     selectedSnapshot?.let { saved ->

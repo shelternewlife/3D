@@ -205,7 +205,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
 
         activeGltf?.let { modelData -> modelData.sceneRoots.forEach { root ->
             val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
-            drawImportedNode(modelData, root, identity)
+            drawImportedNode(modelData, root, identity, elapsedSeconds)
         } }
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasTexture"), 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
@@ -321,24 +321,38 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         activeGltf = next
     }
 
-    private fun drawImportedNode(modelData: com.devimpact.gamestudio.core.GltfModel, nodeIndex: Int, parent: FloatArray) {
+    private fun drawImportedNode(modelData: com.devimpact.gamestudio.core.GltfModel, nodeIndex: Int, parent: FloatArray, elapsed: Float) {
         val node = modelData.nodes[nodeIndex]
+        var tx = node.translation.x; var ty = node.translation.y; var tz = node.translation.z
+        var sx = node.scale.x; var sy = node.scale.y; var sz = node.scale.z
+        var q = node.rotation
+        val animation = modelData.animations.firstOrNull()
+        if (animation != null && animation.durationSeconds > 0f && node.matrix == null) {
+            val time = elapsed % animation.durationSeconds
+            animation.channels.filter { it.nodeIndex == nodeIndex }.forEach { channel ->
+                val value = channel.sample(time)
+                when (channel.path) {
+                    "translation" -> { tx = value[0]; ty = value[1]; tz = value[2] }
+                    "scale" -> { sx = value[0]; sy = value[1]; sz = value[2] }
+                    "rotation" -> q = value
+                }
+            }
+        }
         val local = FloatArray(16)
         Matrix.setIdentityM(local, 0)
         if (node.matrix != null) {
             System.arraycopy(node.matrix, 0, local, 0, 16)
         } else {
-            Matrix.translateM(local, 0, node.translation.x, node.translation.y, node.translation.z)
-            val q = node.rotation
+            Matrix.translateM(local, 0, tx, ty, tz)
             val angle = Math.toDegrees(2.0 * kotlin.math.acos(q[3].coerceIn(-1f, 1f).toDouble())).toFloat()
             val axisLength = kotlin.math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
             if (axisLength > 0.00001f && angle.isFinite()) Matrix.rotateM(local, 0, angle, q[0] / axisLength, q[1] / axisLength, q[2] / axisLength)
-            Matrix.scaleM(local, 0, node.scale.x, node.scale.y, node.scale.z)
+            Matrix.scaleM(local, 0, sx, sy, sz)
         }
         val world = FloatArray(16)
         Matrix.multiplyMM(world, 0, parent, 0, local, 0)
         node.meshIndex?.let { meshIndex -> gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { drawImportedPrimitive(it, world) } }
-        node.children.forEach { drawImportedNode(modelData, it, world) }
+        node.children.forEach { drawImportedNode(modelData, it, world, elapsed) }
     }
 
     private fun drawImportedPrimitive(mesh: GpuGltfPrimitive, transform: FloatArray) {

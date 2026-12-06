@@ -183,8 +183,8 @@ internal fun GameObjectEditorPanel(
                             OutlinedTextField(source, { source=it; mutate { it.find(selected.id)?.script=script.copy(source=it) } }, label={Text("Per-frame script")}, minLines=3, modifier=Modifier.fillMaxWidth())
                             Text("Commands: move x y z | rotate x y z | set-active true/false", style=MaterialTheme.typography.bodySmall)
                         }
-                        when {
-                            selected.camera != null -> {
+                        selected.camera?.let { 
+
                                 val c = selected.camera!!
                                 var fov by remember(selected.id, c.fieldOfViewDegrees) { mutableStateOf(c.fieldOfViewDegrees.toString()) }
                                 OutlinedTextField(fov, { fov = it; it.toFloatOrNull()?.takeIf { v -> v in 25f..110f }?.let { v -> mutate { it.find(selected.id)?.camera = c.copy(fieldOfViewDegrees = v) } } }, label = { Text("Field of view") })
@@ -193,8 +193,10 @@ internal fun GameObjectEditorPanel(
                                 var far by remember(selected.id, c.farPlane) { mutableStateOf(c.farPlane.toString()) }
                                 OutlinedTextField(far, { far=it; it.toFloatOrNull()?.takeIf { v -> v > c.nearPlane }?.let { v -> mutate { it.find(selected.id)?.camera=c.copy(farPlane=v) } } }, label={Text("Far clip")})
                                 Row { Checkbox(c.primary, { value -> mutate { it.find(selected.id)?.camera = c.copy(primary = value) } }); Text("Primary camera") }
-                            }
-                            selected.light != null -> {
+                            
+                        }
+                        selected.light?.let {
+
                                 val l = selected.light!!
                                 var intensity by remember(selected.id, l.intensity) { mutableStateOf(l.intensity.toString()) }
                                 OutlinedTextField(intensity, { intensity = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..16f }?.let { v -> mutate { it.find(selected.id)?.light = l.copy(intensity = v) } } }, label = { Text("Intensity (0–16)") })
@@ -205,7 +207,11 @@ internal fun GameObjectEditorPanel(
                                 }
                                 var kind by remember(selected.id, l.kind) { mutableStateOf(l.kind) }
                                 OutlinedTextField(kind, { kind = it; val normalized = it.uppercase(); if (normalized in setOf("DIRECTIONAL", "POINT", "SPOT")) mutate { it.find(selected.id)?.light = l.copy(kind = normalized) } }, label = { Text("Type: DIRECTIONAL / POINT / SPOT") })
-                            }
+                            
+                        }
+                        when {
+
+
                             selected.type == GameObjectType.TERRAIN -> {
                                 val t = selected.terrain!!
                                 var resolution by remember(selected.id, t.resolution) { mutableStateOf(t.resolution.toString()) }

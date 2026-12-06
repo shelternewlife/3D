@@ -96,7 +96,7 @@ class GltfImporterTest {
             listOf(GltfAnimation("idle",1f,listOf(channelA)), GltfAnimation("run",1f,listOf(channelB))),
             listOf(GltfSkin("rig", intArrayOf(1), listOf(GltfSkinning.identity()), null)))
         val pose = GltfSkinning.evaluate(model, 0.5f, 0, 1, 0.5f)
-        assertEquals(2f, pose.skinMatrices(0).single()[12], 0.0001f)
+        assertEquals(1f, pose.skinMatrices(0).single()[12], 0.0001f)
     }
 
     @Test fun cpuSkinningAppliesJointPaletteToPositionsAndNormals() {

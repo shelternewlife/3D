@@ -4,6 +4,7 @@ import com.devimpact.gamestudio.core.GltfMaterial
 import com.devimpact.gamestudio.core.GltfModel
 import com.devimpact.gamestudio.core.GltfPrimitive
 import com.devimpact.gamestudio.core.GltfSkinning
+import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
 import org.lwjgl.opengl.GL11.*
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -121,18 +122,29 @@ internal class GltfDesktopRenderer {
         ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
 
     private fun uploadTexture(bytes: ByteArray): Int {
-        val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")
-        val width = image.width
-        val height = image.height
-        val rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
-        for (y in height - 1 downTo 0) for (x in 0 until width) {
-            val argb = image.getRGB(x, y)
-            rgba.put(((argb shr 16) and 255).toByte())
-            rgba.put(((argb shr 8) and 255).toByte())
-            rgba.put((argb and 255).toByte())
-            rgba.put(((argb ushr 24) and 255).toByte())
+        val width: Int
+        val height: Int
+        val rgba: ByteBuffer
+        if (Ktx2BasisTranscoder.isKtx2(bytes)) {
+            val decoded = Ktx2BasisTranscoder.decode(bytes)
+            width = decoded.width
+            height = decoded.height
+            rgba = ByteBuffer.allocateDirect(decoded.pixels.size).order(ByteOrder.nativeOrder())
+                .put(decoded.pixels).apply { flip() }
+        } else {
+            val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")
+            width = image.width
+            height = image.height
+            rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+            for (y in height - 1 downTo 0) for (x in 0 until width) {
+                val argb = image.getRGB(x, y)
+                rgba.put(((argb shr 16) and 255).toByte())
+                rgba.put(((argb shr 8) and 255).toByte())
+                rgba.put((argb and 255).toByte())
+                rgba.put(((argb ushr 24) and 255).toByte())
+            }
+            rgba.flip()
         }
-        rgba.flip()
         val textureId = glGenTextures()
         glBindTexture(GL_TEXTURE_2D, textureId)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)

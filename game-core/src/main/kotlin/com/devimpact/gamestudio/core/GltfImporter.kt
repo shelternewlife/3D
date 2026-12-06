@@ -49,10 +49,28 @@ data class GltfAnimationChannel(
         if (timeSeconds >= times.last()) return values.copyOfRange(values.size - components, values.size)
         val next = times.indexOfFirst { it >= timeSeconds }.coerceAtLeast(1)
         val previous = next - 1
-        val amount = if (interpolation == "STEP") 0f else ((timeSeconds - times[previous]) / (times[next] - times[previous]).coerceAtLeast(0.000001f)).coerceIn(0f, 1f)
-        val a = values.copyOfRange(previous * components, (previous + 1) * components)
-        val b = values.copyOfRange(next * components, (next + 1) * components)
-        val result = FloatArray(components) { i -> a[i] + (b[i] - a[i]) * amount }
+        val dt = (times[next] - times[previous]).coerceAtLeast(0.000001f)
+        val amount = if (interpolation == "STEP") 0f else ((timeSeconds - times[previous]) / dt).coerceIn(0f, 1f)
+        val result = if (interpolation == "CUBICSPLINE") {
+            val a = previous * components * 3
+            val b = next * components * 3
+            val t2 = amount * amount
+            val t3 = t2 * amount
+            val h00 = 2f * t3 - 3f * t2 + 1f
+            val h10 = t3 - 2f * t2 + amount
+            val h01 = -2f * t3 + 3f * t2
+            val h11 = t3 - t2
+            FloatArray(components) { i ->
+                h00 * values[a + components + i] +
+                    h10 * dt * values[a + 2 * components + i] +
+                    h01 * values[b + components + i] +
+                    h11 * dt * values[b + i]
+            }
+        } else {
+            val a = values.copyOfRange(previous * components, (previous + 1) * components)
+            val b = values.copyOfRange(next * components, (next + 1) * components)
+            FloatArray(components) { i -> a[i] + (b[i] - a[i]) * amount }
+        }
         if (path == "rotation" && components == 4) {
             val length = kotlin.math.sqrt(result.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(0.000001f)
             for (i in result.indices) result[i] /= length

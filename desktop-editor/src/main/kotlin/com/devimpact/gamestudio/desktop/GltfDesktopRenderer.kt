@@ -120,8 +120,10 @@ internal class GltfDesktopRenderer {
             val binding = material.baseColorTextureBinding
             val uv = vertex.uvSet(binding.texCoord.coerceIn(0, 7))
             val c = kotlin.math.cos(binding.rotation); val sn = kotlin.math.sin(binding.rotation)
-            val u = binding.offset.first + c * binding.scale.first * uv.first - sn * binding.scale.second * uv.second
-            val v = binding.offset.second + sn * binding.scale.first * uv.first + c * binding.scale.second * uv.second
+            val u = binding.offset.first + c * binding.scale.first * uv.first +
+                sn * binding.scale.second * uv.second - sn * binding.scale.second
+            val v = 1f - binding.offset.second - sn * binding.scale.first * uv.first -
+                c * binding.scale.second + c * binding.scale.second * uv.second
             glTexCoord2f(u, v)
             glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)
         }

@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         try {
             val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 ?: error("Could not read the selected GLB file.")
-            surface.queueEvent { runnerRenderer.loadGltf(bytes) }
+            Thread({ runnerRenderer.loadGltf(bytes) }, "gltf-import").start()
         } catch (failure: Exception) {
             android.widget.Toast.makeText(this, failure.message ?: "GLB import failed", android.widget.Toast.LENGTH_LONG).show()
         }

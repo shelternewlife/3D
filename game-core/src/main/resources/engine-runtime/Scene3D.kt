@@ -1,0 +1,166 @@
+package com.devimpact.gamestudio.core
+
+import kotlin.math.max
+import kotlin.math.min
+
+data class Transform3D(
+    val position: Vec3 = Vec3(),
+    val rotationDegrees: Vec3 = Vec3(),
+    val scale: Vec3 = Vec3(1f, 1f, 1f)
+) {
+    init {
+        require(scale.x > 0f && scale.y > 0f && scale.z > 0f)
+    }
+}
+
+data class Material3D(
+    val name: String,
+    val baseColor: Vec3,
+    val metallic: Float = 0f,
+    val roughness: Float = 0.65f,
+    val emissive: Vec3 = Vec3()
+) {
+    init {
+        require(name.isNotBlank())
+        require(metallic in 0f..1f && roughness in 0.04f..1f)
+        require(listOf(baseColor.x, baseColor.y, baseColor.z, emissive.x, emissive.y, emissive.z).all { it.isFinite() && it >= 0f })
+    }
+}
+
+enum class MeshPrimitive { CUBE, SPHERE, PLANE, CAPSULE, CYLINDER }
+
+data class MeshAsset(
+    val id: String,
+    val primitive: MeshPrimitive,
+    val material: Material3D,
+    val bounds: Vec3 = Vec3(1f, 1f, 1f)
+) {
+    init { require(id.isNotBlank()) }
+}
+
+data class SceneNode(
+    val id: String,
+    val assetId: String,
+    var transform: Transform3D = Transform3D(),
+    var visible: Boolean = true,
+    val children: MutableList<SceneNode> = mutableListOf()
+) {
+    init { require(id.isNotBlank() && assetId.isNotBlank()) }
+}
+
+data class CameraRig(
+    var style: CameraStyle = CameraStyle.CINEMATIC,
+    var camera: Camera3D = Camera3D(Vec3(0f, 5f, 10f), Vec3(0f, 1f, -8f))
+) {
+    fun follow(snapshot: EngineSnapshot) {
+        style = CameraStyle.CINEMATIC
+        camera = snapshot.camera
+    }
+}
+
+data class AnimationKeyframe(val timeSeconds: Float, val transform: Transform3D) {
+    init { require(timeSeconds.isFinite() && timeSeconds >= 0f) }
+}
+
+data class AnimationClip(val id: String, val durationSeconds: Float, val keyframes: List<AnimationKeyframe>, val loop: Boolean = true) {
+    init {
+        require(id.isNotBlank() && durationSeconds.isFinite() && durationSeconds > 0f)
+        require(keyframes.isNotEmpty())
+        require(keyframes.zipWithNext().all { it.first.timeSeconds <= it.second.timeSeconds })
+        require(keyframes.all { it.timeSeconds <= durationSeconds })
+    }
+
+    fun sample(timeSeconds: Float): Transform3D {
+        val time = if (loop) timeSeconds.coerceAtLeast(0f) % durationSeconds else timeSeconds.coerceIn(0f, durationSeconds)
+        val nextIndex = keyframes.indexOfFirst { it.timeSeconds >= time }.let { if (it < 0) keyframes.lastIndex else it }
+        if (nextIndex == 0) return keyframes.first().transform
+        val a = keyframes[nextIndex - 1]
+        val b = keyframes[nextIndex]
+        val span = (b.timeSeconds - a.timeSeconds).coerceAtLeast(0.0001f)
+        val t = ((time - a.timeSeconds) / span).coerceIn(0f, 1f)
+        return Transform3D(
+            a.transform.position.lerp(b.transform.position, t),
+            a.transform.rotationDegrees.lerp(b.transform.rotationDegrees, t),
+            a.transform.scale.lerp(b.transform.scale, t)
+        )
+    }
+}
+
+class Animator3D(private val clip: AnimationClip) {
+    var timeSeconds: Float = 0f
+        private set
+    var current: Transform3D = clip.sample(0f)
+        private set
+
+    fun update(deltaSeconds: Float): Transform3D {
+        if (deltaSeconds.isFinite() && deltaSeconds > 0f) timeSeconds += min(deltaSeconds, 0.1f)
+        current = clip.sample(timeSeconds)
+        return current
+    }
+
+    fun reset() { timeSeconds = 0f; current = clip.sample(0f) }
+}
+
+data class Particle3D(val position: Vec3, val velocity: Vec3, val ageSeconds: Float, val lifetimeSeconds: Float)
+
+class ParticleEmitter3D(
+    private val capacity: Int = 96,
+    private val lifetimeSeconds: Float = 0.8f,
+    private val seed: Long = 0x51A7L
+) {
+    private val particles = mutableListOf<Particle3D>()
+    private var randomState = seed
+    init { require(capacity in 1..4096 && lifetimeSeconds > 0f) }
+
+    fun burst(origin: Vec3, count: Int) {
+        repeat(count.coerceIn(0, capacity - particles.size)) {
+            val vx = randomSigned() * 2.4f
+            val vy = 1.2f + randomUnit() * 3.2f
+            val vz = randomSigned() * 2.4f
+            particles += Particle3D(origin, Vec3(vx, vy, vz), 0f, lifetimeSeconds)
+        }
+    }
+
+    fun update(deltaSeconds: Float): List<Particle3D> {
+        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 0.05f) else 0f
+        val next = particles.mapNotNull { p ->
+            val age = p.ageSeconds + dt
+            if (age >= p.lifetimeSeconds) null
+            else p.copy(position = p.position + p.velocity * dt + Vec3(0f, -4.5f * dt * dt * 0.5f, 0f), velocity = p.velocity + Vec3(0f, -4.5f * dt, 0f), ageSeconds = age)
+        }
+        particles.clear()
+        particles.addAll(next)
+        return particles.toList()
+    }
+
+    fun snapshot(): List<Particle3D> = particles.toList()
+    fun clear() = particles.clear()
+
+    private fun randomUnit(): Float {
+        randomState = randomState * 6364136223846793005L + 1442695040888963407L
+        return ((randomState ushr 40) and 0xFFFFFF).toFloat() / 0xFFFFFF
+    }
+    private fun randomSigned() = randomUnit() * 2f - 1f
+}
+
+class Scene3D {
+    private val meshes = linkedMapOf<String, MeshAsset>()
+    private val roots = linkedMapOf<String, SceneNode>()
+
+    fun registerAsset(asset: MeshAsset) {
+        require(meshes.putIfAbsent(asset.id, asset) == null) { "Asset already registered: ${asset.id}" }
+    }
+
+    fun addNode(node: SceneNode) {
+        require(node.assetId in meshes) { "Unknown mesh asset: ${node.assetId}" }
+        require(roots.putIfAbsent(node.id, node) == null) { "Scene node already exists: ${node.id}" }
+    }
+
+    fun removeNode(id: String): Boolean = roots.remove(id) != null
+    fun asset(id: String): MeshAsset? = meshes[id]
+    fun nodes(): List<SceneNode> = roots.values.toList()
+    fun visibleNodes(): List<Pair<SceneNode, MeshAsset>> = roots.values.filter { it.visible }.mapNotNull { node -> meshes[node.assetId]?.let { node to it } }
+    fun clear() { roots.clear(); meshes.clear() }
+}
+
+private fun Vec3.lerp(other: Vec3, amount: Float) = this + (other - this) * amount.coerceIn(0f, 1f)

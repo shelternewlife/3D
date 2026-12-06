@@ -26,7 +26,7 @@ object GltfSkinning {
         }
         val primary = model.animations.getOrNull(primaryAnimation)
         val secondary = model.animations.getOrNull(secondaryAnimation)
-        val weight = blendWeight.coerceIn(0f, 1f)
+        val weight = if (secondary == null) 0f else blendWeight.coerceIn(0f, 1f)
         val locals = model.nodes.mapIndexed { index, node ->
             val a = primary?.channels?.filter { it.nodeIndex == index }.orEmpty()
             val b = secondary?.channels?.filter { it.nodeIndex == index }.orEmpty()
@@ -34,11 +34,17 @@ object GltfSkinning {
             (a.map { it.path } + b.map { it.path }).distinct().forEach { path ->
                 val av = a.firstOrNull { it.path == path }?.let { sampleLooped(it, timeSeconds, primary?.durationSeconds ?: 0f) }
                 val bv = b.firstOrNull { it.path == path }?.let { sampleLooped(it, timeSeconds, secondary?.durationSeconds ?: 0f) }
+                val base = when (path) {
+                    "translation" -> floatArrayOf(node.translation.x, node.translation.y, node.translation.z)
+                    "scale" -> floatArrayOf(node.scale.x, node.scale.y, node.scale.z)
+                    "rotation" -> node.rotation
+                    else -> FloatArray(0)
+                }
                 sampled[path] = when {
-                    av == null -> bv!!
-                    bv == null -> av
-                    path == "rotation" -> blendQuaternion(av, bv, weight)
-                    else -> FloatArray(av.size) { i -> av[i] * (1f - weight) + bv[i] * weight }
+                    av == null && bv == null -> base
+                    av == null -> blendValues(path, base, bv!!, weight)
+                    bv == null -> blendValues(path, av, base, weight)
+                    else -> blendValues(path, av, bv, weight)
                 }
             }
             if (node.matrix != null && sampled.isEmpty()) node.matrix.copyOf()
@@ -109,6 +115,10 @@ object GltfSkinning {
         val t = if (duration > 0f) ((time % duration) + duration) % duration else time
         return channel.sample(t)
     }
+
+    private fun blendValues(path: String, a: FloatArray, b: FloatArray, weight: Float): FloatArray =
+        if (path == "rotation") blendQuaternion(a, b, weight)
+        else FloatArray(a.size) { i -> a[i] * (1f - weight) + b[i] * weight }
 
     private fun blendQuaternion(a: FloatArray, b: FloatArray, weight: Float): FloatArray {
         var dot = 0f

@@ -17,6 +17,7 @@ internal fun GameObjectEditorPanel(
     onSelect: (String) -> Unit,
     onSceneChange: (GameObjectSceneDocument) -> Unit,
     onCharacterCommand: (String, String) -> Unit,
+    onAudioCommand: (String, String) -> Unit,
     onClose: () -> Unit
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
@@ -154,6 +155,10 @@ internal fun GameObjectEditorPanel(
                             OutlinedTextField(volume, { volume=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(volume=v) } } }, label={Text("Volume 0–1")})
                             Row { Checkbox(audio.loop, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(loop=v) } }); Text("Loop") }
                             Row { Checkbox(audio.playOnStart, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(playOnStart=v) } }); Text("Play on start") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = { onAudioCommand(selected.id, "PLAY") }) { Text("Play in Preview") }
+                                OutlinedButton(onClick = { onAudioCommand(selected.id, "STOP") }) { Text("Stop") }
+                            }
                         }
                         selected.animator?.let { animator ->
                             var speed by remember(selected.id, animator.speed) { mutableStateOf(animator.speed.toString()) }

@@ -7,6 +7,7 @@ import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
 import com.devimpact.gamestudio.core.GltfTextureBinding
 import org.lwjgl.opengl.GL
+import org.lwjgl.system.MemoryUtil.memAddress
 import org.lwjgl.opengl.GL13.glCompressedTexImage2D
 import org.lwjgl.opengl.GL13.glCompressedTexImage3D
 import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP
@@ -118,7 +119,7 @@ internal class GltfDesktopRenderer {
             image.levels.forEachIndexed { level, mip ->
                 val data = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
                 glCompressedTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
-                    mip.width, mip.height, 0, data.remaining(), data)
+                    mip.width, mip.height, 0, data.remaining().toLong(), memAddress(data))
             }
         }
         glBindTexture(GL_TEXTURE_CUBE_MAP, 0)

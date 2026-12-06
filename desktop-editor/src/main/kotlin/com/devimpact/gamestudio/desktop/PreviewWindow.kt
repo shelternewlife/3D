@@ -1,6 +1,13 @@
 package com.devimpact.gamestudio.desktop
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -30,15 +37,23 @@ fun EmbeddedPreview(spec: GameSpec?) {
     val canvas = remember { EmbeddedGameCanvas() }
     SideEffect { if (spec != null) canvas.update(spec) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
-    SwingPanel(
-        factory = {
-            JPanel(BorderLayout()).apply {
-                background = java.awt.Color(8, 12, 22)
-                add(canvas, BorderLayout.CENTER)
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
+    Box(Modifier.fillMaxSize()) {
+        SwingPanel(
+            factory = {
+                JPanel(BorderLayout()).apply {
+                    background = java.awt.Color(8, 12, 22)
+                    add(canvas, BorderLayout.CENTER)
+                }
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        Text(
+            "HIGH QUALITY  •  CINEMATIC CAMERA  •  SHARED ENGINE",
+            modifier = Modifier.align(Alignment.TopStart).padding(12.dp),
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium
+        )
+    }
 }
 
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {

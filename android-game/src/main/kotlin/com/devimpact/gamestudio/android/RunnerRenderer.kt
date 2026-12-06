@@ -58,7 +58,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val pendingGltf = AtomicReference<com.devimpact.gamestudio.core.GltfModel?>(null)
     private var activeGltf: com.devimpact.gamestudio.core.GltfModel? = null
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
-    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val texture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray)
+    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray)
 
     init {
         scene.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, Material3D("track surface", engine.settings.groundColor, metallic = 0.22f, roughness = 0.86f)))
@@ -312,7 +312,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         gltfMeshes.forEach { mesh ->
             GLES30.glDeleteBuffers(1, intArrayOf(mesh.vertexBuffer), 0)
             GLES30.glDeleteBuffers(1, intArrayOf(mesh.indexBuffer), 0)
-            if (mesh.texture != 0) GLES30.glDeleteTextures(1, intArrayOf(mesh.texture), 0)
+            val textureIds = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture).filter { it != 0 }.toIntArray()
+            if (textureIds.isNotEmpty()) GLES30.glDeleteTextures(textureIds.size, textureIds, 0)
         }
         gltfMeshes.clear()
         next.primitives.forEach { primitive ->
@@ -342,9 +343,11 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, primitive.indices.size * 4, indexData, GLES30.GL_STATIC_DRAW)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-            val image = primitive.material.baseColorImage
-            val textureId = if (image != null) {
-                val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size) ?: error("Could not decode glTF base-color image.")
+            val material = primitive.material
+            fun uploadImage(bytes: ByteArray?): Int {
+                if (bytes == null) return 0
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: error("Could not decode a glTF material texture image.")
                 val texture = IntArray(1)
                 GLES30.glGenTextures(1, texture, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
@@ -356,13 +359,16 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
                 bitmap.recycle()
-                texture[0]
-            } else 0
-            val material = primitive.material
-            gltfMeshes += GpuGltfPrimitive(primitive.meshIndex, ids[0], ids[1], primitive.indices.size, textureId,
+                return texture[0]
+            }
+            gltfMeshes += GpuGltfPrimitive(
+                primitive.meshIndex, ids[0], ids[1], primitive.indices.size,
+                uploadImage(material.baseColorImage), uploadImage(material.metallicRoughnessImage),
+                uploadImage(material.normalImage), uploadImage(material.occlusionImage), uploadImage(material.emissiveImage),
                 floatArrayOf(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.alpha),
-                material.metallic, material.roughness, maxOf(material.emissive.x, material.emissive.y, material.emissive.z),
-                primitive.vertices, interleaved)
+                material.metallic, material.roughness,
+                floatArrayOf(material.emissive.x, material.emissive.y, material.emissive.z),
+                material.normalScale, material.occlusionStrength, primitive.vertices, interleaved)
         }
         activeGltf = next
     }
@@ -396,10 +402,18 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         val vertexData = ByteBuffer.allocateDirect(upload.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(upload).apply { position(0) }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData, if (cpuFallback) GLES30.GL_STREAM_DRAW else GLES30.GL_DYNAMIC_DRAW)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasTexture"), if (mesh.texture != 0) 1 else 0)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uTexture"), 0)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mesh.texture)
+        val textureBindings = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture)
+        val samplerNames = arrayOf("uBaseColorTexture", "uMetallicRoughnessTexture", "uNormalTexture", "uOcclusionTexture", "uEmissiveTexture")
+        val presenceNames = arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")
+        textureBindings.forEachIndexed { index, texture ->
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + index)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, samplerNames[index]), index)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, presenceNames[index]), if (texture != 0) 1 else 0)
+        }
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uNormalScale"), mesh.normalScale)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uOcclusionStrength"), mesh.occlusionStrength)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), 1, mesh.emissive, 0)
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 64, 0)
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 64, 12)
@@ -411,7 +425,11 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        for (unit in 0..4) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
     private fun drawBox(

@@ -2,6 +2,8 @@ package com.devimpact.gamestudio.core
 
 import java.io.File
 import java.util.UUID
+import kotlin.math.max
+import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -85,6 +87,55 @@ data class CharacterComponent(
 ) {
     init {
         require(height > 0f && radius > 0f && moveSpeed >= 0f && jumpHeight >= 0f && gravity > 0f)
+    }
+}
+
+data class CharacterMotionSnapshot(val position: Float3, val verticalVelocity: Float, val grounded: Boolean)
+
+/** Reusable local-space character movement and jump controller for scene characters. */
+class CharacterController3D(private val settings: CharacterComponent) {
+    private var localPosition = Float3()
+    private var verticalVelocity = 0f
+
+    fun move(directionX: Float, directionZ: Float, durationSeconds: Float = 0.25f): Float3 {
+        require(directionX.isFinite() && directionZ.isFinite() && durationSeconds.isFinite())
+        val length = sqrt(directionX * directionX + directionZ * directionZ)
+        if (length > 0.0001f && durationSeconds > 0f) {
+            val distance = settings.moveSpeed * durationSeconds.coerceAtMost(2f)
+            localPosition = localPosition.copy(
+                x = localPosition.x + directionX / length * distance,
+                z = localPosition.z + directionZ / length * distance
+            )
+        }
+        return localPosition
+    }
+
+    fun jump(): Boolean {
+        if (localPosition.y > 0.001f || settings.jumpHeight <= 0f) return false
+        verticalVelocity = sqrt(2f * settings.gravity * settings.jumpHeight)
+        return true
+    }
+
+    fun update(deltaSeconds: Float): CharacterMotionSnapshot {
+        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 0.05f) else 0f
+        if (verticalVelocity != 0f || localPosition.y > 0f) {
+            verticalVelocity -= settings.gravity * dt
+            val nextHeight = localPosition.y + verticalVelocity * dt
+            if (nextHeight <= 0f) {
+                localPosition = localPosition.copy(y = 0f)
+                verticalVelocity = 0f
+            } else {
+                localPosition = localPosition.copy(y = nextHeight)
+            }
+        }
+        return CharacterMotionSnapshot(localPosition, verticalVelocity, localPosition.y <= 0.001f)
+    }
+
+    fun snapshot() = CharacterMotionSnapshot(localPosition, verticalVelocity, localPosition.y <= 0.001f)
+
+    fun reset() {
+        localPosition = Float3()
+        verticalVelocity = 0f
     }
 }
 

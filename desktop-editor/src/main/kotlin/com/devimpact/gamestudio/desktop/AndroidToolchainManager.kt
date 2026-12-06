@@ -143,16 +143,18 @@ internal fun AndroidToolchainManagerDialog(projectDirectory: File?, onDismiss: (
         Thread {
             try {
                 val result = AndroidSdkToolchain.listPackages()
-                sdkRoot = result.first.absolutePath
-                packages = result.second
-                cmakeInstallations = CMakeStability.discover(result.first)
-                selectedCmakeVersion = cmakeInstallations.firstOrNull()?.version
-                selected = emptySet()
-                log = "Loaded ${result.second.size} official package entries and ${cmakeInstallations.size} CMake candidate(s). SDK root: ${result.first.absolutePath}"
+                val cmake = CMakeStability.discover(result.first)
+                EventQueue.invokeLater {
+                    sdkRoot = result.first.absolutePath
+                    packages = result.second
+                    cmakeInstallations = cmake
+                    selectedCmakeVersion = cmake.firstOrNull()?.version
+                    selected = emptySet()
+                    log = "Loaded ${result.second.size} official package entries and ${cmake.size} CMake candidate(s). SDK root: ${result.first.absolutePath}"
+                    busy = false
+                }
             } catch (e: Exception) {
-                log = "Catalog error: ${e.message}"
-            } finally {
-                busy = false
+                EventQueue.invokeLater { log = "Catalog error: ${e.message}"; busy = false }
             }
         }.start()
     }
@@ -163,12 +165,10 @@ internal fun AndroidToolchainManagerDialog(projectDirectory: File?, onDismiss: (
         Thread {
             try {
                 AndroidSdkToolchain.execute(arguments) { output ->
-                    log = "$successLabel completed.\n$output"
+                    EventQueue.invokeLater { log = "$successLabel completed.\n$output"; busy = false }
                 }
             } catch (e: Exception) {
-                log = "$successLabel failed: ${e.message}"
-            } finally {
-                busy = false
+                EventQueue.invokeLater { log = "$successLabel failed: ${e.message}"; busy = false }
             }
         }.start()
     }

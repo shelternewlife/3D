@@ -1,17 +1,93 @@
 package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import com.devimpact.gamestudio.core.*
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.util.prefs.Preferences
+import javax.swing.JFileChooser
+
+private data class SavedSpecification(val name: String, val file: File, val original: Boolean)
+
+private val projectPreferences = Preferences.userNodeForPackage(DevImpactProjectStore::class.java)
+
+private object DevImpactProjectStore {
+    fun chooseDirectory(title: String, existingOnly: Boolean = false): File? {
+        val chooser = JFileChooser().apply {
+            dialogTitle = title
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            isAcceptAllFileFilterUsed = false
+            isMultiSelectionEnabled = false
+        }
+        val result = if (existingOnly) chooser.showOpenDialog(null) else chooser.showSaveDialog(null)
+        return if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+    }
+
+    fun saveProject(directory: File, currentPrompt: String) {
+        require(directory.exists() || directory.mkdirs()) { "Could not create project folder." }
+        val specs = File(directory, "specifications").apply {
+            require(exists() || mkdirs()) { "Could not create specifications folder." }
+        }
+        val original = File(specs, "original.txt")
+        if (!original.exists()) original.writeText(currentPrompt, Charsets.UTF_8)
+        File(specs, "working-copy.txt").writeText(currentPrompt, Charsets.UTF_8)
+        projectPreferences.put("lastProjectDirectory", directory.absolutePath)
+        projectPreferences.flush()
+    }
+
+    fun saveWorkingCopy(directory: File, prompt: String) {
+        val specs = File(directory, "specifications")
+        require(specs.exists() || specs.mkdirs()) { "Project folder is not writable." }
+        File(specs, "working-copy.txt").writeText(prompt, Charsets.UTF_8)
+    }
+
+    fun saveVersion(directory: File, name: String, prompt: String): SavedSpecification {
+        val specs = File(directory, "specifications/versions")
+        require(specs.exists() || specs.mkdirs()) { "Could not create versions folder." }
+        val base = name.trim().replace(Regex("[^A-Za-z0-9\\u0600-\\u06FF_-]+"), "-")
+            .trim('-', '_').take(60).ifBlank { "revision" }
+        var file = File(specs, "$base.txt")
+        var suffix = 2
+        while (file.exists()) {
+            file = File(specs, "$base-$suffix.txt")
+            suffix++
+        }
+        file.writeText(prompt, Charsets.UTF_8)
+        return SavedSpecification(file.nameWithoutExtension, file, false)
+    }
+
+    fun loadProject(directory: File): Pair<String, List<SavedSpecification>> {
+        val specs = File(directory, "specifications")
+        require(specs.isDirectory) { "This folder does not contain a saved DevImpact 3D project." }
+        val original = File(specs, "original.txt")
+        require(original.isFile) { "The original game specification was not found." }
+        val working = File(specs, "working-copy.txt")
+        val versions = mutableListOf(
+            SavedSpecification("Original specifications", original, true)
+        )
+        File(specs, "versions").listFiles { f -> f.isFile && f.extension.equals("txt", true) }
+            ?.sortedBy { it.lastModified() }
+            ?.forEach { versions += SavedSpecification(it.nameWithoutExtension, it, false) }
+        val prompt = if (working.isFile) working.readText(Charsets.UTF_8)
+            else original.readText(Charsets.UTF_8)
+        projectPreferences.put("lastProjectDirectory", directory.absolutePath)
+        projectPreferences.flush()
+        return prompt to versions
+    }
+
+    fun read(snapshot: SavedSpecification): String = snapshot.file.readText(Charsets.UTF_8)
+}
 
 fun main() = application {
     Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio") {
@@ -23,23 +99,72 @@ fun main() = application {
 
 @Composable
 private fun EditorScreen() {
-    var source by remember {
-        mutableStateOf(
-            "Create a futuristic endless runner in a neon city with three lanes. " +
-                "The player can jump, slide, and move left or right. Add trains and barriers, " +
-                "glowing coins, buildings, and a starting speed of 9.5."
-        )
-    }
-    var spec by remember { mutableStateOf<GameSpec?>(null) }
-    var status by remember {
-        mutableStateOf("Edit the game description. The embedded 3D preview updates automatically.")
+    val initialPrompt = "Create a futuristic endless runner in a neon city with three lanes. " +
+        "The player can jump, slide, and move left or right. Add trains and barriers, " +
+        "glowing coins, buildings, and a starting speed of 9.5."
+    var source by remember { mutableStateOf(initialPrompt) }
+    var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
+    var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
+    var projectDirectory by remember { mutableStateOf<File?>(null) }
+    val savedSpecifications = remember { mutableStateListOf<SavedSpecification>() }
+    var showVersionNameDialog by remember { mutableStateOf(false) }
+    var newVersionName by remember { mutableStateOf("") }
+    var selectedSnapshot by remember { mutableStateOf<SavedSpecification?>(null) }
+    var snapshotText by remember { mutableStateOf("") }
+
+    fun applyPrompt(prompt: String) {
+        source = prompt
+        try {
+            val parsed = PromptParser.parse(prompt)
+            if (parsed.validate().isEmpty()) {
+                spec = parsed
+                status = "Specification loaded. The embedded 3D preview has been updated."
+            } else {
+                status = "Specification opened. Resolve validation issues before generating the Android project."
+            }
+        } catch (e: Exception) {
+            status = "Specification opened, but parsing needs attention: ${e.message}"
+        }
     }
 
-    fun parseCurrentPrompt(): GameSpec {
-        val parsed = PromptParser.parse(source)
-        val errors = parsed.validate()
-        require(errors.isEmpty()) { errors.joinToString("\n") }
-        return parsed
+    fun saveProjectNow() {
+        try {
+            var directory = projectDirectory
+            if (directory == null) {
+                directory = DevImpactProjectStore.chooseDirectory("Choose a folder for your DevImpact 3D project")
+                    ?: return
+                projectDirectory = directory
+            }
+            DevImpactProjectStore.saveProject(directory, source)
+            if (savedSpecifications.none { it.original }) {
+                val original = File(directory, "specifications/original.txt")
+                savedSpecifications.add(0, SavedSpecification("Original specifications", original, true))
+            }
+            status = "Project saved. The original specification is preserved; the working copy is saved separately."
+        } catch (e: Exception) {
+            status = "Could not save project: ${e.message}"
+        }
+    }
+
+    fun loadProjectFrom(directory: File) {
+        try {
+            val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)
+            projectDirectory = directory
+            savedSpecifications.clear()
+            savedSpecifications.addAll(snapshots)
+            applyPrompt(prompt)
+            status = "Project loaded with ${snapshots.size} saved specification version(s)."
+        } catch (e: Exception) {
+            status = "Could not load project: ${e.message}"
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val lastPath = projectPreferences.get("lastProjectDirectory", null)
+        if (lastPath != null) {
+            val directory = File(lastPath)
+            if (directory.isDirectory) loadProjectFrom(directory)
+        }
     }
 
     Column(
@@ -47,14 +172,14 @@ private fun EditorScreen() {
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
-        Text("DESCRIBE YOUR GAME → LIVE 3D PREVIEW → ANDROID PROJECT")
+        Text("GAME SPECIFICATIONS → LIVE 3D PREVIEW → VERSIONED PROJECT")
         Row(
             modifier = Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(
                 modifier = Modifier.weight(0.48f).fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
                 Text("GAME SPECIFICATION", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
@@ -65,7 +190,7 @@ private fun EditorScreen() {
                             val liveSpec = PromptParser.parse(it)
                             if (liveSpec.validate().isEmpty()) {
                                 spec = liveSpec
-                                status = "Live preview updated."
+                                status = "Live preview updated. Save this as a new version to preserve it."
                             } else {
                                 status = "Keep editing: the preview shows the last valid description."
                             }
@@ -74,38 +199,48 @@ private fun EditorScreen() {
                         }
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f),
-                    label = { Text("Game description (ordinary text)") },
-                    placeholder = {
-                        Text("Example: Create a 3D racing game in a desert with three lanes, traffic, ramps and coins...")
-                    },
-                    minLines = 12,
+                    label = { Text("Current game specification (ordinary text)") },
+                    placeholder = { Text("Describe the game and the changes you want to make...") },
+                    minLines = 10,
                     maxLines = 24
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        try {
-                            spec = parseCurrentPrompt()
-                            status = "Description understood. The embedded preview is synchronized."
-                        } catch (e: Exception) {
-                            status = e.message ?: "Could not understand the game description."
-                        }
-                    }) {
-                        Text("Understand description")
-                    }
-                    OutlinedButton(
-                        enabled = source.isNotBlank(),
-                        onClick = {
-                            try {
-                                spec = parseCurrentPrompt()
-                                status = "Description validated. The embedded 3D preview is ready."
-                            } catch (e: Exception) {
-                                status = e.message ?: "Description is not valid yet."
+
+                Text("SAVED SPECIFICATIONS", style = MaterialTheme.typography.labelLarge)
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    savedSpecifications.forEach { saved ->
+                        OutlinedButton(onClick = {
+                            snapshotText = runCatching { DevImpactProjectStore.read(saved) }.getOrElse {
+                                status = "Could not open specification: ${it.message}"
+                                ""
                             }
+                            if (snapshotText.isNotEmpty()) selectedSnapshot = saved
+                        }) {
+                            Text(if (saved.original) "Original specifications" else saved.name)
                         }
-                    ) {
-                        Text("Validate")
                     }
                 }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Button(onClick = { saveProjectNow() }) { Text("Save project") }
+                    OutlinedButton(onClick = {
+                        val directory = DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)
+                        if (directory != null) loadProjectFrom(directory)
+                    }) { Text("Load project") }
+                    OutlinedButton(
+                        enabled = projectDirectory != null && source.isNotBlank(),
+                        onClick = {
+                            newVersionName = ""
+                            showVersionNameDialog = true
+                        }
+                    ) { Text("Save new version") }
+                }
+                Text(
+                    "Each saved version is an independent full specification. Editing one never overwrites the original or another version.",
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
 
             Column(
@@ -120,7 +255,7 @@ private fun EditorScreen() {
                     EmbeddedPreview(spec)
                 }
                 Text(
-                    "The scene refreshes in this panel whenever the description parses successfully.",
+                    "The scene refreshes when the current specification parses successfully.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -131,11 +266,10 @@ private fun EditorScreen() {
                 enabled = source.isNotBlank(),
                 onClick = {
                     try {
-                        val parsed = parseCurrentPrompt()
-                        spec = parsed
-                        val slug = parsed.title.lowercase()
-                            .replace(Regex("[^a-z0-9]+"), "")
-                            .ifBlank { "runner" }
+                        val parsed = PromptParser.parse(source)
+                        val errors = parsed.validate()
+                        require(errors.isEmpty()) { errors.joinToString("\n") }
+                        val slug = parsed.title.lowercase().replace(Regex("[^a-z0-9]+"), "").ifBlank { "runner" }
                         val projectSpec = RunnerProjectSpec(
                             title = parsed.title,
                             packageName = "com.devimpact.generated.$slug",
@@ -144,38 +278,104 @@ private fun EditorScreen() {
                             startSpeed = parsed.startSpeed,
                             obstacles = parsed.obstacles.map { ObstacleAsset(it) }
                         )
-                        val errors = projectSpec.validate()
-                        require(errors.isEmpty()) { errors.joinToString("\n") }
-
+                        require(projectSpec.validate().isEmpty()) { projectSpec.validate().joinToString("\n") }
                         val dialog = FileDialog(null as Frame?, "Select parent folder", FileDialog.SAVE)
                         dialog.file = "Choose folder"
                         dialog.isVisible = true
                         val dir = dialog.directory
                         if (dir != null) {
                             val result = AndroidProjectGenerator.generate(projectSpec, File(dir))
-                            status = "Generated ${result.files.size} files. The embedded 3D preview remains visible and synchronized."
-                        } else {
-                            status = "Project generation cancelled."
-                        }
+                            status = "Generated ${result.files.size} Android project files. Your saved specification versions remain unchanged."
+                        } else status = "Project generation cancelled."
                     } catch (e: Exception) {
                         status = "Generation failed: ${e.message}"
                     }
                 }
-            ) {
-                Text("Generate Android project")
-            }
+            ) { Text("Generate Android project") }
             Text(
-                "Write naturally in English, Arabic, or French. JSON is not required or shown.",
+                "Write naturally in English, Arabic, or French. The specification is saved as readable text files.",
                 style = MaterialTheme.typography.bodySmall
             )
         }
         Text(status, color = MaterialTheme.colorScheme.secondary)
         spec?.let {
             Text(
-                "${it.title} • ${it.theme} • ${it.laneCount} lanes • " +
-                    "${it.startSpeed} speed • ${it.obstacles.size} obstacle types",
+                "${it.title} • ${it.theme} • ${it.laneCount} lanes • ${it.startSpeed} speed • ${it.obstacles.size} obstacle types",
                 style = MaterialTheme.typography.bodySmall
             )
+        }
+    }
+
+    if (showVersionNameDialog) {
+        AlertDialog(
+            onDismissRequest = { showVersionNameDialog = false },
+            title = { Text("Save a separate specification version") },
+            text = {
+                OutlinedTextField(
+                    value = newVersionName,
+                    onValueChange = { newVersionName = it },
+                    label = { Text("Version name") },
+                    placeholder = { Text("Example: Add two new obstacles") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        val directory = requireNotNull(projectDirectory)
+                        val saved = DevImpactProjectStore.saveVersion(directory, newVersionName, source)
+                        savedSpecifications.add(saved)
+                        DevImpactProjectStore.saveWorkingCopy(directory, source)
+                        status = "Saved new independent version: ${saved.name}"
+                        showVersionNameDialog = false
+                    } catch (e: Exception) {
+                        status = "Could not save version: ${e.message}"
+                    }
+                }, enabled = newVersionName.isNotBlank()) { Text("Save version") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showVersionNameDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    selectedSnapshot?.let { saved ->
+        Dialog(onDismissRequest = { selectedSnapshot = null }) {
+            Surface(
+                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        if (saved.original) "Original game specifications" else saved.name,
+                        style = MaterialTheme.typography.titleLarge
+                    )
+                    OutlinedTextField(
+                        value = snapshotText,
+                        onValueChange = { snapshotText = it },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        label = { Text("Saved specification") },
+                        minLines = 12
+                    )
+                    Text(
+                        "This window edits a copy. The saved version on disk is not overwritten.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            applyPrompt(snapshotText)
+                            selectedSnapshot = null
+                        }) { Text("Open in editor") }
+                        OutlinedButton(onClick = {
+                            selectedSnapshot = null
+                            newVersionName = if (saved.original) "Revision of original" else "Revision of ${saved.name}"
+                            showVersionNameDialog = true
+                        }) { Text("Save as new version") }
+                        TextButton(onClick = { selectedSnapshot = null }) { Text("Close") }
+                    }
+                }
+            }
         }
     }
 }

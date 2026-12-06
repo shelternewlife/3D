@@ -310,7 +310,7 @@ object GltfImporter {
                 require((jointData == null) == (weightData == null)) { "JOINTS_0 and WEIGHTS_0 must be supplied together." }
                 val count = positions.size / 3
                 require(normals == null || normals.size == count * 3) { "NORMAL accessor count does not match POSITION." }
-                require(uvs == null || uvs.size == count * 2) { "TEXCOORD_0 accessor count does not match POSITION." }
+                require(uvSets.values.all { it.size == count * 2 }) { "A TEXCOORD accessor count does not match POSITION." }
                 require(jointData == null || jointData.size == count * 4) { "JOINTS_0 accessor count does not match POSITION." }
                 require(weightData == null || weightData.size == count * 4) { "WEIGHTS_0 accessor count does not match POSITION." }
                 val vertices = (0 until count).map { i ->

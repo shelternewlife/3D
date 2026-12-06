@@ -169,7 +169,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedSnapshot by remember { mutableStateOf<SavedSpecification?>(null) }
     var snapshotText by remember { mutableStateOf("") }
     var showAndroidToolchainManager by remember { mutableStateOf(false) }
-    var projectSettingsSection by remember { mutableStateOf<String?>(null) }
+    var projectSettingsSection by remember { mutableStateOf<String?>(null) }\n    var gameObjectScene by remember { mutableStateOf(GameObjectSceneDocument()) }\n    var selectedGameObjectId by remember { mutableStateOf<String?>(null) }\n    var showGameObjectEditor by remember { mutableStateOf(false) }
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
@@ -201,7 +201,7 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    fun saveProjectNow() {
+    fun updateGameObjectScene(document: GameObjectSceneDocument) {\n        gameObjectScene = document\n        val directory = projectDirectory\n        if (directory != null) runCatching { GameObjectSceneStore.save(directory, GameObjectScene(document)) }\n            .onFailure { status = "Scene save failed: ${it.message}" }\n    }\n    fun createGameObject(type: GameObjectType) {\n        try {\n            val graph = GameObjectScene(gameObjectScene)\n            val created = graph.create(type)\n            updateGameObjectScene(graph.document())\n            selectedGameObjectId = created.id\n            showGameObjectEditor = true\n            status = "Created ${created.name} with ${created.type} component data in the active scene."\n        } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }\n    }\n\n    fun saveProjectNow() {
         try {
             var directory = projectDirectory
             if (directory == null) {
@@ -209,7 +209,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     ?: return
                 projectDirectory = directory
             }
-            DevImpactProjectStore.saveProject(directory, source)
+            DevImpactProjectStore.saveProject(directory, source)\n            GameObjectSceneStore.save(directory, GameObjectScene(gameObjectScene))
             if (savedSpecifications.none { it.original }) {
                 val original = File(directory, "specifications/original.txt")
                 savedSpecifications.add(0, SavedSpecification("Original specifications", original, true))
@@ -222,7 +222,7 @@ private fun EditorScreen(onExit: () -> Unit) {
 
     fun loadProjectFrom(directory: File) {
         try {
-            val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)
+            val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)\n            gameObjectScene = GameObjectSceneStore.load(directory).document()\n            selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             projectDirectory = directory
             workspaceDirectory = directory.parentFile
             gameProjects.clear()
@@ -332,10 +332,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                     if (projectDirectory == null) status = "Open a project before viewing project information."
                     else projectSettingsSection = "Project Information"
                 }
-                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); projectDirectory = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; status = "Project closed after saving its working copy." } catch (e: Exception) { status = "Close failed: " + e.message } }
+                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); GameObjectSceneStore.save(current, GameObjectScene(gameObjectScene)); projectDirectory = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; gameObjectScene = GameObjectSceneDocument(); selectedGameObjectId = null; status = "Project closed after saving its working copy and scene." } catch (e: Exception) { status = "Close failed: " + e.message } }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
                 "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
-                "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools", "Tool Manager" -> showAndroidToolchainManager = true
+                "Create Empty" -> createGameObject(GameObjectType.EMPTY)\n                "Create Empty Parent" -> createGameObject(GameObjectType.EMPTY_PARENT)\n                "Cube" -> createGameObject(GameObjectType.CUBE)\n                "Sphere" -> createGameObject(GameObjectType.SPHERE)\n                "Plane" -> createGameObject(GameObjectType.PLANE)\n                "Cylinder" -> createGameObject(GameObjectType.CYLINDER)\n                "Capsule" -> createGameObject(GameObjectType.CAPSULE)\n                "Create Camera" -> createGameObject(GameObjectType.CAMERA)\n                "Create Light" -> createGameObject(GameObjectType.LIGHT)\n                "Create Terrain" -> createGameObject(GameObjectType.TERRAIN)\n                "Create Character" -> createGameObject(GameObjectType.CHARACTER)\n                "Create Particle System" -> createGameObject(GameObjectType.PARTICLE_SYSTEM)\n                "Create 3D Object" -> {\n                    val choices = arrayOf("Cube", "Sphere", "Plane", "Cylinder", "Capsule")\n                    val choice = JOptionPane.showInputDialog(null, "Choose a 3D primitive", "Create 3D Object", JOptionPane.PLAIN_MESSAGE, null, choices, choices[0])?.toString()\n                    val type = when (choice) { "Sphere" -> GameObjectType.SPHERE; "Plane" -> GameObjectType.PLANE; "Cylinder" -> GameObjectType.CYLINDER; "Capsule" -> GameObjectType.CAPSULE; "Cube" -> GameObjectType.CUBE; else -> null }\n                    if (type != null) createGameObject(type)\n                }\n                "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools", "Tool Manager" -> showAndroidToolchainManager = true
                 "Open 3D Preview", "Game View", "3D Viewport" -> status = "The live 3D preview is embedded in the editor viewport."
                 "Exit" -> { try { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } } catch (e: Exception) { status = "Exit cancelled: " + e.message; return@EditorMenuBar }; onExit() }
                 else -> status = command + ": this command is not implemented yet."
@@ -454,7 +454,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().weight(1f)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    EmbeddedPreview(spec)
+                    EmbeddedPreview(spec, gameObjectScene)
                 }
                 Text(
                     "The scene refreshes when the current specification parses successfully.",
@@ -508,7 +508,7 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    if (showPreferencesDialog) {
+    if (showGameObjectEditor) {\n        GameObjectEditorPanel(\n            scene = gameObjectScene,\n            selectedId = selectedGameObjectId,\n            onSelect = { selectedGameObjectId = it },\n            onSceneChange = { updateGameObjectScene(it) },\n            onClose = { showGameObjectEditor = false }\n        )\n    }\n    if (showPreferencesDialog) {
         AlertDialog(onDismissRequest = { showPreferencesDialog = false }, title = { Text("Editor Preferences") },
             text = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Checkbox(checked = autoSaveEdits, onCheckedChange = { enabled -> autoSaveEdits = enabled; projectPreferences.putBoolean("edit.autoSave", enabled); projectPreferences.flush() })

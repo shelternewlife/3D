@@ -20,6 +20,7 @@ internal fun GameObjectEditorPanel(
     onClose: () -> Unit
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
+    var componentError by remember { mutableStateOf<String?>(null) }
     val selected = selectedId?.let(graph::find)
     fun mutate(action: (GameObjectScene) -> Unit) {
         val next = GameObjectScene(scene)
@@ -70,17 +71,18 @@ internal fun GameObjectEditorPanel(
                                 listOf("Mesh Renderer", "Mesh Filter", "Material", "Collider", "RigidBody", "Camera Component", "Light Component", "Audio Source", "Animator", "Script Component").forEach { label ->
                                     DropdownMenuItem(text = { Text(label) }, onClick = {
                                         val key = label.uppercase().replace(' ', '_').replace("COMPONENT", "").trimEnd('_')
-                                        runCatching { mutate { it.addComponent(selected.id, key) } }
+                                        componentError = runCatching { mutate { it.addComponent(selected.id, key) }; null }.exceptionOrNull()?.message
                                         addMenuExpanded = false
                                     })
                                 }
                             }
                         }
                         Text("Components", style = MaterialTheme.typography.titleSmall)
+                        componentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         @Composable fun componentRow(label: String, key: String, present: Boolean) {
                             if (present) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(label)
-                                TextButton(onClick = { runCatching { mutate { it.removeComponent(selected.id, key) } } }) { Text("Remove") }
+                                TextButton(onClick = { componentError = runCatching { mutate { it.removeComponent(selected.id, key) }; null }.exceptionOrNull()?.message }) { Text("Remove") }
                             }
                         }
                         componentRow("Transform (mandatory)", "TRANSFORM", true)
@@ -151,6 +153,16 @@ internal fun GameObjectEditorPanel(
                             Row { Checkbox(animator.enabled, { v -> mutate { it.find(selected.id)?.animator=animator.copy(enabled=v) } }); Text("Animator enabled") }
                             Row { Checkbox(animator.loop, { v -> mutate { it.find(selected.id)?.animator=animator.copy(loop=v) } }); Text("Loop animation") }
                             Text("${animator.keyframes.size} keyframes • ${animator.keyframes.last().timeSeconds}s")
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    val last = animator.keyframes.last()
+                                    val frame = AnimationKeyframeComponent(last.timeSeconds + 1f, selected.transform.position, selected.transform.rotationDegrees, selected.transform.scale)
+                                    mutate { it.find(selected.id)?.animator = animator.copy(keyframes = animator.keyframes + frame) }
+                                }) { Text("Add Keyframe") }
+                                OutlinedButton(enabled = animator.keyframes.size > 1, onClick = {
+                                    mutate { it.find(selected.id)?.animator = animator.copy(keyframes = animator.keyframes.dropLast(1)) }
+                                }) { Text("Remove Last") }
+                            }
                         }
                         selected.script?.let { script ->
                             Row { Checkbox(script.enabled, { v -> mutate { it.find(selected.id)?.script=script.copy(enabled=v) } }); Text("Script enabled") }

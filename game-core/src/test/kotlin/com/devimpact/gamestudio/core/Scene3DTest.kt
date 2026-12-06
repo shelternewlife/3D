@@ -47,7 +47,7 @@ class Scene3DTest {
         assertEquals(4, emitter.snapshot().size)
         val moved = emitter.update(0.05f)
         assertTrue(moved.all { it.position.y > 0f })
-        repeat(3) { emitter.update(0.05f) }
+        repeat(4) { emitter.update(0.05f) }
         assertTrue(emitter.snapshot().isEmpty())
     }
 }

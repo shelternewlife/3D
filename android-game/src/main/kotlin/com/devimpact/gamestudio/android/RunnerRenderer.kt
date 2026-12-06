@@ -553,6 +553,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         }
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer)
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
+        for (location in 5..11) GLES30.glDisableVertexAttribArray(location)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (unit in 0..4) {

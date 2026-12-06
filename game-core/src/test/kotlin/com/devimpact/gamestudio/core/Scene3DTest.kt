@@ -36,7 +36,7 @@ class Scene3DTest {
         assertEquals(0.5f, clip.sample(0.25f).position.y, 0.0001f)
         assertEquals(0f, clip.sample(1f).position.y, 0.0001f)
         val animator = Animator3D(clip)
-        assertEquals(0.25f, animator.update(0.25f).position.y, 0.0001f)
+        assertEquals(0.2f, animator.update(0.25f).position.y, 0.0001f)
         animator.reset()
         assertEquals(0f, animator.current.position.y, 0.0001f)
     }

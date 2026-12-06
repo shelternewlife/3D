@@ -12,6 +12,16 @@ object AndroidProjectGenerator {
         val pkg=spec.packageName.replace('.','/')
         val files=mutableListOf<File>()
         fun write(path:String,text:String){val f=File(root,path);f.parentFile?.mkdirs();f.writeText(text.trimIndent()+"\n");files+=f}
+
+        fun copyRuntime(resource: String, path: String) {
+            val file = File(root, path)
+            file.parentFile?.mkdirs()
+            val stream = AndroidProjectGenerator::class.java.getResourceAsStream("/engine-runtime/$resource")
+                ?: error("Bundled engine runtime source is missing: $resource")
+            stream.use { input -> file.outputStream().use { output -> input.copyTo(output) } }
+            files += file
+        }
+
         write("settings.gradle.kts","""
             pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
             dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
@@ -36,7 +46,7 @@ object AndroidProjectGenerator {
             }
         """)
         write("app/src/main/AndroidManifest.xml","""
-            <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android">\n                <uses-feature android:glEsVersion="0x00030000" android:required="true" />
                 <application android:theme="@android:style/Theme.Material.NoActionBar" android:label="${spec.title.replace("&","&amp;").replace("<","&lt;")}">
                     <activity android:name=".MainActivity" android:screenOrientation="portrait" android:exported="true">
                         <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -64,43 +74,94 @@ object AndroidProjectGenerator {
         """)
         write("app/src/main/java/$pkg/MainActivity.kt","""
             package ${spec.packageName}
+
             import android.app.Activity
-            import android.opengl.GLES20
-            import android.opengl.GLSurfaceView
+            import android.graphics.Color
             import android.os.Bundle
+            import android.view.Gravity
             import android.view.MotionEvent
+            import android.widget.FrameLayout
             import android.widget.TextView
-            import javax.microedition.khronos.egl.EGLConfig
-            import javax.microedition.khronos.opengles.GL10
+            import android.opengl.GLSurfaceView
+            import com.devimpact.gamestudio.android.RunnerRenderer
+            import com.devimpact.gamestudio.core.CameraStyle
+            import com.devimpact.gamestudio.core.EndlessRunnerEngine
+            import com.devimpact.gamestudio.core.EngineSettings
+            import com.devimpact.gamestudio.core.RenderQuality
 
             class MainActivity : Activity() {
-                private var lane = GeneratedGameConfig.LANES / 2
+                private lateinit var engine: EndlessRunnerEngine
+                private lateinit var surface: GLSurfaceView
+
                 override fun onCreate(savedInstanceState: Bundle?) {
                     super.onCreate(savedInstanceState)
-                    val view = object : GLSurfaceView(this) {
+                    engine = EndlessRunnerEngine(
+                        EngineSettings(
+                            laneCount = GeneratedGameConfig.LANES,
+                            startSpeed = GeneratedGameConfig.START_SPEED,
+                            quality = RenderQuality.HIGH,
+                            cameraStyle = CameraStyle.CINEMATIC
+                        )
+                    )
+                    surface = object : GLSurfaceView(this) {
                         private var downX = 0f
+                        private var downY = 0f
                         override fun onTouchEvent(event: MotionEvent): Boolean {
-                            if (event.action == MotionEvent.ACTION_DOWN) { downX = event.x; return true }
-                            if (event.action == MotionEvent.ACTION_UP) {
-                                lane = (lane + if (event.x < downX) -1 else 1).coerceIn(0, GeneratedGameConfig.LANES - 1)
-                                return true
+                            when (event.action) {
+                                MotionEvent.ACTION_DOWN -> {
+                                    downX = event.x
+                                    downY = event.y
+                                    return true
+                                }
+                                MotionEvent.ACTION_UP -> {
+                                    if (engine.snapshot().isGameOver) engine.reset()
+                                    else {
+                                        val dx = event.x - downX
+                                        val dy = event.y - downY
+                                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                                            if (dx < 0f) engine.moveLeft() else engine.moveRight()
+                                        } else if (dy < 0f && "jump" in GeneratedGameConfig.ACTIONS) engine.jump()
+                                        else if (dy >= 0f && "slide" in GeneratedGameConfig.ACTIONS) engine.slide()
+                                    }
+                                    return true
+                                }
                             }
                             return true
                         }
+                    }.apply {
+                        setEGLContextClientVersion(3)
+                        setRenderer(RunnerRenderer(engine))
+                        renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
                     }
-                    view.setEGLContextClientVersion(2)
-                    view.setRenderer(object : GLSurfaceView.Renderer {
-                        override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-                            val c = GeneratedGameConfig.SKY_COLOR
-                            GLES20.glClearColor(((c shr 16) and 255)/255f, ((c shr 8) and 255)/255f, (c and 255)/255f, 1f)
-                        }
-                        override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) { GLES20.glViewport(0,0,width,height) }
-                        override fun onDrawFrame(gl: GL10?) { GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT) }
-                    })
-                    setContentView(view)
+                    val root = FrameLayout(this)
+                    root.addView(surface, FrameLayout.LayoutParams(-1, -1))
+                    val topHud = TextView(this).apply {
+                        text = "${spec.title}  •  HIGH QUALITY"
+                        setTextColor(Color.WHITE)
+                        textSize = 16f
+                        setPadding(24, 20, 24, 20)
+                        setBackgroundColor(0x66081120)
+                    }
+                    root.addView(topHud, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+                    val bottomHud = TextView(this).apply {
+                        text = "SWIPE LEFT / RIGHT TO MOVE  •  UP TO JUMP  •  DOWN TO SLIDE"
+                        setTextColor(Color.WHITE)
+                        textSize = 11f
+                        gravity = Gravity.CENTER
+                        setPadding(12, 14, 12, 18)
+                        setBackgroundColor(0x66081120)
+                    }
+                    root.addView(bottomHud, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+                    setContentView(root)
                 }
+
+                override fun onPause() { super.onPause(); surface.onPause() }
+                override fun onResume() { super.onResume(); surface.onResume() }
             }
         """)
+        copyRuntime("Engine3D.kt", "app/src/main/java/com/devimpact/gamestudio/core/Engine3D.kt")
+        copyRuntime("Scene3D.kt", "app/src/main/java/com/devimpact/gamestudio/core/Scene3D.kt")
+        copyRuntime("RunnerRenderer.kt", "app/src/main/java/com/devimpact/gamestudio/android/RunnerRenderer.kt")
         write("app/src/main/assets/game-spec.txt", """
             Game: ${spec.title}
             Theme: ${spec.theme}
@@ -132,7 +193,7 @@ object AndroidProjectGenerator {
             Configure a private signing key before publishing.
             Readable game specification: app/src/main/assets/game-spec.txt.
             SVG files in assets are editable concept art, not rigged 3D models.
-            The generated MainActivity is currently a renderer bootstrap, not the complete endless-runner gameplay implementation.
+            The generated app includes the shared simulation and OpenGL ES 3 renderer sources from the Studio runtime.
         """)
         return GenerationReport(root,files)
     }

@@ -96,7 +96,7 @@ private object AndroidSdkToolchain {
     }
 
     private fun run(executable: File, sdkRoot: File, arguments: List<String>): String {
-        val commandLine = "\"${executable.absolutePath}\" --sdk_root=\"${sdkRoot.absolutePath}\" ${arguments.joinToString(" ") { "\"$it\"" }}
+        val commandLine = "\"${executable.absolutePath}\" --sdk_root=\"${sdkRoot.absolutePath}\" ${arguments.joinToString(" ") { "\"$it\"" }}"
         val outputFile = File.createTempFile("devimpact-sdkmanager-", ".log")
         val process = ProcessBuilder("cmd.exe", "/d", "/s", "/c", commandLine).redirectErrorStream(true).redirectOutput(outputFile).start()
         if ("--licenses" in arguments) {

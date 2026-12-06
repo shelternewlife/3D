@@ -87,7 +87,7 @@ internal class GltfDesktopRenderer {
             mipLayers.forEach { data.put(it.blocks) }
             data.flip()
             glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, level, container.images.first().glInternalFormat,
-                width, height, container.layerCount, 0, size, data)
+                width, height, container.layerCount, 0, size, memAddress(data))
         }
         glBindTexture(GL_TEXTURE_2D_ARRAY, 0)
         externalTextureIds += id
@@ -119,7 +119,7 @@ internal class GltfDesktopRenderer {
             image.levels.forEachIndexed { level, mip ->
                 val data = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
                 glCompressedTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
-                    mip.width, mip.height, 0, data.remaining().toLong(), memAddress(data))
+                    mip.width, mip.height, 0, data.remaining(), memAddress(data))
             }
         }
         glBindTexture(GL_TEXTURE_CUBE_MAP, 0)

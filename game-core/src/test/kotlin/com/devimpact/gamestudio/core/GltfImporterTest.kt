@@ -41,6 +41,7 @@ class GltfImporterTest {
         assertEquals("2.0", model.assetVersion)
         assertEquals(1, model.primitives.size)
         assertEquals(3, model.primitives.single().vertices.size)
+        assertEquals(0, model.primitives.single().meshIndex)
         assertArrayEquals(intArrayOf(0, 1, 2), model.primitives.single().indices)
         assertEquals(1f, model.primitives.single().material.baseColor.x, 0.0001f)
         assertEquals(0.8f, model.primitives.single().material.metallic, 0.0001f)
@@ -50,7 +51,7 @@ class GltfImporterTest {
 
     @Test fun importsGlbBinaryContainer() {
         val binary = triangleBytes()
-        val json = document("").replace("\"uri\":\"\"", "")
+        val json = document("").replace(",\"uri\":\"\"", "")
             .toByteArray(Charsets.UTF_8)
         val jsonPadded = json + ByteArray((4 - json.size % 4) % 4) { 0x20 }
         val binPadded = binary + ByteArray(2)

@@ -286,7 +286,6 @@ object GltfImporter {
                 val uvSets = (0..7).mapNotNull { set ->
                     attributes.int("TEXCOORD_$set")?.let { set to readFloats(it, 2, accessors, views, buffers) }
                 }.toMap()
-                val uvs = uvSets[0]
                 val jointAccessor = attributes.int("JOINTS_0")
                 val weightAccessor = attributes.int("WEIGHTS_0")
                 jointAccessor?.let { accessorIndex ->

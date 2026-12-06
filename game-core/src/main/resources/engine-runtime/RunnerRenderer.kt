@@ -3,6 +3,7 @@ package com.devimpact.gamestudio.android
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.opengl.GLUtils
 import com.devimpact.gamestudio.core.CameraRig
@@ -17,6 +18,7 @@ import com.devimpact.gamestudio.core.EngineSnapshot
 import com.devimpact.gamestudio.core.ParticleEmitter3D
 import com.devimpact.gamestudio.core.Vec3
 import com.devimpact.gamestudio.core.GltfVertex
+import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.WorldEntityType
 import java.nio.ByteBuffer
@@ -396,8 +398,23 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val material = primitive.material
             fun uploadImage(bytes: ByteArray?): Int {
                 if (bytes == null) return 0
-                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                    ?: error("Could not decode a glTF material texture image.")
+                val bitmap = if (Ktx2BasisTranscoder.isKtx2(bytes)) {
+                    val decoded = Ktx2BasisTranscoder.decode(bytes)
+                    val argb = IntArray(decoded.width * decoded.height) { pixel ->
+                        val offset = pixel * 4
+                        val red = decoded.pixels[offset].toInt() and 255
+                        val green = decoded.pixels[offset + 1].toInt() and 255
+                        val blue = decoded.pixels[offset + 2].toInt() and 255
+                        val alpha = decoded.pixels[offset + 3].toInt() and 255
+                        (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+                    }
+                    Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).apply {
+                        setPixels(argb, 0, decoded.width, 0, 0, decoded.width, decoded.height)
+                    }
+                } else {
+                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                        ?: error("Could not decode a glTF material texture image.")
+                }
                 val texture = IntArray(1)
                 GLES30.glGenTextures(1, texture, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])

@@ -38,9 +38,9 @@ import kotlin.math.sqrt
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?) {
     val canvas = remember { EmbeddedGameCanvas() }
-    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene) }
+    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
         SwingPanel(
@@ -66,6 +66,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument) {
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestSpec = AtomicReference(GameSpec())
     private val latestGameObjectScene = AtomicReference(GameObjectSceneDocument())
+    private val latestCharacterCommand = AtomicReference<Triple<String, String, Long>?>(null)
+    private val characterControllers = mutableMapOf<String, CharacterController3D>()
+    private var lastCharacterCommandSequence = -1L
     private var activeSpec: GameSpec? = null
     private var engine = createEngine(latestSpec.get())
     private val scene = createScene(latestSpec.get())
@@ -99,6 +102,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
 
     fun update(spec: GameSpec) { latestSpec.set(spec) }
     fun updateScene(scene: GameObjectSceneDocument) { latestGameObjectScene.set(scene) }
+    fun updateCharacterCommand(command: Triple<String, String, Long>?) { latestCharacterCommand.set(command) }
 
     fun chooseAndLoadModel() {
         val chooser = JFileChooser().apply {
@@ -272,6 +276,24 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val activeParticleIds = document.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
         sceneParticleEmitters.keys.retainAll(activeParticleIds)
         sceneParticleEmission.keys.retainAll(activeParticleIds)
+        val characterIds = document.objects.filter { it.type == GameObjectType.CHARACTER }.map { it.id }.toSet()
+        characterControllers.keys.retainAll(characterIds)
+        val command = latestCharacterCommand.get()
+        if (command != null && command.third != lastCharacterCommandSequence) {
+            val target = document.objects.firstOrNull { it.id == command.first && it.type == GameObjectType.CHARACTER }
+            if (target != null) {
+                val controller = characterControllers.getOrPut(target.id) { CharacterController3D(target.character!!) }
+                when (command.second) {
+                    "LEFT" -> controller.move(-1f, 0f)
+                    "RIGHT" -> controller.move(1f, 0f)
+                    "FORWARD" -> controller.move(0f, -1f)
+                    "BACK" -> controller.move(0f, 1f)
+                    "JUMP" -> controller.jump()
+                    "RESET" -> controller.reset()
+                }
+            }
+            lastCharacterCommandSequence = command.third
+        }
         val children = document.objects.filter { it.parentId != null }.groupBy { it.parentId }
         document.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
             val light = obj.light!!
@@ -308,8 +330,20 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 }
                 GameObjectType.TERRAIN -> { val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z),roughness=.95f)); drawTerrain(obj.terrain!!) }
                 GameObjectType.CHARACTER -> {
-                    val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z))); drawCapsule(.35f,.5f)
-                    setMaterial(Material3D("character head",Vec3(.88f,.66f,.48f))); glPushMatrix(); glTranslatef(0f,.72f,0f); drawSphere(.23f); glPopMatrix()
+                    val m = obj.mesh!!
+                    val settings = obj.character!!
+                    val controller = characterControllers.getOrPut(obj.id) { CharacterController3D(settings) }
+                    val motion = controller.update(deltaSeconds)
+                    glTranslatef(motion.position.x, motion.position.y, motion.position.z)
+                    setMaterial(Material3D(obj.name, Vec3(m.color.x,m.color.y,m.color.z)))
+                    val radius = settings.radius
+                    val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
+                    drawCapsule(radius, halfCylinder)
+                    setMaterial(Material3D("character head", Vec3(.88f,.66f,.48f)))
+                    glPushMatrix()
+                    glTranslatef(0f, settings.height * 0.5f - radius * 0.2f, 0f)
+                    drawSphere(radius * 0.65f)
+                    glPopMatrix()
                 }
                 GameObjectType.CAMERA -> drawCameraGizmo()
                 GameObjectType.LIGHT -> { setMaterial(Material3D("light gizmo",Vec3(1f,.86f,.24f),emissive=Vec3(.25f,.18f,.02f))); drawSphere(.12f) }

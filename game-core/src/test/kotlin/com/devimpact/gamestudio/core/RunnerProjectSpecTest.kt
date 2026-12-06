@@ -28,6 +28,7 @@ class RunnerProjectSpecTest {
         try {
             val report = AndroidProjectGenerator.generate(RunnerSpecCodec.decode(sample), temp)
             assertTrue(File(report.directory, "app/build.gradle.kts").isFile)
+            assertTrue(File(report.directory, "app/build.gradle.kts").readText().contains("kotlinx-serialization-json"))
             assertTrue(File(report.directory, "app/src/main/java/com/example/metro/MainActivity.kt").isFile)
             assertTrue(File(report.directory, "app/src/main/java/com/devimpact/gamestudio/core/Engine3D.kt").isFile)
             assertTrue(File(report.directory, "app/src/main/java/com/devimpact/gamestudio/core/Scene3D.kt").isFile)

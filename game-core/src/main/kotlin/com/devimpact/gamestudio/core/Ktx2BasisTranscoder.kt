@@ -103,7 +103,9 @@ object Ktx2BasisTranscoder {
         val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
         val declaredLayers = header.getInt(32).coerceAtLeast(0)
         val faces = header.getInt(36)
-        require(faces == 1 || faces == 6) { "KTX2 supports only 2D images or six-face cubemaps in this runtime." }
+        require(faces == 1) {
+            "This Basis Universal JNI wrapper currently hardcodes KTX2 faceIndex=0; cubemap containers must be supplied as six separate 2D KTX2 face images."
+        }
         val layers = if (declaredLayers == 0) 1 else declaredLayers
         val encoded = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); flip() }
         val info = BasisuWrapper.ktx2GetFileInfo(encoded)
@@ -154,9 +156,6 @@ object Ktx2BasisTranscoder {
                     }
                 }
                 images += Ktx2CompressedTexture(imageWidth, imageHeight, alpha, levels, glFormat)
-            }
-            if (faces == 6) require(images.all { it.width == images.first().width && it.height == images.first().height && it.width == it.height }) {
-                "KTX2 cubemap faces must be square and have matching dimensions."
             }
             return Ktx2TextureContainer(info.getImageWidth(), info.getImageHeight(), layers, faces, images)
         } finally {

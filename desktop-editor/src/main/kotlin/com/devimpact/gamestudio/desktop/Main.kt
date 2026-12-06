@@ -1,77 +1,55 @@
 package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
-import com.devimpact.gamestudio.core.GameSpec
-import com.devimpact.gamestudio.core.PromptParser
+import com.devimpact.gamestudio.core.*
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
 
-fun main() = application {
-    Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio") {
-        MaterialTheme(colorScheme = darkColorScheme()) { EditorScreen() }
+fun main()=application {
+    Window(onCloseRequest=::exitApplication,title="DevImpact 3D Game Studio") {
+        MaterialTheme(colorScheme=darkColorScheme()){EditorScreen()}
     }
 }
-
-@Composable
-private fun EditorScreen() {
-    var prompt by remember { mutableStateOf("") }
-    var spec by remember { mutableStateOf<GameSpec?>(null) }
-    var status by remember { mutableStateOf("Describe your 3D endless-runner game to begin.") }
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
-        Text("PROMPT → GAME SPECIFICATION → DESKTOP PREVIEW → ANDROID", style = MaterialTheme.typography.labelMedium)
-        OutlinedTextField(
-            value = prompt, onValueChange = { prompt = it },
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            label = { Text("Describe the game you want to create") },
-            placeholder = { Text("Example: A futuristic city runner with three lanes, trains, barriers, coins, jumping and sliding...") },
-            minLines = 8
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = {
-                if (prompt.isBlank()) status = "Enter a game description first."
-                else {
-                    val parsed = PromptParser.parse(prompt)
-                    val errors = parsed.validate()
-                    if (errors.isEmpty()) { spec = parsed; status = "Starter specification generated locally." }
-                    else status = errors.joinToString()
-                }
-            }) { Text("Generate specification") }
-            OutlinedButton(onClick = {
-                val current = spec
-                if (current == null) status = "Generate a specification first."
-                else {
-                    val dialog = FileDialog(null as Frame?, "Save game specification", FileDialog.SAVE)
-                    dialog.file = "game.project.json"
-                    dialog.isVisible = true
-                    if (dialog.file != null) {
-                        File(dialog.directory, dialog.file).writeText(current.toJson())
-                        status = "Saved: ${dialog.directory}${dialog.file}"
-                    }
-                }
-            }) { Text("Save project specification") }
-            OutlinedButton(onClick = {
-                val current = spec
-                if (current == null) status = "Generate a specification first."
-                else try { PreviewWindow.open(current); status = "3D preview launched." }
-                catch (e: Exception) { status = "Preview error: ${e.message}" }
-            }) { Text("Open 3D preview") }
+@Composable private fun EditorScreen(){
+    var source by remember{mutableStateOf(exampleJson)}
+    var spec by remember{mutableStateOf<RunnerProjectSpec?>(null)}
+    var status by remember{mutableStateOf("Paste your structured JSON specification and validate it.")}
+    Column(Modifier.fillMaxSize().padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+        Text("DevImpact 3D Game Studio",style=MaterialTheme.typography.headlineMedium)
+        Text("MANUAL JSON SPECIFICATION → VALIDATION → KOTLIN CONFIG + SVG ASSETS → ANDROID PROJECT")
+        OutlinedTextField(value=source,onValueChange={source=it;spec=null},modifier=Modifier.fillMaxWidth().weight(1f),label={Text("Paste game specification JSON")},minLines=14)
+        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+            Button(onClick={try{spec=RunnerSpecCodec.decode(source);status="Specification valid. Ready to generate."}catch(e:Exception){spec=null;status=e.message?: "Validation failed."}}){Text("Validate JSON")}
+            OutlinedButton(enabled=spec!=null,onClick={
+                val dialog=FileDialog(null as Frame?,"Select parent folder",FileDialog.SAVE);dialog.file="Choose folder";dialog.isVisible=true
+                val dir=dialog.directory
+                if(dir!=null)try{val result=AndroidProjectGenerator.generate(spec!!,File(dir));status="Generated ${result.files.size} files at ${result.directory.absolutePath}"}catch(e:Exception){status="Generation failed: ${e.message}"}
+            }){Text("Generate Android project")}
+            OutlinedButton(enabled=spec!=null,onClick={
+                val s=spec!!
+                val theme=when(s.theme){"jungle"->EnvironmentTheme.JUNGLE;"desert"->EnvironmentTheme.DESERT;"snow"->EnvironmentTheme.SNOW;"futuristic"->EnvironmentTheme.FUTURISTIC;else->EnvironmentTheme.CITY}
+                try{PreviewWindow.open(GameSpec(title=s.title,theme=theme,laneCount=s.laneCount,startSpeed=s.startSpeed,obstacles=s.obstacles.map{it.id}));status="Desktop preview launched."}catch(e:Exception){status="Preview failed: ${e.message}"}
+            }){Text("Open 3D preview")}
         }
-        Text(status, color = MaterialTheme.colorScheme.secondary)
-        spec?.let { current ->
-            Text("Generated configuration", style = MaterialTheme.typography.titleMedium)
-            Text(current.toJson(), modifier = Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()))
-            Text("Theme: ${current.theme}  •  Lanes: ${current.laneCount}  •  Speed: ${current.startSpeed}")
-        }
-        Text("Foundation build: offline prompt parsing and a real OpenGL preview. AI source generation and automatic APK/AAB export are not implemented yet.", style = MaterialTheme.typography.bodySmall)
+        Text(status,color=MaterialTheme.colorScheme.secondary)
+        spec?.let{Text("${it.title} • ${it.theme} • ${it.laneCount} lanes • ${it.obstacles.size} obstacle types")}
+        Text("The JSON you paste is authoritative. No AI specification-writing engine is used.",style=MaterialTheme.typography.bodySmall)
     }
 }
+private val exampleJson="""
+{
+ "schemaVersion":1,"title":"Neon Metro Runner","packageName":"com.devimpact.neonmetrorunner",
+ "theme":"futuristic","laneCount":3,"startSpeed":9.5,
+ "player":{"id":"hero","shape":"capsule","color":"#16C7E8","height":1.8},
+ "environment":{"id":"metro","groundColor":"#29364A","skyColor":"#101A2B","props":["lamps","buildings"]},
+ "obstacles":[{"id":"barrier","shape":"box","color":"#F05252","width":0.8,"height":1.0},{"id":"train","shape":"box","color":"#F6A23A","width":1.1,"height":1.7}],
+ "coin":{"color":"#FFC928","radius":0.22,"value":1},"actions":["left","right","jump","slide"]
+}
+""".trimIndent()

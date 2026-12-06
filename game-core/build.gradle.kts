@@ -1,6 +1,7 @@
-plugins { id("org.jetbrains.kotlin.jvm") }
-kotlin {
-    jvmToolchain(17)
+plugins { id("org.jetbrains.kotlin.jvm"); id("org.jetbrains.kotlin.plugin.serialization") }
+kotlin { jvmToolchain(17) }
+dependencies {
+ implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+ testImplementation("junit:junit:4.13.2")
 }
-dependencies { testImplementation("junit:junit:4.13.2") }
 tasks.test { useJUnit() }

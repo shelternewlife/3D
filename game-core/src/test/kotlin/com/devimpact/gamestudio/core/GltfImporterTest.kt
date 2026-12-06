@@ -57,6 +57,25 @@ class GltfImporterTest {
         assertEquals(3, model.vertexCount)
     }
 
+    @Test fun importsAllCorePbrImageTextureMaps() {
+        val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pXcAAAAASUVORK5CYII="
+        val encoded = Base64.getEncoder().encodeToString(triangleBytes())
+        val source = document("data:application/octet-stream;base64,$encoded")
+            .replace(
+                "\"materials\":[{\"name\":\"gold\",\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,0.7,0.1,1],\"metallicFactor\":0.8,\"roughnessFactor\":0.2}}],",
+                "\"images\":[{\"uri\":\"data:image/png;base64,$png\"}],\"textures\":[{\"source\":0}],\"materials\":[{\"name\":\"mapped\",\"pbrMetallicRoughness\":{\"baseColorTexture\":{\"index\":0},\"metallicRoughnessTexture\":{\"index\":0}},\"normalTexture\":{\"index\":0,\"scale\":0.7},\"occlusionTexture\":{\"index\":0,\"strength\":0.6},\"emissiveTexture\":{\"index\":0},\"emissiveFactor\":[0.2,0.3,0.4]}],"
+            )
+        val material = GltfImporter.load(source.toByteArray()).primitives.single().material
+        assertNotNull(material.baseColorImage)
+        assertNotNull(material.metallicRoughnessImage)
+        assertNotNull(material.normalImage)
+        assertNotNull(material.occlusionImage)
+        assertNotNull(material.emissiveImage)
+        assertEquals(0.7f, material.normalScale, 0.0001f)
+        assertEquals(0.6f, material.occlusionStrength, 0.0001f)
+        assertEquals(0.3f, material.emissiveFactor.y, 0.0001f)
+    }
+
     @Test fun importsGlbBinaryContainer() {
         val binary = triangleBytes()
         val json = document("").replace(",\"uri\":\"\"", "")

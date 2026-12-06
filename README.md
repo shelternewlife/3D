@@ -13,16 +13,16 @@ The workflow is manual-only and runs JVM tests, Windows desktop packaging, and A
 
 ## Shared engine architecture
 
-- `:game-core` owns the platform-independent simulation, scene graph, asset registry, materials, camera rig, animation clips, animator, particle emitter, game specification validation and Android project generator.
+- `:game-core` owns the platform-independent simulation, scene graph, asset registry, materials, camera rig, animation clips, animator, particle emitter, glTF 2.0/GLB importer, game specification validation and Android project generator.
 - `EndlessRunnerEngine` is the authoritative gameplay simulation: lane movement, jump/slide physics, speed progression, deterministic obstacle/coin spawning, collection, collisions, scoring and cinematic camera snapshots.
-- `Scene3D` manages mesh assets and scene nodes. `Material3D` describes base color, metallic response, roughness and emissive contribution. `CameraRig`, `AnimationClip`, `Animator3D` and `ParticleEmitter3D` provide reusable scene runtime systems.
+- `Scene3D` manages mesh assets and scene nodes. `GltfImporter` reads glTF 2.x JSON and GLB v2 containers, resolves embedded data URIs, GLB binary chunks and caller-provided external resources, then exposes indexed triangle geometry, positions, normals, UVs, PBR base-color/metallic/roughness/emissive values, image bytes, mesh-to-node references, node hierarchy and TRS/matrix transforms. `Material3D` describes base color, metallic response, roughness and emissive contribution. `CameraRig`, `AnimationClip`, `Animator3D` and `ParticleEmitter3D` provide reusable scene runtime systems.
 - `:android-game` renders the shared engine snapshots through OpenGL ES 3.0. The renderer includes directional per-pixel lighting, specular/roughness material response, subtle procedural surface grain, animated runner movement, coin rotation and collection particles. The Android UI displays live score, coins, speed, controls and restart state.
 - `:desktop-editor` runs the same simulation in its embedded OpenGL preview. It uses a cinematic camera, lighting, fog, material response, scene-managed ground/player assets, a running animation and particle effects.
 - Generated Android projects copy the shared engine, scene graph and Android renderer source into the generated app. Their MainActivity constructs `EndlessRunnerEngine` with the parsed lane and speed settings and sends touch gestures to that engine. They are standalone Android Studio projects and do not depend on the Studio repository at build time.
 
 ## Current implementation boundary
 
-This is a substantial working engine foundation, not a finished AAA or commercial 3D engine. The current renderers use procedural primitive geometry and shader/material lighting. Production asset import (glTF/GLB), real texture maps, skeletal character rigs and animation blending, shadow maps, post-processing, spatial audio, advanced scene editing tools and broader gameplay systems remain future work. The Android generated project includes the same current engine source, but it still uses the supplied primitive renderer and needs imported production assets for a polished release.
+This is a substantial working engine foundation, not a finished AAA or commercial 3D engine. The glTF/GLB file parser and geometry/material extraction are implemented and bundled into generated Android projects. The current Android and desktop game preview renderers have not yet been connected to imported GPU mesh buffers, and image bytes are extracted but not yet uploaded as GPU textures. Sparse accessors, non-triangle primitive modes, skeletal skinning, animation-channel playback/blending, shadow maps, post-processing, spatial audio, advanced scene editing tools and broader gameplay systems remain future work. The next integration step is a desktop asset-import workflow plus GPU mesh/texture upload and scene rendering on both desktop and Android.
 
 ## Development
 

@@ -207,6 +207,14 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val identity = FloatArray(16).also { Matrix.setIdentityM(it, 0) }
             drawImportedNode(modelData, root, identity)
         } }
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasTexture"), 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        vertices.position(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, vertices)
+        vertices.position(3)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
+        GLES30.glDisableVertexAttribArray(2)
 
         scene.visibleNodes().forEach { (node, asset) ->
             val p = node.transform.position

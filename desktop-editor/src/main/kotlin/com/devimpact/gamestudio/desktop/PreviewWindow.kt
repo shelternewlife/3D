@@ -131,7 +131,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         }
     }
 
-    fun stop() { repaintTimer.stop() }
+    fun stop() { repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear() }
 
     override fun initGL() {
         GL.createCapabilities()
@@ -287,11 +287,14 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             if (obj.id !in startedAudioSources && audio.filePath.isNotBlank()) runCatching {
                 val clip = AudioSystem.getClip()
                 AudioSystem.getAudioInputStream(File(audio.filePath)).use { stream -> clip.open(stream) }
-                val gain = (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)
-                gain?.let { control -> control.value = if (audio.volume <= 0f) control.minimum else (20f * kotlin.math.log10(audio.volume)).coerceIn(control.minimum, control.maximum) }
-                if (audio.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
                 audioClips[obj.id] = clip
+                if (audio.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
                 startedAudioSources += obj.id
+            }
+            audioClips[obj.id]?.let { clip ->
+                (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
+                    control.value = if (audio.volume <= 0f) control.minimum else (20f * kotlin.math.log10(audio.volume)).coerceIn(control.minimum, control.maximum)
+                }
             }
         }
         val activeParticleIds = runtimeDocument.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()

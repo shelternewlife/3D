@@ -223,7 +223,7 @@ object GltfImporter {
             require(minFilter in setOf(9728, 9729, 9984, 9985, 9986, 9987) && magFilter in setOf(9728, 9729)) {
                 "glTF sampler filter is invalid."
             }
-            GltfTextureBinding(
+            return GltfTextureBinding(
                 texCoord, offset[0] to offset[1], scale[0] to scale[1],
                 transform?.float("rotation") ?: 0f,
                 wrapS, wrapT, minFilter, magFilter
@@ -281,10 +281,10 @@ object GltfImporter {
                 require(mode == 4) { "Mesh " + meshIndex + " primitive " + primitiveIndex + " uses unsupported mode " + mode + "; triangle lists are required." }
                 val attributes = primitive["attributes"]?.jsonObject ?: error("Primitive attributes are missing.")
                 val positionAccessor = attributes.int("POSITION") ?: error("Primitive has no POSITION attribute.")
-                val positions = readFloats(positionAccessor, 3, accessors, views, buffers)
-                val normals = attributes.int("NORMAL")?.let { readFloats(it, 3, accessors, views, buffers) }
+                val positions = readFloats(positionAccessor, accessors, views, buffers)
+                val normals = attributes.int("NORMAL")?.let { readFloats(it, accessors, views, buffers) }
                 val uvSets = (0..7).mapNotNull { set ->
-                    attributes.int("TEXCOORD_$set")?.let { set to readFloats(it, 2, accessors, views, buffers) }
+                    attributes.int("TEXCOORD_$set")?.let { set to readFloats(it, accessors, views, buffers) }
                 }.toMap()
                 val jointAccessor = attributes.int("JOINTS_0")
                 val weightAccessor = attributes.int("WEIGHTS_0")
@@ -304,8 +304,8 @@ object GltfImporter {
                         "WEIGHTS_0 must be FLOAT VEC4 or normalized UNSIGNED_BYTE/UNSIGNED_SHORT VEC4."
                     }
                 }
-                val jointData = jointAccessor?.let { readFloats(it, 4, accessors, views, buffers) }
-                val weightData = weightAccessor?.let { readFloats(it, 4, accessors, views, buffers) }
+                val jointData = jointAccessor?.let { readFloats(it, accessors, views, buffers) }
+                val weightData = weightAccessor?.let { readFloats(it, accessors, views, buffers) }
                 require((jointData == null) == (weightData == null)) { "JOINTS_0 and WEIGHTS_0 must be supplied together." }
                 val count = positions.size / 3
                 require(normals == null || normals.size == count * 3) { "NORMAL accessor count does not match POSITION." }

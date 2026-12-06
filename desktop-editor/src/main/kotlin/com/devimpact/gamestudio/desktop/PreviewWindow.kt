@@ -41,9 +41,9 @@ import kotlin.math.sqrt
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?) {
     val canvas = remember { EmbeddedGameCanvas() }
-    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand) }
+    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
         SwingPanel(
@@ -70,10 +70,13 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestSpec = AtomicReference(GameSpec())
     private val latestGameObjectScene = AtomicReference(GameObjectSceneDocument())
     private val latestCharacterCommand = AtomicReference<Triple<String, String, Long>?>(null)
+    private val latestAudioCommand = AtomicReference<Triple<String, String, Long>?>(null)
     private val characterControllers = mutableMapOf<String, CharacterController3D>()
     private val sceneRuntime = GameObjectRuntime3D()
     private val audioClips = mutableMapOf<String, Clip>()
     private val startedAudioSources = mutableSetOf<String>()
+    private val suppressedAudioSources = mutableSetOf<String>()
+    private var lastAudioCommandSequence = -1L
     private var lastCharacterCommandSequence = -1L
     private var activeSpec: GameSpec? = null
     private var engine = createEngine(latestSpec.get())
@@ -109,6 +112,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     fun update(spec: GameSpec) { latestSpec.set(spec) }
     fun updateScene(scene: GameObjectSceneDocument) { latestGameObjectScene.set(scene) }
     fun updateCharacterCommand(command: Triple<String, String, Long>?) { latestCharacterCommand.set(command) }
+    fun updateAudioCommand(command: Triple<String, String, Long>?) { latestAudioCommand.set(command) }
 
     fun chooseAndLoadModel() {
         val chooser = JFileChooser().apply {
@@ -131,7 +135,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         }
     }
 
-    fun stop() { repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear() }
+    fun stop() { repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear() }
 
     override fun initGL() {
         GL.createCapabilities()
@@ -280,9 +284,37 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
-        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true }.map { it.id }.toSet()
-        audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id) }
-        runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true }.forEach { obj ->
+        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource != null }.map { it.id }.toSet()
+        audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id); suppressedAudioSources.remove(id) }
+        val audioCommand = latestAudioCommand.get()
+        if (audioCommand != null && audioCommand.third != lastAudioCommandSequence) {
+            val target = runtimeDocument.objects.firstOrNull { it.id == audioCommand.first && it.audioSource != null }
+            if (target != null) {
+                when (audioCommand.second) {
+                    "PLAY" -> runCatching {
+                        audioClips.remove(target.id)?.let { it.stop(); it.close() }
+                        val settings = target.audioSource!!
+                        require(settings.filePath.isNotBlank()) { "Set an audio file path before playback." }
+                        val clip = AudioSystem.getClip()
+                        AudioSystem.getAudioInputStream(File(settings.filePath)).use { stream -> clip.open(stream) }
+                        audioClips[target.id] = clip
+                        (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
+                            control.value = if (settings.volume <= 0f) control.minimum else (20f * kotlin.math.log10(settings.volume)).coerceIn(control.minimum, control.maximum)
+                        }
+                        if (settings.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
+                        startedAudioSources += target.id
+                        suppressedAudioSources.remove(target.id)
+                    }
+                    "STOP" -> {
+                        audioClips.remove(target.id)?.let { it.stop(); it.close() }
+                        startedAudioSources.remove(target.id)
+                        suppressedAudioSources.add(target.id)
+                    }
+                }
+            }
+            lastAudioCommandSequence = audioCommand.third
+        }
+        runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true && it.id !in suppressedAudioSources }.forEach { obj ->
             val audio = obj.audioSource!!
             if (obj.id !in startedAudioSources && audio.filePath.isNotBlank()) runCatching {
                 val clip = AudioSystem.getClip()

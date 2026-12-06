@@ -25,6 +25,7 @@ dependencies {
     // JAWT bindings are a separate LWJGL module in 3.4.x; lwjgl3-awt references
     // org.lwjgl.system.jawt.JAWT, so the core lwjgl artifact alone is insufficient.
     implementation("org.lwjgl:lwjgl-jawt:3.4.2")
+    runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-desktop")
 
     runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-windows")
     runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-windows")

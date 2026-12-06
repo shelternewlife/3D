@@ -111,7 +111,7 @@ class CharacterController3D(private val settings: CharacterComponent) {
     }
 
     fun jump(): Boolean {
-        if (localPosition.y > 0.001f || settings.jumpHeight <= 0f) return false
+        if (localPosition.y > 0.001f || verticalVelocity > 0.001f || settings.jumpHeight <= 0f) return false
         verticalVelocity = sqrt(2f * settings.gravity * settings.jumpHeight)
         return true
     }

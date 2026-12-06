@@ -26,6 +26,7 @@ import com.devimpact.gamestudio.core.*
 import java.awt.FileDialog
 import java.awt.Frame
 import java.io.File
+import java.util.Properties
 import java.util.prefs.Preferences
 import javax.swing.JFileChooser
 import javax.swing.JOptionPane
@@ -485,7 +486,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                         dialog.isVisible = true
                         val dir = dialog.directory
                         if (dir != null) {
-                            val result = AndroidProjectGenerator.generate(projectSpec, File(dir))
+                            val result = AndroidProjectGenerator.generate(projectSpec, File(dir), projectDirectory?.let { readProjectSettings(it) } ?: Properties())
                             status = "Generated ${result.files.size} Android project files. Your saved specification versions remain unchanged."
                         } else status = "Project generation cancelled."
                     } catch (e: Exception) {

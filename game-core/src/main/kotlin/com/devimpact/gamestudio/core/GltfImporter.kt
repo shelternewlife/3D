@@ -287,7 +287,7 @@ object GltfImporter {
                 primitives.filter { it.meshIndex == node.meshIndex }.forEach { primitive ->
                     require(primitive.hasSkinAttributes) { "Skinned node " + index + " references a primitive without JOINTS_0/WEIGHTS_0." }
                     primitive.vertices.forEach { vertex ->
-                        require(vertex.joints.indices.all { k -> vertex.weights[k] <= 0f || vertex.joints[k] in 0 until jointCount }) {
+                        require(vertex.joints.all { joint -> joint in 0 until jointCount }) {
                             "Mesh " + node.meshIndex + " contains a JOINTS_0 index outside skin " + node.skinIndex + "."
                         }
                     }

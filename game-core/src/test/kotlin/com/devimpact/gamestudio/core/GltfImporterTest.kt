@@ -76,6 +76,61 @@ class GltfImporterTest {
         assertEquals(0.3f, material.emissiveFactor.y, 0.0001f)
     }
 
+
+    @Test fun importsAdditionalUvSetsTextureTransformAndSamplerOverrides() {
+        val binary = ByteBuffer.allocate(90).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) { i ->
+            binary.putFloat(if (i == 1) 1f else 0f)
+                .putFloat(if (i == 2) 1f else 0f).putFloat(0f)
+        }
+        binary.putFloat(0f).putFloat(0f).putFloat(1f).putFloat(0f).putFloat(0f).putFloat(1f)
+        binary.putFloat(0.25f).putFloat(0.5f).putFloat(0.75f).putFloat(0.5f).putFloat(0.25f).putFloat(1f)
+        binary.putShort(0.toShort()).putShort(1.toShort()).putShort(2.toShort())
+        val encodedBuffer = Base64.getEncoder().encodeToString(binary.array())
+        val png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pXcAAAAASUVORK5CYII="
+        val json = """
+          {
+            "asset":{"version":"2.0"},
+            "buffers":[{"byteLength":90,"uri":"data:application/octet-stream;base64,$encodedBuffer"}],
+            "bufferViews":[
+              {"buffer":0,"byteOffset":0,"byteLength":36},
+              {"buffer":0,"byteOffset":36,"byteLength":24},
+              {"buffer":0,"byteOffset":60,"byteLength":24},
+              {"buffer":0,"byteOffset":84,"byteLength":6}
+            ],
+            "accessors":[
+              {"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},
+              {"bufferView":1,"componentType":5126,"count":3,"type":"VEC2"},
+              {"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"},
+              {"bufferView":3,"componentType":5123,"count":3,"type":"SCALAR"}
+            ],
+            "images":[{"uri":"data:image/png;base64,$png"}],
+            "samplers":[{"wrapS":33071,"wrapT":33648,"minFilter":9984,"magFilter":9728}],
+            "textures":[{"source":0,"sampler":0}],
+            "materials":[{"pbrMetallicRoughness":{"baseColorTexture":{
+              "index":0,"texCoord":0,
+              "extensions":{"KHR_texture_transform":{"offset":[0.1,0.2],"scale":[2,3],"rotation":1.5707963,"texCoord":1}}
+            }}}],
+            "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"TEXCOORD_1":2},"indices":3,"material":0}]}],
+            "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
+          }
+        """.trimIndent()
+        val primitive = GltfImporter.load(json.toByteArray()).primitives.single()
+        val binding = primitive.material.baseColorTextureBinding
+        assertEquals(1, binding.texCoord)
+        assertEquals(0.1f, binding.offset.first, 0.0001f)
+        assertEquals(0.2f, binding.offset.second, 0.0001f)
+        assertEquals(2f, binding.scale.first, 0.0001f)
+        assertEquals(3f, binding.scale.second, 0.0001f)
+        assertEquals(1.5707963f, binding.rotation, 0.0001f)
+        assertEquals(33071, binding.wrapS)
+        assertEquals(33648, binding.wrapT)
+        assertEquals(9984, binding.minFilter)
+        assertEquals(9728, binding.magFilter)
+        assertEquals(0.25f, primitive.vertices.first().uvSet(1).first, 0.0001f)
+        assertEquals(0.5f, primitive.vertices.first().uvSet(1).second, 0.0001f)
+    }
+
     @Test fun importsGlbBinaryContainer() {
         val binary = triangleBytes()
         val json = document("").replace(",\"uri\":\"\"", "")

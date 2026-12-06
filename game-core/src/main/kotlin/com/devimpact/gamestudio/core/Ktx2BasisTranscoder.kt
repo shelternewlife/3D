@@ -38,7 +38,7 @@ object Ktx2BasisTranscoder {
         val encoded = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); flip() }
         val info = BasisuWrapper.ktx2GetFileInfo(encoded)
         try {
-            require(info.getTotalLayers() == 1) {
+            require(info.getTotalLayers() <= 1) {
                 "This material path requires a single-layer KTX2 image; array layers need a texture-array binding."
             }
             val count = info.getTotalMipmapLevels()
@@ -92,7 +92,7 @@ object Ktx2BasisTranscoder {
         val encoded = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); flip() }
         val info = BasisuWrapper.ktx2GetFileInfo(encoded)
         try {
-            require(info.getTotalLayers() == 1) { "KTX2 arrays require a texture-array target." }
+            require(info.getTotalLayers() <= 1) { "KTX2 arrays require a texture-array target." }
             val levelInfo = BasisuWrapper.ktx2GetImageLevelInfo(encoded, 0, 0)
             try {
                 val width = levelInfo.getOrigWidth()

@@ -107,17 +107,18 @@ class ParticleEmitter3D(
     private val capacity: Int = 96,
     private val lifetimeSeconds: Float = 0.8f,
     private val seed: Long = 0x51A7L,
-    private val gravity: Float = 4.5f
+    private val gravity: Float = 4.5f,
+    private val startSpeed: Float = 2.4f
 ) {
     private val particles = mutableListOf<Particle3D>()
     private var randomState = seed
-    init { require(capacity in 1..100000 && lifetimeSeconds.isFinite() && lifetimeSeconds > 0f && gravity.isFinite() && gravity >= 0f) }
+    init { require(capacity in 1..100000 && lifetimeSeconds.isFinite() && lifetimeSeconds > 0f && gravity.isFinite() && gravity >= 0f && startSpeed.isFinite() && startSpeed >= 0f) }
 
     fun burst(origin: Vec3, count: Int) {
         repeat(count.coerceIn(0, capacity - particles.size)) {
-            val vx = randomSigned() * 2.4f
-            val vy = 1.2f + randomUnit() * 3.2f
-            val vz = randomSigned() * 2.4f
+            val vx = randomSigned() * startSpeed
+            val vy = startSpeed * (0.5f + randomUnit())
+            val vz = randomSigned() * startSpeed
             particles += Particle3D(origin, Vec3(vx, vy, vz), 0f, lifetimeSeconds)
         }
     }

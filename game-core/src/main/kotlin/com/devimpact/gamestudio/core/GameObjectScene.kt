@@ -422,15 +422,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 class GameObjectRuntime3D {
     private val velocities = mutableMapOf<String, Float3>()
     private val clocks = mutableMapOf<String, Float>()
+    private val runtimeTransforms = mutableMapOf<String, ObjectTransform>()
+    private val inputTransforms = mutableMapOf<String, ObjectTransform>()
+    private val runtimeActive = mutableMapOf<String, Boolean>()
+    private val inputActive = mutableMapOf<String, Boolean>()
 
     fun update(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
         val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 0.05f) else 0f
         val objects = document.objects.map { it.copy() }.toMutableList()
-        val byId = objects.associateBy { it.id }
+        val liveIds = objects.map { it.id }.toSet()
+        runtimeTransforms.keys.retainAll(liveIds); inputTransforms.keys.retainAll(liveIds)
+        runtimeActive.keys.retainAll(liveIds); inputActive.keys.retainAll(liveIds)
+        velocities.keys.retainAll(liveIds); clocks.keys.retainAll(liveIds)
         objects.indices.forEach { index ->
             val obj = objects[index]
+            val previousInput = inputTransforms.put(obj.id, obj.transform)
+            if (previousInput != obj.transform) runtimeTransforms[obj.id] = obj.transform
+            val previousActiveInput = inputActive.put(obj.id, obj.active)
+            if (previousActiveInput != obj.active) runtimeActive[obj.id] = obj.active
+            obj.active = runtimeActive[obj.id] ?: obj.active
             if (!obj.active) return@forEach
-            var transform = obj.transform
+            var transform = runtimeTransforms[obj.id] ?: obj.transform
             obj.rigidBody?.takeUnless { it.isKinematic }?.let { body ->
                 var velocity = velocities[obj.id] ?: Float3()
                 if (body.useGravity) velocity = velocity.copy(y = velocity.y - 9.81f * dt)
@@ -468,6 +480,8 @@ class GameObjectRuntime3D {
                 }
             }
             obj.transform = transform
+            runtimeTransforms[obj.id] = transform
+            runtimeActive[obj.id] = obj.active
             objects[index] = obj
         }
         // Basic sphere-vs-sphere overlap response for dynamic, non-trigger bodies.
@@ -488,12 +502,13 @@ class GameObjectRuntime3D {
                 val correction=(minimum-distance)/distance
                 body.transform=body.transform.copy(position=Float3(body.transform.position.x+dx*correction,body.transform.position.y+dy*correction,body.transform.position.z+dz*correction))
                 velocities[body.id]=Float3()
+                runtimeTransforms[body.id]=body.transform
             }
         }
         return GameObjectSceneDocument(document.formatVersion, objects)
     }
 
-    fun reset() { velocities.clear(); clocks.clear() }
+    fun reset() { velocities.clear(); clocks.clear(); runtimeTransforms.clear(); inputTransforms.clear(); runtimeActive.clear(); inputActive.clear() }
 }
 
 object GameObjectSceneStore {

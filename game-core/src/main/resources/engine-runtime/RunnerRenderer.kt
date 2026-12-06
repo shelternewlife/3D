@@ -58,7 +58,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val pendingGltf = AtomicReference<com.devimpact.gamestudio.core.GltfModel?>(null)
     private var activeGltf: com.devimpact.gamestudio.core.GltfModel? = null
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
-    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val texture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray)
+    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray)
 
     init {
         scene.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, Material3D("track surface", engine.settings.groundColor, metallic = 0.22f, roughness = 0.86f)))
@@ -128,29 +128,79 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             in vec3 vNormal;
             in vec3 vWorldPosition;
             in vec2 vUv;
-            uniform sampler2D uTexture;
-            uniform int uHasTexture;
+            uniform sampler2D uBaseColorTexture;
+            uniform sampler2D uMetallicRoughnessTexture;
+            uniform sampler2D uNormalTexture;
+            uniform sampler2D uOcclusionTexture;
+            uniform sampler2D uEmissiveTexture;
+            uniform int uHasBaseColorTexture;
+            uniform int uHasMetallicRoughnessTexture;
+            uniform int uHasNormalTexture;
+            uniform int uHasOcclusionTexture;
+            uniform int uHasEmissiveTexture;
+            uniform float uNormalScale;
+            uniform float uOcclusionStrength;
+            uniform vec3 uEmissiveFactor;
             uniform vec4 uColor;
             uniform vec3 uMaterial;
             uniform vec3 uCamera;
             out vec4 fragColor;
+            vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
+            vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
             void main() {
+                vec4 baseSample = uHasBaseColorTexture == 1 ? texture(uBaseColorTexture, vUv) : vec4(1.0);
+                vec3 base = srgbToLinear(baseSample.rgb) * uColor.rgb;
+                float metallic = uMaterial.x;
+                float roughness = uMaterial.y;
+                if (uHasMetallicRoughnessTexture == 1) {
+                    vec4 mr = texture(uMetallicRoughnessTexture, vUv);
+                    roughness *= mr.g;
+                    metallic *= mr.b;
+                }
+                roughness = clamp(roughness, 0.04, 1.0);
+                metallic = clamp(metallic, 0.0, 1.0);
                 vec3 n = normalize(vNormal);
+                if (uHasNormalTexture == 1) {
+                    vec3 dp1 = dFdx(vWorldPosition);
+                    vec3 dp2 = dFdy(vWorldPosition);
+                    vec2 duv1 = dFdx(vUv);
+                    vec2 duv2 = dFdy(vUv);
+                    vec3 tangent = normalize(dp1 * duv2.y - dp2 * duv1.y);
+                    vec3 bitangent = normalize(-dp1 * duv2.x + dp2 * duv1.x);
+                    vec3 mapped = texture(uNormalTexture, vUv).xyz * 2.0 - 1.0;
+                    mapped.xy *= uNormalScale;
+                    n = normalize(mat3(tangent, bitangent, n) * normalize(mapped));
+                }
+                float occlusion = 1.0;
+                if (uHasOcclusionTexture == 1) {
+                    float sampledOcclusion = texture(uOcclusionTexture, vUv).r;
+                    occlusion = mix(1.0, sampledOcclusion, clamp(uOcclusionStrength, 0.0, 1.0));
+                }
                 vec3 lightDir = normalize(vec3(-0.38, 0.82, 0.44));
                 vec3 viewDir = normalize(uCamera - vWorldPosition);
                 vec3 halfDir = normalize(lightDir + viewDir);
-                float diffuse = max(dot(n, lightDir), 0.0);
-                float roughness = clamp(uMaterial.y, 0.04, 1.0);
-                float shininess = mix(96.0, 5.0, roughness);
-                float specular = pow(max(dot(n, halfDir), 0.0), shininess);
-                float metallic = clamp(uMaterial.x, 0.0, 1.0);
-                float surfaceGrain = sin(vWorldPosition.x * 34.0) * sin(vWorldPosition.y * 29.0) * sin(vWorldPosition.z * 31.0);
-                vec4 texel = uHasTexture == 1 ? texture(uTexture, vUv) : vec4(1.0);
-                vec3 base = uColor.rgb * texel.rgb * (0.975 + surfaceGrain * 0.025);
-                vec3 diffuseColor = base * (0.22 + 0.78 * diffuse);
-                vec3 specularColor = mix(vec3(0.32), base, metallic) * specular * (1.0 - roughness * 0.55);
-                vec3 lit = diffuseColor + specularColor + base * uMaterial.z;
-                fragColor = vec4(lit, uColor.a * texel.a);
+                float ndotl = max(dot(n, lightDir), 0.0);
+                float ndotv = max(dot(n, viewDir), 0.001);
+                float ndoth = max(dot(n, halfDir), 0.0);
+                float vdoth = max(dot(viewDir, halfDir), 0.0);
+                float alpha = roughness * roughness;
+                float alpha2 = alpha * alpha;
+                float denom = ndoth * ndoth * (alpha2 - 1.0) + 1.0;
+                float distribution = alpha2 / max(3.14159265 * denom * denom, 0.0001);
+                float k = (roughness + 1.0) * (roughness + 1.0) / 8.0;
+                float geometry = ndotv / (ndotv * (1.0 - k) + k);
+                geometry *= ndotl / (ndotl * (1.0 - k) + k);
+                vec3 f0 = mix(vec3(0.04), base, metallic);
+                vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vdoth, 5.0);
+                vec3 specular = distribution * geometry * fresnel / max(4.0 * ndotv * max(ndotl, 0.001), 0.001);
+                vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * base / 3.14159265;
+                vec3 direct = (diffuse + specular) * ndotl;
+                vec3 ambient = base * (0.16 * occlusion);
+                vec3 emissiveSample = uHasEmissiveTexture == 1
+                    ? srgbToLinear(texture(uEmissiveTexture, vUv).rgb) : vec3(1.0);
+                vec3 emissive = uEmissiveFactor * emissiveSample;
+                vec3 color = direct + ambient + emissive;
+                fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a);
             }
         """.trimIndent())
         program = GLES30.glCreateProgram()
@@ -312,7 +362,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         gltfMeshes.forEach { mesh ->
             GLES30.glDeleteBuffers(1, intArrayOf(mesh.vertexBuffer), 0)
             GLES30.glDeleteBuffers(1, intArrayOf(mesh.indexBuffer), 0)
-            if (mesh.texture != 0) GLES30.glDeleteTextures(1, intArrayOf(mesh.texture), 0)
+            val textureIds = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture).filter { it != 0 }.toIntArray()
+            if (textureIds.isNotEmpty()) GLES30.glDeleteTextures(textureIds.size, textureIds, 0)
         }
         gltfMeshes.clear()
         next.primitives.forEach { primitive ->
@@ -342,9 +393,11 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, primitive.indices.size * 4, indexData, GLES30.GL_STATIC_DRAW)
             GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
             GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-            val image = primitive.material.baseColorImage
-            val textureId = if (image != null) {
-                val bitmap = BitmapFactory.decodeByteArray(image, 0, image.size) ?: error("Could not decode glTF base-color image.")
+            val material = primitive.material
+            fun uploadImage(bytes: ByteArray?): Int {
+                if (bytes == null) return 0
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: error("Could not decode a glTF material texture image.")
                 val texture = IntArray(1)
                 GLES30.glGenTextures(1, texture, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
@@ -356,13 +409,16 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
                 bitmap.recycle()
-                texture[0]
-            } else 0
-            val material = primitive.material
-            gltfMeshes += GpuGltfPrimitive(primitive.meshIndex, ids[0], ids[1], primitive.indices.size, textureId,
+                return texture[0]
+            }
+            gltfMeshes += GpuGltfPrimitive(
+                primitive.meshIndex, ids[0], ids[1], primitive.indices.size,
+                uploadImage(material.baseColorImage), uploadImage(material.metallicRoughnessImage),
+                uploadImage(material.normalImage), uploadImage(material.occlusionImage), uploadImage(material.emissiveImage),
                 floatArrayOf(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.alpha),
-                material.metallic, material.roughness, maxOf(material.emissive.x, material.emissive.y, material.emissive.z),
-                primitive.vertices, interleaved)
+                material.metallic, material.roughness,
+                floatArrayOf(material.emissive.x, material.emissive.y, material.emissive.z),
+                material.normalScale, material.occlusionStrength, primitive.vertices, interleaved)
         }
         activeGltf = next
     }
@@ -396,10 +452,18 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         val vertexData = ByteBuffer.allocateDirect(upload.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(upload).apply { position(0) }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
         GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData, if (cpuFallback) GLES30.GL_STREAM_DRAW else GLES30.GL_DYNAMIC_DRAW)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasTexture"), if (mesh.texture != 0) 1 else 0)
-        GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uTexture"), 0)
-        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mesh.texture)
+        val textureBindings = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture)
+        val samplerNames = arrayOf("uBaseColorTexture", "uMetallicRoughnessTexture", "uNormalTexture", "uOcclusionTexture", "uEmissiveTexture")
+        val presenceNames = arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")
+        textureBindings.forEachIndexed { index, texture ->
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + index)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, samplerNames[index]), index)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, presenceNames[index]), if (texture != 0) 1 else 0)
+        }
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uNormalScale"), mesh.normalScale)
+        GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "uOcclusionStrength"), mesh.occlusionStrength)
+        GLES30.glUniform3fv(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), 1, mesh.emissive, 0)
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1); GLES30.glEnableVertexAttribArray(2)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 64, 0)
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 64, 12)
@@ -411,7 +475,11 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        for (unit in 0..4) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
     }
 
     private fun drawBox(
@@ -430,6 +498,10 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
         GLES30.glUniform4f(colorLocation, r, g, b, 1f)
         GLES30.glUniform3f(materialLocation, metallic, roughness, emissive)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), emissive, emissive, emissive)
+        for (name in arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")) {
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, name), 0)
+        }
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
     }
 

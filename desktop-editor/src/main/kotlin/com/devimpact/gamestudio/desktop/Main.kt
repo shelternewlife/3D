@@ -275,6 +275,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     ) {
         EditorMenuBar { command ->
             when (command) {
+                "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command)
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
                 "Open Project" -> DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)?.let { loadProjectFrom(it) }
                 "Open Recent" -> {
@@ -312,7 +313,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     val current = projectDirectory
                     if (current == null) status = "Open a project first." else { val pair = ProjectFileOperations.readSettings(current); val name = JOptionPane.showInputDialog(null, "Project name:", pair.first); if (name != null) { val desc = JOptionPane.showInputDialog(null, "Project description:", pair.second); if (desc != null) try { ProjectFileOperations.saveSettings(current, name, desc); status = "Project settings saved." } catch (e: Exception) { status = "Settings failed: " + e.message } } }
                 }
-                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); projectDirectory = null; savedSpecifications.clear(); source = ""; spec = null; status = "Project closed after saving its working copy." } catch (e: Exception) { status = "Close failed: " + e.message } }
+                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); projectDirectory = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; status = "Project closed after saving its working copy." } catch (e: Exception) { status = "Close failed: " + e.message } }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
                 "Project Validation" -> { status = runCatching { val parsed = PromptParser.parse(source); val errors = parsed.validate(); if (errors.isEmpty()) "Project validation passed." else errors.joinToString("; ") }.getOrElse { "Validation failed: " + it.message } }
                 "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
@@ -352,10 +353,10 @@ private fun EditorScreen(onExit: () -> Unit) {
             ) {
                 Text("GAME SPECIFICATION", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
-                    value = source,
+                    value = TextFieldValue(source, textSelection),
                     onValueChange = {
-                        source = it
-                        projectDirectory?.let { directory -> runCatching { DevImpactProjectStore.saveWorkingCopy(directory, it) } }
+                        textSelection = it.selection
+                        if (it.text != source) setEditorText(it.text)
                         try {
                             val liveSpec = PromptParser.parse(it)
                             if (liveSpec.validate().isEmpty()) {
@@ -368,7 +369,20 @@ private fun EditorScreen(onExit: () -> Unit) {
                             status = "Keep editing: the preview shows the last valid description."
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { event ->
+                        if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) false else when (event.key) {
+                            Key.Z -> { editCommand("Undo"); true }
+                            Key.Y -> { editCommand("Redo"); true }
+                            Key.X -> { editCommand("Cut"); true }
+                            Key.C -> { editCommand("Copy"); true }
+                            Key.V -> { editCommand("Paste"); true }
+                            Key.A -> { editCommand("Select All"); true }
+                            Key.F -> { editCommand("Find"); true }
+                            Key.H -> { editCommand("Replace"); true }
+                            Key.D -> { editCommand("Duplicate"); true }
+                            else -> false
+                        }
+                    },
                     label = { Text("Current game specification (ordinary text)") },
                     placeholder = { Text("Describe the game and the changes you want to make...") },
                     minLines = 10,

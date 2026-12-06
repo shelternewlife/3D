@@ -18,6 +18,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.swing.JPanel
 import javax.swing.Timer
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -41,7 +42,7 @@ fun EmbeddedPreview(spec: GameSpec?) {
 }
 
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
-    private var latestSpec = GameSpec()
+    private val latestSpec = AtomicReference(GameSpec())
     private var activeSpec: GameSpec? = null
     private var engine = createEngine(latestSpec)
     private val scene = createScene(latestSpec)
@@ -68,7 +69,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         super.removeNotify()
     }
 
-    fun update(spec: GameSpec) { latestSpec = spec }
+    fun update(spec: GameSpec) { latestSpec.set(spec) }
     fun stop() { repaintTimer.stop() }
 
     override fun initGL() {
@@ -94,7 +95,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     }
 
     override fun paintGL() {
-        val spec = latestSpec
+        val spec = latestSpec.get()
         if (activeSpec != spec) {
             activeSpec = spec
             engine = createEngine(spec)
@@ -216,7 +217,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     }
 
     private fun drawSceneBase(scene: Scene3D, spec: GameSpec) {
-        scene.visibleNodes().forEach { (node, asset) ->
+        scene.visibleNodes().filter { (node, _) -> node.id == "track-root" }.forEach { (node, asset) ->
             val p = node.transform.position
             val s = node.transform.scale
             setMaterial(asset.material)
@@ -261,6 +262,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val base = material.baseColor
         glColor4f(base.x, base.y, base.z, 1f)
         glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - material.roughness) * 120f)
+        val metal = material.metallic
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, floatBuffer(floatArrayOf(0.12f + metal * 0.78f, 0.12f + metal * 0.78f, 0.12f + metal * 0.78f, 1f)))
         val e = material.emissive
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, floatBuffer(floatArrayOf(e.x, e.y, e.z, 1f)))
     }

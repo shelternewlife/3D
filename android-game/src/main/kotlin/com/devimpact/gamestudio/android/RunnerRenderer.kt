@@ -72,11 +72,12 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
 
     override fun onDrawFrame(gl: GL10?) {
         val now = System.nanoTime()
-        if (lastFrameNanos != 0L) {
+        val frame = if (lastFrameNanos != 0L) {
             engine.update((now - lastFrameNanos) / 1_000_000_000f)
+        } else {
+            engine.snapshot()
         }
         lastFrameNanos = now
-        val frame = engine.snapshot()
         val camera = frame.camera
         Matrix.setLookAtM(
             view, 0,

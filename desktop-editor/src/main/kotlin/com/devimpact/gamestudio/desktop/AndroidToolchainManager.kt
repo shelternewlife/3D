@@ -190,13 +190,13 @@ internal fun AndroidToolchainManagerDialog(onDismiss: () -> Unit) {
                     Button(onClick = { refresh() }, enabled = !busy) { Text("Refresh official catalog") }
                     OutlinedButton(onClick = { confirmLicenses = true }, enabled = !busy) { Text("Accept SDK licenses") }
                 }
-                SingleChoiceSegmentedButtonRow {
-                    listOf("All", "SDK", "NDK", "CMake").forEachIndexed { index, item ->
-                        SegmentedButton(
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("All", "SDK", "NDK", "CMake").forEach { item ->
+                        FilterChip(
                             selected = filter == item,
                             onClick = { filter = item },
-                            shape = SegmentedButtonDefaults.itemShape(index, 4)
-                        ) { Text(item) }
+                            label = { Text(item) }
+                        )
                     }
                 }
                 Text("Select versions to install. Installed versions are retained; installs are side-by-side.", style = MaterialTheme.typography.bodySmall)

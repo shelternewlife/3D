@@ -4,6 +4,7 @@ import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
 import com.devimpact.gamestudio.core.EndlessRunnerEngine
+import com.devimpact.gamestudio.core.EngineSnapshot
 import com.devimpact.gamestudio.core.ParticleEmitter3D
 import com.devimpact.gamestudio.core.Vec3
 import com.devimpact.gamestudio.core.WorldEntityType
@@ -15,7 +16,7 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.sin
 
 /** OpenGL ES 3 renderer driven by the shared, JVM-tested game simulation. */
-class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Renderer {
+class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFrame: (EngineSnapshot) -> Unit = {}) : GLSurfaceView.Renderer {
     private var program = 0
     private var mvpLocation = 0
     private var modelLocation = 0
@@ -32,6 +33,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
     private var elapsedSeconds = 0f
     private var aspectRatio = 1f
     private var lastCoinCount = 0
+    private var frameCounter = 0
     private val particles = ParticleEmitter3D(96, 0.72f, 0x3D5EED)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -135,6 +137,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine) : GLSurfaceView.Re
         val frame = if (dt > 0f) engine.update(dt) else engine.snapshot()
         if (frame.coins > lastCoinCount) particles.burst(frame.player.position + Vec3(0f, 1.1f, 0f), 16 * (frame.coins - lastCoinCount))
         lastCoinCount = frame.coins
+        frameCounter++
+        if (frameCounter % 8 == 0) onFrame(frame)
         val camera = frame.camera
         Matrix.perspectiveM(projection, 0, camera.fieldOfViewDegrees, aspectRatio, camera.nearPlane, camera.farPlane)
         Matrix.setLookAtM(

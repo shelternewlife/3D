@@ -101,7 +101,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             out vec2 vUv;
             uniform mat4 uMvp;
             uniform mat4 uModel;
-            uniform mat4 uJointMatrices[64];
+            uniform mat4 uJointMatrices[48];
             uniform int uSkinning;
             out vec3 vNormal;
             out vec3 vWorldPosition;
@@ -373,7 +373,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, transform, 0)
         GLES30.glUniform4fv(colorLocation, 1, mesh.color, 0)
         GLES30.glUniform3f(materialLocation, mesh.metallic, mesh.roughness, mesh.emissive)
-        val cpuFallback = palette.size > 64
+        val cpuFallback = palette.size > 48
         val gpuSkinning = palette.isNotEmpty() && !cpuFallback
         GLES30.glUniform1i(skinningLocation, if (gpuSkinning) 1 else 0)
         if (gpuSkinning) {

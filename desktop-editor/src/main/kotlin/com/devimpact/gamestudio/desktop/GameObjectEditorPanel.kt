@@ -16,6 +16,7 @@ internal fun GameObjectEditorPanel(
     selectedId: String?,
     onSelect: (String) -> Unit,
     onSceneChange: (GameObjectSceneDocument) -> Unit,
+    onCharacterCommand: (String, String) -> Unit,
     onClose: () -> Unit
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
@@ -96,6 +97,16 @@ internal fun GameObjectEditorPanel(
                                 val c = selected.character!!
                                 var speed by remember(selected.id, c.moveSpeed) { mutableStateOf(c.moveSpeed.toString()) }
                                 OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.character = c.copy(moveSpeed = v) } } }, label = { Text("Movement speed") })
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    OutlinedButton(onClick = { onCharacterCommand(selected.id, "LEFT") }) { Text("← Move") }
+                                    OutlinedButton(onClick = { onCharacterCommand(selected.id, "RIGHT") }) { Text("Move →") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    OutlinedButton(onClick = { onCharacterCommand(selected.id, "FORWARD") }) { Text("Forward") }
+                                    OutlinedButton(onClick = { onCharacterCommand(selected.id, "BACK") }) { Text("Back") }
+                                    OutlinedButton(onClick = { onCharacterCommand(selected.id, "JUMP") }) { Text("Jump") }
+                                    OutlinedButton(onClick = { onCharacterCommand(selected.id, "RESET") }) { Text("Reset") }
+                                }
                             }
                             GameObjectType.PARTICLE_SYSTEM -> {
                                 val p = selected.particleSystem!!

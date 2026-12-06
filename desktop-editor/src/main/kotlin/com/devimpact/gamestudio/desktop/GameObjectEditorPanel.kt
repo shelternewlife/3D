@@ -84,7 +84,8 @@ internal fun GameObjectEditorPanel(
                                 OutlinedTextField(intensity, { intensity = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..16f }?.let { v -> mutate { it.find(selected.id)?.light = l.copy(intensity = v) } } }, label = { Text("Intensity (0–16)") })
                                 var range by remember(selected.id, l.range) { mutableStateOf(l.range.toString()) }
                                 OutlinedTextField(range, { range = it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.light = l.copy(range = v) } } }, label = { Text("Range") })
-                                Text("Light type: ${l.kind}")
+                                var kind by remember(selected.id, l.kind) { mutableStateOf(l.kind) }
+                                OutlinedTextField(kind, { kind = it; val normalized = it.uppercase(); if (normalized in setOf("DIRECTIONAL", "POINT", "SPOT")) mutate { it.find(selected.id)?.light = l.copy(kind = normalized) } }, label = { Text("Type: DIRECTIONAL / POINT / SPOT") })
                             }
                             GameObjectType.TERRAIN -> {
                                 val t = selected.terrain!!
@@ -99,9 +100,17 @@ internal fun GameObjectEditorPanel(
                             GameObjectType.PARTICLE_SYSTEM -> {
                                 val p = selected.particleSystem!!
                                 var capacity by remember(selected.id, p.capacity) { mutableStateOf(p.capacity.toString()) }
-                                OutlinedTextField(capacity, { capacity = it; it.toIntOrNull()?.takeIf { v -> v in 1..100000 }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(capacity = v) } } }, label = { Text("Particle capacity") })
+                                OutlinedTextField(capacity, { capacity = it; it.toIntOrNull()?.takeIf { v -> v in 1..100000 }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(capacity = v) } } }, label = { Text("Particle capacity (1–4096)") })
+                                var rate by remember(selected.id, p.emissionRate) { mutableStateOf(p.emissionRate.toString()) }
+                                OutlinedTextField(rate, { rate = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(emissionRate = v) } } }, label = { Text("Emission rate / second") })
+                                var lifetime by remember(selected.id, p.lifetimeSeconds) { mutableStateOf(p.lifetimeSeconds.toString()) }
+                                OutlinedTextField(lifetime, { lifetime = it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(lifetimeSeconds = v) } } }, label = { Text("Particle lifetime (seconds)") })
+                                var speed by remember(selected.id, p.startSpeed) { mutableStateOf(p.startSpeed.toString()) }
+                                OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(startSpeed = v) } } }, label = { Text("Start speed") })
+                                var gravity by remember(selected.id, p.gravity) { mutableStateOf(p.gravity.toString()) }
+                                OutlinedTextField(gravity, { gravity = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(gravity = v) } } }, label = { Text("Gravity") })
                             }
-                            else -> selected.mesh?.let { Text("Mesh: ${it.primitive} • casts shadows: ${it.castsShadows}") }
+                            else -> selected.mesh?.let { Text("Mesh primitive: ${it.primitive}") }
                         }
                     }
                     Spacer(Modifier.weight(1f))

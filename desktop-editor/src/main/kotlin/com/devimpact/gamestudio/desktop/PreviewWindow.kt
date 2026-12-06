@@ -280,7 +280,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
-        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource != null }.map { it.id }.toSet()
+        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true }.map { it.id }.toSet()
         audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id) }
         runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true }.forEach { obj ->
             val audio = obj.audioSource!!

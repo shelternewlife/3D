@@ -243,6 +243,9 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 }
             }
         }
+        GLES30.glUniform1i(skinningLocation, 0)
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glDisableVertexAttribArray(4)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasTexture"), 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)

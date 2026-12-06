@@ -239,11 +239,19 @@ internal fun AndroidToolchainManagerDialog(projectDirectory: File?, onDismiss: (
                         Button(enabled = !busy && selectedCmakeVersion != null && projectDirectory?.isDirectory == true, onClick = {
                             val version = selectedCmakeVersion
                             val project = projectDirectory
-                            if (version != null && project != null) {
-                                log = runCatching { CMakeStability.saveProjectPin(project, version).absolutePath }
-                                    .fold({ "Pinned CMake " + version + " for this game: " + it }, { "Could not save project CMake pin: " + it.message })
+                            val installation = cmakeInstallations.firstOrNull { it.version == version }
+                            if (version != null && project != null && installation != null) {
+                                busy = true
+                                Thread {
+                                    val result = runCatching {
+                                        val verified = CMakeStability.verify(installation)
+                                        val settings = CMakeStability.saveProjectPin(project, version)
+                                        verified + "\\nPinned for this game: " + settings.absolutePath
+                                    }.getOrElse { "Could not pin CMake: " + it.message }
+                                    EventQueue.invokeLater { log = result; busy = false }
+                                }.start()
                             }
-                        }) { Text("Use for this game") }
+                        }) { Text("Verify and use for this game") }
                         OutlinedButton(enabled = selectedCmakeVersion != null, onClick = {
                             selectedCmakeVersion?.let { log = CMakeStability.gradleConfiguration(it) }
                         }) { Text("Show Gradle configuration") }

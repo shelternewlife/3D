@@ -49,6 +49,11 @@ class Engine3DTest {
         assertEquals(initial, engine.snapshot().entities)
     }
 
+    @Test fun renderPaletteRejectsOutOfRangeChannels() {
+        val settings = EngineSettings(playerColor = Vec3(1.2f, 0f, 0f))
+        assertTrue(settings.validate().any { it.contains("render color") })
+    }
+
     @Test fun invalidEngineSettingsAreRejected() {
         val errors = EngineSettings(laneCount = 2).validate()
         assertTrue(errors.any { it.contains("laneCount") })

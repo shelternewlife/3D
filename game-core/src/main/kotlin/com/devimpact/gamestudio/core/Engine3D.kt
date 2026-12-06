@@ -141,8 +141,8 @@ data class EngineSnapshot(
  * Shared deterministic endless-runner simulation.
  *
  * It contains no Android, OpenGL, desktop or UI dependencies. Android and desktop
- * renderers consume snapshots from this same simulation so tests exercise game logic,
- * not a second mock implementation.
+ * the Android renderer consumes snapshots from this same simulation so tests exercise
+ * the actual game rules, not a second mock implementation.
  */
 class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
     private val player = PlayerController(settings.laneCount, settings.laneWidth)

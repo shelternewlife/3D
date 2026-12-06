@@ -68,7 +68,7 @@ private val projectSettingGroups = linkedMapOf(
     )
 )
 
-private fun readProjectSettings(project: File): Properties = Properties().apply {
+internal fun readProjectSettings(project: File): Properties = Properties().apply {
     val file = File(project, ".devimpact/settings.properties")
     if (file.isFile) file.inputStream().use(::load)
 }

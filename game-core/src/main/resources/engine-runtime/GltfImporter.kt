@@ -55,7 +55,7 @@ object GltfImporter {
     private const val JSON_CHUNK = 0x4E4F534A
     private const val BIN_CHUNK = 0x004E4942
 
-    fun import(bytes: ByteArray, resourceResolver: (String) -> ByteArray? = { null }): GltfModel {
+    fun load(bytes: ByteArray, resourceResolver: (String) -> ByteArray? = { null }): GltfModel {
         require(bytes.isNotEmpty()) { "glTF input is empty." }
         val parsed = parseContainer(bytes)
         val root = Json.parseToJsonElement(parsed.first).jsonObject

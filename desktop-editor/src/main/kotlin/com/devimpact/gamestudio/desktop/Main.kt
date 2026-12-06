@@ -325,7 +325,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
                 "Project Validation" -> {
                     if (projectDirectory == null) status = "Open a project before validating it."
-                    else projectSettingsSection = "Project Settings"
+                    else projectSettingsSection = "Project Validation"
                 }
                 "Project Information" -> {
                     if (projectDirectory == null) status = "Open a project before viewing project information."
@@ -333,7 +333,6 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
                 "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); projectDirectory = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; status = "Project closed after saving its working copy." } catch (e: Exception) { status = "Close failed: " + e.message } }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
-                "Project Validation" -> { status = runCatching { val parsed = PromptParser.parse(source); val errors = parsed.validate(); if (errors.isEmpty()) "Project validation passed." else errors.joinToString("; ") }.getOrElse { "Validation failed: " + it.message } }
                 "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools", "Tool Manager" -> showAndroidToolchainManager = true
                 "Open 3D Preview", "Game View", "3D Viewport" -> status = "The live 3D preview is embedded in the editor viewport."

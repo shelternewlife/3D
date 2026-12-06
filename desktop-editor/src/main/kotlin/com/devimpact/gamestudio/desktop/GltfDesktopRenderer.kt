@@ -4,6 +4,7 @@ import com.devimpact.gamestudio.core.GltfMaterial
 import com.devimpact.gamestudio.core.GltfModel
 import com.devimpact.gamestudio.core.GltfPrimitive
 import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL30.glGenerateMipmap
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.nio.ByteBuffer

@@ -210,12 +210,23 @@ object GltfImporter {
             val transform = info["extensions"]?.jsonObject?.get("KHR_texture_transform")?.jsonObject
             val offset = transform?.array("offset")?.floatsOr(listOf(0f, 0f)) ?: listOf(0f, 0f)
             val scale = transform?.array("scale")?.floatsOr(listOf(1f, 1f)) ?: listOf(1f, 1f)
-            return GltfTextureBinding(
-                transform?.int("texCoord") ?: info.int("texCoord") ?: 0,
-                offset[0] to offset[1], scale[0] to scale[1],
+            require(offset.size == 2 && scale.size == 2) { "KHR_texture_transform offset and scale must be VEC2." }
+            val texCoord = transform?.int("texCoord") ?: info.int("texCoord") ?: 0
+            val wrapS = sampler?.int("wrapS") ?: 10497
+            val wrapT = sampler?.int("wrapT") ?: 10497
+            val minFilter = sampler?.int("minFilter") ?: 9987
+            val magFilter = sampler?.int("magFilter") ?: 9729
+            require(texCoord in 0..7) { "Texture texCoord $texCoord is not supported; TEXCOORD_0 through TEXCOORD_7 are supported." }
+            require(wrapS in setOf(33071, 33648, 10497) && wrapT in setOf(33071, 33648, 10497)) {
+                "glTF sampler wrap mode is invalid."
+            }
+            require(minFilter in setOf(9728, 9729, 9984, 9985, 9986, 9987) && magFilter in setOf(9728, 9729)) {
+                "glTF sampler filter is invalid."
+            }
+            GltfTextureBinding(
+                texCoord, offset[0] to offset[1], scale[0] to scale[1],
                 transform?.float("rotation") ?: 0f,
-                sampler?.int("wrapS") ?: 10497, sampler?.int("wrapT") ?: 10497,
-                sampler?.int("minFilter") ?: 9987, sampler?.int("magFilter") ?: 9729
+                wrapS, wrapT, minFilter, magFilter
             )
         }
         fun imageForTexture(info: JsonObject?): ByteArray? {

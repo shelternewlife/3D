@@ -18,4 +18,10 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
 }
-dependencies { implementation(project(":game-core")) }
+dependencies {
+    implementation(project(":game-core"))
+    runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-arm64-v8a")
+    runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-armeabi-v7a")
+    runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86")
+    runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86_64")
+}

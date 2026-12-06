@@ -45,7 +45,7 @@ internal fun GameObjectEditorPanel(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(enabled = selected != null, onClick = { mutate { it.setParent(selected!!.id, null) } }) { Text("Unparent") }
-                        OutlinedButton(enabled = selected?.parentId != null, onClick = { selected.parentId?.let(onSelect) }) { Text("Select Parent") }
+                        OutlinedButton(enabled = selected?.parentId != null, onClick = { selected?.parentId?.let(onSelect) }) { Text("Select Parent") }
                     }
                 }
                 Divider(Modifier.fillMaxHeight().width(1.dp))

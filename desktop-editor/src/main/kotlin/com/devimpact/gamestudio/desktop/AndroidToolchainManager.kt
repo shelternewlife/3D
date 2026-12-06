@@ -95,9 +95,19 @@ private object AndroidSdkToolchain {
     }
 
     private fun run(executable: File, sdkRoot: File, arguments: List<String>): String {
-        val command = mutableListOf(executable.absolutePath, "--sdk_root=${sdkRoot.absolutePath}")
-        command += arguments
-        val process = ProcessBuilder(command).redirectErrorStream(true).start()
+        val commandLine = buildString {
+            append("\\\"").append(executable.absolutePath).append("\\\"")
+            append(" --sdk_root=\\\"").append(sdkRoot.absolutePath).append("\\\"")
+            arguments.forEach { append(" \\").append(it).append("\\") }
+        }
+        val process = ProcessBuilder("cmd.exe", "/c", commandLine).redirectErrorStream(true).start()
+        if ("--licenses" in arguments) {
+            process.outputStream.bufferedWriter(Charsets.UTF_8).use {
+                repeat(100) { _ -> it.write("y\\n") }
+            }
+        } else {
+            process.outputStream.close()
+        }
         val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
         if (!process.waitFor(30, TimeUnit.MINUTES)) {
             process.destroyForcibly()

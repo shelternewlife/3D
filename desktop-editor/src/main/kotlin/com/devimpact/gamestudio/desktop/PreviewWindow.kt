@@ -348,7 +348,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             glTranslatef(t.position.x,t.position.y,t.position.z)
             glRotatef(t.rotationDegrees.x,1f,0f,0f); glRotatef(t.rotationDegrees.y,0f,1f,0f); glRotatef(t.rotationDegrees.z,0f,0f,1f)
             glScalef(t.scale.x,t.scale.y,t.scale.z)
-            if (obj.meshRenderer?.enabled != false)             when(obj.type) {
+            if (obj.meshRenderer?.enabled != false) {
+                when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
                     val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawPrimitive(filter?.primitive ?: m.primitive) }
                 }

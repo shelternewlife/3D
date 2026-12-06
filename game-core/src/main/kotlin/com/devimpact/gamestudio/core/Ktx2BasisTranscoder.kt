@@ -37,8 +37,13 @@ object Ktx2BasisTranscoder {
             try {
                 val width = levelInfo.getOrigWidth()
                 val height = levelInfo.getOrigHeight()
-                require(width > 0 && height > 0) { "KTX2 image dimensions are invalid." }
+                val physicalWidth = levelInfo.getWidth()
+                val physicalHeight = levelInfo.getHeight()
+                require(width > 0 && height > 0 && physicalWidth >= width && physicalHeight >= height) {
+                    "KTX2 image dimensions are invalid."
+                }
                 val expectedBytes = Math.multiplyExact(Math.multiplyExact(width, height), 4)
+                val physicalBytes = Math.multiplyExact(Math.multiplyExact(physicalWidth, physicalHeight), 4)
                 val transcoded = BasisuWrapper.ktx2Transcode(
                     encoded, 0, 0, BasisuTranscoderTextureFormat.RGBA32
                 ) ?: error("Basis Universal failed to transcode the KTX2 image.")
@@ -49,7 +54,14 @@ object Ktx2BasisTranscoder {
                         "Basis Universal returned a truncated RGBA8 image."
                     }
                     val pixels = ByteArray(expectedBytes)
-                    source.get(pixels)
+                    if (physicalWidth != width && source.remaining() >= physicalBytes) {
+                        for (row in 0 until height) {
+                            source.position(row * physicalWidth * 4)
+                            source.get(pixels, row * width * 4, width * 4)
+                        }
+                    } else {
+                        source.get(pixels)
+                    }
                     return Ktx2RgbaImage(width, height, pixels)
                 } finally {
                     BasisuWrapper.disposeNativeBuffer(transcoded)

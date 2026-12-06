@@ -59,24 +59,27 @@ jobs:
           $ErrorActionPreference = "Stop"
           choco install wixtoolset --no-progress -y
           if ($LASTEXITCODE -ne 0) { throw "WiX Toolset installation failed" }
+          $wix = Get-ChildItem "C:\\Program Files (x86)" -Directory -Filter "WiX Toolset*" | Sort-Object Name -Descending | Select-Object -First 1
+          if ($null -eq $wix) { throw "WiX Toolset directory was not found after installation" }
+          "$($wix.FullName)\\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
 
       - name: Run JVM tests
         shell: pwsh
-        working-directory: ${{ env.SOURCE_DIR }}
+        working-directory: source
         run: |
           gradle :game-core:test
           if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
 
       - name: Build Windows desktop installers
         shell: pwsh
-        working-directory: ${{ env.SOURCE_DIR }}
+        working-directory: source
         run: |
           gradle :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed" }
 
       - name: Build Android APK and AAB
         shell: pwsh
-        working-directory: ${{ env.SOURCE_DIR }}
+        working-directory: source
         run: |
           gradle :android-game:assembleDebug :android-game:bundleRelease
           if ($LASTEXITCODE -ne 0) { throw "Android APK/AAB build failed" }
@@ -91,7 +94,6 @@ jobs:
           $patterns = @(
             @{ Path = (Join-Path $env:SOURCE_DIR "desktop-editor/build/compose/binaries/main/exe"); Name = "windows-exe" },
             @{ Path = (Join-Path $env:SOURCE_DIR "desktop-editor/build/compose/binaries/main/msi"); Name = "windows-msi" },
-            @{ Path = (Join-Path $env:SOURCE_DIR "desktop-editor/build/compose/binaries/main/app"); Name = "windows-portable" },
             @{ Path = (Join-Path $env:SOURCE_DIR "android-game/build/outputs/apk/debug"); Name = "android-apk" },
             @{ Path = (Join-Path $env:SOURCE_DIR "android-game/build/outputs/bundle/release"); Name = "android-aab" }
           )
@@ -99,6 +101,13 @@ jobs:
             if (Test-Path $item.Path) {
               Copy-Item $item.Path (Join-Path $out $item.Name) -Recurse -Force
             }
+          }
+          $appDir = Join-Path $env:SOURCE_DIR "desktop-editor/build/compose/binaries/main/app"
+          if (Test-Path $appDir) {
+            $portableDir = Join-Path $out "windows-portable"
+            New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+            Copy-Item (Join-Path $appDir "*") $portableDir -Recurse -Force
+            Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath (Join-Path $out "DevImpact3DGameStudio-portable.zip") -Force
           }
           $files = Get-ChildItem $out -Recurse -File
           if ($files.Count -eq 0) { throw "Build completed but no distributable files were collected" }

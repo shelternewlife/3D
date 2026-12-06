@@ -1,11 +1,20 @@
 # DevImpact 3D Game Studio
 
-The game specification is authored manually by the user as structured JSON. This project does not generate specifications with an AI model.
+## Run on Windows
 
-The desktop editor now accepts version 1 JSON, validates its schema and creates a standalone Android Studio project. The generated project contains Gradle configuration, an Android manifest, a Kotlin configuration class, the source JSON, and editable SVG concept assets. The current desktop OpenGL preview is a separate visual reference.
+A Windows desktop installer is produced by the GitHub Actions workflow after a successful run. Open the latest successful run under Actions and download the artifact named `devimpact-3d-game-studio-windows-installers`. It contains the Windows `.exe` and `.msi` installers plus a portable ZIP. Extract the ZIP and run the application executable if you do not want to install it.
 
-Version 1 supports title, package name, theme, 3–5 lanes, speed, player appearance, environment colors, obstacles, coin settings, and control actions. Unknown JSON properties are rejected.
+The desktop app requires Windows x64 and includes a bundled Java runtime through the Compose Desktop packaging task. SmartScreen may show an unknown-publisher warning because the build is not code-signed; only install builds downloaded from this repository's Actions artifacts.
 
-Generated projects can be opened in Android Studio. Build a debug APK with Gradle task assembleDebug and an unsigned release AAB with bundleRelease. Configure a private signing key before distribution.
+## Development
 
-Current limits: generated project runtime/gameplay integration is incomplete; SVG files are concept assets, not 3D rigged characters; no visual scene-object editor exists yet; jump/slide/collision/coin collection require completion; generated APK/AAB builds are not yet verified in CI.
+Open this repository in Android Studio or IntelliJ IDEA with JDK 17. The Windows packaging tasks are:
+- `gradle :desktop-editor:createDistributable`
+- `gradle :desktop-editor:packageExe`
+- `gradle :desktop-editor:packageMsi`
+
+The game specification is authored manually as JSON. The desktop editor validates it, generates Kotlin configuration and starter assets, and exports an Android Studio project. It also launches the current OpenGL desktop preview.
+
+## Current product limits
+
+The desktop installer packages the editor, not a finished game generator. The exported Android project is currently a starter scaffold; the complete endless-runner gameplay runtime, fully editable 3D scene editor, rigged animated 3D assets, and verified APK/AAB export from generated projects remain future implementation work. No APK/AAB or installer should be considered available until the corresponding GitHub Actions artifact appears in a successful run.

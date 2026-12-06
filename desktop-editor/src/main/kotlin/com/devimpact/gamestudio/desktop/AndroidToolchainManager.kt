@@ -211,6 +211,45 @@ internal fun AndroidToolchainManagerDialog(projectDirectory: File?, onDismiss: (
                         )
                     }
                 }
+                if (filter == "CMake" || filter == "All") {
+                    HorizontalDivider()
+                    Text("CMake stability and project isolation", style = MaterialTheme.typography.titleMedium)
+                    Text("Select an SDK-managed CMake version, verify its executable, then pin it to this game. This does not modify global PATH or replace other versions.", style = MaterialTheme.typography.bodySmall)
+                    if (cmakeInstallations.isEmpty()) {
+                        Text("No installed CMake version detected. Install a cmake;VERSION package and refresh.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        cmakeInstallations.forEach { installation ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                RadioButton(selected = selectedCmakeVersion == installation.version, onClick = { selectedCmakeVersion = installation.version }, enabled = !busy)
+                                Column(Modifier.weight(1f)) {
+                                    Text("CMake " + installation.version)
+                                    Text(installation.executable.absolutePath, style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(enabled = !busy, onClick = {
+                                    busy = true
+                                    Thread {
+                                        val message = runCatching { CMakeStability.verify(installation) }.getOrElse { "CMake verification failed: " + it.message }
+                                        EventQueue.invokeLater { log = message; busy = false }
+                                    }.start()
+                                }) { Text("Verify") }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !busy && selectedCmakeVersion != null && projectDirectory?.isDirectory == true, onClick = {
+                            val version = selectedCmakeVersion
+                            val project = projectDirectory
+                            if (version != null && project != null) {
+                                log = runCatching { CMakeStability.saveProjectPin(project, version).absolutePath }
+                                    .fold({ "Pinned CMake " + version + " for this game: " + it }, { "Could not save project CMake pin: " + it.message })
+                            }
+                        }) { Text("Use for this game") }
+                        OutlinedButton(enabled = selectedCmakeVersion != null, onClick = {
+                            selectedCmakeVersion?.let { log = CMakeStability.gradleConfiguration(it) }
+                        }) { Text("Show Gradle configuration") }
+                    }
+                    if (projectDirectory == null) Text("Open or save a game project to pin CMake to that project.", style = MaterialTheme.typography.bodySmall)
+                }
                 Text("Select versions to install. Installed versions are retained; installs are side-by-side.", style = MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
                     items(visiblePackages, key = { it.id }) { pkg ->

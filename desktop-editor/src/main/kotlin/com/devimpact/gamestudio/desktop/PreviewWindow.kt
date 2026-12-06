@@ -1,44 +1,38 @@
 package com.devimpact.gamestudio.desktop
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
-import androidx.compose.ui.graphics.Color
-import com.devimpact.gamestudio.core.EnvironmentTheme
-import com.devimpact.gamestudio.core.GameSpec
+import com.devimpact.gamestudio.core.*
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.awt.AWTGLCanvas
 import org.lwjgl.opengl.awt.GLData
-import java.awt.AWTException
 import java.awt.BorderLayout
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import javax.swing.JPanel
 import javax.swing.Timer
-import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
-/** OpenGL preview hosted inside the Compose Desktop window (no secondary window). */
+/** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
 fun EmbeddedPreview(spec: GameSpec?) {
     val canvas = remember { EmbeddedGameCanvas() }
     SideEffect { if (spec != null) canvas.update(spec) }
-    DisposableEffect(canvas) {
-        onDispose { canvas.stop() }
-    }
+    DisposableEffect(canvas) { onDispose { canvas.stop() } }
     SwingPanel(
         factory = {
             JPanel(BorderLayout()).apply {
-                background = java.awt.Color(12, 15, 24)
+                background = java.awt.Color(8, 12, 22)
                 add(canvas, BorderLayout.CENTER)
             }
         },
@@ -47,8 +41,20 @@ fun EmbeddedPreview(spec: GameSpec?) {
 }
 
 private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
-    private val latestSpec = AtomicReference(GameSpec())
-    private var startedAt = System.nanoTime()
+    private var latestSpec = GameSpec()
+    private var activeSpec: GameSpec? = null
+    private var engine = createEngine(latestSpec)
+    private val scene = createScene(latestSpec)
+    private val runAnimation = Animator3D(
+        AnimationClip("runner-run", 0.5f, listOf(
+            AnimationKeyframe(0f, Transform3D(position = Vec3(0f, 0f, 0f), rotationDegrees = Vec3(0f, 0f, -5f))),
+            AnimationKeyframe(0.25f, Transform3D(position = Vec3(0f, 0.12f, 0f), rotationDegrees = Vec3(0f, 0f, 5f))),
+            AnimationKeyframe(0.5f, Transform3D(position = Vec3(0f, 0f, 0f), rotationDegrees = Vec3(0f, 0f, -5f)))
+        ))
+    )
+    private val particles = ParticleEmitter3D(96, 0.7f, 0x3D5EED)
+    private var lastFrameNanos = 0L
+    private var elapsedSeconds = 0f
     private val repaintTimer = Timer(16) { render() }.apply { isRepeats = true }
 
     override fun addNotify() {
@@ -61,72 +67,183 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         super.removeNotify()
     }
 
-    fun update(spec: GameSpec) {
-        latestSpec.set(spec)
-    }
-
-    fun stop() {
-        repaintTimer.stop()
-    }
+    fun update(spec: GameSpec) { latestSpec = spec }
+    fun stop() { repaintTimer.stop() }
 
     override fun initGL() {
         GL.createCapabilities()
         glEnable(GL_DEPTH_TEST)
         glEnable(GL_CULL_FACE)
         glCullFace(GL_BACK)
+        glEnable(GL_NORMALIZE)
+        glEnable(GL_LIGHTING)
+        glEnable(GL_LIGHT0)
+        glEnable(GL_COLOR_MATERIAL)
+        glColorMaterial(GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE)
+        glShadeModel(GL_SMOOTH)
+        glEnable(GL_FOG)
+        glFogi(GL_FOG_MODE, GL_LINEAR)
+        glFogf(GL_FOG_START, 24f)
+        glFogf(GL_FOG_END, 90f)
+        glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(0.035f, 0.045f, 0.075f, 1f)))
+        glLightfv(GL_LIGHT0, GL_POSITION, floatBuffer(floatArrayOf(-0.35f, 0.85f, 0.45f, 0f)))
+        glLightfv(GL_LIGHT0, GL_AMBIENT, floatBuffer(floatArrayOf(0.22f, 0.24f, 0.3f, 1f)))
+        glLightfv(GL_LIGHT0, GL_DIFFUSE, floatBuffer(floatArrayOf(0.95f, 0.92f, 0.86f, 1f)))
+        glLightfv(GL_LIGHT0, GL_SPECULAR, floatBuffer(floatArrayOf(1f, 1f, 1f, 1f)))
     }
 
     override fun paintGL() {
-        val spec = latestSpec.get()
-        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
+        val spec = latestSpec
+        if (activeSpec != spec) {
+            activeSpec = spec
+            engine = createEngine(spec)
+            scene.clear()
+            populateScene(scene, spec)
+            runAnimation.reset()
+            particles.clear()
+            lastFrameNanos = 0L
+        }
+        val now = System.nanoTime()
+        val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        lastFrameNanos = now
+        elapsedSeconds += dt
+        val frame = if (dt > 0f) engine.update(dt) else engine.snapshot()
+        val animated = runAnimation.update(dt)
         val width = width.coerceAtLeast(1)
         val height = height.coerceAtLeast(1)
         glViewport(0, 0, width, height)
-        val sky = skyColor(spec.theme)
+        val sky = themeSky(spec.theme)
         glClearColor(sky[0], sky[1], sky[2], 1f)
+        glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(sky[0], sky[1], sky[2], 1f)))
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
 
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
+        val camera = frame.camera
         val aspect = width.toDouble() / height.toDouble()
-        val halfHeight = 0.052
-        val halfWidth = halfHeight * aspect
-        glFrustum(-halfWidth, halfWidth, -halfHeight, halfHeight, 0.1, 100.0)
+        val halfHeight = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)) * camera.nearPlane
+        glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, camera.nearPlane.toDouble(), camera.farPlane.toDouble())
         glMatrixMode(GL_MODELVIEW)
         glLoadIdentity()
-        glTranslatef(0f, -1.25f, -8.5f)
-        glRotatef(8f, 1f, 0f, 0f)
+        val dx = camera.target.x - camera.position.x
+        val dy = camera.target.y - camera.position.y
+        val dz = camera.target.z - camera.position.z
+        val horizontal = sqrt(dx * dx + dz * dz).coerceAtLeast(0.0001f)
+        val yaw = Math.toDegrees(atan2(dx.toDouble(), (-dz).toDouble())).toFloat()
+        val pitch = -Math.toDegrees(atan2(dy.toDouble(), horizontal.toDouble())).toFloat()
+        glRotatef(pitch, 1f, 0f, 0f)
+        glRotatef(yaw, 0f, 1f, 0f)
+        glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
-        drawTrack(spec.laneCount, spec.theme)
-        drawCube(0f, 0.65f, 0f, 0.38f, 0.85f, 0.32f, 0.15f, 0.85f, 0.95f)
+        drawSceneBase(scene, spec)
+        val player = frame.player
+        val playerX = player.position.x
+        val playerY = player.position.y + animated.position.y
+        glPushMatrix()
+        glTranslatef(playerX, playerY + if (player.isSliding) 0.28f else 0.88f, 0f)
+        glRotatef(animated.rotationDegrees.z, 0f, 0f, 1f)
+        setMaterial(Material3D("runner suit", Vec3(0.08f, 0.72f, 0.88f), metallic = 0.25f, roughness = 0.32f))
+        if (player.isSliding) drawBox(0f, 0f, 0f, 0.72f, 0.27f, 0.36f)
+        else {
+            drawBox(0f, 0f, 0f, 0.32f, 0.58f, 0.25f)
+            setMaterial(Material3D("runner visor", Vec3(0.035f, 0.08f, 0.14f), metallic = 0.65f, roughness = 0.12f))
+            drawBox(0f, 0.42f, -0.015f, 0.23f, 0.17f, 0.23f)
+            setMaterial(Material3D("runner gloves", Vec3(0.92f, 0.34f, 0.16f), roughness = 0.42f))
+            drawBox(-0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
+            drawBox(0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
+        }
+        glPopMatrix()
 
-        val types = spec.obstacles.ifEmpty { listOf("barrier") }
-        val spacing = 3.4f
-        for (i in 0..7) {
-            val z = -2.5f - i * spacing + ((elapsed * spec.startSpeed) % spacing).toFloat()
-            val lane = (i % spec.laneCount) - (spec.laneCount - 1) / 2f
-            val type = types[i % types.size].lowercase()
-            val c = obstacleColor(spec.theme, type)
-            when {
-                type.contains("train") -> {
-                    drawCube(lane * 1.25f, 0.68f, z, 0.52f, 1.15f, 0.9f, c[0], c[1], c[2])
-                    drawCube(lane * 1.25f, 1.5f, z, 0.36f, 0.12f, 0.68f, 0.78f, 0.86f, 0.94f)
+        frame.entities.forEach { entity ->
+            val x = (entity.lane - (spec.laneCount - 1) / 2f) * 2.5f
+            when (entity.type) {
+                WorldEntityType.BARRIER -> {
+                    setMaterial(themeMaterial(spec.theme, "barrier"))
+                    drawBoxAt(x, entity.height * 0.5f, entity.z, entity.width * 0.5f, entity.height * 0.5f, entity.depth * 0.5f)
+                    setMaterial(Material3D("warning stripe", Vec3(1f, 0.78f, 0.12f), metallic = 0.1f, roughness = 0.38f))
+                    drawBoxAt(x, entity.height * 0.72f, entity.z - entity.depth * 0.52f, entity.width * 0.46f, 0.07f, 0.035f)
                 }
-                type.contains("tunnel") -> {
-                    drawCube(lane * 1.25f, 1.2f, z, 0.62f, 0.12f, 0.48f, c[0], c[1], c[2])
-                    drawCube(lane * 1.25f - 0.52f, 0.55f, z, 0.1f, 0.65f, 0.48f, c[0], c[1], c[2])
-                    drawCube(lane * 1.25f + 0.52f, 0.55f, z, 0.1f, 0.65f, 0.48f, c[0], c[1], c[2])
+                WorldEntityType.TRAIN -> {
+                    setMaterial(Material3D("train enamel", Vec3(0.11f, 0.34f, 0.72f), metallic = 0.72f, roughness = 0.2f))
+                    drawBoxAt(x, entity.height * 0.5f, entity.z, entity.width * 0.5f, entity.height * 0.5f, entity.depth * 0.5f)
+                    setMaterial(Material3D("train windows", Vec3(0.18f, 0.72f, 0.94f), metallic = 0.5f, roughness = 0.12f, emissive = Vec3(0.05f, 0.2f, 0.3f)))
+                    drawBoxAt(x, entity.height * 0.72f, entity.z - entity.depth * 0.51f, entity.width * 0.34f, 0.25f, 0.035f)
                 }
-                else -> drawCube(lane * 1.25f, 0.42f, z, 0.55f, 0.8f, 0.55f, c[0], c[1], c[2])
-            }
-            if (i % spec.coinFrequency.coerceIn(1, 20) == 0) {
-                drawCoin(lane * 1.25f, 1.25f, z - 1.4f, (elapsed * 90.0 + i * 40).toFloat())
+                WorldEntityType.TUNNEL -> {
+                    setMaterial(Material3D("tunnel composite", Vec3(0.32f, 0.22f, 0.55f), metallic = 0.4f, roughness = 0.3f))
+                    drawBoxAt(x, entity.height, entity.z, entity.width * 0.5f, 0.12f, entity.depth * 0.5f)
+                    drawBoxAt(x - entity.width * 0.48f, entity.height * 0.5f, entity.z, 0.1f, entity.height * 0.5f, entity.depth * 0.5f)
+                    drawBoxAt(x + entity.width * 0.48f, entity.height * 0.5f, entity.z, 0.1f, entity.height * 0.5f, entity.depth * 0.5f)
+                }
+                WorldEntityType.COIN -> {
+                    setMaterial(Material3D("gold coin", Vec3(1f, 0.68f, 0.08f), metallic = 0.92f, roughness = 0.16f, emissive = Vec3(0.25f, 0.12f, 0.015f)))
+                    glPushMatrix()
+                    glTranslatef(x, 0.9f, entity.z)
+                    glRotatef((elapsedSeconds * 110f) % 360f, 0f, 1f, 0f)
+                    drawCoin(0.22f)
+                    glPopMatrix()
+                }
             }
         }
+        if (frame.coins > 0 && dt > 0f && particles.snapshot().isEmpty()) particles.burst(Vec3(playerX, 1.3f, -0.2f), 18)
+        particles.update(dt).forEach { particle ->
+            val alpha = (1f - particle.ageSeconds / particle.lifetimeSeconds).coerceIn(0f, 1f)
+            setMaterial(Material3D("particle", Vec3(1f, 0.68f, 0.16f) * alpha, emissive = Vec3(0.3f, 0.12f, 0.02f) * alpha))
+            drawBoxAt(particle.position.x, particle.position.y, particle.position.z, 0.035f, 0.035f, 0.035f)
+        }
+        glDisable(GL_LIGHTING)
+        glDisable(GL_FOG)
         swapBuffers()
     }
 
-    private fun skyColor(theme: EnvironmentTheme) = when (theme) {
+    private fun createEngine(spec: GameSpec) = EndlessRunnerEngine(
+        EngineSettings(laneCount = spec.laneCount, startSpeed = spec.startSpeed, quality = RenderQuality.HIGH, cameraStyle = CameraStyle.CINEMATIC)
+    )
+
+    private fun createScene(spec: GameSpec) = Scene3D().also { populateScene(it, spec) }
+
+    private fun populateScene(target: Scene3D, spec: GameSpec) {
+        target.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, themeMaterial(spec.theme, "ground")))
+        target.registerAsset(MeshAsset("player", MeshPrimitive.CAPSULE, Material3D("runner", Vec3(0.08f, 0.72f, 0.88f), metallic = 0.25f, roughness = 0.32f)))
+        target.addNode(SceneNode("track-root", "track", Transform3D(position = Vec3(0f, -0.2f, -45f), scale = Vec3(spec.laneCount * 1.35f, 0.2f, 55f))))
+        target.addNode(SceneNode("player-root", "player", Transform3D(position = Vec3(0f, 0.9f, 0f))))
+    }
+
+    private fun drawSceneBase(scene: Scene3D, spec: GameSpec) {
+        scene.visibleNodes().forEach { (node, asset) ->
+            val p = node.transform.position
+            val s = node.transform.scale
+            setMaterial(asset.material)
+            drawBoxAt(p.x, p.y, p.z, s.x, s.y, s.z)
+        }
+        val sideMaterial = themeMaterial(spec.theme, "side")
+        setMaterial(sideMaterial)
+        for (i in 0..11) {
+            val z = -8f - i * 8f
+            val height = 2.4f + (i % 3) * 0.8f
+            drawBoxAt(-spec.laneCount * 2.3f, height, z, 0.65f, height, 1.3f)
+            drawBoxAt(spec.laneCount * 2.3f, height * 0.8f, z - 2f, 0.65f, height * 0.8f, 1.3f)
+        }
+        setMaterial(Material3D("lane guide", Vec3(0.22f, 0.68f, 0.82f), metallic = 0.55f, roughness = 0.24f, emissive = Vec3(0.03f, 0.12f, 0.18f)))
+        for (i in 1 until spec.laneCount) {
+            val x = (i - spec.laneCount / 2f - 0.5f) * 2.5f
+            drawBoxAt(x, 0.015f, -45f, 0.025f, 0.025f, 55f)
+        }
+    }
+
+    private fun themeMaterial(theme: EnvironmentTheme, part: String) = when (part) {
+        "ground" -> when (theme) {
+            EnvironmentTheme.JUNGLE -> Material3D("moss ground", Vec3(0.10f, 0.25f, 0.13f), roughness = 0.94f)
+            EnvironmentTheme.DESERT -> Material3D("sand ground", Vec3(0.48f, 0.31f, 0.16f), roughness = 0.98f)
+            EnvironmentTheme.SNOW -> Material3D("ice ground", Vec3(0.65f, 0.72f, 0.80f), metallic = 0.18f, roughness = 0.2f)
+            EnvironmentTheme.FUTURISTIC -> Material3D("neon alloy", Vec3(0.12f, 0.08f, 0.24f), metallic = 0.8f, roughness = 0.22f)
+            EnvironmentTheme.CITY -> Material3D("asphalt", Vec3(0.12f, 0.15f, 0.2f), roughness = 0.9f)
+        }
+        "side" -> Material3D("environment structure", Vec3(0.12f, 0.19f, 0.28f), metallic = 0.45f, roughness = 0.35f)
+        else -> Material3D("obstacle", Vec3(0.8f, 0.22f, 0.18f))
+    }
+
+    private fun themeSky(theme: EnvironmentTheme) = when (theme) {
         EnvironmentTheme.JUNGLE -> floatArrayOf(0.035f, 0.16f, 0.10f)
         EnvironmentTheme.DESERT -> floatArrayOf(0.30f, 0.16f, 0.07f)
         EnvironmentTheme.SNOW -> floatArrayOf(0.34f, 0.43f, 0.56f)
@@ -134,73 +251,49 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         EnvironmentTheme.CITY -> floatArrayOf(0.035f, 0.045f, 0.075f)
     }
 
-    private fun obstacleColor(theme: EnvironmentTheme, type: String): FloatArray {
-        if (type.contains("train")) return floatArrayOf(0.25f, 0.58f, 0.88f)
-        if (type.contains("tunnel")) return floatArrayOf(0.55f, 0.38f, 0.82f)
-        return when (theme) {
-            EnvironmentTheme.JUNGLE -> floatArrayOf(0.25f, 0.78f, 0.32f)
-            EnvironmentTheme.DESERT -> floatArrayOf(0.88f, 0.58f, 0.22f)
-            EnvironmentTheme.SNOW -> floatArrayOf(0.72f, 0.86f, 0.96f)
-            EnvironmentTheme.FUTURISTIC -> floatArrayOf(0.95f, 0.32f, 0.62f)
-            EnvironmentTheme.CITY -> floatArrayOf(0.95f, 0.32f, 0.22f)
-        }
+    private fun setMaterial(material: Material3D) {
+        val base = material.baseColor
+        glColor4f(base.x, base.y, base.z, 1f)
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - material.roughness) * 120f)
+        val e = material.emissive
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, floatBuffer(floatArrayOf(e.x, e.y, e.z, 1f)))
     }
 
-    private fun drawTrack(lanes: Int, theme: EnvironmentTheme) {
-        val ground = when (theme) {
-            EnvironmentTheme.JUNGLE -> floatArrayOf(0.10f, 0.25f, 0.13f)
-            EnvironmentTheme.DESERT -> floatArrayOf(0.48f, 0.31f, 0.16f)
-            EnvironmentTheme.SNOW -> floatArrayOf(0.65f, 0.72f, 0.80f)
-            EnvironmentTheme.FUTURISTIC -> floatArrayOf(0.12f, 0.08f, 0.24f)
-            EnvironmentTheme.CITY -> floatArrayOf(0.16f, 0.19f, 0.25f)
-        }
-        drawCube(0f, -0.12f, -9f, lanes * 1.25f + 0.7f, 0.18f, 24f, ground[0], ground[1], ground[2])
-        for (i in 1 until lanes) {
-            val x = (i - lanes / 2f - 0.5f) * 1.25f
-            drawCube(x, -0.015f, -9f, 0.025f, 0.025f, 24f, 0.55f, 0.65f, 0.75f)
-        }
-    }
-
-    private fun drawCoin(x: Float, y: Float, z: Float, rotation: Float) {
-        glPushMatrix()
-        glTranslatef(x, y, z)
-        glRotatef(rotation, 0f, 1f, 0f)
-        glColor3f(1f, 0.78f, 0.12f)
+    private fun drawCoin(radius: Float) {
         glBegin(GL_TRIANGLE_FAN)
+        glNormal3f(0f, 0f, 1f)
         glVertex3f(0f, 0f, 0f)
-        for (i in 0..24) {
-            val a = i * Math.PI * 2.0 / 24.0
-            glVertex3d(cos(a) * 0.22, sin(a) * 0.22, 0.02)
+        for (i in 0..32) {
+            val a = i * Math.PI * 2.0 / 32.0
+            glVertex3d(cos(a) * radius, sin(a) * radius, 0.025)
         }
         glEnd()
+    }
+
+    private fun drawBoxAt(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float) {
+        glPushMatrix()
+        glTranslatef(x, y, z)
+        drawBox(sx, sy, sz)
         glPopMatrix()
     }
 
-    private fun drawCube(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, r: Float, g: Float, b: Float) {
+    private fun drawBox(sx: Float, sy: Float, sz: Float) {
         glPushMatrix()
-        glTranslatef(x, y, z)
         glScalef(sx, sy, sz)
-        glColor3f(r, g, b)
         glBegin(GL_QUADS)
-        val faces = arrayOf(
-            floatArrayOf(-1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f),
-            floatArrayOf(-1f,-1f,-1f, -1f,1f,-1f, 1f,1f,-1f, 1f,-1f,-1f),
-            floatArrayOf(-1f,1f,-1f, -1f,1f,1f, 1f,1f,1f, 1f,1f,-1f),
-            floatArrayOf(-1f,-1f,-1f, 1f,-1f,-1f, 1f,-1f,1f, -1f,-1f,1f),
-            floatArrayOf(1f,-1f,-1f, 1f,1f,-1f, 1f,1f,1f, 1f,-1f,1f),
-            floatArrayOf(-1f,-1f,-1f, -1f,-1f,1f, -1f,1f,1f, -1f,1f,-1f)
-        )
-        faces.forEach { face -> for (i in face.indices step 3) glVertex3f(face[i], face[i + 1], face[i + 2]) }
+        glNormal3f(0f, 0f, 1f); glVertex3f(-1f,-1f,1f); glVertex3f(1f,-1f,1f); glVertex3f(1f,1f,1f); glVertex3f(-1f,1f,1f)
+        glNormal3f(0f, 0f, -1f); glVertex3f(-1f,-1f,-1f); glVertex3f(-1f,1f,-1f); glVertex3f(1f,1f,-1f); glVertex3f(1f,-1f,-1f)
+        glNormal3f(0f, 1f, 0f); glVertex3f(-1f,1f,-1f); glVertex3f(-1f,1f,1f); glVertex3f(1f,1f,1f); glVertex3f(1f,1f,-1f)
+        glNormal3f(0f, -1f, 0f); glVertex3f(-1f,-1f,-1f); glVertex3f(1f,-1f,-1f); glVertex3f(1f,-1f,1f); glVertex3f(-1f,-1f,1f)
+        glNormal3f(1f, 0f, 0f); glVertex3f(1f,-1f,-1f); glVertex3f(1f,1f,-1f); glVertex3f(1f,1f,1f); glVertex3f(1f,-1f,1f)
+        glNormal3f(-1f, 0f, 0f); glVertex3f(-1f,-1f,-1f); glVertex3f(-1f,-1f,1f); glVertex3f(-1f,1f,1f); glVertex3f(-1f,1f,-1f)
         glEnd()
         glPopMatrix()
     }
 
     companion object {
-        private fun createGlData() = GLData().apply {
-            majorVersion = 2
-            minorVersion = 1
-            doubleBuffer = true
-            depthSize = 24
-        }
+        private fun createGlData() = GLData().apply { majorVersion = 2; minorVersion = 1; doubleBuffer = true; depthSize = 24 }
+        private fun floatBuffer(values: FloatArray): FloatBuffer =
+            ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
     }
 }

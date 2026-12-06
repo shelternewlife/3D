@@ -163,6 +163,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         }
         vertices = ByteBuffer.allocateDirect(interleaved.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
         vertices.put(interleaved).position(0)
+        activeGltf?.let { pendingGltf.set(it) }
     }
 
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {

@@ -46,6 +46,9 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val mvp = FloatArray(16)
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
+    @Volatile private var primaryAnimation = 0
+    @Volatile private var secondaryAnimation = -1
+    @Volatile private var animationBlendWeight = 0f
     private var aspectRatio = 1f
     private var lastCoinCount = 0
     private var frameCounter = 0
@@ -70,6 +73,14 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
 
     fun loadGltf(bytes: ByteArray, resourceResolver: (String) -> ByteArray? = { null }) {
         pendingGltf.set(com.devimpact.gamestudio.core.GltfImporter.load(bytes, resourceResolver))
+    }
+
+    /** Cross-fades two imported glTF clips; use secondary=-1 to play only the primary clip. */
+    fun setAnimationBlend(primary: Int, secondary: Int = -1, weight: Float = 0f) {
+        require(primary >= 0 && secondary >= -1) { "Animation indices must be non-negative, or -1 for no secondary clip." }
+        primaryAnimation = primary
+        secondaryAnimation = secondary
+        animationBlendWeight = weight.coerceIn(0f, 1f)
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -107,7 +118,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec4 world = uModel * localPosition;
                 vWorldPosition = world.xyz;
                 vUv = aUv;
-                vNormal = normalize(mat3(uModel) * mat3(skin) * aNormal);
+                vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * aNormal);
                 gl_Position = uMvp * localPosition;
             }
         """.trimIndent())
@@ -224,7 +235,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
 
         activeGltf?.let { modelData ->
-            val pose = GltfSkinning.evaluate(modelData, elapsedSeconds)
+            val pose = GltfSkinning.evaluate(modelData, elapsedSeconds, primaryAnimation, secondaryAnimation, animationBlendWeight)
             modelData.nodes.forEachIndexed { nodeIndex, node ->
                 val meshIndex = node.meshIndex ?: return@forEachIndexed
                 gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { mesh ->
@@ -232,6 +243,9 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 }
             }
         }
+        GLES30.glUniform1i(skinningLocation, 0)
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glDisableVertexAttribArray(4)
         GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uHasTexture"), 0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)

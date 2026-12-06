@@ -55,6 +55,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val particles = ParticleEmitter3D(96, 0.7f, 0x3D5EED)
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
+    private var lastCoinCount = 0
     private val repaintTimer = Timer(16) { render() }.apply { isRepeats = true }
 
     override fun addNotify() {
@@ -101,6 +102,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             populateScene(scene, spec)
             runAnimation.reset()
             particles.clear()
+            lastCoinCount = 0
             lastFrameNanos = 0L
         }
         val now = System.nanoTime()
@@ -112,6 +114,9 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val width = width.coerceAtLeast(1)
         val height = height.coerceAtLeast(1)
         glViewport(0, 0, width, height)
+        glEnable(GL_LIGHTING)
+        glEnable(GL_LIGHT0)
+        glEnable(GL_FOG)
         val sky = themeSky(spec.theme)
         glClearColor(sky[0], sky[1], sky[2], 1f)
         glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(sky[0], sky[1], sky[2], 1f)))
@@ -185,7 +190,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 }
             }
         }
-        if (frame.coins > 0 && dt > 0f && particles.snapshot().isEmpty()) particles.burst(Vec3(playerX, 1.3f, -0.2f), 18)
+        if (frame.coins > lastCoinCount) particles.burst(Vec3(playerX, 1.3f, -0.2f), 18 * (frame.coins - lastCoinCount))
+        lastCoinCount = frame.coins
         particles.update(dt).forEach { particle ->
             val alpha = (1f - particle.ageSeconds / particle.lifetimeSeconds).coerceIn(0f, 1f)
             setMaterial(Material3D("particle", Vec3(1f, 0.68f, 0.16f) * alpha, emissive = Vec3(0.3f, 0.12f, 0.02f) * alpha))

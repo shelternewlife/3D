@@ -238,6 +238,7 @@ data class GameObject(
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
+        require(rigidBody == null || collider != null) { "A Rigidbody requires a Collider." }
         when (type) {
             GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
             GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CHARACTER ->

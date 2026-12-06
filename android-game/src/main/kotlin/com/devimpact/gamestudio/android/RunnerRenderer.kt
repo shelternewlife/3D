@@ -398,23 +398,28 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val material = primitive.material
             fun uploadImage(bytes: ByteArray?): Int {
                 if (bytes == null) return 0
-                val bitmap = if (Ktx2BasisTranscoder.isKtx2(bytes)) {
-                    val decoded = Ktx2BasisTranscoder.decode(bytes)
-                    val argb = IntArray(decoded.width * decoded.height) { pixel ->
-                        val offset = pixel * 4
-                        val red = decoded.pixels[offset].toInt() and 255
-                        val green = decoded.pixels[offset + 1].toInt() and 255
-                        val blue = decoded.pixels[offset + 2].toInt() and 255
-                        val alpha = decoded.pixels[offset + 3].toInt() and 255
-                        (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+                if (Ktx2BasisTranscoder.isKtx2(bytes)) {
+                    val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
+                    val texture = IntArray(1)
+                    GLES30.glGenTextures(1, texture, 0)
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER,
+                        if (compressed.levels.size > 1) GLES30.GL_LINEAR_MIPMAP_LINEAR else GLES30.GL_LINEAR)
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_LINEAR)
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_REPEAT)
+                    GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_REPEAT)
+                    compressed.levels.forEachIndexed { level, mip ->
+                        val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { position(0) }
+                        GLES30.glCompressedTexImage2D(
+                            GLES30.GL_TEXTURE_2D, level, compressed.glInternalFormat,
+                            mip.width, mip.height, 0, mip.blocks.size, blocks
+                        )
                     }
-                    Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).apply {
-                        setPixels(argb, 0, decoded.width, 0, 0, decoded.width, decoded.height)
-                    }
-                } else {
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                        ?: error("Could not decode a glTF material texture image.")
+                    GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                    return texture[0]
                 }
+                val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    ?: error("Could not decode a glTF material texture image.")
                 val texture = IntArray(1)
                 GLES30.glGenTextures(1, texture, 0)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])

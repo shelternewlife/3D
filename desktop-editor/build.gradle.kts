@@ -35,6 +35,10 @@ compose.desktop {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
             packageName = "DevImpact3DGameStudio"
             packageVersion = "0.1.0"
+            // LWJGL 3.4.x uses sun.misc.Unsafe for its default MemoryUtil backend
+            // on Java 17. jlink cannot infer this reflective dependency, so the
+            // packaged runtime must explicitly include jdk.unsupported.
+            modules("jdk.unsupported")
         }
     }
 }

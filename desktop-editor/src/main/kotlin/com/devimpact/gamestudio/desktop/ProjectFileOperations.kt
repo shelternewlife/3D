@@ -30,6 +30,10 @@ internal object ProjectFileOperations {
         require(source.isDirectory && File(source, "specifications").isDirectory) {
             "The current folder is not a valid DevImpact 3D project."
         }
+        require(destination.canonicalPath != source.canonicalPath &&
+            !destination.canonicalPath.startsWith(source.canonicalPath + File.separator)) {
+            "Save As destination must be outside the source project."
+        }
         require(!destination.exists() || destination.list()?.isEmpty() == true) {
             "The Save As destination must be a new or empty folder."
         }

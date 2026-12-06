@@ -32,9 +32,7 @@ data class Float3(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f)
 @Serializable
 data class MeshComponent(
     val primitive: GameObjectType,
-    val color: Float3 = Float3(0.42f, 0.62f, 0.88f),
-    val castsShadows: Boolean = true,
-    val receivesLighting: Boolean = true
+    val color: Float3 = Float3(0.42f, 0.62f, 0.88f)
 )
 
 @Serializable
@@ -54,8 +52,7 @@ data class LightComponent(
     val kind: String = "DIRECTIONAL",
     val color: Float3 = Float3(1f, 0.96f, 0.88f),
     val intensity: Float = 1f,
-    val range: Float = 12f,
-    val castsShadows: Boolean = true
+    val range: Float = 12f
 ) {
     init {
         require(kind in setOf("DIRECTIONAL", "POINT", "SPOT"))
@@ -100,7 +97,7 @@ data class ParticleSystemComponent(
     val gravity: Float = 9.81f
 ) {
     init {
-        require(capacity in 1..100000 && emissionRate.isFinite() && emissionRate >= 0f)
+        require(capacity in 1..4096 && emissionRate.isFinite() && emissionRate >= 0f)
         require(lifetimeSeconds.isFinite() && lifetimeSeconds > 0f)
         require(startSpeed.isFinite() && startSpeed >= 0f && gravity.isFinite())
     }

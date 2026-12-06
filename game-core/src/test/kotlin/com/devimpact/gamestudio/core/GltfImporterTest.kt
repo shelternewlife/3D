@@ -116,6 +116,12 @@ class GltfImporterTest {
           }
         """.trimIndent()
         val primitive = GltfImporter.load(json.toByteArray()).primitives.single()
+        assertEquals(1f, primitive.material.baseColor.x, 0.0001f)
+        assertEquals(1f, primitive.material.baseColor.y, 0.0001f)
+        assertEquals(1f, primitive.material.baseColor.z, 0.0001f)
+        assertEquals(1f, primitive.material.alpha, 0.0001f)
+        assertEquals(1f, primitive.material.metallic, 0.0001f)
+        assertEquals(1f, primitive.material.roughness, 0.0001f)
         val binding = primitive.material.baseColorTextureBinding
         assertEquals(1, binding.texCoord)
         assertEquals(0.1f, binding.offset.first, 0.0001f)

@@ -42,6 +42,9 @@ object Ktx2BasisTranscoder {
     /** ETC2 block-compressed mip chain; no RGBA expansion or generated mipmaps. */
     fun transcodeEtc2(bytes: ByteArray): Ktx2CompressedTexture {
         require(isKtx2(bytes)) { "Texture payload is not a KTX2 file." }
+        require(bytes.size >= 40 && ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(36) == 1) {
+            "A glTF sampler2D image must be a single-face KTX2 texture."
+        }
         ensureNativeLoaded()
         val encoded = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); flip() }
         val info = BasisuWrapper.ktx2GetFileInfo(encoded)
@@ -159,6 +162,9 @@ object Ktx2BasisTranscoder {
     /** Portable fallback for renderers without ETC2 compressed texture support. */
     fun decode(bytes: ByteArray): Ktx2RgbaImage {
         require(isKtx2(bytes)) { "Texture payload is not a KTX2 file." }
+        require(bytes.size >= 40 && ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).getInt(36) == 1) {
+            "A glTF sampler2D image must be a single-face KTX2 texture."
+        }
         ensureNativeLoaded()
         val encoded = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); flip() }
         val info = BasisuWrapper.ktx2GetFileInfo(encoded)

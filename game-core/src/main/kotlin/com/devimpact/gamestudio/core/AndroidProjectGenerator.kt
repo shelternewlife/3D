@@ -101,18 +101,34 @@ object AndroidProjectGenerator {
                 }
             }
         """)
-        write("app/src/main/assets/game-spec.json",RunnerSpecCodec.encode(spec))
+        write("app/src/main/assets/game-spec.txt", """
+            Game: ${spec.title}
+            Theme: ${spec.theme}
+            Lanes: ${spec.laneCount}
+            Starting speed: ${spec.startSpeed}
+            Player shape: ${spec.player.shape}
+            Player color: ${spec.player.color}
+            Player height: ${spec.player.height}
+            Ground color: ${spec.environment.groundColor}
+            Sky color: ${spec.environment.skyColor}
+            Environment props: ${spec.environment.props.joinToString(", ")}
+            Obstacles: ${spec.obstacles.joinToString(", ") { it.id }}
+            Coin color: ${spec.coin.color}
+            Coin radius: ${spec.coin.radius}
+            Coin value: ${spec.coin.value}
+            Actions: ${spec.actions.joinToString(", ")}
+        """)
         write("assets/player.svg","""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 160"><rect x="28" y="8" width="72" height="144" rx="30" fill="${spec.player.color}"/></svg>""")
         write("assets/environment.svg","""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256"><rect width="512" height="256" fill="${spec.environment.skyColor}"/><path d="M0 200H512V256H0Z" fill="${spec.environment.groundColor}"/></svg>""")
         spec.obstacles.forEach { o -> write("assets/obstacles/${o.id.replace(Regex("[^a-zA-Z0-9_-]"),"_")}.svg","""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="8" y="8" width="112" height="112" rx="12" fill="${o.color}"/></svg>""") }
         write("README.md","""
             # ${spec.title}
-            Android Studio project scaffold generated from a validated manual JSON specification.
+            Android Studio project scaffold generated from an ordinary-language game description.
             Open this folder in Android Studio with JDK 17 and Android SDK 35.
             Build debug APK: gradle :app:assembleDebug
             Build unsigned release AAB: gradle :app:bundleRelease
             Configure a private signing key before publishing.
-            Source specification: app/src/main/assets/game-spec.json.
+            Readable game specification: app/src/main/assets/game-spec.txt.
             SVG files in assets are editable concept art, not rigged 3D models.
             The generated MainActivity is currently a renderer bootstrap, not the complete endless-runner gameplay implementation.
         """)

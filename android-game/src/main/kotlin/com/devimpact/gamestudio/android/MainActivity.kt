@@ -134,11 +134,11 @@ class MainActivity : Activity() {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 Thread({
                     try {
-                        val gltfDocument = findFirstGltfDocument(uri)
+                        val gltfEntry = findFirstGltfDocument(uri)
                             ?: error("The selected folder does not contain a .gltf file.")
-                        val bytes = contentResolver.openInputStream(gltfDocument)?.use { it.readBytes() }
+                        val bytes = contentResolver.openInputStream(gltfEntry.first)?.use { it.readBytes() }
                             ?: error("Could not read the selected .gltf document.")
-                        runnerRenderer.loadGltf(bytes) { relativePath -> readTreeResource(uri, relativePath) }
+                        runnerRenderer.loadGltf(bytes) { relativePath -> readTreeResource(uri, gltfEntry.second, relativePath) }
                     } catch (failure: Exception) {
                         runOnUiThread {
                             android.widget.Toast.makeText(this, failure.message ?: "glTF folder import failed", android.widget.Toast.LENGTH_LONG).show()
@@ -168,12 +168,12 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun findFirstGltfDocument(treeUri: Uri): Uri? {
+    private fun findFirstGltfDocument(treeUri: Uri): Pair<Uri, String>? {
         val rootId = DocumentsContract.getTreeDocumentId(treeUri)
         return findGltfInDirectory(treeUri, rootId, 0)
     }
 
-    private fun findGltfInDirectory(treeUri: Uri, directoryId: String, depth: Int): Uri? {
+    private fun findGltfInDirectory(treeUri: Uri, directoryId: String, depth: Int): Pair<Uri, String>? {
         if (depth > 12) return null
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, directoryId)
         val columns = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
@@ -183,7 +183,7 @@ class MainActivity : Activity() {
                 val name = cursor.getString(1) ?: continue
                 val mime = cursor.getString(2)
                 if (name.endsWith(".gltf", ignoreCase = true)) {
-                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, id)
+                    return DocumentsContract.buildDocumentUriUsingTree(treeUri, id) to directoryId
                 }
                 if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
                     val nested = findGltfInDirectory(treeUri, id, depth + 1)
@@ -194,12 +194,12 @@ class MainActivity : Activity() {
         return null
     }
 
-    private fun readTreeResource(treeUri: Uri, relativePath: String): ByteArray? {
+    private fun readTreeResource(treeUri: Uri, baseDirectoryId: String, relativePath: String): ByteArray? {
         val decoded = URLDecoder.decode(relativePath.replace("+", "%2B"), "UTF-8")
         if (decoded.startsWith("/") || decoded.contains(":")) return null
         val segments = decoded.split("/").filter { it.isNotEmpty() && it != "." }
         if (segments.isEmpty() || segments.any { it == ".." }) return null
-        var parentId = DocumentsContract.getTreeDocumentId(treeUri)
+        var parentId = baseDirectoryId
         var found: Uri? = null
         segments.forEachIndexed { index, segment ->
             val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentId)

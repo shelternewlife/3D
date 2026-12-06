@@ -77,6 +77,14 @@ internal class GltfDesktopRenderer {
         val c = material.baseColor
         glColor4f(c.x, c.y, c.z, material.alpha)
         glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - material.roughness.coerceIn(0.04f, 1f)) * 120f)
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, floatBuffer(floatArrayOf(
+            0.12f + material.metallic * 0.78f,
+            0.12f + material.metallic * 0.78f,
+            0.12f + material.metallic * 0.78f, 1f
+        )))
+        glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, floatBuffer(floatArrayOf(
+            material.emissive.x, material.emissive.y, material.emissive.z, 1f
+        )))
         glBegin(GL_TRIANGLES)
         primitive.indices.forEach { index ->
             val vertex = primitive.vertices[index]
@@ -88,6 +96,9 @@ internal class GltfDesktopRenderer {
         glBindTexture(GL_TEXTURE_2D, 0)
         glDisable(GL_TEXTURE_2D)
     }
+
+    private fun floatBuffer(values: FloatArray): FloatBuffer =
+        ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
 
     private fun uploadTexture(bytes: ByteArray): Int {
         val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")

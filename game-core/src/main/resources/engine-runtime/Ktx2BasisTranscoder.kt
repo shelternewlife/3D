@@ -4,6 +4,7 @@ import com.badlogic.gdx.utils.SharedLibraryLoader
 import com.crashinvaders.basisu.wrapper.BasisuTranscoderTextureFormat
 import com.crashinvaders.basisu.wrapper.BasisuWrapper
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 
 data class Ktx2RgbaImage(val width: Int, val height: Int, val pixels: ByteArray)
 data class Ktx2CompressedLevel(val width: Int, val height: Int, val blocks: ByteArray)
@@ -13,6 +14,13 @@ data class Ktx2CompressedTexture(
     val hasAlpha: Boolean,
     val levels: List<Ktx2CompressedLevel>,
     val glInternalFormat: Int
+)
+data class Ktx2TextureContainer(
+    val width: Int,
+    val height: Int,
+    val layerCount: Int,
+    val faceCount: Int,
+    val images: List<Ktx2CompressedTexture>
 )
 
 object Ktx2BasisTranscoder {
@@ -79,6 +87,69 @@ object Ktx2BasisTranscoder {
                 info.getImageWidth(), info.getImageHeight(), alpha, levels,
                 if (alpha) GL_COMPRESSED_RGBA8_ETC2_EAC else GL_COMPRESSED_RGB8_ETC2
             )
+        } finally {
+            info.close()
+            BasisuWrapper.releaseEncodedData(encoded)
+        }
+    }
+
+    /** Transcodes every layer and cube face, preserving every supplied mip level. */
+    fun transcodeEtc2Container(bytes: ByteArray): Ktx2TextureContainer {
+        require(isKtx2(bytes) && bytes.size >= 48) { "Invalid KTX2 container." }
+        ensureNativeLoaded()
+        val header = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        val declaredLayers = header.getInt(32).coerceAtLeast(0)
+        val faces = header.getInt(36)
+        require(faces == 1 || faces == 6) { "KTX2 supports only 2D images or six-face cubemaps in this runtime." }
+        val layers = if (declaredLayers == 0) 1 else declaredLayers
+        val encoded = ByteBuffer.allocateDirect(bytes.size).apply { put(bytes); flip() }
+        val info = BasisuWrapper.ktx2GetFileInfo(encoded)
+        try {
+            val mipCount = info.getTotalMipmapLevels()
+            require(mipCount > 0) { "KTX2 file contains no mip levels." }
+            val alpha = info.hasAlpha()
+            val outputFormat = if (alpha) BasisuTranscoderTextureFormat.ETC2_RGBA else BasisuTranscoderTextureFormat.ETC1_RGB
+            val glFormat = if (alpha) GL_COMPRESSED_RGBA8_ETC2_EAC else GL_COMPRESSED_RGB8_ETC2
+            val imageCount = Math.multiplyExact(layers, faces)
+            val images = ArrayList<Ktx2CompressedTexture>(imageCount)
+            for (imageIndex in 0 until imageCount) {
+                val levels = ArrayList<Ktx2CompressedLevel>(mipCount)
+                var imageWidth = 0
+                var imageHeight = 0
+                for (level in 0 until mipCount) {
+                    val levelInfo = BasisuWrapper.ktx2GetImageLevelInfo(encoded, imageIndex, level)
+                    try {
+                        val width = levelInfo.getOrigWidth()
+                        val height = levelInfo.getOrigHeight()
+                        val physicalWidth = levelInfo.getWidth()
+                        val physicalHeight = levelInfo.getHeight()
+                        require(width > 0 && height > 0 && physicalWidth >= width && physicalHeight >= height) {
+                            "KTX2 image $imageIndex mip $level has invalid dimensions."
+                        }
+                        if (level == 0) { imageWidth = width; imageHeight = height }
+                        val blockBytes = if (alpha) 16 else 8
+                        val expected = ((physicalWidth + 3) / 4) * ((physicalHeight + 3) / 4) * blockBytes
+                        val data = BasisuWrapper.ktx2Transcode(encoded, imageIndex, level, outputFormat)
+                            ?: error("Basis Universal failed to transcode KTX2 image $imageIndex mip $level.")
+                        try {
+                            val source = data.duplicate().apply { position(0) }
+                            require(source.remaining() >= expected) { "Truncated KTX2 image $imageIndex mip $level." }
+                            val blocks = ByteArray(expected)
+                            source.get(blocks)
+                            levels += Ktx2CompressedLevel(width, height, blocks)
+                        } finally {
+                            BasisuWrapper.disposeNativeBuffer(data)
+                        }
+                    } finally {
+                        levelInfo.close()
+                    }
+                }
+                images += Ktx2CompressedTexture(imageWidth, imageHeight, alpha, levels, glFormat)
+            }
+            if (faces == 6) require(images.all { it.width == images.first().width && it.height == images.first().height && it.width == it.height }) {
+                "KTX2 cubemap faces must be square and have matching dimensions."
+            }
+            return Ktx2TextureContainer(info.getImageWidth(), info.getImageHeight(), layers, faces, images)
         } finally {
             info.close()
             BasisuWrapper.releaseEncodedData(encoded)

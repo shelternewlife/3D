@@ -31,13 +31,12 @@ class MainActivity : Activity() {
                         return true
                     }
                     MotionEvent.ACTION_UP -> {
-                        if (engine.snapshot().isGameOver) {
-                            engine.reset()
-                            hud.text = "SCORE 0     COINS 0"
-                        } else {
-                            val dx = event.x - downX
-                            val dy = event.y - downY
-                            if (abs(dx) > abs(dy)) {
+                        val dx = event.x - downX
+                        val dy = event.y - downY
+                        queueEvent {
+                            if (engine.snapshot().isGameOver) {
+                                engine.reset()
+                            } else if (abs(dx) > abs(dy)) {
                                 if (dx < 0f) engine.moveLeft() else engine.moveRight()
                             } else if (dy < 0f) {
                                 engine.jump()

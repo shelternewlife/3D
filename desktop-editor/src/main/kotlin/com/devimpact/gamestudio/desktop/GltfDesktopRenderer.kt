@@ -5,6 +5,8 @@ import com.devimpact.gamestudio.core.GltfModel
 import com.devimpact.gamestudio.core.GltfPrimitive
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
+import org.lwjgl.opengl.GL
+import org.lwjgl.opengl.GL13.glCompressedTexImage2D
 import org.lwjgl.opengl.GL11.*
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -122,21 +124,35 @@ internal class GltfDesktopRenderer {
         ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
 
     private fun uploadTexture(bytes: ByteArray): Int {
-        val width: Int
-        val height: Int
-        val rgba: ByteBuffer
+        val textureId = glGenTextures()
+        glBindTexture(GL_TEXTURE_2D, textureId)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
         if (Ktx2BasisTranscoder.isKtx2(bytes)) {
-            val decoded = Ktx2BasisTranscoder.decode(bytes)
-            width = decoded.width
-            height = decoded.height
-            rgba = ByteBuffer.allocateDirect(decoded.pixels.size).order(ByteOrder.nativeOrder())
-                .put(decoded.pixels).apply { flip() }
+            val caps = GL.getCapabilities()
+            if (caps.OpenGL43 || caps.GL_ARB_ES3_compatibility) {
+                val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER,
+                    if (compressed.levels.size > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                compressed.levels.forEachIndexed { level, mip ->
+                    val blocks = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
+                    glCompressedTexImage2D(
+                        GL_TEXTURE_2D, level, compressed.glInternalFormat,
+                        mip.width, mip.height, 0, blocks
+                    )
+                }
+            } else {
+                val decoded = Ktx2BasisTranscoder.decode(bytes)
+                val rgba = ByteBuffer.allocateDirect(decoded.pixels.size).put(decoded.pixels).apply { flip() }
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, decoded.width, decoded.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
+            }
         } else {
             val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")
-            width = image.width
-            height = image.height
-            rgba = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
-            for (y in height - 1 downTo 0) for (x in 0 until width) {
+            val rgba = ByteBuffer.allocateDirect(image.width * image.height * 4).order(ByteOrder.nativeOrder())
+            for (y in image.height - 1 downTo 0) for (x in 0 until image.width) {
                 val argb = image.getRGB(x, y)
                 rgba.put(((argb shr 16) and 255).toByte())
                 rgba.put(((argb shr 8) and 255).toByte())
@@ -144,14 +160,10 @@ internal class GltfDesktopRenderer {
                 rgba.put(((argb ushr 24) and 255).toByte())
             }
             rgba.flip()
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
         }
-        val textureId = glGenTextures()
-        glBindTexture(GL_TEXTURE_2D, textureId)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
         glBindTexture(GL_TEXTURE_2D, 0)
         return textureId
     }

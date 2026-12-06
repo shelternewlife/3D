@@ -137,7 +137,7 @@ internal fun ProjectSettingsDialog(
     val values = remember(projectDirectory) { readProjectSettings(projectDirectory) }
     var section by remember { mutableStateOf(initialSection.takeIf { it in projectSettingGroups } ?: "Project Settings") }
     var validation by remember { mutableStateOf<List<String>?>(null) }
-    var info by remember { mutableStateOf(false) }
+    var info by remember { mutableStateOf(initialSection == "Project Information") }
 
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -113,6 +113,10 @@ private object DevImpactProjectStore {
             else if (original.isFile) original.readText(Charsets.UTF_8) else ""
         projectPreferences.put("lastProjectDirectory", directory.absolutePath)
         projectPreferences.put("lastWorkspaceDirectory", directory.parentFile.absolutePath)
+        for (i in 9 downTo 1) {
+            projectPreferences.get("recentProject" + (i - 1), null)?.let { projectPreferences.put("recentProject" + i, it) }
+        }
+        projectPreferences.put("recentProject0", directory.absolutePath)
         projectPreferences.flush()
         return prompt to versions
     }

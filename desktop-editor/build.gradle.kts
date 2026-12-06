@@ -22,10 +22,14 @@ dependencies {
     implementation("org.lwjgl:lwjgl:3.4.2")
     implementation("org.lwjgl:lwjgl-glfw:3.4.2")
     implementation("org.lwjgl:lwjgl-opengl:3.4.2")
+    // JAWT bindings are a separate LWJGL module in 3.4.x; lwjgl3-awt references
+    // org.lwjgl.system.jawt.JAWT, so the core lwjgl artifact alone is insufficient.
+    implementation("org.lwjgl:lwjgl-jawt:3.4.2")
 
     runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-windows")
     runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-windows")
     runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-jawt:3.4.2:natives-windows")
 }
 
 compose.desktop {

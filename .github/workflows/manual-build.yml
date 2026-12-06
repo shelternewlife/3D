@@ -17,6 +17,20 @@ jobs:
     timeout-minutes: 90
 
     steps:
+      - name: Configure Git SHA-256 object format before checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git config --global init.defaultObjectFormat sha256
+          $probe = Join-Path $env:RUNNER_TEMP "git-sha256-format-probe"
+          if (Test-Path $probe) { Remove-Item $probe -Recurse -Force }
+          git init --quiet $probe
+          if ($LASTEXITCODE -ne 0) { throw "Git SHA-256 initialization is not supported by this runner" }
+          $format = (git -C $probe rev-parse --show-object-format).Trim()
+          Remove-Item $probe -Recurse -Force
+          if ($format -ne "sha256") { throw "Git initialized with unexpected object format: $format" }
+          Write-Host "Git default object format verified: $format"
+
       - name: Checkout repository source
         uses: actions/checkout@v4
         with:

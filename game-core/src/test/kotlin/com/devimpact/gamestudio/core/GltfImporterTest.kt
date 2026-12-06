@@ -60,9 +60,17 @@ class GltfImporterTest {
             .putInt(0x46546C67).putInt(2).putInt(total)
             .putInt(jsonPadded.size).putInt(0x4E4F534A).put(jsonPadded)
             .putInt(binPadded.size).putInt(0x004E4942).put(binPadded).array()
-        val model = GltfImporter.import(glb)
+        val model = GltfImporter.load(glb)
         assertEquals(1, model.primitives.size)
         assertEquals(1, model.triangleCount)
+    }
+
+    @Test fun samplesLinearAndStepAnimationChannels() {
+        val linear = GltfAnimationChannel(0, "translation", "LINEAR", floatArrayOf(0f, 2f),
+            floatArrayOf(0f, 0f, 0f, 4f, 2f, 0f), 3)
+        assertArrayEquals(floatArrayOf(2f, 1f, 0f), linear.sample(1f), 0.0001f)
+        val step = linear.copy(interpolation = "STEP")
+        assertArrayEquals(floatArrayOf(0f, 0f, 0f), step.sample(1f), 0.0001f)
     }
 
     @Test fun rejectsUnsupportedAssetVersionAndInvalidIndices() {

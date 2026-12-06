@@ -44,11 +44,17 @@ internal class GltfDesktopRenderer {
             }
         }
         glPushMatrix()
-        glTranslatef(tx, ty, tz)
-        val angle = Math.toDegrees((2.0 * kotlin.math.acos(q[3].coerceIn(-1f, 1f))).toDouble()).toFloat()
-        val axisLength = kotlin.math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
-        if (axisLength > 0.00001f && angle.isFinite()) glRotatef(angle, q[0] / axisLength, q[1] / axisLength, q[2] / axisLength)
-        glScalef(sx, sy, sz)
+        if (node.matrix != null) {
+            val matrixBuffer = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            matrixBuffer.put(node.matrix).flip()
+            glMultMatrixf(matrixBuffer)
+        } else {
+            glTranslatef(tx, ty, tz)
+            val angle = Math.toDegrees((2.0 * kotlin.math.acos(q[3].coerceIn(-1f, 1f))).toDouble()).toFloat()
+            val axisLength = kotlin.math.sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+            if (axisLength > 0.00001f && angle.isFinite()) glRotatef(angle, q[0] / axisLength, q[1] / axisLength, q[2] / axisLength)
+            glScalef(sx, sy, sz)
+        }
         node.meshIndex?.let { meshIndex ->
             model.primitives.filter { it.meshIndex == meshIndex }.forEach(::drawPrimitive)
         }

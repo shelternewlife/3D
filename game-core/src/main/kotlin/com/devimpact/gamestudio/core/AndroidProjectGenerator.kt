@@ -172,9 +172,9 @@ object AndroidProjectGenerator {
                         setRenderer(RunnerRenderer(engine) { frame ->
                             runOnUiThread {
                                 topHud.text = if (frame.isGameOver) {
-                                    "GAME OVER  •  SCORE ${'
+                                    "GAME OVER  •  SCORE ${'$'}{frame.score}  •  SWIPE TO RESTART"
                                 } else {
-                                    "SCORE ${'
+                                    "SCORE ${'$'}{frame.score}  •  COINS ${'$'}{frame.coins}  •  SPEED ${'$'}{"%.1f".format(frame.speed)}"
                                 }
                             }
                         })

@@ -154,6 +154,65 @@ data class ParticleSystemComponent(
     }
 }
 
+
+@Serializable
+enum class ColliderShape { BOX, SPHERE, CAPSULE }
+
+@Serializable
+data class MeshRendererComponent(val enabled: Boolean = true, val castShadows: Boolean = true, val receiveLighting: Boolean = true)
+
+@Serializable
+data class MeshFilterComponent(val primitive: GameObjectType = GameObjectType.CUBE, val visible: Boolean = true) {
+    init { require(primitive in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) }
+}
+
+@Serializable
+data class MaterialComponent(
+    val color: Float3 = Float3(0.42f, 0.62f, 0.88f),
+    val metallic: Float = 0f,
+    val roughness: Float = 0.65f,
+    val emissive: Float3 = Float3()
+) {
+    init {
+        require(listOf(color.x,color.y,color.z,emissive.x,emissive.y,emissive.z).all { it.isFinite() && it in 0f..1f })
+        require(metallic.isFinite() && metallic in 0f..1f && roughness.isFinite() && roughness in 0f..1f)
+    }
+}
+
+@Serializable
+data class ColliderComponent(val shape: ColliderShape = ColliderShape.BOX, val isTrigger: Boolean = false, val radius: Float = 0.5f, val height: Float = 1f) {
+    init { require(radius.isFinite() && radius > 0f && height.isFinite() && height > 0f) }
+}
+
+@Serializable
+data class RigidBodyComponent(
+    val mass: Float = 1f, val useGravity: Boolean = true, val isKinematic: Boolean = false,
+    val linearDamping: Float = 0.05f, val restitution: Float = 0.1f
+) {
+    init { require(mass.isFinite() && mass > 0f && linearDamping.isFinite() && linearDamping >= 0f && restitution.isFinite() && restitution in 0f..1f) }
+}
+
+@Serializable
+data class AudioSourceComponent(val filePath: String = "", val volume: Float = 1f, val loop: Boolean = false, val playOnStart: Boolean = false, val spatial: Boolean = false) {
+    init { require(volume.isFinite() && volume in 0f..1f) }
+}
+
+@Serializable
+data class AnimationKeyframeComponent(val timeSeconds: Float, val position: Float3 = Float3(), val rotationDegrees: Float3 = Float3(), val scale: Float3 = Float3(1f,1f,1f)) {
+    init { require(timeSeconds.isFinite() && timeSeconds >= 0f && listOf(position.x,position.y,position.z,rotationDegrees.x,rotationDegrees.y,rotationDegrees.z,scale.x,scale.y,scale.z).all { it.isFinite() } && scale.x > 0f && scale.y > 0f && scale.z > 0f) }
+}
+
+@Serializable
+data class AnimatorComponent(
+    val enabled: Boolean = true, val loop: Boolean = true, val speed: Float = 1f,
+    val keyframes: List<AnimationKeyframeComponent> = listOf(AnimationKeyframeComponent(0f), AnimationKeyframeComponent(1f, position = Float3(0f,1f,0f)))
+) {
+    init { require(speed.isFinite() && speed >= 0f && keyframes.isNotEmpty() && keyframes.zipWithNext().all { it.first.timeSeconds < it.second.timeSeconds }) }
+}
+
+@Serializable
+data class ScriptComponent(val enabled: Boolean = true, val source: String = "# Commands: move x y z | rotate x y z | set-active true/false")
+
 @Serializable
 data class GameObject(
     val id: String = UUID.randomUUID().toString(),
@@ -167,7 +226,15 @@ data class GameObject(
     var light: LightComponent? = null,
     var terrain: TerrainComponent? = null,
     var character: CharacterComponent? = null,
-    var particleSystem: ParticleSystemComponent? = null
+    var particleSystem: ParticleSystemComponent? = null,
+    var meshRenderer: MeshRendererComponent? = null,
+    var meshFilter: MeshFilterComponent? = null,
+    var material: MaterialComponent? = null,
+    var collider: ColliderComponent? = null,
+    var rigidBody: RigidBodyComponent? = null,
+    var audioSource: AudioSourceComponent? = null,
+    var animator: AnimatorComponent? = null,
+    var script: ScriptComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -244,6 +311,43 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(obj.parentId == null || entries.containsKey(obj.parentId)) { "Parent GameObject does not exist." }
         entries[obj.id] = obj.copy()
         validateGraph()
+    }
+
+
+    fun addComponent(id: String, component: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        when (component.uppercase()) {
+            "TRANSFORM" -> Unit
+            "MESH_RENDERER" -> { require(obj.mesh != null); obj.meshRenderer = obj.meshRenderer ?: MeshRendererComponent() }
+            "MESH_FILTER" -> { require(obj.mesh != null); obj.meshFilter = obj.meshFilter ?: MeshFilterComponent(obj.mesh!!.primitive) }
+            "MATERIAL" -> { require(obj.mesh != null); obj.material = obj.material ?: MaterialComponent(obj.mesh!!.color) }
+            "COLLIDER" -> obj.collider = obj.collider ?: ColliderComponent()
+            "RIGIDBODY" -> { require(obj.collider != null) { "Add a Collider before a Rigidbody." }; obj.rigidBody = obj.rigidBody ?: RigidBodyComponent() }
+            "CAMERA" -> { require(obj.type == GameObjectType.CAMERA); obj.camera = obj.camera ?: CameraComponent() }
+            "LIGHT" -> { require(obj.type == GameObjectType.LIGHT); obj.light = obj.light ?: LightComponent() }
+            "AUDIO_SOURCE" -> obj.audioSource = obj.audioSource ?: AudioSourceComponent()
+            "ANIMATOR" -> obj.animator = obj.animator ?: AnimatorComponent()
+            "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
+            else -> error("Unsupported component: $component")
+        }
+    }
+
+    fun removeComponent(id: String, component: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        when (component.uppercase()) {
+            "TRANSFORM" -> error("Transform is mandatory and cannot be removed.")
+            "MESH_RENDERER" -> obj.meshRenderer = null
+            "MESH_FILTER" -> obj.meshFilter = null
+            "MATERIAL" -> obj.material = null
+            "COLLIDER" -> { obj.collider = null; obj.rigidBody = null }
+            "RIGIDBODY" -> obj.rigidBody = null
+            "CAMERA" -> obj.camera = null
+            "LIGHT" -> obj.light = null
+            "AUDIO_SOURCE" -> obj.audioSource = null
+            "ANIMATOR" -> obj.animator = null
+            "SCRIPT" -> obj.script = null
+            else -> error("Unsupported component: $component")
+        }
     }
 
     fun setParent(id: String, parentId: String?) {

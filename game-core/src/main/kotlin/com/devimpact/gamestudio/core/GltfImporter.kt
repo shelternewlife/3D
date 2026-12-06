@@ -45,8 +45,13 @@ data class GltfAnimationChannel(
 ) {
     fun sample(timeSeconds: Float): FloatArray {
         if (times.isEmpty()) return FloatArray(components)
-        if (timeSeconds <= times.first()) return values.copyOfRange(0, components)
-        if (timeSeconds >= times.last()) return values.copyOfRange(values.size - components, values.size)
+        val stride = components * if (interpolation == "CUBICSPLINE") 3 else 1
+        val valueOffset = if (interpolation == "CUBICSPLINE") components else 0
+        if (timeSeconds <= times.first()) return values.copyOfRange(valueOffset, valueOffset + components)
+        if (timeSeconds >= times.last()) {
+            val start = (times.size - 1) * stride + valueOffset
+            return values.copyOfRange(start, start + components)
+        }
         val next = times.indexOfFirst { it >= timeSeconds }.coerceAtLeast(1)
         val previous = next - 1
         val dt = (times[next] - times[previous]).coerceAtLeast(0.000001f)
@@ -177,8 +182,21 @@ object GltfImporter {
                 val positions = readFloats(positionAccessor, 3, accessors, views, buffers)
                 val normals = attributes.int("NORMAL")?.let { readFloats(it, 3, accessors, views, buffers) }
                 val uvs = attributes.int("TEXCOORD_0")?.let { readFloats(it, 2, accessors, views, buffers) }
-                val jointData = attributes.int("JOINTS_0")?.let { readFloats(it, 4, accessors, views, buffers) }
-                val weightData = attributes.int("WEIGHTS_0")?.let { readFloats(it, 4, accessors, views, buffers) }
+                val jointAccessor = attributes.int("JOINTS_0")
+                val weightAccessor = attributes.int("WEIGHTS_0")
+                jointAccessor?.let { accessorIndex ->
+                    val type = accessors.getOrNull(accessorIndex)?.int("componentType")
+                    require(type == 5121 || type == 5123) { "JOINTS_0 must use UNSIGNED_BYTE or UNSIGNED_SHORT." }
+                }
+                weightAccessor?.let { accessorIndex ->
+                    val accessor = accessors.getOrNull(accessorIndex) ?: error("Invalid WEIGHTS_0 accessor.")
+                    val type = accessor.int("componentType")
+                    require(type == 5126 || ((type == 5121 || type == 5123) && accessor.bool("normalized") == true)) {
+                        "WEIGHTS_0 must use FLOAT or normalized UNSIGNED_BYTE/UNSIGNED_SHORT."
+                    }
+                }
+                val jointData = jointAccessor?.let { readFloats(it, 4, accessors, views, buffers) }
+                val weightData = weightAccessor?.let { readFloats(it, 4, accessors, views, buffers) }
                 require((jointData == null) == (weightData == null)) { "JOINTS_0 and WEIGHTS_0 must be supplied together." }
                 val count = positions.size / 3
                 require(normals == null || normals.size == count * 3) { "NORMAL accessor count does not match POSITION." }
@@ -260,11 +278,26 @@ object GltfImporter {
             }
             GltfSkin(skin.string("name") ?: "skin-" + skinIndex, joints, inverse, skin.int("skeleton"))
         }
-        nodes.forEachIndexed { index, node -> require(node.skinIndex == null || node.skinIndex in skins.indices) { "Node " + index + " references an invalid skin." } }
+        nodes.forEachIndexed { index, node ->
+            require(node.skinIndex == null || node.skinIndex in skins.indices) { "Node " + index + " references an invalid skin." }
+            if (node.skinIndex != null && node.meshIndex != null) {
+                val jointCount = skins[node.skinIndex].joints.size
+                primitives.filter { it.meshIndex == node.meshIndex }.forEach { primitive ->
+                    primitive.vertices.forEach { vertex ->
+                        require(vertex.joints.indices.all { k -> vertex.weights[k] <= 0f || vertex.joints[k] in 0 until jointCount }) {
+                            "Mesh " + node.meshIndex + " contains a JOINTS_0 index outside skin " + node.skinIndex + "."
+                        }
+                    }
+                }
+            }
+        }
         primitives.forEach { primitive ->
-            val jointCount = primitive.vertices.maxOfOrNull { it.joints.maxOrNull() ?: 0 } ?: 0
             require(primitive.vertices.none { it.weights.any { weight -> !weight.isFinite() } }) { "Skin weights must be finite." }
-            if (jointCount > 0) require(skins.isNotEmpty()) { "JOINTS_0/WEIGHTS_0 require a glTF skin." }
+            if (primitive.vertices.any { it.weights.any { weight -> weight > 0f } && it.joints.any { joint -> joint != 0 } }) {
+                require(nodes.any { it.meshIndex == primitive.meshIndex && it.skinIndex != null }) {
+                    "Skinned mesh " + primitive.meshIndex + " must be attached to a node with a skin."
+                }
+            }
         }
         return GltfModel(version, primitives, nodes, sceneRoots, warnings, animations, skins)
     }

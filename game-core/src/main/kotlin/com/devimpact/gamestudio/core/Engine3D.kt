@@ -166,7 +166,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
 
     init {
         require(settings.validate().isEmpty()) { settings.validate().joinToString("\n") }
-        repeat(6) { spawnPattern() }
+        repeat(6) { spawnPattern(42f + it * 18f) }
     }
 
     fun moveLeft() { if (!isGameOver) player.moveLeft() }
@@ -213,7 +213,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
         coins = 0
         speed = settings.startSpeed
         isGameOver = false
-        repeat(6) { spawnPattern() }
+        repeat(6) { spawnPattern(42f + it * 18f) }
     }
 
     private fun updateCamera(p: PlayerSnapshot): Camera3D {
@@ -229,7 +229,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
         return Camera3D(cameraPosition, target, if (style == CameraStyle.CINEMATIC) 56f else 60f)
     }
 
-    private fun spawnPattern() {
+    private fun spawnPattern(distanceAhead: Float = 42f) {
         val obstacleLane = nextRandom(settings.laneCount)
         val obstacleType = when (nextRandom(3)) {
             0 -> WorldEntityType.BARRIER
@@ -242,10 +242,10 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
             WorldEntityType.TUNNEL -> Triple(1.9f, 1.2f, 1.5f)
             WorldEntityType.COIN -> Triple(0.45f, 0.45f, 0.25f)
         }
-        entities += WorldEntity(nextEntityId++, obstacleType, obstacleLane, -42f, obstacle.first, obstacle.second, obstacle.third)
+        entities += WorldEntity(nextEntityId++, obstacleType, obstacleLane, -distanceAhead, obstacle.first, obstacle.second, obstacle.third)
         val coinLane = if (nextRandom(4) == 0) (obstacleLane + 1) % settings.laneCount else obstacleLane
         repeat(4) { index ->
-            entities += WorldEntity(nextEntityId++, WorldEntityType.COIN, coinLane, -35f - index * 2.2f, 0.45f, 0.45f, 0.25f)
+            entities += WorldEntity(nextEntityId++, WorldEntityType.COIN, coinLane, -distanceAhead + 7f - index * 2.2f, 0.45f, 0.45f, 0.25f)
         }
     }
 

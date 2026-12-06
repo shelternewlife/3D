@@ -8,6 +8,10 @@ import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
 import com.devimpact.gamestudio.core.GltfTextureBinding
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL13.glCompressedTexImage2D
+import org.lwjgl.opengl.GL13.glCompressedTexImage3D
+import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP
+import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X
+import org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL
@@ -24,6 +28,7 @@ import javax.imageio.ImageIO
 internal class GltfDesktopRenderer {
     private val textureIds = mutableMapOf<Int, Int>()
     private val materialTextures = mutableMapOf<String, Int>()
+    private val externalTextureIds = mutableSetOf<Int>()
 
     fun draw(
         model: GltfModel,
@@ -50,7 +55,71 @@ internal class GltfDesktopRenderer {
     fun dispose() {
         textureIds.values.forEach(::glDeleteTextures)
         textureIds.clear()
+        externalTextureIds.forEach(::glDeleteTextures)
+        externalTextureIds.clear()
         materialTextures.clear()
+    }
+
+    /** Uploads a KTX2 2D texture array; the returned GL id is tracked for dispose(). */
+    fun uploadKtx2TextureArray(bytes: ByteArray): Int {
+        val caps = GL.getCapabilities()
+        require(caps.OpenGL43 || caps.GL_ARB_ES3_compatibility) {
+            "Desktop GPU does not expose ETC2 compressed texture support."
+        }
+        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
+        require(container.faceCount == 1 && container.layerCount > 1) { "KTX2 resource is not a 2D texture array." }
+        val id = glGenTextures()
+        glBindTexture(GL_TEXTURE_2D_ARRAY, id)
+        val mipCount = container.images.first().levels.size
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, if (mipCount > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT)
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT)
+        for (level in 0 until mipCount) {
+            val mipLayers = container.images.map { it.levels[level] }
+            val width = mipLayers.first().width; val height = mipLayers.first().height
+            require(mipLayers.all { it.width == width && it.height == height }) { "KTX2 array mip dimensions differ between layers." }
+            val size = mipLayers.sumOf { it.blocks.size }
+            val data = ByteBuffer.allocateDirect(size)
+            mipLayers.forEach { data.put(it.blocks) }
+            data.flip()
+            glCompressedTexImage3D(GL_TEXTURE_2D_ARRAY, level, container.images.first().glInternalFormat,
+                width, height, container.layerCount, 0, size, data)
+        }
+        glBindTexture(GL_TEXTURE_2D_ARRAY, 0)
+        externalTextureIds += id
+        return id
+    }
+
+    /** Uploads all six cubemap faces and all supplied mip levels. */
+    fun uploadKtx2Cubemap(bytes: ByteArray): Int {
+        val caps = GL.getCapabilities()
+        require(caps.OpenGL43 || caps.GL_ARB_ES3_compatibility) {
+            "Desktop GPU does not expose ETC2 compressed texture support."
+        }
+        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
+        require(container.faceCount == 6 && container.layerCount == 1) { "KTX2 resource is not a single cubemap." }
+        val id = glGenTextures()
+        glBindTexture(GL_TEXTURE_CUBE_MAP, id)
+        val mipCount = container.images.first().levels.size
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, if (mipCount > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        for (face in 0 until 6) {
+            val image = container.images[face]
+            for (level in 0 until mipCount) {
+                val mip = image.levels[level]
+                val data = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
+                glCompressedTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
+                    mip.width, mip.height, 0, data)
+            }
+        }
+        glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
+        externalTextureIds += id
+        return id
     }
 
     private fun drawNode(model: GltfModel, nodeIndex: Int, elapsedSeconds: Float) {

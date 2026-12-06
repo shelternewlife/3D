@@ -12,7 +12,7 @@ class GltfImporterTest {
         data.putFloat(0f).putFloat(0f).putFloat(0f)
         data.putFloat(1f).putFloat(0f).putFloat(0f)
         data.putFloat(0f).putFloat(1f).putFloat(0f)
-        data.putShort(0).putShort(1).putShort(2)
+        data.putShort(0.toShort()).putShort(1.toShort()).putShort(2.toShort())
         return data.array()
     }
 

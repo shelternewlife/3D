@@ -173,6 +173,8 @@ private fun EditorScreen(onExit: () -> Unit) {
     var gameObjectScene by remember { mutableStateOf(GameObjectSceneDocument()) }
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
+    var characterPreviewCommand by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
+    var characterCommandSequence by remember { mutableStateOf(0L) }
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
@@ -501,7 +503,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().weight(1f)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    EmbeddedPreview(spec, gameObjectScene)
+                    EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand)
                 }
                 Text(
                     "The scene refreshes when the current specification parses successfully.",
@@ -561,6 +563,10 @@ private fun EditorScreen(onExit: () -> Unit) {
             selectedId = selectedGameObjectId,
             onSelect = { selectedGameObjectId = it },
             onSceneChange = { updateGameObjectScene(it) },
+            onCharacterCommand = { id, command ->
+                characterCommandSequence += 1
+                characterPreviewCommand = Triple(id, command, characterCommandSequence)
+            },
             onClose = { showGameObjectEditor = false }
         )
     }

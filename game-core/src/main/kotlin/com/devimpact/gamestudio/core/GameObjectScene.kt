@@ -324,8 +324,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "MATERIAL" -> { require(obj.mesh != null); obj.material = obj.material ?: MaterialComponent(obj.mesh!!.color) }
             "COLLIDER" -> obj.collider = obj.collider ?: ColliderComponent()
             "RIGIDBODY" -> { require(obj.collider != null) { "Add a Collider before a Rigidbody." }; obj.rigidBody = obj.rigidBody ?: RigidBodyComponent() }
-            "CAMERA" -> { require(obj.type == GameObjectType.CAMERA); obj.camera = obj.camera ?: CameraComponent() }
-            "LIGHT" -> { require(obj.type == GameObjectType.LIGHT); obj.light = obj.light ?: LightComponent() }
+            "CAMERA" -> obj.camera = obj.camera ?: CameraComponent()
+            "LIGHT" -> obj.light = obj.light ?: LightComponent()
             "AUDIO_SOURCE" -> obj.audioSource = obj.audioSource ?: AudioSourceComponent()
             "ANIMATOR" -> obj.animator = obj.animator ?: AnimatorComponent()
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()

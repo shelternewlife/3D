@@ -21,9 +21,18 @@ internal object CMakeStability {
             val executable = File(directory, "bin/cmake.exe")
             if (!executable.isFile) return@mapNotNull null
             CMakeInstallation("cmake;$version", version, executable)
-        }?.sortedWith(compareByDescending<CMakeInstallation> { it.version }) ?: emptyList()
+        }?.sortedWith { left, right -> compareVersions(right.version, left.version) } ?: emptyList()
     }
 
+    private fun compareVersions(left: String, right: String): Int {
+        val leftParts = Regex("\\d+").findAll(left).map { it.value.toIntOrNull() ?: 0 }.toList()
+        val rightParts = Regex("\\d+").findAll(right).map { it.value.toIntOrNull() ?: 0 }.toList()
+        for (index in 0 until maxOf(leftParts.size, rightParts.size)) {
+            val comparison = (leftParts.getOrElse(index) { 0 }).compareTo(rightParts.getOrElse(index) { 0 })
+            if (comparison != 0) return comparison
+        }
+        return left.compareTo(right)
+    }
     fun verify(installation: CMakeInstallation): String {
         require(installation.executable.isFile) { "CMake executable is missing: ${installation.executable}" }
         val output = runProcess(listOf(installation.executable.absolutePath, "--version"), 20)

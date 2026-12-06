@@ -62,6 +62,38 @@ internal fun GameObjectEditorPanel(
                             Checkbox(checked = selected.active, onCheckedChange = { enabled -> mutate { it.find(selected.id)?.active = enabled } })
                             Text("Active")
                         }
+
+                        var addMenuExpanded by remember(selected.id) { mutableStateOf(false) }
+                        Box {
+                            Button(onClick = { addMenuExpanded = true }) { Text("Add Component") }
+                            DropdownMenu(expanded = addMenuExpanded, onDismissRequest = { addMenuExpanded = false }) {
+                                listOf("Mesh Renderer", "Mesh Filter", "Material", "Collider", "RigidBody", "Camera Component", "Light Component", "Audio Source", "Animator", "Script Component").forEach { label ->
+                                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                                        val key = label.uppercase().replace(' ', '_').replace("COMPONENT", "").trimEnd('_')
+                                        runCatching { mutate { it.addComponent(selected.id, key) } }
+                                        addMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                        Text("Components", style = MaterialTheme.typography.titleSmall)
+                        @Composable fun componentRow(label: String, key: String, present: Boolean) {
+                            if (present) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(label)
+                                TextButton(onClick = { runCatching { mutate { it.removeComponent(selected.id, key) } } }) { Text("Remove") }
+                            }
+                        }
+                        componentRow("Transform (mandatory)", "TRANSFORM", true)
+                        componentRow("Mesh Renderer", "MESH_RENDERER", selected.meshRenderer != null)
+                        componentRow("Mesh Filter", "MESH_FILTER", selected.meshFilter != null)
+                        componentRow("Material", "MATERIAL", selected.material != null)
+                        componentRow("Collider", "COLLIDER", selected.collider != null)
+                        componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
+                        componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)
+                        componentRow("Light Component", "LIGHT", selected.light != null && selected.type != GameObjectType.LIGHT)
+                        componentRow("Audio Source", "AUDIO_SOURCE", selected.audioSource != null)
+                        componentRow("Animator", "ANIMATOR", selected.animator != null)
+                        componentRow("Script Component", "SCRIPT", selected.script != null)
                         Text("Transform", style = MaterialTheme.typography.titleSmall)
                         VectorEditor("Position", selected.transform.position.x, selected.transform.position.y, selected.transform.position.z) { x,y,z ->
                             mutate { it.find(selected.id)?.transform = selected.transform.copy(position = Float3(x,y,z)) }
@@ -71,6 +103,61 @@ internal fun GameObjectEditorPanel(
                         }
                         VectorEditor("Scale", selected.transform.scale.x, selected.transform.scale.y, selected.transform.scale.z) { x,y,z ->
                             if (x > 0f && y > 0f && z > 0f) mutate { it.find(selected.id)?.transform = selected.transform.copy(scale = Float3(x,y,z)) }
+                        }
+
+                        selected.material?.let { material ->
+                            Text("Material Properties", style = MaterialTheme.typography.titleSmall)
+                            VectorEditor("Base Color (0–1)", material.color.x, material.color.y, material.color.z) { x,y,z ->
+                                if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.material = material.copy(color = Float3(x,y,z)) }
+                            }
+                            var metallic by remember(selected.id, material.metallic) { mutableStateOf(material.metallic.toString()) }
+                            OutlinedTextField(metallic, { metallic=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.material=material.copy(metallic=v) } } }, label={Text("Metallic 0–1")})
+                            var roughness by remember(selected.id, material.roughness) { mutableStateOf(material.roughness.toString()) }
+                            OutlinedTextField(roughness, { roughness=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.material=material.copy(roughness=v) } } }, label={Text("Roughness 0–1")})
+                            VectorEditor("Emissive", material.emissive.x, material.emissive.y, material.emissive.z) { x,y,z ->
+                                if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.material=material.copy(emissive=Float3(x,y,z)) }
+                            }
+                        }
+                        selected.meshRenderer?.let { renderer ->
+                            Row { Checkbox(renderer.enabled, { v -> mutate { it.find(selected.id)?.meshRenderer=renderer.copy(enabled=v) } }); Text("Mesh Renderer enabled") }
+                            Row { Checkbox(renderer.receiveLighting, { v -> mutate { it.find(selected.id)?.meshRenderer=renderer.copy(receiveLighting=v) } }); Text("Receive lighting") }
+                        }
+                        selected.meshFilter?.let { filter ->
+                            var primitive by remember(selected.id, filter.primitive) { mutableStateOf(filter.primitive.name) }
+                            OutlinedTextField(primitive, { value -> primitive=value; runCatching { GameObjectType.valueOf(value.uppercase()) }.getOrNull()?.takeIf { it in setOf(GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE) }?.let { type -> mutate { it.find(selected.id)?.meshFilter=filter.copy(primitive=type) } } }, label={Text("Mesh primitive")})
+                            Row { Checkbox(filter.visible, { v -> mutate { it.find(selected.id)?.meshFilter=filter.copy(visible=v) } }); Text("Mesh visible") }
+                        }
+                        selected.collider?.let { collider ->
+                            var shape by remember(selected.id, collider.shape) { mutableStateOf(collider.shape.name) }
+                            OutlinedTextField(shape, { value -> shape=value; runCatching { ColliderShape.valueOf(value.uppercase()) }.getOrNull()?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(shape=v) } } }, label={Text("Collider shape: BOX / SPHERE / CAPSULE")})
+                            Row { Checkbox(collider.isTrigger, { v -> mutate { it.find(selected.id)?.collider=collider.copy(isTrigger=v) } }); Text("Trigger (no physical response)") }
+                        }
+                        selected.rigidBody?.let { body ->
+                            var mass by remember(selected.id, body.mass) { mutableStateOf(body.mass.toString()) }
+                            OutlinedTextField(mass, { mass=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(mass=v) } } }, label={Text("Mass")})
+                            Row { Checkbox(body.useGravity, { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(useGravity=v) } }); Text("Use gravity") }
+                            Row { Checkbox(body.isKinematic, { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(isKinematic=v) } }); Text("Kinematic") }
+                        }
+                        selected.audioSource?.let { audio ->
+                            var file by remember(selected.id, audio.filePath) { mutableStateOf(audio.filePath) }
+                            OutlinedTextField(file, { file=it; mutate { it.find(selected.id)?.audioSource=audio.copy(filePath=it) } }, label={Text("Audio file path (WAV)")}, modifier=Modifier.fillMaxWidth())
+                            var volume by remember(selected.id, audio.volume) { mutableStateOf(audio.volume.toString()) }
+                            OutlinedTextField(volume, { volume=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(volume=v) } } }, label={Text("Volume 0–1")})
+                            Row { Checkbox(audio.loop, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(loop=v) } }); Text("Loop") }
+                            Row { Checkbox(audio.playOnStart, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(playOnStart=v) } }); Text("Play on start") }
+                        }
+                        selected.animator?.let { animator ->
+                            var speed by remember(selected.id, animator.speed) { mutableStateOf(animator.speed.toString()) }
+                            OutlinedTextField(speed, { speed=it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.animator=animator.copy(speed=v) } } }, label={Text("Animation speed")})
+                            Row { Checkbox(animator.enabled, { v -> mutate { it.find(selected.id)?.animator=animator.copy(enabled=v) } }); Text("Animator enabled") }
+                            Row { Checkbox(animator.loop, { v -> mutate { it.find(selected.id)?.animator=animator.copy(loop=v) } }); Text("Loop animation") }
+                            Text("${animator.keyframes.size} keyframes • ${animator.keyframes.last().timeSeconds}s")
+                        }
+                        selected.script?.let { script ->
+                            Row { Checkbox(script.enabled, { v -> mutate { it.find(selected.id)?.script=script.copy(enabled=v) } }); Text("Script enabled") }
+                            var source by remember(selected.id, script.source) { mutableStateOf(script.source) }
+                            OutlinedTextField(source, { source=it; mutate { it.find(selected.id)?.script=script.copy(source=it) } }, label={Text("Per-frame script")}, minLines=3, modifier=Modifier.fillMaxWidth())
+                            Text("Commands: move x y z | rotate x y z | set-active true/false", style=MaterialTheme.typography.bodySmall)
                         }
                         when (selected.type) {
                             GameObjectType.CAMERA -> {

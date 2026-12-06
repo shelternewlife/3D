@@ -218,7 +218,7 @@ class EndlessRunnerEngine(val settings: EngineSettings = EngineSettings()) {
         repeat(6) { spawnPattern(42f + it * 18f) }
     }
 
-    private fun updateCamera(p: PlayerSnapshot): Camera3D {
+    private fun updateCamera(p: PlayerSnapshot) {
         val style = settings.cameraStyle
         val cinematicWave = sin(elapsedSeconds * 0.42f) * 0.32f
         val targetPosition = when (style) {

@@ -498,6 +498,10 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
         GLES30.glUniform4f(colorLocation, r, g, b, 1f)
         GLES30.glUniform3f(materialLocation, metallic, roughness, emissive)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), emissive, emissive, emissive)
+        for (name in arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")) {
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, name), 0)
+        }
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
     }
 

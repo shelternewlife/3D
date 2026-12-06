@@ -1,0 +1,290 @@
+package com.devimpact.gamestudio.core
+
+import java.io.File
+import java.util.UUID
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+
+@Serializable
+enum class GameObjectType {
+    EMPTY, EMPTY_PARENT, CUBE, SPHERE, PLANE, CYLINDER, CAPSULE,
+    CAMERA, LIGHT, TERRAIN, CHARACTER, PARTICLE_SYSTEM
+}
+
+@Serializable
+data class ObjectTransform(
+    val position: Float3 = Float3(),
+    val rotationDegrees: Float3 = Float3(),
+    val scale: Float3 = Float3(1f, 1f, 1f)
+) {
+    init {
+        require(listOf(position.x, position.y, position.z, rotationDegrees.x, rotationDegrees.y,
+            rotationDegrees.z, scale.x, scale.y, scale.z).all(Float::isFinite))
+        require(scale.x > 0f && scale.y > 0f && scale.z > 0f)
+    }
+}
+
+@Serializable
+data class Float3(val x: Float = 0f, val y: Float = 0f, val z: Float = 0f)
+
+@Serializable
+data class MeshComponent(
+    val primitive: GameObjectType,
+    val color: Float3 = Float3(0.42f, 0.62f, 0.88f),
+    val castsShadows: Boolean = true,
+    val receivesLighting: Boolean = true
+)
+
+@Serializable
+data class CameraComponent(
+    val fieldOfViewDegrees: Float = 60f,
+    val nearPlane: Float = 0.1f,
+    val farPlane: Float = 1000f,
+    val primary: Boolean = false
+) {
+    init {
+        require(fieldOfViewDegrees in 25f..110f && nearPlane > 0f && farPlane > nearPlane)
+    }
+}
+
+@Serializable
+data class LightComponent(
+    val kind: String = "DIRECTIONAL",
+    val color: Float3 = Float3(1f, 0.96f, 0.88f),
+    val intensity: Float = 1f,
+    val range: Float = 12f,
+    val castsShadows: Boolean = true
+) {
+    init {
+        require(kind in setOf("DIRECTIONAL", "POINT", "SPOT"))
+        require(intensity.isFinite() && intensity in 0f..16f)
+        require(range.isFinite() && range > 0f)
+    }
+}
+
+@Serializable
+data class TerrainComponent(
+    val width: Float = 32f,
+    val depth: Float = 32f,
+    val resolution: Int = 32,
+    val amplitude: Float = 1.5f,
+    val seed: Int = 7
+) {
+    init {
+        require(width > 0f && depth > 0f && resolution in 2..256)
+        require(amplitude.isFinite() && amplitude >= 0f)
+    }
+}
+
+@Serializable
+data class CharacterComponent(
+    val height: Float = 1.8f,
+    val radius: Float = 0.35f,
+    val moveSpeed: Float = 5f,
+    val jumpHeight: Float = 1.2f,
+    val gravity: Float = 9.81f
+) {
+    init {
+        require(height > 0f && radius > 0f && moveSpeed >= 0f && jumpHeight >= 0f && gravity > 0f)
+    }
+}
+
+@Serializable
+data class ParticleSystemComponent(
+    val capacity: Int = 256,
+    val emissionRate: Float = 24f,
+    val lifetimeSeconds: Float = 1.5f,
+    val startSpeed: Float = 2f,
+    val gravity: Float = 9.81f
+) {
+    init {
+        require(capacity in 1..100000 && emissionRate.isFinite() && emissionRate >= 0f)
+        require(lifetimeSeconds.isFinite() && lifetimeSeconds > 0f)
+        require(startSpeed.isFinite() && startSpeed >= 0f && gravity.isFinite())
+    }
+}
+
+@Serializable
+data class GameObject(
+    val id: String = UUID.randomUUID().toString(),
+    var name: String,
+    val type: GameObjectType,
+    var parentId: String? = null,
+    var transform: ObjectTransform = ObjectTransform(),
+    var active: Boolean = true,
+    var mesh: MeshComponent? = null,
+    var camera: CameraComponent? = null,
+    var light: LightComponent? = null,
+    var terrain: TerrainComponent? = null,
+    var character: CharacterComponent? = null,
+    var particleSystem: ParticleSystemComponent? = null
+) {
+    init {
+        require(id.isNotBlank() && name.isNotBlank())
+        when (type) {
+            GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
+            GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CHARACTER ->
+                require(mesh != null) { "$type requires a mesh component." }
+            GameObjectType.CAMERA -> require(camera != null)
+            GameObjectType.LIGHT -> require(light != null)
+            GameObjectType.TERRAIN -> require(terrain != null && mesh != null)
+            GameObjectType.PARTICLE_SYSTEM -> require(particleSystem != null)
+            else -> Unit
+        }
+    }
+}
+
+@Serializable
+data class GameObjectSceneDocument(
+    val formatVersion: Int = 1,
+    val objects: List<GameObject> = emptyList()
+) {
+    init { require(formatVersion == 1) }
+}
+
+/** Mutable scene graph with referential integrity and cycle-safe parenting. */
+class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument()) {
+    private val entries = linkedMapOf<String, GameObject>()
+
+    init {
+        initial.objects.forEach { obj ->
+            require(entries.putIfAbsent(obj.id, obj.copy()) == null) { "Duplicate GameObject id: ${obj.id}" }
+        }
+        validateGraph()
+    }
+
+    fun all(): List<GameObject> = entries.values.toList()
+    fun roots(): List<GameObject> = entries.values.filter { it.parentId == null }
+    fun find(id: String): GameObject? = entries[id]
+    fun children(parentId: String): List<GameObject> = entries.values.filter { it.parentId == parentId }
+
+    fun create(type: GameObjectType, name: String = defaultName(type), parentId: String? = null): GameObject {
+        require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }
+        val obj = GameObject(
+            name = name,
+            type = type,
+            parentId = parentId,
+            transform = when (type) {
+                GameObjectType.CAMERA -> ObjectTransform(Float3(0f, 3f, 8f))
+                GameObjectType.LIGHT -> ObjectTransform(Float3(2f, 5f, 2f))
+                GameObjectType.TERRAIN -> ObjectTransform(Float3(0f, -1f, 0f))
+                else -> ObjectTransform()
+            },
+            mesh = when (type) {
+                GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
+                GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CHARACTER,
+                GameObjectType.TERRAIN -> MeshComponent(
+                    primitive = if (type == GameObjectType.CHARACTER) GameObjectType.CAPSULE else type,
+                    color = if (type == GameObjectType.TERRAIN) Float3(0.24f, 0.48f, 0.22f) else Float3(0.42f, 0.62f, 0.88f)
+                )
+                else -> null
+            },
+            camera = if (type == GameObjectType.CAMERA) CameraComponent() else null,
+            light = if (type == GameObjectType.LIGHT) LightComponent() else null,
+            terrain = if (type == GameObjectType.TERRAIN) TerrainComponent() else null,
+            character = if (type == GameObjectType.CHARACTER) CharacterComponent() else null,
+            particleSystem = if (type == GameObjectType.PARTICLE_SYSTEM) ParticleSystemComponent() else null
+        )
+        require(entries.putIfAbsent(obj.id, obj) == null)
+        return obj
+    }
+
+    fun add(obj: GameObject) {
+        require(!entries.containsKey(obj.id)) { "GameObject id already exists." }
+        require(obj.parentId == null || entries.containsKey(obj.parentId)) { "Parent GameObject does not exist." }
+        entries[obj.id] = obj.copy()
+        validateGraph()
+    }
+
+    fun setParent(id: String, parentId: String?) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }
+        require(parentId != id) { "A GameObject cannot parent itself." }
+        var cursor = parentId
+        while (cursor != null) {
+            require(cursor != id) { "Parenting would create a hierarchy cycle." }
+            cursor = entries[cursor]?.parentId
+        }
+        obj.parentId = parentId
+    }
+
+    fun remove(id: String): Boolean {
+        if (!entries.containsKey(id)) return false
+        val descendants = mutableSetOf<String>()
+        fun collect(parent: String) {
+            entries.values.filter { it.parentId == parent }.forEach { child ->
+                descendants += child.id
+                collect(child.id)
+            }
+        }
+        collect(id)
+        (descendants + id).forEach(entries::remove)
+        return true
+    }
+
+    fun duplicate(id: String): GameObject {
+        val source = entries[id] ?: error("GameObject does not exist.")
+        val copy = source.copy(id = UUID.randomUUID().toString(), name = source.name + " Copy", parentId = source.parentId)
+        entries[copy.id] = copy
+        return copy
+    }
+
+    fun document() = GameObjectSceneDocument(objects = all().map { it.copy() })
+
+    private fun validateGraph() {
+        entries.values.forEach { obj ->
+            require(obj.parentId == null || entries.containsKey(obj.parentId)) {
+                "GameObject '${obj.name}' references a missing parent."
+            }
+            val visited = mutableSetOf<String>()
+            var cursor: String? = obj.id
+            while (cursor != null) {
+                require(visited.add(cursor)) { "Scene hierarchy contains a parenting cycle." }
+                cursor = entries[cursor]?.parentId
+            }
+        }
+    }
+
+    companion object {
+        fun defaultName(type: GameObjectType): String = when (type) {
+            GameObjectType.EMPTY -> "GameObject"
+            GameObjectType.EMPTY_PARENT -> "Empty Parent"
+            GameObjectType.CUBE -> "Cube"
+            GameObjectType.SPHERE -> "Sphere"
+            GameObjectType.PLANE -> "Plane"
+            GameObjectType.CYLINDER -> "Cylinder"
+            GameObjectType.CAPSULE -> "Capsule"
+            GameObjectType.CAMERA -> "Camera"
+            GameObjectType.LIGHT -> "Directional Light"
+            GameObjectType.TERRAIN -> "Terrain"
+            GameObjectType.CHARACTER -> "Character"
+            GameObjectType.PARTICLE_SYSTEM -> "Particle System"
+        }
+    }
+}
+
+object GameObjectSceneStore {
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
+
+    fun save(projectDirectory: File, scene: GameObjectScene): File {
+        require(projectDirectory.isDirectory) { "Open a project before saving the scene." }
+        val target = File(projectDirectory, "scenes/main.scene.json")
+        target.parentFile.mkdirs()
+        val temporary = File(target.parentFile, target.name + ".tmp")
+        temporary.writeText(json.encodeToString(scene.document()), Charsets.UTF_8)
+        if (target.exists() && !target.delete()) error("Could not replace the previous scene file.")
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+        return target
+    }
+
+    fun load(projectDirectory: File): GameObjectScene {
+        val source = File(projectDirectory, "scenes/main.scene.json")
+        if (!source.isFile) return GameObjectScene()
+        return GameObjectScene(json.decodeFromString<GameObjectSceneDocument>(source.readText(Charsets.UTF_8)))
+    }
+}

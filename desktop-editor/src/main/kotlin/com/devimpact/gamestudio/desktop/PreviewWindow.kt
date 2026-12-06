@@ -1,132 +1,119 @@
 package com.devimpact.gamestudio.desktop
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.awt.SwingPanel
+import androidx.compose.ui.graphics.Color
 import com.devimpact.gamestudio.core.EnvironmentTheme
 import com.devimpact.gamestudio.core.GameSpec
-import org.lwjgl.glfw.GLFW.*
-import org.lwjgl.glfw.GLFWErrorCallback
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL11.*
-import org.lwjgl.system.MemoryUtil.NULL
-import java.awt.EventQueue
+import org.lwjgl.opengl.awt.AWTGLCanvas
+import org.lwjgl.opengl.awt.GLData
+import java.awt.AWTException
+import java.awt.BorderLayout
+import javax.swing.JPanel
+import javax.swing.Timer
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** A single persistent preview window whose scene updates from the latest editor specification. */
-object PreviewWindow {
+/** OpenGL preview hosted inside the Compose Desktop window (no secondary window). */
+@Composable
+fun EmbeddedPreview(spec: GameSpec?) {
+    val canvas = remember { EmbeddedGameCanvas() }
+    SideEffect { if (spec != null) canvas.update(spec) }
+    DisposableEffect(canvas) {
+        onDispose { canvas.stop() }
+    }
+    SwingPanel(
+        factory = {
+            JPanel(BorderLayout()).apply {
+                background = java.awt.Color(12, 15, 24)
+                add(canvas, BorderLayout.CENTER)
+            }
+        },
+        modifier = Modifier.fillMaxSize()
+    )
+}
+
+private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestSpec = AtomicReference(GameSpec())
-    private val latestStatus = AtomicReference<(String) -> Unit>({})
-    @Volatile private var previewThread: Thread? = null
+    private var startedAt = System.nanoTime()
+    private val repaintTimer = Timer(16) { render() }.apply { isRepeats = true; start() }
 
-    @Synchronized
-    fun open(spec: GameSpec, onStatus: (String) -> Unit = {}) {
+    fun update(spec: GameSpec) {
         latestSpec.set(spec)
-        latestStatus.set(onStatus)
-        if (previewThread?.isAlive == true) {
-            publish("3D preview updated.")
-            return
-        }
-        previewThread = Thread({
-            try {
-                runPreview()
-                publish("3D preview closed.")
-            } catch (error: Throwable) {
-                publish("Preview failed: ${error.message?.takeIf { it.isNotBlank() } ?: error::class.java.simpleName}")
-            } finally {
-                synchronized(this) { previewThread = null }
-            }
-        }, "game-preview").apply { isDaemon = true; start() }
     }
 
-    /** Replaces the scene data for an already-open preview; it never opens a window itself. */
-    fun update(spec: GameSpec) { latestSpec.set(spec) }
-
-    private fun publish(message: String) {
-        val callback = latestStatus.get()
-        EventQueue.invokeLater { callback(message) }
+    fun stop() {
+        repaintTimer.stop()
     }
 
-    private fun runPreview() {
-        var initialized = false
-        var window = NULL
-        val errorCallback = GLFWErrorCallback.createPrint(System.err).set()
-        try {
-            check(glfwInit()) { "GLFW initialization failed. Check the Windows x64 graphics runtime." }
-            initialized = true
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 2)
-            glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 1)
-            glfwWindowHint(GLFW_RESIZABLE, GLFW_TRUE)
-            val initial = latestSpec.get()
-            window = glfwCreateWindow(1100, 720, "${initial.title} - 3D Preview", NULL, NULL)
-            check(window != NULL) { "Could not create the OpenGL preview window. Check the graphics driver." }
-            glfwMakeContextCurrent(window)
-            glfwSwapInterval(1)
-            GL.createCapabilities()
-            glEnable(GL_DEPTH_TEST)
-            glfwSetKeyCallback(window) { handle, key, _, action, _ ->
-                if (key == GLFW_KEY_ESCAPE && action == GLFW_PRESS) glfwSetWindowShouldClose(handle, true)
-            }
+    override fun initGL() {
+        GL.createCapabilities()
+        glEnable(GL_DEPTH_TEST)
+        glEnable(GL_CULL_FACE)
+        glCullFace(GL_BACK)
+    }
 
-            var t = 0.0
-            var lastTitle = initial.title
-            while (!glfwWindowShouldClose(window)) {
-                val spec = latestSpec.get()
-                if (spec.title != lastTitle) {
-                    glfwSetWindowTitle(window, "${spec.title} - 3D Preview")
-                    lastTitle = spec.title
-                }
-                val width = IntArray(1)
-                val height = IntArray(1)
-                glfwGetFramebufferSize(window, width, height)
-                glViewport(0, 0, width[0].coerceAtLeast(1), height[0].coerceAtLeast(1))
-                val sky = skyColor(spec.theme)
-                glClearColor(sky[0], sky[1], sky[2], 1f)
-                glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
-                glMatrixMode(GL_PROJECTION)
-                glLoadIdentity()
-                val aspect = width[0].toDouble() / height[0].coerceAtLeast(1)
-                val halfHeight = 0.052
-                val halfWidth = halfHeight * aspect
-                glFrustum(-halfWidth, halfWidth, -halfHeight, halfHeight, 0.1, 100.0)
-                glMatrixMode(GL_MODELVIEW)
-                glLoadIdentity()
-                glTranslatef(0f, -1.25f, -8.5f)
-                glRotatef(8f, 1f, 0f, 0f)
-                drawTrack(spec.laneCount, spec.theme)
-                drawCube(0f, 0.65f, 0f, 0.38f, 0.85f, 0.32f, 0.15f, 0.85f, 0.95f)
+    override fun paintGL() {
+        val spec = latestSpec.get()
+        val elapsed = (System.nanoTime() - startedAt) / 1_000_000_000.0
+        val width = width.coerceAtLeast(1)
+        val height = height.coerceAtLeast(1)
+        glViewport(0, 0, width, height)
+        val sky = skyColor(spec.theme)
+        glClearColor(sky[0], sky[1], sky[2], 1f)
+        glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
 
-                val types = spec.obstacles.ifEmpty { listOf("barrier") }
-                val spacing = 3.4f
-                for (i in 0..7) {
-                    val z = -2.5f - i * spacing + ((t * spec.startSpeed) % spacing).toFloat()
-                    val lane = (i % spec.laneCount) - (spec.laneCount - 1) / 2f
-                    val type = types[i % types.size].lowercase()
-                    val c = obstacleColor(spec.theme, type)
-                    when {
-                        type.contains("train") -> {
-                            drawCube(lane * 1.25f, 0.68f, z, 0.52f, 1.15f, 0.9f, c[0], c[1], c[2])
-                            drawCube(lane * 1.25f, 1.5f, z, 0.36f, 0.12f, 0.68f, 0.78f, 0.86f, 0.94f)
-                        }
-                        type.contains("tunnel") -> {
-                            drawCube(lane * 1.25f, 1.2f, z, 0.62f, 0.12f, 0.48f, c[0], c[1], c[2])
-                            drawCube(lane * 1.25f - 0.52f, 0.55f, z, 0.1f, 0.65f, 0.48f, c[0], c[1], c[2])
-                            drawCube(lane * 1.25f + 0.52f, 0.55f, z, 0.1f, 0.65f, 0.48f, c[0], c[1], c[2])
-                        }
-                        else -> drawCube(lane * 1.25f, 0.42f, z, 0.55f, 0.8f, 0.55f, c[0], c[1], c[2])
-                    }
-                    if (i % spec.coinFrequency.coerceIn(1, 20) == 0) {
-                        drawCoin(lane * 1.25f, 1.25f, z - 1.4f, (t * 90.0 + i * 40).toFloat())
-                    }
+        glMatrixMode(GL_PROJECTION)
+        glLoadIdentity()
+        val aspect = width.toDouble() / height.toDouble()
+        val halfHeight = 0.052
+        val halfWidth = halfHeight * aspect
+        glFrustum(-halfWidth, halfWidth, -halfHeight, halfHeight, 0.1, 100.0)
+        glMatrixMode(GL_MODELVIEW)
+        glLoadIdentity()
+        glTranslatef(0f, -1.25f, -8.5f)
+        glRotatef(8f, 1f, 0f, 0f)
+
+        drawTrack(spec.laneCount, spec.theme)
+        drawCube(0f, 0.65f, 0f, 0.38f, 0.85f, 0.32f, 0.15f, 0.85f, 0.95f)
+
+        val types = spec.obstacles.ifEmpty { listOf("barrier") }
+        val spacing = 3.4f
+        for (i in 0..7) {
+            val z = -2.5f - i * spacing + ((elapsed * spec.startSpeed) % spacing).toFloat()
+            val lane = (i % spec.laneCount) - (spec.laneCount - 1) / 2f
+            val type = types[i % types.size].lowercase()
+            val c = obstacleColor(spec.theme, type)
+            when {
+                type.contains("train") -> {
+                    drawCube(lane * 1.25f, 0.68f, z, 0.52f, 1.15f, 0.9f, c[0], c[1], c[2])
+                    drawCube(lane * 1.25f, 1.5f, z, 0.36f, 0.12f, 0.68f, 0.78f, 0.86f, 0.94f)
                 }
-                t += 1.0 / 60.0
-                glfwSwapBuffers(window)
-                glfwPollEvents()
+                type.contains("tunnel") -> {
+                    drawCube(lane * 1.25f, 1.2f, z, 0.62f, 0.12f, 0.48f, c[0], c[1], c[2])
+                    drawCube(lane * 1.25f - 0.52f, 0.55f, z, 0.1f, 0.65f, 0.48f, c[0], c[1], c[2])
+                    drawCube(lane * 1.25f + 0.52f, 0.55f, z, 0.1f, 0.65f, 0.48f, c[0], c[1], c[2])
+                }
+                else -> drawCube(lane * 1.25f, 0.42f, z, 0.55f, 0.8f, 0.55f, c[0], c[1], c[2])
             }
-        } finally {
-            if (window != NULL) glfwDestroyWindow(window)
-            if (initialized) glfwTerminate()
-            errorCallback.free()
+            if (i % spec.coinFrequency.coerceIn(1, 20) == 0) {
+                drawCoin(lane * 1.25f, 1.25f, z - 1.4f, (elapsed * 90.0 + i * 40).toFloat())
+            }
         }
+        swapBuffers()
     }
 
     private fun skyColor(theme: EnvironmentTheme) = when (theme) {
@@ -165,17 +152,26 @@ object PreviewWindow {
     }
 
     private fun drawCoin(x: Float, y: Float, z: Float, rotation: Float) {
-        glPushMatrix(); glTranslatef(x, y, z); glRotatef(rotation, 0f, 1f, 0f)
-        glColor3f(1f, 0.78f, 0.12f); glBegin(GL_TRIANGLE_FAN); glVertex3f(0f, 0f, 0f)
+        glPushMatrix()
+        glTranslatef(x, y, z)
+        glRotatef(rotation, 0f, 1f, 0f)
+        glColor3f(1f, 0.78f, 0.12f)
+        glBegin(GL_TRIANGLE_FAN)
+        glVertex3f(0f, 0f, 0f)
         for (i in 0..24) {
             val a = i * Math.PI * 2.0 / 24.0
             glVertex3d(cos(a) * 0.22, sin(a) * 0.22, 0.02)
         }
-        glEnd(); glPopMatrix()
+        glEnd()
+        glPopMatrix()
     }
 
     private fun drawCube(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, r: Float, g: Float, b: Float) {
-        glPushMatrix(); glTranslatef(x, y, z); glScalef(sx, sy, sz); glColor3f(r, g, b); glBegin(GL_QUADS)
+        glPushMatrix()
+        glTranslatef(x, y, z)
+        glScalef(sx, sy, sz)
+        glColor3f(r, g, b)
+        glBegin(GL_QUADS)
         val faces = arrayOf(
             floatArrayOf(-1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,1f,1f),
             floatArrayOf(-1f,-1f,-1f, -1f,1f,-1f, 1f,1f,-1f, 1f,-1f,-1f),
@@ -185,6 +181,16 @@ object PreviewWindow {
             floatArrayOf(-1f,-1f,-1f, -1f,-1f,1f, -1f,1f,1f, -1f,1f,-1f)
         )
         faces.forEach { face -> for (i in face.indices step 3) glVertex3f(face[i], face[i + 1], face[i + 2]) }
-        glEnd(); glPopMatrix()
+        glEnd()
+        glPopMatrix()
+    }
+
+    companion object {
+        private fun createGlData() = GLData().apply {
+            majorVersion = 2
+            minorVersion = 1
+            doubleBuffer = true
+            depthSize = 24
+        }
     }
 }

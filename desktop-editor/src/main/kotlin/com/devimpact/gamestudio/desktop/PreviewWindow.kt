@@ -198,14 +198,14 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glTranslatef(playerX, playerY + if (player.isSliding) 0.28f else 0.88f, 0f)
         glRotatef(animated.rotationDegrees.z, 0f, 0f, 1f)
         setMaterial(Material3D("runner suit", Vec3(0.08f, 0.72f, 0.88f), metallic = 0.25f, roughness = 0.32f))
-        if (player.isSliding) drawBox(0f, 0f, 0f, 0.72f, 0.27f, 0.36f)
+        if (player.isSliding) drawBoxAt(0f, 0f, 0f, 0.72f, 0.27f, 0.36f)
         else {
-            drawBox(0f, 0f, 0f, 0.32f, 0.58f, 0.25f)
+            drawBoxAt(0f, 0f, 0f, 0.32f, 0.58f, 0.25f)
             setMaterial(Material3D("runner visor", Vec3(0.035f, 0.08f, 0.14f), metallic = 0.65f, roughness = 0.12f))
-            drawBox(0f, 0.42f, -0.015f, 0.23f, 0.17f, 0.23f)
+            drawBoxAt(0f, 0.42f, -0.015f, 0.23f, 0.17f, 0.23f)
             setMaterial(Material3D("runner gloves", Vec3(0.92f, 0.34f, 0.16f), roughness = 0.42f))
-            drawBox(-0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
-            drawBox(0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
+            drawBoxAt(-0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
+            drawBoxAt(0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
         }
         glPopMatrix()
 

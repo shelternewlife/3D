@@ -37,7 +37,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val particles = ParticleEmitter3D(96, 0.72f, 0x3D5EED)
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES30.glClearColor(0.025f, 0.035f, 0.065f, 1f)
+        val sky = engine.settings.skyColor
+        GLES30.glClearColor(sky.x, sky.y, sky.z, 1f)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
@@ -161,7 +162,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
 
         val halfTrack = engine.settings.laneCount * engine.settings.laneWidth * 0.5f + 0.8f
-        drawBox(0f, -0.18f, -75f, halfTrack, 0.18f, 100f, 0.12f, 0.16f, 0.23f, metallic = 0.22f, roughness = 0.86f)
+        drawBox(0f, -0.18f, -75f, halfTrack, 0.18f, 100f, engine.settings.groundColor.x, engine.settings.groundColor.y, engine.settings.groundColor.z, metallic = 0.22f, roughness = 0.86f)
         for (lane in 1 until engine.settings.laneCount) {
             val x = (lane - engine.settings.laneCount / 2f - 0.5f) * engine.settings.laneWidth
             drawBox(x, -0.015f, -75f, 0.025f, 0.02f, 100f, 0.25f, 0.72f, 0.86f, metallic = 0.72f, roughness = 0.24f, emissive = 0.18f)
@@ -169,10 +170,10 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
 
         val player = frame.player
         if (player.isSliding) {
-            drawBox(player.position.x, 0.28f, 0f, 0.68f, 0.25f, 0.34f, 0.08f, 0.78f, 0.96f, metallic = 0.25f, roughness = 0.32f)
+            drawBox(player.position.x, 0.28f, 0f, 0.68f, 0.25f, 0.34f, engine.settings.playerColor.x, engine.settings.playerColor.y, engine.settings.playerColor.z, metallic = 0.25f, roughness = 0.32f)
         } else {
             val bob = sin(elapsedSeconds * 13f) * 0.045f
-            drawBox(player.position.x, player.position.y + 0.82f + bob, 0f, 0.34f, 0.58f, 0.27f, 0.08f, 0.78f, 0.96f, metallic = 0.25f, roughness = 0.32f)
+            drawBox(player.position.x, player.position.y + 0.82f + bob, 0f, 0.34f, 0.58f, 0.27f, engine.settings.playerColor.x, engine.settings.playerColor.y, engine.settings.playerColor.z, metallic = 0.25f, roughness = 0.32f)
             drawBox(player.position.x, player.position.y + 1.48f + bob, -0.02f, 0.25f, 0.22f, 0.24f, 0.12f, 0.18f, 0.28f, metallic = 0.6f, roughness = 0.18f)
             val armSwing = sin(elapsedSeconds * 13f) * 0.22f
             drawBox(player.position.x - 0.42f, player.position.y + 0.78f + bob, 0f, 0.09f, 0.32f, 0.1f, 0.92f, 0.34f, 0.16f, rotationZ = armSwing)
@@ -183,7 +184,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val x = (entity.lane - (engine.settings.laneCount - 1) / 2f) * engine.settings.laneWidth
             when (entity.type) {
                 WorldEntityType.BARRIER ->
-                    drawBox(x, entity.height * 0.5f, entity.z, entity.width * 0.5f, entity.height * 0.5f, entity.depth * 0.5f, 0.94f, 0.24f, 0.18f, metallic = 0.12f, roughness = 0.42f)
+                    drawBox(x, entity.height * 0.5f, entity.z, entity.width * 0.5f, entity.height * 0.5f, entity.depth * 0.5f, engine.settings.obstacleColor.x, engine.settings.obstacleColor.y, engine.settings.obstacleColor.z, metallic = 0.12f, roughness = 0.42f)
                 WorldEntityType.TRAIN -> {
                     drawBox(x, entity.height * 0.5f, entity.z, entity.width * 0.5f, entity.height * 0.5f, entity.depth * 0.5f, 0.18f, 0.48f, 0.88f, metallic = 0.82f, roughness = 0.2f)
                     drawBox(x, entity.height * 0.78f, entity.z + entity.depth * 0.08f, entity.width * 0.34f, 0.12f, entity.depth * 0.28f, 0.72f, 0.88f, 0.98f, metallic = 0.5f, roughness = 0.12f, emissive = 0.22f)
@@ -194,7 +195,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                     drawBox(x + entity.width * 0.48f, entity.height * 0.5f, entity.z, 0.1f, entity.height * 0.5f, entity.depth * 0.5f, 0.56f, 0.32f, 0.82f, metallic = 0.55f, roughness = 0.28f)
                 }
                 WorldEntityType.COIN ->
-                    drawBox(x, 0.85f, entity.z, 0.18f, 0.28f, 0.08f, 1f, 0.78f, 0.12f, metallic = 0.95f, roughness = 0.14f, emissive = 0.25f, rotationY = (elapsedSeconds * 120f) % 360f)
+                    drawBox(x, 0.85f, entity.z, 0.18f, 0.28f, 0.08f, engine.settings.coinColor.x, engine.settings.coinColor.y, engine.settings.coinColor.z, metallic = 0.95f, roughness = 0.14f, emissive = 0.25f, rotationY = (elapsedSeconds * 120f) % 360f)
             }
         }
 

@@ -3,7 +3,14 @@ package com.devimpact.gamestudio.android
 import android.opengl.GLES30
 import android.opengl.GLSurfaceView
 import android.opengl.Matrix
+import com.devimpact.gamestudio.core.CameraRig
 import com.devimpact.gamestudio.core.EndlessRunnerEngine
+import com.devimpact.gamestudio.core.Material3D
+import com.devimpact.gamestudio.core.MeshAsset
+import com.devimpact.gamestudio.core.MeshPrimitive
+import com.devimpact.gamestudio.core.Scene3D
+import com.devimpact.gamestudio.core.SceneNode
+import com.devimpact.gamestudio.core.Transform3D
 import com.devimpact.gamestudio.core.EngineSnapshot
 import com.devimpact.gamestudio.core.ParticleEmitter3D
 import com.devimpact.gamestudio.core.Vec3
@@ -35,6 +42,19 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private var lastCoinCount = 0
     private var frameCounter = 0
     private val particles = ParticleEmitter3D(96, 0.72f, 0x3D5EED)
+    private val scene = Scene3D()
+    private val cameraRig = CameraRig()
+
+    init {
+        scene.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, Material3D("track surface", engine.settings.groundColor, metallic = 0.22f, roughness = 0.86f)))
+        scene.registerAsset(MeshAsset("lane-guide", MeshPrimitive.CUBE, Material3D("lane guide", Vec3(0.25f, 0.72f, 0.86f), metallic = 0.72f, roughness = 0.24f, emissive = Vec3(0.02f, 0.08f, 0.12f))))
+        val halfTrack = engine.settings.laneCount * engine.settings.laneWidth * 0.5f + 0.8f
+        scene.addNode(SceneNode("track-root", "track", Transform3D(position = Vec3(0f, -0.18f, -75f), scale = Vec3(halfTrack, 0.18f, 100f))))
+        for (lane in 1 until engine.settings.laneCount) {
+            val x = (lane - engine.settings.laneCount / 2f - 0.5f) * engine.settings.laneWidth
+            scene.addNode(SceneNode("lane-guide-$lane", "lane-guide", Transform3D(position = Vec3(x, -0.015f, -75f), scale = Vec3(0.025f, 0.02f, 100f))))
+        }
+    }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         val sky = engine.settings.skyColor
@@ -142,7 +162,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         lastCoinCount = frame.coins
         frameCounter++
         if (frameCounter % 8 == 0) onFrame(frame)
-        val camera = frame.camera
+        cameraRig.follow(frame)
+        val camera = cameraRig.camera
         Matrix.perspectiveM(projection, 0, camera.fieldOfViewDegrees, aspectRatio, camera.nearPlane, camera.farPlane)
         Matrix.setLookAtM(
             view, 0,
@@ -162,11 +183,13 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glEnableVertexAttribArray(1)
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
 
-        val halfTrack = engine.settings.laneCount * engine.settings.laneWidth * 0.5f + 0.8f
-        drawBox(0f, -0.18f, -75f, halfTrack, 0.18f, 100f, engine.settings.groundColor.x, engine.settings.groundColor.y, engine.settings.groundColor.z, metallic = 0.22f, roughness = 0.86f)
-        for (lane in 1 until engine.settings.laneCount) {
-            val x = (lane - engine.settings.laneCount / 2f - 0.5f) * engine.settings.laneWidth
-            drawBox(x, -0.015f, -75f, 0.025f, 0.02f, 100f, 0.25f, 0.72f, 0.86f, metallic = 0.72f, roughness = 0.24f, emissive = 0.18f)
+        scene.visibleNodes().forEach { (node, asset) ->
+            val p = node.transform.position
+            val s = node.transform.scale
+            val material = asset.material
+            drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
+                metallic = material.metallic, roughness = material.roughness,
+                emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z))
         }
 
         val player = frame.player

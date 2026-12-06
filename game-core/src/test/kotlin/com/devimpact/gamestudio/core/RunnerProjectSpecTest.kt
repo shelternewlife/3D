@@ -31,6 +31,7 @@ class RunnerProjectSpecTest {
             assertTrue(File(report.directory, "app/src/main/java/com/example/metro/MainActivity.kt").isFile)
             assertTrue(File(report.directory, "app/src/main/java/com/devimpact/gamestudio/core/Engine3D.kt").isFile)
             assertTrue(File(report.directory, "app/src/main/java/com/devimpact/gamestudio/core/Scene3D.kt").isFile)
+            assertTrue(File(report.directory, "app/src/main/java/com/devimpact/gamestudio/core/GltfImporter.kt").isFile)
             assertTrue(File(report.directory, "app/src/main/java/com/devimpact/gamestudio/android/RunnerRenderer.kt").isFile)
             assertTrue(File(report.directory, "app/src/main/assets/game-spec.json").isFile)
             assertTrue(File(report.directory, "app/src/main/assets/game-spec.txt").isFile)

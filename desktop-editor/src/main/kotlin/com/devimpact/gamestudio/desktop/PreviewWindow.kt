@@ -274,10 +274,26 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         sceneParticleEmission.keys.retainAll(activeParticleIds)
         val children = document.objects.filter { it.parentId != null }.groupBy { it.parentId }
         document.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
-            val light = obj.light!!; val p = obj.transform.position
+            val light = obj.light!!
+            val p = obj.transform.position
+            val rotation = obj.transform.rotationDegrees
+            val yaw = Math.toRadians(rotation.y.toDouble())
+            val pitch = Math.toRadians(rotation.x.toDouble())
+            val direction = floatArrayOf(
+                (kotlin.math.sin(yaw) * kotlin.math.cos(pitch)).toFloat(),
+                (-kotlin.math.sin(pitch)).toFloat(),
+                (-kotlin.math.cos(yaw) * kotlin.math.cos(pitch)).toFloat()
+            )
+            val directional = light.kind == "DIRECTIONAL"
             glEnable(GL_LIGHTING); glEnable(GL_LIGHT0)
-            glLightfv(GL_LIGHT0, GL_POSITION, floatBuffer(floatArrayOf(p.x,p.y,p.z,if(light.kind=="DIRECTIONAL") 0f else 1f)))
+            glLightfv(GL_LIGHT0, GL_POSITION, floatBuffer(if (directional) floatArrayOf(direction[0], direction[1], direction[2], 0f) else floatArrayOf(p.x,p.y,p.z,1f)))
             glLightfv(GL_LIGHT0, GL_DIFFUSE, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
+            glLightfv(GL_LIGHT0, GL_SPOT_DIRECTION, floatBuffer(direction))
+            glLightf(GL_LIGHT0, GL_SPOT_CUTOFF, if (light.kind == "SPOT") 38f else 180f)
+            glLightf(GL_LIGHT0, GL_SPOT_EXPONENT, 12f)
+            glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, 1f)
+            glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, if (directional) 0f else 2f / light.range)
+            glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, if (directional) 0f else 0.02f / (light.range * light.range))
         }
         fun drawObject(obj: GameObject) {
             if (!obj.active) return

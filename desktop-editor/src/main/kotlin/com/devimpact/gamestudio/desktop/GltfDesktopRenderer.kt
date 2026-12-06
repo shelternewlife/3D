@@ -94,26 +94,28 @@ internal class GltfDesktopRenderer {
     }
 
     /** Uploads all six cubemap faces and all supplied mip levels. */
-    fun uploadKtx2Cubemap(bytes: ByteArray): Int {
+    /** Builds a cubemap from six separate KTX2 faces in +X,-X,+Y,-Y,+Z,-Z order. */
+    fun uploadKtx2Cubemap(faces: List<ByteArray>): Int {
         val caps = GL.getCapabilities()
         require(caps.OpenGL43 || caps.GL_ARB_ES3_compatibility) {
             "Desktop GPU does not expose ETC2 compressed texture support."
         }
-        val container = Ktx2BasisTranscoder.transcodeEtc2Container(bytes)
-        require(container.faceCount == 6 && container.layerCount == 1) { "KTX2 resource is not a single cubemap." }
+        require(faces.size == 6) { "A cubemap requires exactly six KTX2 face images." }
+        val images = faces.map { Ktx2BasisTranscoder.transcodeEtc2(it) }
+        val first = images.first()
+        require(first.width == first.height && images.all {
+            it.width == first.width && it.height == first.height && it.levels.size == first.levels.size
+        }) { "Cubemap KTX2 faces must be square and have identical dimensions and mip counts." }
         val id = glGenTextures()
         glBindTexture(GL_TEXTURE_CUBE_MAP, id)
-        val mipCount = container.images.first().levels.size
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, if (mipCount > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, if (first.levels.size > 1) GL_LINEAR_MIPMAP_LINEAR else GL_LINEAR)
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, mipCount - 1)
+        glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MAX_LEVEL, first.levels.size - 1)
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
         glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_WRAP_R, GL_CLAMP_TO_EDGE)
-        for (face in 0 until 6) {
-            val image = container.images[face]
-            for (level in 0 until mipCount) {
-                val mip = image.levels[level]
+        images.forEachIndexed { face, image ->
+            image.levels.forEachIndexed { level, mip ->
                 val data = ByteBuffer.allocateDirect(mip.blocks.size).put(mip.blocks).apply { flip() }
                 glCompressedTexImage2D(GL_TEXTURE_CUBE_MAP_POSITIVE_X + face, level, image.glInternalFormat,
                     mip.width, mip.height, 0, data)
@@ -123,6 +125,7 @@ internal class GltfDesktopRenderer {
         externalTextureIds += id
         return id
     }
+
 
     private fun drawNode(model: GltfModel, nodeIndex: Int, elapsedSeconds: Float) {
         val node = model.nodes[nodeIndex]

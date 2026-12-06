@@ -21,7 +21,7 @@ data class ObjectTransform(
 ) {
     init {
         require(listOf(position.x, position.y, position.z, rotationDegrees.x, rotationDegrees.y,
-            rotationDegrees.z, scale.x, scale.y, scale.z).all(Float::isFinite))
+            rotationDegrees.z, scale.x, scale.y, scale.z).all { it.isFinite() })
         require(scale.x > 0f && scale.y > 0f && scale.z > 0f)
     }
 }

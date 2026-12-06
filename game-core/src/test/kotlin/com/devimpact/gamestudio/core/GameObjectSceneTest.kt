@@ -83,4 +83,62 @@ class GameObjectSceneTest {
             directory.deleteRecursively()
         }
     }
+    @Test fun componentsCanBeAddedEditedAndRemovedWithDependencies() {
+        val scene = GameObjectScene()
+        val cube = scene.create(GameObjectType.CUBE)
+        scene.addComponent(cube.id, "MESH_RENDERER")
+        scene.addComponent(cube.id, "MESH_FILTER")
+        scene.addComponent(cube.id, "MATERIAL")
+        scene.addComponent(cube.id, "COLLIDER")
+        scene.addComponent(cube.id, "RIGIDBODY")
+        scene.addComponent(cube.id, "ANIMATOR")
+        scene.addComponent(cube.id, "SCRIPT")
+        scene.addComponent(cube.id, "AUDIO_SOURCE")
+        assertNotNull(scene.find(cube.id)!!.meshRenderer)
+        assertNotNull(scene.find(cube.id)!!.meshFilter)
+        assertNotNull(scene.find(cube.id)!!.material)
+        assertNotNull(scene.find(cube.id)!!.rigidBody)
+        scene.removeComponent(cube.id, "COLLIDER")
+        assertNull(scene.find(cube.id)!!.collider)
+        assertNull(scene.find(cube.id)!!.rigidBody)
+        assertNotNull(scene.find(cube.id)!!.animator)
+        assertNotNull(scene.find(cube.id)!!.script)
+        assertNotNull(scene.find(cube.id)!!.audioSource)
+    }
+
+    @Test fun rigidBodyFallsAndSettlesOnGround() {
+        val scene = GameObjectScene()
+        val cube = scene.create(GameObjectType.CUBE)
+        scene.find(cube.id)!!.transform = ObjectTransform(position = Float3(0f, 5f, 0f))
+        scene.addComponent(cube.id, "COLLIDER")
+        scene.addComponent(cube.id, "RIGIDBODY")
+        val runtime = GameObjectRuntime3D()
+        var frame = scene.document()
+        repeat(200) { frame = runtime.update(frame, 0.05f) }
+        val body = frame.objects.single()
+        assertEquals(0.5f, body.transform.position.y, 0.02f)
+    }
+
+    @Test fun animatorAndScriptUpdateSceneTransformsAcrossFrames() {
+        val scene = GameObjectScene()
+        val cube = scene.create(GameObjectType.CUBE)
+        scene.find(cube.id)!!.animator = AnimatorComponent(
+            loop = false,
+            keyframes = listOf(
+                AnimationKeyframeComponent(0f, position = Float3(0f,0f,0f)),
+                AnimationKeyframeComponent(1f, position = Float3(0f,2f,0f))
+            )
+        )
+        val runtime = GameObjectRuntime3D()
+        var frame = runtime.update(scene.document(), 0.5f)
+        assertEquals(1f, frame.objects.single().transform.position.y, 0.001f)
+        scene.find(cube.id)!!.animator = null
+        scene.find(cube.id)!!.script = ScriptComponent(source = "move 2 0 0")
+        runtime.reset()
+        frame = runtime.update(scene.document(), 0.5f)
+        frame = runtime.update(frame, 0.5f)
+        assertEquals(2f, frame.objects.single().transform.position.x, 0.001f)
+    }
+
+
 }

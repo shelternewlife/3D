@@ -106,7 +106,6 @@ private object AndroidSdkToolchain {
         } else {
             process.outputStream.close()
         }
-        val outputFile = File.createTempFile("devimpact-sdkmanager-", ".log")
         val output = try {
             // Output is redirected before process start to avoid pipe deadlocks.
             if (!process.waitFor(30, TimeUnit.MINUTES)) {

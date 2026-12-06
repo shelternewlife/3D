@@ -118,6 +118,8 @@ object AndroidProjectGenerator {
             Coin value: ${spec.coin.value}
             Actions: ${spec.actions.joinToString(", ")}
         """)
+        // Keep the machine-readable export alongside the human-readable specification.
+        write("app/src/main/assets/game-spec.json", RunnerSpecCodec.encode(spec))
         write("assets/player.svg","""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 160"><rect x="28" y="8" width="72" height="144" rx="30" fill="${spec.player.color}"/></svg>""")
         write("assets/environment.svg","""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256"><rect width="512" height="256" fill="${spec.environment.skyColor}"/><path d="M0 200H512V256H0Z" fill="${spec.environment.groundColor}"/></svg>""")
         spec.obstacles.forEach { o -> write("assets/obstacles/${o.id.replace(Regex("[^a-zA-Z0-9_-]"),"_")}.svg","""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect x="8" y="8" width="112" height="112" rx="12" fill="${o.color}"/></svg>""") }

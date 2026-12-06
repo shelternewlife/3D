@@ -31,6 +31,9 @@ import java.nio.FloatBuffer
 import javax.swing.JPanel
 import javax.swing.Timer
 import java.util.concurrent.atomic.AtomicReference
+import javax.sound.sampled.AudioSystem
+import javax.sound.sampled.Clip
+import javax.sound.sampled.FloatControl
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
@@ -68,6 +71,9 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestGameObjectScene = AtomicReference(GameObjectSceneDocument())
     private val latestCharacterCommand = AtomicReference<Triple<String, String, Long>?>(null)
     private val characterControllers = mutableMapOf<String, CharacterController3D>()
+    private val sceneRuntime = GameObjectRuntime3D()
+    private val audioClips = mutableMapOf<String, Clip>()
+    private val startedAudioSources = mutableSetOf<String>()
     private var lastCharacterCommandSequence = -1L
     private var activeSpec: GameSpec? = null
     private var engine = createEngine(latestSpec.get())
@@ -273,14 +279,29 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     }
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
-        val activeParticleIds = document.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
+        val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
+        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource != null }.map { it.id }.toSet()
+        audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id) }
+        runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true }.forEach { obj ->
+            val audio = obj.audioSource!!
+            if (obj.id !in startedAudioSources && audio.filePath.isNotBlank()) runCatching {
+                val clip = AudioSystem.getClip()
+                AudioSystem.getAudioInputStream(File(audio.filePath)).use { stream -> clip.open(stream) }
+                val gain = (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)
+                gain?.let { control -> control.value = if (audio.volume <= 0f) control.minimum else (20f * kotlin.math.log10(audio.volume)).coerceIn(control.minimum, control.maximum) }
+                if (audio.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
+                audioClips[obj.id] = clip
+                startedAudioSources += obj.id
+            }
+        }
+        val activeParticleIds = runtimeDocument.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
         sceneParticleEmitters.keys.retainAll(activeParticleIds)
         sceneParticleEmission.keys.retainAll(activeParticleIds)
-        val characterIds = document.objects.filter { it.type == GameObjectType.CHARACTER }.map { it.id }.toSet()
+        val characterIds = runtimeDocument.objects.filter { it.type == GameObjectType.CHARACTER }.map { it.id }.toSet()
         characterControllers.keys.retainAll(characterIds)
         val command = latestCharacterCommand.get()
         if (command != null && command.third != lastCharacterCommandSequence) {
-            val target = document.objects.firstOrNull { it.id == command.first && it.type == GameObjectType.CHARACTER }
+            val target = runtimeDocument.objects.firstOrNull { it.id == command.first && it.type == GameObjectType.CHARACTER }
             if (target != null) {
                 val controller = characterControllers.getOrPut(target.id) { CharacterController3D(target.character!!) }
                 when (command.second) {
@@ -294,8 +315,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             }
             lastCharacterCommandSequence = command.third
         }
-        val children = document.objects.filter { it.parentId != null }.groupBy { it.parentId }
-        document.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
+        val children = runtimeDocument.objects.filter { it.parentId != null }.groupBy { it.parentId }
+        runtimeDocument.objects.firstOrNull { it.active && it.type == GameObjectType.LIGHT }?.let { obj ->
             val light = obj.light!!
             val p = obj.transform.position
             val rotation = obj.transform.rotationDegrees
@@ -318,7 +339,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, if (directional) 0f else 0.02f / (light.range * light.range))
         }
         fun drawObject(obj: GameObject) {
-            if (!obj.active) return
+            if (!obj.active || obj.meshRenderer?.enabled == false) return
             val t=obj.transform
             glPushMatrix()
             glTranslatef(t.position.x,t.position.y,t.position.z)
@@ -326,16 +347,16 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             glScalef(t.scale.x,t.scale.y,t.scale.z)
             when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
-                    val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z))); drawPrimitive(m.primitive)
+                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawPrimitive(filter?.primitive ?: m.primitive) }
                 }
-                GameObjectType.TERRAIN -> { val m=obj.mesh!!; setMaterial(Material3D(obj.name,Vec3(m.color.x,m.color.y,m.color.z),roughness=.95f)); drawTerrain(obj.terrain!!) }
+                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
                     val m = obj.mesh!!
                     val settings = obj.character!!
                     val controller = characterControllers.getOrPut(obj.id) { CharacterController3D(settings) }
                     val motion = controller.update(deltaSeconds)
                     glTranslatef(motion.position.x, motion.position.y, motion.position.z)
-                    setMaterial(Material3D(obj.name, Vec3(m.color.x,m.color.y,m.color.z)))
+                    setMaterial(Material3D(obj.name, Vec3(obj.material?.color?.x ?: m.color.x,obj.material?.color?.y ?: m.color.y,obj.material?.color?.z ?: m.color.z), metallic=obj.material?.metallic ?: 0f, roughness=obj.material?.roughness ?: .65f))
                     val radius = settings.radius
                     val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
                     drawCapsule(radius, halfCylinder)
@@ -369,7 +390,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             children[obj.id].orEmpty().forEach(::drawObject)
             glPopMatrix()
         }
-        document.objects.filter { it.parentId==null }.forEach(::drawObject)
+        runtimeDocument.objects.filter { it.parentId==null }.forEach(::drawObject)
     }
 
     private fun drawPrimitive(type: GameObjectType) {

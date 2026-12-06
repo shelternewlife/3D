@@ -40,6 +40,9 @@ class RunnerProjectSpecTest {
             assertTrue(activity.contains("EndlessRunnerEngine"))
             assertTrue(activity.contains("RunnerRenderer(engine)"))
             assertTrue(activity.contains("CameraStyle.CINEMATIC"))
+            assertTrue(activity.contains("playerColor = rgb"))
+            assertTrue(activity.contains("topHud.text"))
+            assertTrue(File(report.directory, "app/src/main/AndroidManifest.xml").readText().contains("<uses-feature"))
         } finally {
             temp.deleteRecursively()
         }

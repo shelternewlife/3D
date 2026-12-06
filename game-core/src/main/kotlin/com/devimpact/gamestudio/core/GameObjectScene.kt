@@ -341,8 +341,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "MATERIAL" -> obj.material = null
             "COLLIDER" -> { obj.collider = null; obj.rigidBody = null }
             "RIGIDBODY" -> obj.rigidBody = null
-            "CAMERA" -> obj.camera = null
-            "LIGHT" -> obj.light = null
+            "CAMERA" -> { require(obj.type != GameObjectType.CAMERA) { "A Camera GameObject requires its Camera component." }; obj.camera = null }
+            "LIGHT" -> { require(obj.type != GameObjectType.LIGHT) { "A Light GameObject requires its Light component." }; obj.light = null }
             "AUDIO_SOURCE" -> obj.audioSource = null
             "ANIMATOR" -> obj.animator = null
             "SCRIPT" -> obj.script = null

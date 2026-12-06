@@ -31,13 +31,29 @@ dependencies {
 android.sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("generated/basisu-jni"))
 
 tasks.register<Copy>("extractBasisuAndroidNatives") {
-    from(basisuAndroidNatives.map { zipTree(it) })
-    include("**/*.so")
-    eachFile {
-        val segments = relativePath.segments
-        relativePath = org.gradle.api.file.RelativePath(true, *segments.takeLast(2).toTypedArray())
+    // Each Maven classifier is a distinct Android ABI. Some published jars
+    // store the JNI library at the same archive path, so flattening the last
+    // two path segments merges different ABIs and triggers duplicate entries.
+    // Re-root every native library under the ABI declared by its classifier.
+    val abiByClassifier = mapOf(
+        "natives-arm64-v8a" to "arm64-v8a",
+        "natives-armeabi-v7a" to "armeabi-v7a",
+        "natives-x86" to "x86",
+        "natives-x86_64" to "x86_64"
+    )
+    basisuAndroidNatives.resolvedConfiguration.resolvedArtifacts.forEach { artifact ->
+        val classifier = artifact.classifier
+            ?: error("BasisU Android native artifact is missing its classifier: ${artifact.file.name}")
+        val abi = abiByClassifier[classifier]
+            ?: error("Unsupported BasisU Android native classifier: $classifier")
+        from(zipTree(artifact.file)) {
+            include("**/*.so")
+            eachFile {
+                relativePath = org.gradle.api.file.RelativePath(true, abi, name)
+            }
+            includeEmptyDirs = false
+        }
     }
-    includeEmptyDirs = false
     into(layout.buildDirectory.dir("generated/basisu-jni"))
 }
 

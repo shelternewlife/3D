@@ -575,7 +575,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, transform, 0)
         GLES30.glUniform4fv(colorLocation, 1, mesh.color, 0)
-        GLES30.glUniform3f(materialLocation, mesh.metallic, mesh.roughness, mesh.emissive)
+        GLES30.glUniform3f(materialLocation, mesh.metallic, mesh.roughness, 0f)
         val cpuFallback = palette.size > 48
         val gpuSkinning = palette.isNotEmpty() && !cpuFallback
         GLES30.glUniform1i(skinningLocation, if (gpuSkinning) 1 else 0)

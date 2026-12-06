@@ -231,7 +231,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     val labels = recent.map { it.name + " — " + it.absolutePath }.toTypedArray()
                     if (labels.isEmpty()) status = "There are no recent projects yet." else {
                         val selected = JOptionPane.showInputDialog(null, "Choose a recent project", "Open Recent", JOptionPane.PLAIN_MESSAGE, null, labels, null)
-                        val index = labels.indexOf(selected); if (index >= 0) loadProjectFrom(recent[index])
+                        val index = labels.indexOf(selected?.toString() ?: ""); if (index >= 0) loadProjectFrom(recent[index])
                     }
                 }
                 "Save", "Save All" -> saveProjectNow()
@@ -446,6 +446,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                         val game = DevImpactProjectStore.createProject(workspace, newProjectName)
                         gameProjects.add(game)
                         projectDirectory = game.directory
+                        projectPreferences.put("recentProject0", game.directory.absolutePath)
+                        projectPreferences.put("lastProjectDirectory", game.directory.absolutePath)
+                        projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)
+                        projectPreferences.flush()
                         savedSpecifications.clear()
                         source = ""
                         spec = null

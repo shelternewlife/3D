@@ -3,18 +3,26 @@ plugins {
     id("org.jetbrains.compose")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
 kotlin { jvmToolchain(17) }
+
 dependencies {
     implementation(project(":game-core"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
-    implementation("org.lwjgl:lwjgl:3.3.6")
-    implementation("org.lwjgl:lwjgl-glfw:3.3.6")
-    implementation("org.lwjgl:lwjgl-opengl:3.3.6")
-    runtimeOnly("org.lwjgl:lwjgl:3.3.6:natives-windows")
-    runtimeOnly("org.lwjgl:lwjgl-glfw:3.3.6:natives-windows")
-    runtimeOnly("org.lwjgl:lwjgl-opengl:3.3.6:natives-windows")
+
+    // Keep all LWJGL modules on the version expected by lwjgl3-awt.
+    // AWTGLCanvas is supplied by LWJGLX, not by lwjgl-opengl itself.
+    implementation("org.lwjglx:lwjgl3-awt:0.2.4")
+    implementation("org.lwjgl:lwjgl:3.4.2")
+    implementation("org.lwjgl:lwjgl-glfw:3.4.2")
+    implementation("org.lwjgl:lwjgl-opengl:3.4.2")
+
+    runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")
 }
+
 compose.desktop {
     application {
         mainClass = "com.devimpact.gamestudio.desktop.MainKt"

@@ -39,7 +39,12 @@ data class EngineSettings(
     val acceleration: Float = 0.22f,
     val quality: RenderQuality = RenderQuality.HIGH,
     val cameraStyle: CameraStyle = CameraStyle.CINEMATIC,
-    val randomSeed: Long = 0x3D1L
+    val randomSeed: Long = 0x3D1L,
+    val playerColor: Vec3 = Vec3(0.08f, 0.78f, 0.96f),
+    val groundColor: Vec3 = Vec3(0.12f, 0.16f, 0.23f),
+    val skyColor: Vec3 = Vec3(0.025f, 0.035f, 0.065f),
+    val coinColor: Vec3 = Vec3(1f, 0.78f, 0.12f),
+    val obstacleColor: Vec3 = Vec3(0.94f, 0.24f, 0.18f)
 ) {
     fun validate(): List<String> = buildList {
         if (laneCount !in 3..5) add("laneCount must be between 3 and 5.")
@@ -47,6 +52,9 @@ data class EngineSettings(
         if (!startSpeed.isFinite() || startSpeed !in 2f..30f) add("startSpeed must be between 2 and 30.")
         if (!maxSpeed.isFinite() || maxSpeed < startSpeed || maxSpeed > 40f) add("maxSpeed must be between startSpeed and 40.")
         if (!acceleration.isFinite() || acceleration !in 0f..3f) add("acceleration must be between 0 and 3.")
+        listOf(playerColor, groundColor, skyColor, coinColor, obstacleColor).forEachIndexed { index, color ->
+            if (listOf(color.x, color.y, color.z).any { !it.isFinite() || it !in 0f..1f }) add("render color $index must contain normalized RGB values.")
+        }
     }
 }
 

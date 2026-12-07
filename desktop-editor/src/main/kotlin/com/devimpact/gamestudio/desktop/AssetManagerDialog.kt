@@ -554,46 +554,81 @@ rotate 0 45 0
     }
 
     fun optimize(project: File): String {
-        val files = root(project).walkTopDown().filter { it.isFile && !it.invariantSeparatorsPath.contains("/optimized/") }.toList()
-        val byHash = files.groupBy { sha256(it) }
-        val duplicates = byHash.values.filter { it.size > 1 }
-        val large = files.filter { it.length() > 10L * 1024 * 1024 }
-        val imageFiles = files.filter { it.extension.lowercase() in setOf("png","jpg","jpeg") }
-        val optimized = File(root(project), "optimized").apply { mkdirs() }
-        var converted = 0
-        var savedBytes = 0L
-        imageFiles.forEach { source ->
-            val image = runCatching { ImageIO.read(source) }.getOrNull() ?: return@forEach
-            val jpeg = source.extension.equals("jpg", true) || source.extension.equals("jpeg", true)
-            val format = if (jpeg) "jpg" else "png"
-            val target = unique(optimized, source.nameWithoutExtension + "-optimized." + format)
-            val output = if (jpeg && image.colorModel.hasAlpha()) {
+        val assetRoot = root(project).canonicalFile
+        require(assetRoot.isDirectory) { "The project assets directory does not exist." }
+        val files = assetRoot.walkTopDown()
+            .onEnter { dir -> dir == assetRoot || dir.name != "optimized" }
+            .filter { it.isFile && it.canRead() }.toList()
+        val duplicateGroups = files.groupBy { sha256(it) }.values.filter { it.size > 1 }
+        val largeFiles = files.filter { it.length() >= 10L * 1024 * 1024 }
+        val outputRoot = File(assetRoot, "optimized").apply { mkdirs() }
+        var optimizedCount = 0
+        var skippedCount = 0
+        var originalBytes = 0L
+        var optimizedBytes = 0L
+        val details = mutableListOf<String>()
+
+        files.filter { it.extension.lowercase() in setOf("png", "jpg", "jpeg") }.forEach { source ->
+            val image = runCatching { ImageIO.read(source) }.getOrNull()
+            if (image == null) { skippedCount++; details += "SKIPPED: ${source.relativeTo(project).invariantSeparatorsPath} (unsupported or invalid image)"; return@forEach }
+            val isJpeg = source.extension.lowercase() in setOf("jpg", "jpeg")
+            val relativeParent = source.parentFile.relativeTo(assetRoot)
+            val destinationDirectory = File(outputRoot, relativeParent.path).apply { mkdirs() }
+            val target = unique(destinationDirectory, source.nameWithoutExtension + "-optimized." + if (isJpeg) "jpg" else "png")
+            val outputImage = if (isJpeg && image.colorModel.hasAlpha()) {
                 BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB).also { rgb ->
                     val graphics = rgb.createGraphics()
                     try { graphics.color = java.awt.Color.WHITE; graphics.fillRect(0, 0, rgb.width, rgb.height); graphics.drawImage(image, 0, 0, null) }
                     finally { graphics.dispose() }
                 }
+            } else if (isJpeg && image.type != BufferedImage.TYPE_INT_RGB) {
+                BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB).also { rgb ->
+                    val graphics = rgb.createGraphics()
+                    try { graphics.drawImage(image, 0, 0, null) } finally { graphics.dispose() }
+                }
             } else image
-            if (ImageIO.write(output, format, target)) {
-                if (target.length() < source.length()) {
-                    converted++
-                    savedBytes += source.length() - target.length()
-                } else target.delete()
+            val written = if (isJpeg) {
+                val writer = ImageIO.getImageWritersByFormatName("jpg").asSequence().firstOrNull()
+                if (writer == null) false else {
+                    val params = writer.defaultWriteParam
+                    if (params.canWriteCompressed()) { params.compressionMode = javax.imageio.ImageWriteParam.MODE_EXPLICIT; params.compressionQuality = 0.82f }
+                    ImageIO.createImageOutputStream(target).use { stream ->
+                        if (stream == null) false else { writer.output = stream; writer.write(null, javax.imageio.IIOImage(outputImage, null, null), params); stream.flush(); true }
+                    }.also { writer.dispose() }
+                }
+            } else ImageIO.write(outputImage, "png", target)
+            if (written && target.isFile && target.length() < source.length()) {
+                optimizedCount++; originalBytes += source.length(); optimizedBytes += target.length()
+                writeManifest(project, target)
+                details += "OPTIMIZED: ${source.relativeTo(project).invariantSeparatorsPath} -> ${target.relativeTo(project).invariantSeparatorsPath} (${source.length()} -> ${target.length()} bytes)"
+            } else {
+                target.delete(); skippedCount++
+                details += "UNCHANGED: ${source.relativeTo(project).invariantSeparatorsPath} (no smaller valid output produced)"
             }
         }
+        val savedBytes = originalBytes - optimizedBytes
         val report = buildString {
             appendLine("DevImpact 3D Asset Optimization Report")
+            appendLine("Assets directory: ${assetRoot.relativeTo(project.canonicalFile).invariantSeparatorsPath}")
             appendLine("Files scanned: ${files.size}")
-            appendLine("Total source size: ${files.sumOf { it.length() }} bytes")
-            appendLine("Duplicate groups: ${duplicates.size}")
-            duplicates.forEach { group -> appendLine("DUPLICATE: " + group.joinToString(" | ") { it.relativeTo(project).invariantSeparatorsPath }) }
-            appendLine("Files over 10 MiB: ${large.size}")
-            large.forEach { appendLine("LARGE: ${it.relativeTo(project).invariantSeparatorsPath} (${it.length()} bytes)") }
-            appendLine("Images with smaller re-encoded copies: $converted")
-            appendLine("Estimated image bytes saved in optimized copies: $savedBytes")
-            appendLine("Only smaller copies are retained; originals were not modified or deleted.")
+            appendLine("Total scanned size: ${files.sumOf { it.length() }} bytes")
+            appendLine("Duplicate groups (identical SHA-256): ${duplicateGroups.size}")
+            duplicateGroups.forEach { group -> appendLine("DUPLICATE: " + group.joinToString(" | ") { it.relativeTo(project).invariantSeparatorsPath }) }
+            appendLine("Large files (10 MiB or more): ${largeFiles.size}")
+            largeFiles.forEach { appendLine("LARGE: ${it.relativeTo(project).invariantSeparatorsPath} (${it.length()} bytes)") }
+            appendLine("Image copies optimized: $optimizedCount")
+            appendLine("Images unchanged/skipped: $skippedCount")
+            appendLine("Original image bytes: $originalBytes")
+            appendLine("Optimized image bytes: $optimizedBytes")
+            appendLine("Bytes saved: $savedBytes")
+            appendLine("Savings: ${if (originalBytes > 0) "%.2f".format(java.util.Locale.ROOT, savedBytes * 100.0 / originalBytes) else "0.00"}%")
+            appendLine("Output directory: ${outputRoot.relativeTo(project).invariantSeparatorsPath}")
+            appendLine("Original files were never modified or deleted.")
+            appendLine()
+            appendLine("PER-FILE RESULTS")
+            details.forEach { appendLine(it) }
         }
-        File(root(project), "optimization-report.txt").writeText(report)
+        File(assetRoot, "optimization-report.txt").writeText(report)
         return report
     }
 

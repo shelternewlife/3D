@@ -150,7 +150,7 @@ internal fun GameObjectEditorPanel(
                         }
                         selected.audioSource?.let { audio ->
                             var file by remember(selected.id, audio.filePath) { mutableStateOf(audio.filePath) }
-                            OutlinedTextField(file, { file=it; mutate { it.find(selected.id)?.audioSource=audio.copy(filePath=it) } }, label={Text("Audio file path (WAV)")}, modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(file, { value -> file=value; mutate { graph -> graph.find(selected.id)?.audioSource=audio.copy(filePath=value) } }, label={Text("Audio file path (WAV)")}, modifier=Modifier.fillMaxWidth())
                             var volume by remember(selected.id, audio.volume) { mutableStateOf(audio.volume.toString()) }
                             OutlinedTextField(volume, { volume=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(volume=v) } } }, label={Text("Volume 0–1")})
                             Row { Checkbox(audio.loop, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(loop=v) } }); Text("Loop") }
@@ -180,7 +180,7 @@ internal fun GameObjectEditorPanel(
                         selected.script?.let { script ->
                             Row { Checkbox(script.enabled, { v -> mutate { it.find(selected.id)?.script=script.copy(enabled=v) } }); Text("Script enabled") }
                             var source by remember(selected.id, script.source) { mutableStateOf(script.source) }
-                            OutlinedTextField(source, { source=it; mutate { it.find(selected.id)?.script=script.copy(source=it) } }, label={Text("Per-frame script")}, minLines=3, modifier=Modifier.fillMaxWidth())
+                            OutlinedTextField(source, { value -> source=value; mutate { graph -> graph.find(selected.id)?.script=script.copy(source=value) } }, label={Text("Per-frame script")}, minLines=3, modifier=Modifier.fillMaxWidth())
                             Text("Commands: move x y z | rotate x y z | set-active true/false", style=MaterialTheme.typography.bodySmall)
                         }
                         selected.camera?.let { 

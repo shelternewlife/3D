@@ -103,7 +103,7 @@ internal fun BuildManagerDialog(
         val action = initialAction
         if (action != null && projectDirectory != null) {
             onInitialActionConsumed()
-            runBuild(action)
+            if (action == "Clean Build") confirmClean = true else runBuild(action)
         }
     }
 

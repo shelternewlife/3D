@@ -316,7 +316,8 @@ data class GameObject(
     var script: ScriptComponent? = null,
     var subdivisionModifier: SubdivisionModifierComponent? = null,
     var autoRig: AutoRigComponent? = null,
-    var rigAnimation: RigAnimationComponent? = null
+    var rigAnimation: RigAnimationComponent? = null,
+    var animationStateMachine: AnimationStateMachineComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -800,26 +801,129 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
-    /** Advances playback deterministically; constraints are enforced for every evaluated bone. */
+    /** Evaluates state transitions, clip blending and animated IK in one deterministic frame step. */
     fun advanceRigAnimations(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
         entries.values.forEach { obj ->
-            val state = obj.rigAnimation ?: return@forEach
-            if (!state.playing) return@forEach
-            val clip = state.activeClip?.let { name -> state.clips.firstOrNull { it.name == name } } ?: return@forEach
-            val rig = obj.autoRig ?: return@forEach
-            val rawTime = state.playbackTimeSeconds + deltaSeconds * state.speed
-            val time = if (state.loop) rawTime % clip.durationSeconds else rawTime.coerceAtMost(clip.durationSeconds)
-            val transitionElapsed = (state.transitionElapsedSeconds + deltaSeconds).coerceAtMost(state.transitionDurationSeconds)
-            val blend = if (state.transitionDurationSeconds <= 0f) 1f else (transitionElapsed / state.transitionDurationSeconds).coerceIn(0f, 1f)
-            obj.autoRig = RigAnimation.evaluate(rig, clip, time, state.transitionSourcePose, blend)
-            val finished = !state.loop && rawTime >= clip.durationSeconds
-            obj.rigAnimation = state.copy(
-                playbackTimeSeconds = time, playing = !finished,
-                transitionSourcePose = if (blend >= 1f) null else state.transitionSourcePose,
-                transitionElapsedSeconds = transitionElapsed
-            )
+            var machine = obj.animationStateMachine
+            if (machine != null && machine.enabled) {
+                val transition = machine.transitions.filter { it.fromState.equals(machine.currentState,true) }
+                    .sortedByDescending { it.priority }
+                    .firstOrNull { edge -> edge.conditions.all { condition ->
+                        condition.matches(machine.parameters[condition.parameter] ?: 0f)
+                    } }
+                if (transition != null) {
+                    val destination = machine.states.first { it.name.equals(transition.toState,true) }
+                    playRigAnimation(obj.id,destination.clipName,transition.blendSeconds,destination.loop,destination.speed)
+                    machine = machine.copy(currentState = destination.name,stateTimeSeconds = 0f,
+                        parameters = machine.parameters + ("jump" to 0f))
+                    obj.animationStateMachine = machine
+                } else {
+                    machine = machine.copy(stateTimeSeconds = machine.stateTimeSeconds + deltaSeconds)
+                    obj.animationStateMachine = machine
+                }
+            }
+            var animation = obj.rigAnimation
+            if (animation?.playing == true) {
+                val clip = animation.activeClip?.let { name -> animation.clips.firstOrNull { it.name == name } }
+                val rig = obj.autoRig
+                if (clip != null && rig != null) {
+                    val rawTime = animation.playbackTimeSeconds + deltaSeconds * animation.speed
+                    val time = if (animation.loop) rawTime % clip.durationSeconds else rawTime.coerceAtMost(clip.durationSeconds)
+                    val transitionElapsed = (animation.transitionElapsedSeconds + deltaSeconds).coerceAtMost(animation.transitionDurationSeconds)
+                    val blend = if (animation.transitionDurationSeconds <= 0f) 1f else (transitionElapsed / animation.transitionDurationSeconds).coerceIn(0f,1f)
+                    obj.autoRig = RigAnimation.evaluate(rig,clip,time,animation.transitionSourcePose,blend)
+                    val finished = !animation.loop && rawTime >= clip.durationSeconds
+                    animation = animation.copy(playbackTimeSeconds = time,playing = !finished,
+                        transitionSourcePose = if (blend >= 1f) null else animation.transitionSourcePose,
+                        transitionElapsedSeconds = transitionElapsed)
+                    obj.rigAnimation = animation
+                }
+            }
+            machine = obj.animationStateMachine
+            animation = obj.rigAnimation
+            val rig = obj.autoRig
+            if (machine != null && machine.enabled && rig != null && machine.ikBindings.isNotEmpty()) {
+                val clipTime = animation?.playbackTimeSeconds ?: 0f
+                var solved = rig
+                machine.ikBindings.filter { it.enabled }.forEach { binding ->
+                    val indices = binding.boneNames.map { name -> solved.bones.indexOfFirst { it.name.equals(name,true) } }
+                    require(indices.all { it >= 0 }) { "Animated IK binding references a removed bone." }
+                    require(indices.zipWithNext().all { (a,b) -> solved.bones[b].parentIndex == a }) {
+                        "Animated IK chain is no longer connected."
+                    }
+                    val sample = AnimationStateMachine.sampleTarget(binding,clipTime)
+                    solved = AutoRigging.solveChainIk(solved,indices,sample.target,binding.iterations,sample.poleTarget)
+                }
+                obj.autoRig = solved
+            }
         }
+    }
+
+    /** Creates the standard Idle/Walk/Run/Jump graph, mapped to existing rig clips. */
+    fun createAnimationStateMachine(id: String, clipByState: Map<String, String>): AnimationStateMachineComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate an automatic skeleton first." }
+        val animation = obj.rigAnimation ?: error("Create rig animation clips first.")
+        val required = listOf("Idle", "Walk", "Run", "Jump")
+        require(clipByState.keys.map { it.lowercase() }.toSet() == required.map { it.lowercase() }.toSet()) {
+            "Map exactly four clips: Idle, Walk, Run and Jump."
+        }
+        required.forEach { state ->
+            require(animation.clips.any { it.name.equals(clipByState.getValue(state), true) }) {
+                "Missing animation clip for $state."
+            }
+        }
+        val transitions = listOf(
+            AnimationStateTransition("Idle","Walk",listOf(AnimationTransitionCondition("speed","GTE",0.1f)),0.18f,10),
+            AnimationStateTransition("Walk","Idle",listOf(AnimationTransitionCondition("speed","LT",0.1f)),0.18f,10),
+            AnimationStateTransition("Walk","Run",listOf(AnimationTransitionCondition("speed","GTE",4.5f)),0.16f,10),
+            AnimationStateTransition("Run","Walk",listOf(AnimationTransitionCondition("speed","LT",4.5f)),0.16f,10),
+            AnimationStateTransition("Idle","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
+            AnimationStateTransition("Walk","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
+            AnimationStateTransition("Run","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
+            AnimationStateTransition("Jump","Idle",listOf(AnimationTransitionCondition("grounded","GTE",1f)),0.12f,100)
+        )
+        val machine = AnimationStateMachineComponent(
+            states = required.map { AnimationStateDefinition(it, clipByState.getValue(it), loop = it != "Jump") },
+            transitions = transitions,
+            parameters = mapOf("speed" to 0f, "jump" to 0f, "grounded" to 1f)
+        )
+        obj.animationStateMachine = machine
+        playRigAnimation(id, clipByState.getValue("Idle"), 0f, true, 1f)
+        return machine
+    }
+
+    fun setAnimationParameter(id: String, name: String, value: Float) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        require(name.isNotBlank() && name.length <= 40 && value.isFinite())
+        obj.animationStateMachine = machine.copy(parameters = machine.parameters + (name to value))
+    }
+
+    fun setAnimationStateMachineEnabled(id: String, enabled: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        obj.animationStateMachine = machine.copy(enabled = enabled)
+    }
+
+    /** Adds a time-varying end-effector target; the IK solver runs after clip pose evaluation each frame. */
+    fun addAnimatedIkBinding(id: String, boneNames: List<String>, keyframes: List<IkTargetKeyframe>, iterations: Int = 32) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        require(boneNames.all { name -> rig.bones.any { it.name.equals(name,true) } }) { "IK binding references an unknown bone." }
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        val binding = AnimatedIkBinding(boneNames,keyframes,iterations)
+        obj.animationStateMachine = machine.copy(ikBindings = machine.ikBindings + binding)
+    }
+
+    fun setAnimatedIkBindingEnabled(id: String, index: Int, enabled: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        require(index in machine.ikBindings.indices)
+        obj.animationStateMachine = machine.copy(ikBindings = machine.ikBindings.toMutableList().also {
+            it[index] = it[index].copy(enabled = enabled)
+        })
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */

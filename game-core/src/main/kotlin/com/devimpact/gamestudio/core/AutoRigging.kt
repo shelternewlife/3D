@@ -64,6 +64,10 @@ object AutoRigging {
         }
         return AutoRigComponent(bones,weights,mesh.vertices.size)
     }
+    fun posedTail(bone: BonePose): Float3 {
+        val relative = rotate(Float3(bone.tail.x-bone.head.x,bone.tail.y-bone.head.y,bone.tail.z-bone.head.z),bone.rotationDegrees)
+        return Float3(bone.head.x+relative.x,bone.head.y+relative.y,bone.head.z+relative.z)
+    }
     fun setBoneRotation(rig:AutoRigComponent,index:Int,rotation:Float3):AutoRigComponent {
         require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
         return rig.copy(bones=rig.bones.toMutableList().also { it[index]=it[index].copy(rotationDegrees=rotation) })

@@ -544,6 +544,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { runCatching { canvas.createRigAnimationClip(rigClipNameUi, rigClipDurationUi.toFloatOrNull() ?: error("Enter clip duration.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("New Clip") }
                     Button(onClick = { runCatching { canvas.recordRigAnimationKeyframe(rigClipNameUi, rigTimelineTimeUi.toFloatOrNull() ?: error("Enter keyframe time.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Record All Bones") }
                     Button(onClick = { runCatching { canvas.playRigAnimation(rigClipNameUi, rigTransitionUi.toFloatOrNull() ?: error("Enter blend duration.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Play / Blend") }
+                    Button(onClick = { runCatching { canvas.seekRigAnimation(rigClipNameUi, rigTimelineTimeUi.toFloatOrNull() ?: error("Enter timeline time.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Preview Time") }
                     Button(onClick = { runCatching { canvas.pauseRigAnimation(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Pause") }
                     Button(onClick = { runCatching { canvas.stopRigAnimation(false); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Stop") }
                 }
@@ -856,6 +857,14 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.pauseRigAnimation(id)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun seekRigAnimation(name: String, timeSeconds: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.seekRigAnimation(id, name, timeSeconds)
         latestGameObjectScene.set(graph.document())
         publishEditorScene()
     }

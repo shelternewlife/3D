@@ -465,6 +465,109 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return root
     }
 
+    fun inspectGltfSkinning(file: File): String {
+        val root = parseAnimationDocument(file)
+        val nodes = root["nodes"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val skins = root["skins"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val meshes = root["meshes"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val accessors = root["accessors"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val issues = mutableListOf<String>()
+        var skinnedNodes = 0
+        var inspectedPrimitives = 0
+        var weightedPrimitives = 0
+        fun intField(obj: kotlinx.serialization.json.JsonObject?, key: String): Int? =
+            (obj?.get(key) as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        fun accessorDescription(index: Int?, label: String): String {
+            if (index == null || index !in accessors.indices) {
+                issues += "$label references an invalid accessor."
+                return "$label: INVALID accessor $index"
+            }
+            val accessor = accessors[index] as? kotlinx.serialization.json.JsonObject
+            val component = intField(accessor, "componentType")
+            val type = (accessor?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "?"
+            val count = intField(accessor, "count")
+            val normalized = (accessor?.get("normalized") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "false"
+            return "$label accessor[$index]: componentType=$component type=$type count=$count normalized=$normalized"
+        }
+        return buildString {
+            appendLine("GLTF SKELETAL SKINNING INSPECTION")
+            appendLine("File: ${file.name}")
+            appendLine("Nodes=${nodes.size} | Skins=${skins.size} | Meshes=${meshes.size} | Accessors=${accessors.size}")
+            nodes.forEachIndexed { nodeIndex, element ->
+                val node = element as? kotlinx.serialization.json.JsonObject
+                val skinIndex = intField(node, "skin")
+                val meshIndex = intField(node, "mesh")
+                if (skinIndex != null || meshIndex != null) {
+                    val nodeName = (node?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Node $nodeIndex"
+                    appendLine()
+                    appendLine("Node[$nodeIndex] $nodeName mesh=$meshIndex skin=$skinIndex")
+                    if (skinIndex != null) {
+                        skinnedNodes++
+                        if (skinIndex !in skins.indices) issues += "Node[$nodeIndex] references missing skin $skinIndex."
+                        else if (meshIndex == null) issues += "Node[$nodeIndex] has a skin but no mesh."
+                    }
+                    if (meshIndex != null && meshIndex !in meshes.indices) issues += "Node[$nodeIndex] references missing mesh $meshIndex."
+                    if (meshIndex != null && meshIndex in meshes.indices) {
+                        val primitives = (meshes[meshIndex] as? kotlinx.serialization.json.JsonObject)?.get("primitives") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                        primitives.forEachIndexed { primitiveIndex, primitiveElement ->
+                            inspectedPrimitives++
+                            val primitive = primitiveElement as? kotlinx.serialization.json.JsonObject
+                            val attrs = primitive?.get("attributes") as? kotlinx.serialization.json.JsonObject
+                            val joints0 = intField(attrs, "JOINTS_0")
+                            val weights0 = intField(attrs, "WEIGHTS_0")
+                            val joints1 = intField(attrs, "JOINTS_1")
+                            val weights1 = intField(attrs, "WEIGHTS_1")
+                            appendLine("  Primitive[$primitiveIndex]")
+                            if (joints0 != null || weights0 != null) {
+                                weightedPrimitives++
+                                appendLine("    " + accessorDescription(joints0, "JOINTS_0"))
+                                appendLine("    " + accessorDescription(weights0, "WEIGHTS_0"))
+                                if (joints0 == null || weights0 == null) issues += "Mesh[$meshIndex] primitive[$primitiveIndex] must provide JOINTS_0 and WEIGHTS_0 together."
+                                if (joints0 != null && joints0 in accessors.indices && weights0 != null && weights0 in accessors.indices) {
+                                    val ja = accessors[joints0] as? kotlinx.serialization.json.JsonObject
+                                    val wa = accessors[weights0] as? kotlinx.serialization.json.JsonObject
+                                    if ((ja?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content != "VEC4") issues += "JOINTS_0 accessor must be VEC4."
+                                    if ((wa?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content != "VEC4") issues += "WEIGHTS_0 accessor must be VEC4."
+                                    if (intField(ja, "count") != intField(wa, "count")) issues += "JOINTS_0 and WEIGHTS_0 accessor counts differ."
+                                    if (intField(ja, "componentType") !in setOf(5121, 5123)) issues += "JOINTS_0 componentType must be UNSIGNED_BYTE (5121) or UNSIGNED_SHORT (5123)."
+                                    val weightComponent = intField(wa, "componentType")
+                                    val weightNormalized = (wa?.get("normalized") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
+                                    if (weightComponent != 5126 && !(weightComponent in setOf(5121,5123) && weightNormalized)) issues += "WEIGHTS_0 must use FLOAT or normalized unsigned integer components."
+                                }
+                            } else if (skinIndex != null) {
+                                issues += "Skinned node[$nodeIndex] mesh primitive[$primitiveIndex] has no JOINTS_0 / WEIGHTS_0 attributes."
+                                appendLine("    No skinning vertex attributes found.")
+                            } else appendLine("    No skinning attributes on this primitive.")
+                            if (joints1 != null || weights1 != null) {
+                                appendLine("    " + accessorDescription(joints1, "JOINTS_1"))
+                                appendLine("    " + accessorDescription(weights1, "WEIGHTS_1"))
+                                if (joints1 == null || weights1 == null) issues += "JOINTS_1 and WEIGHTS_1 must be provided together."
+                            }
+                        }
+                    }
+                }
+            }
+            skins.forEachIndexed { skinIndex, element ->
+                val skin = element as? kotlinx.serialization.json.JsonObject
+                val joints = skin?.get("joints") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                appendLine()
+                appendLine("Skin[$skinIndex] joint count=${joints.size}")
+                joints.forEachIndexed { jointSlot, value ->
+                    val nodeIndex = (value as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    if (nodeIndex == null || nodeIndex !in nodes.indices) issues += "Skin[$skinIndex] joint slot[$jointSlot] references an invalid node."
+                }
+            }
+            appendLine()
+            appendLine("Skinned mesh nodes: $skinnedNodes")
+            appendLine("Inspected mesh primitives: $inspectedPrimitives")
+            appendLine("Primitives containing JOINTS_0 / WEIGHTS_0: $weightedPrimitives")
+            appendLine("Detected issues: ${issues.size}")
+            if (issues.isEmpty()) appendLine("No structural skinning accessor or node/skin linkage issues detected.")
+            else issues.distinct().forEach { appendLine("ISSUE: $it") }
+            appendLine("This inspector validates glTF skinning structure and accessor metadata. It does not decode vertex weights or calculate deformed vertex positions.")
+        }
+    }
+
     fun inspectGltfRig(file: File): String {
         val root = parseAnimationDocument(file)
         val nodes = root["nodes"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
@@ -919,7 +1022,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No glTF rig file selected."
             inspectGltfRig(f)
         }
-        "Skeletal Skinning Inspector", "Model Optimization" -> {
+        "Skeletal Skinning Inspector" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No glTF skinning file selected."
+            inspectGltfSkinning(f)
+        }
+        "Model Optimization" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
@@ -1169,6 +1276,27 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Skeletal Skinning Inspector") {
+                        Text("SKELETAL SKINNING VALIDATION WORKSPACE", style=MaterialTheme.typography.titleSmall)
+                        Text("Inspect node-to-skin assignments, skinned mesh primitives, vertex attribute accessors and component formats.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open glTF Skinning Document"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF 2.0 JSON", "gltf")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    input = chooser.selectedFile
+                                    output = inspectGltfSkinning(input!!)
+                                }.onFailure { output = "Skinning file open failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Open Skinning File") }
+                            OutlinedButton(onClick={
+                                output = runCatching { inspectGltfSkinning(input ?: error("Open a .gltf file first.")) }
+                                    .getOrElse { "Skinning inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Inspect Skinning") }
+                        }
+                        Text("Supported: glTF 2.0 .gltf. Checks skin assignments, joint references, mesh primitives, JOINTS_0 / WEIGHTS_0 and optional JOINTS_1 / WEIGHTS_1 accessor metadata, VEC4 layout, counts and component formats. It does not yet decode binary weight values, normalize weights, paint influences, or deform the mesh; GLB rewriting is not enabled.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Material Editor") {
                         Text("glTF PBR MATERIAL PROPERTIES", style=MaterialTheme.typography.titleSmall)

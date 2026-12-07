@@ -983,10 +983,81 @@ internal fun GameObjectEditorPanel(
                             }
                         }
                         selected.script?.let { script ->
-                            Row { Checkbox(script.enabled, { v -> mutate { it.find(selected.id)?.script=script.copy(enabled=v) } }); Text("Script enabled") }
-                            var source by remember(selected.id, script.source) { mutableStateOf(script.source) }
-                            OutlinedTextField(source, { value -> source=value; mutate { graph -> graph.find(selected.id)?.script=script.copy(source=value) } }, label={Text("Per-frame script")}, minLines=3, modifier=Modifier.fillMaxWidth())
-                            Text("Commands: move x y z | rotate x y z | set-active true/false", style=MaterialTheme.typography.bodySmall)
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Text("Script Component • Scene Runtime", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (script.enabled) "Enabled • commands execute during scene simulation"
+                                    else "Disabled • this script is not executed",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = script.enabled,
+                                        onCheckedChange = { value ->
+                                            runCatching { mutate { it.setScript(selected.id, script.copy(enabled = value)) } }
+                                                .onSuccess { componentError = null; componentNotice = if (value) "Script enabled." else "Script disabled." }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    )
+                                    Text("Enable Script")
+                                }
+                                var source by remember(selected.id, script.source) { mutableStateOf(script.source) }
+                                var validationMessage by remember(selected.id, script.source) { mutableStateOf("Saved script is active in Play mode.") }
+                                OutlinedTextField(
+                                    source,
+                                    { source = it; validationMessage = "Unsaved changes • validate and save before running." },
+                                    label = { Text("Script source") },
+                                    minLines = 7,
+                                    maxLines = 14,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = {
+                                        val errors = graph.validateScript(selected.id, source)
+                                        if (errors.isEmpty()) {
+                                            runCatching { mutate { it.setScript(selected.id, script.copy(source = source)) } }
+                                                .onSuccess {
+                                                    componentError = null
+                                                    validationMessage = "Valid • script saved. Press Play in the scene preview to execute it."
+                                                    componentNotice = "Script validated and saved."
+                                                }
+                                                .onFailure { componentError = it.message; validationMessage = it.message ?: "Could not save script." }
+                                        } else {
+                                            validationMessage = errors.joinToString("\n")
+                                            componentError = validationMessage
+                                        }
+                                    }) { Text("Validate & Save") }
+                                    OutlinedButton(onClick = {
+                                        source = "move 1 0 0\nrotate 0 45 0"
+                                        validationMessage = "Movement example inserted • validate and save to apply."
+                                    }) { Text("Movement Example") }
+                                    OutlinedButton(onClick = {
+                                        source = "rotate 0 90 0"
+                                        validationMessage = "Rotation example inserted • validate and save to apply."
+                                    }) { Text("Spin Example") }
+                                }
+                                Text(
+                                    validationMessage,
+                                    color = if (validationMessage.startsWith("Valid") || validationMessage.startsWith("Saved")) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text("Supported commands (one per line; # starts a comment):", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    "move x y z       • continuous movement in units/second\n" +
+                                    "rotate x y z     • continuous rotation in degrees/second\n" +
+                                    "set-position x y z • set an absolute position\n" +
+                                    "set-rotation x y z • set an absolute rotation\n" +
+                                    "set-scale x y z  • set positive scale values\n" +
+                                    "set-active true|false • enable or disable this object",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text("Safe built-in command language only: no Kotlin/JVM execution, file access or network access. Maximum 128 lines and 8192 characters.", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = {
+                                    runCatching { mutate { it.removeComponent(selected.id, "SCRIPT") } }
+                                        .onSuccess { componentError = null; componentNotice = "Script Component removed." }
+                                        .onFailure { componentError = it.message }
+                                }) { Text("Remove Script Component") }
+                            }
                         }
                         selected.camera?.let { 
 

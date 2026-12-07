@@ -323,8 +323,15 @@ object BuildManager {
             if (exit != 0) return report(project, "Clean Build", false, "Gradle clean failed with exit code $exit. Generated project exports were left untouched.", log.toString())
 
             val projectOutput = File(project, configuration.outputDirectory.trim().ifBlank { "build/outputs" }).canonicalFile
-            require(projectOutput.toPath().startsWith(project.canonicalFile.toPath())) {
-                "Configured output directory resolves outside the selected project; refusing to delete it."
+            val canonicalProject = project.canonicalFile.toPath()
+            val canonicalOutput = projectOutput.toPath()
+            require(canonicalOutput.startsWith(canonicalProject) && canonicalOutput != canonicalProject) {
+                "Configured output directory must be a child of the selected project; refusing to delete the project root or an external path."
+            }
+            val protectedDirectories = listOf("assets", "scenes", ".devimpact", "specifications")
+                .map { File(project, it).canonicalFile.toPath() }
+            require(protectedDirectories.none { protected -> canonicalOutput.startsWith(protected) || protected.startsWith(canonicalOutput) }) {
+                "Configured output directory overlaps protected project data (assets, scenes, settings or specifications); refusing to clean it."
             }
             val knownOutputDirectories = listOf(File(projectOutput, "web"))
             knownOutputDirectories.forEach(::deleteGenerated)

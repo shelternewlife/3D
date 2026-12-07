@@ -316,13 +316,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 )
                 else -> null
             },
-            meshRenderer = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.TERRAIN)) MeshRendererComponent() else null,
-            meshFilter = when (type) { GameObjectType.TERRAIN -> MeshFilterComponent(GameObjectType.CUBE); GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE -> MeshFilterComponent(type); else -> null },
-            material = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.TERRAIN)) MaterialComponent(color = if (type == GameObjectType.TERRAIN) Float3(0.24f, 0.48f, 0.22f) else Float3(0.42f, 0.62f, 0.88f)) else null,
+            meshRenderer = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.TERRAIN, GameObjectType.CHARACTER)) MeshRendererComponent() else null,
+            meshFilter = when (type) { GameObjectType.TERRAIN -> MeshFilterComponent(GameObjectType.CUBE); GameObjectType.CHARACTER -> MeshFilterComponent(GameObjectType.CAPSULE); GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE -> MeshFilterComponent(type); else -> null },
+            material = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.TERRAIN, GameObjectType.CHARACTER)) MaterialComponent(color = when (type) { GameObjectType.TERRAIN -> Float3(0.24f, 0.48f, 0.22f); GameObjectType.CHARACTER -> Float3(0.18f, 0.48f, 0.86f); else -> Float3(0.42f, 0.62f, 0.88f) }) else null,
             collider = when (type) {
                 GameObjectType.SPHERE -> ColliderComponent(shape = ColliderShape.SPHERE)
                 GameObjectType.CAPSULE -> ColliderComponent(shape = ColliderShape.CAPSULE)
                 GameObjectType.CUBE, GameObjectType.PLANE, GameObjectType.CYLINDER -> ColliderComponent(shape = ColliderShape.BOX)
+                GameObjectType.CHARACTER -> ColliderComponent(shape = ColliderShape.CAPSULE, radius = CharacterComponent().radius, height = CharacterComponent().height)
                 else -> null
             },
             camera = if (type == GameObjectType.CAMERA) CameraComponent() else null,

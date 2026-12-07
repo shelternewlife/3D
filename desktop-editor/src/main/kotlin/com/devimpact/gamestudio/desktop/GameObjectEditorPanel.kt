@@ -443,7 +443,6 @@ internal fun GameObjectEditorPanel(
                                 Text("Changes are stored in the scene document and consumed by the 3D viewport renderer. Emission adds self-lit color; metallic and roughness tune the current OpenGL material response.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        componentRow("Collider", "COLLIDER", selected.collider != null)
                         componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
                         componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)
                         componentRow("Light Component", "LIGHT", selected.light != null && selected.type != GameObjectType.LIGHT)

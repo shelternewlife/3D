@@ -96,7 +96,6 @@ object BuildManager {
         require(configuration.target != BuildTarget.WINDOWS || configuration.windowsEnabled) { "Windows target is disabled in Platform Settings." }
         require(configuration.target != BuildTarget.LINUX || configuration.linuxEnabled) { "Linux target is disabled in Platform Settings." }
         require(configuration.target != BuildTarget.WEB || configuration.webEnabled) { "Web target is disabled in Platform Settings." }
-        require(configuration.target != BuildTarget.WEB) { "Web target is not supported by the current game runtime." }
         require(configuration.outputDirectory.isNotBlank()) { "Build output directory cannot be blank." }
         val projectRoot = projectDirectory.canonicalFile.toPath()
         val outputPath = File(projectDirectory, configuration.outputDirectory).canonicalFile.toPath()

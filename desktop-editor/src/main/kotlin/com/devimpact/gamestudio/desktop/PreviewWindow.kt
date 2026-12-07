@@ -318,6 +318,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var brushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
     var brushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.28") }
     var brushSettingsError by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
+    var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -394,6 +396,35 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = subdivisionLevelUi,
+                        onValueChange = { subdivisionLevelUi = it },
+                        label = { Text("Subdivision Level (1–4)") },
+                        singleLine = true,
+                        modifier = Modifier.width(150.dp)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = creaseWeightUi,
+                        onValueChange = { creaseWeightUi = it },
+                        label = { Text("Crease Weight (0–10)") },
+                        singleLine = true,
+                        modifier = Modifier.width(145.dp)
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setSubdivisionLevel(subdivisionLevelUi.toIntOrNull() ?: error("Enter a subdivision level from 1 to 4."))
+                            canvas.runTopologyOperation("SUBDIVIDE")
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Catmull-Clark") }
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setCreaseWeight(creaseWeightUi.toFloatOrNull() ?: error("Enter a crease weight from 0 to 10."))
+                            canvas.runTopologyOperation("CREASE_SET")
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Set Edge Crease") }
+                    Button(onClick = { canvas.runTopologyOperation("CREASE_CLEAR") }) { Text("Clear Crease") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
                     Button(onClick = { canvas.runTopologyOperation("BEVEL") }) { Text("Bevel Edge") }
                     Button(onClick = { canvas.runTopologyOperation("LOOP_CUT") }) { Text("Loop Cut") }
@@ -467,6 +498,8 @@ private class EmbeddedGameCanvas(
     private var editorBrushStrength = 0.28f
     private val editorBrush = AtomicReference(SculptBrush.INFLATE)
     private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(true)
+    private var subdivisionLevel = 1
+    private var creaseWeight = 1f
 
     init {
         if (editorCameraControls) {
@@ -580,6 +613,8 @@ private class EmbeddedGameCanvas(
     }
     fun toggleDynamicTopology() { dynamicTopologyEnabled.set(!dynamicTopologyEnabled.get()) }
     fun isDynamicTopologyEnabled(): Boolean = dynamicTopologyEnabled.get()
+    fun setSubdivisionLevel(level: Int) { require(level in 1..4); subdivisionLevel = level }
+    fun setCreaseWeight(weight: Float) { require(weight.isFinite() && weight in 0f..10f); creaseWeight = weight }
 
     fun runTopologyOperation(operation: String) {
         runCatching {
@@ -596,6 +631,11 @@ private class EmbeddedGameCanvas(
                 return@runCatching
             }
             val updated = when (operation) {
+                "SUBDIVIDE" -> SubdivisionSurface.subdivide(quad, subdivisionLevel, 1f).toEditableMesh()
+                "CREASE_SET", "CREASE_CLEAR" -> {
+                    val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
+                    SubdivisionSurface.setCrease(quad, edge.first, edge.second, if (operation == "CREASE_CLEAR") 0f else creaseWeight).toEditableMesh()
+                }
                 "EXTRUDE" -> MeshSculpting.extrudeFace(mesh, selectedFaceTriangle ?: error("Select a face in FACE mode first."), 0.2f)
                 "BEVEL" -> {
                     val edge = selectedEdge ?: error("Select an interior edge in EDGE mode first.")

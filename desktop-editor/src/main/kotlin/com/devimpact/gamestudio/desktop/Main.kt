@@ -1400,12 +1400,35 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
             }
             "Duplicate" -> {
-                if (selected == null) status = "Select a GameObject in the Hierarchy first."
-                else {
-                    val copy = graph.duplicate(selected.id)
-                    updateGameObjectScene(graph.document())
-                    selectedGameObjectId = copy.id
-                    status = "GameObject hierarchy duplicated."
+                if (selected == null) {
+                    status = "Duplicate failed: select an existing GameObject in the Hierarchy first."
+                } else {
+                    runCatching {
+                        // Duplicate the complete selected subtree with fresh IDs and remapped parent links.
+                        val originalSubtree = graph.subtree(selected.id)
+                        require(originalSubtree.isNotEmpty()) { "The selected GameObject has no duplicable hierarchy." }
+                        val newIds = originalSubtree.associate { it.id to java.util.UUID.randomUUID().toString() }
+                        val rootId = selected.id
+                        val rootParent = selected.parentId?.takeIf { graph.find(it) != null }
+                        val copies = originalSubtree.map { item ->
+                            val isRoot = item.id == rootId
+                            val transform = if (isRoot) {
+                                val position = item.transform.position
+                                item.transform.copy(position = Float3(position.x + 1f, position.y, position.z + 1f))
+                            } else item.transform
+                            item.copy(id = newIds.getValue(item.id), name = if (isRoot) item.name + " Copy" else item.name, parentId = if (isRoot) rootParent else item.parentId?.let { newIds[it] }, transform = transform)
+                        }
+                        copies.forEach(graph::add)
+                        updateGameObjectScene(graph.document())
+                        selectedGameObjectId = newIds.getValue(rootId)
+                        showGameObjectEditor = true
+                        viewportCommandSequence += 1
+                        viewportCommand = Triple("FRAME_SELECTED", newIds.getValue(rootId), viewportCommandSequence)
+                        status = "Duplicated GameObject hierarchy (${copies.size} object(s)). The independent copy is offset in the scene and selected."
+                    }.onFailure {
+                        status = "Duplicate failed: ${it.message}"
+                        ConsoleLogStore.error("Duplicate", "Could not duplicate GameObject hierarchy: ${it.message}")
+                    }
                 }
             }
             "Delete" -> {

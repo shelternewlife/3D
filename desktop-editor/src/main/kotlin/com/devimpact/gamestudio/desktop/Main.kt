@@ -205,6 +205,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
     var assetManagerStartImport by remember { mutableStateOf(false) }
+    var assetManagerStartCreateMaterial by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
@@ -391,6 +392,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         showGameObjectEditor = false
         showAssetManager = false
         assetManagerStartImport = false
+        assetManagerStartCreateMaterial = false
         showAssetBrowser = false
         showAnimationTimeline = false
         showProjectBrowser = false
@@ -928,10 +930,19 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         assetManagerStartImport = true
                     }
                 }
-                "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Create Material" -> {
+                    if (projectDirectory == null) status = "Open or create a project before creating materials."
+                    else {
+                        assetManagerStartImport = false
+                        assetManagerStartCreateMaterial = true
+                        showAssetManager = true
+                    }
+                }
+                "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else {
                         assetManagerStartImport = false
+                        assetManagerStartCreateMaterial = false
                         showAssetManager = true
                     }
                 }
@@ -1409,9 +1420,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 projectDirectory = currentProject,
                 scene = gameObjectScene,
                 startWithImport = assetManagerStartImport,
+                startWithCreateMaterial = assetManagerStartCreateMaterial,
+                selectedObjectId = selectedGameObjectId,
+                onSceneChange = { updateGameObjectScene(it) },
                 onDismiss = {
                     showAssetManager = false
                     assetManagerStartImport = false
+                    assetManagerStartCreateMaterial = false
                 },
                 onStatus = { status = it }
             )

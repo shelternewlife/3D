@@ -1662,7 +1662,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     ) {
         EditorMenuBar { command ->
             when (command) {
-                "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command, sceneContext = true)
+                "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences" -> editCommand(command, sceneContext = true)
                 "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About GPlatform" -> helpTopic = command
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
                 "Open Project" -> {
@@ -3084,7 +3084,22 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     "OPEN_BUILD_MANAGER" -> showBuildManager = true
                     "OPEN_TOOLS" -> showToolsWorkbench = true
                     "OPEN_DOCUMENTATION" -> helpTopic = "Documentation"
-                    else -> status = "Unknown help action: $action"
+                    "SHORTCUT_FOCUS_EDITOR" -> {
+                        specificationFocusRequester.requestFocus()
+                        status = "Specification editor focused. Keyboard shortcuts are ready to use."
+                    }
+                    else -> {
+                        val command = when (action.removePrefix("SHORTCUT_")) {
+                            "UNDO" -> "Undo"; "REDO" -> "Redo"; "CUT" -> "Cut"; "COPY" -> "Copy";
+                            "PASTE" -> "Paste"; "SELECT_ALL" -> "Select All"; "FIND" -> "Find";
+                            "REPLACE" -> "Replace"; "DUPLICATE" -> "Duplicate"; else -> null
+                        }
+                        if (action.startsWith("SHORTCUT_") && command != null) {
+                            helpTopic = null
+                            editCommand(command, sceneContext = true)
+                            status = "Executed shortcut command: $command"
+                        } else status = "Unknown help action: $action"
+                    }
                 }
             }
         )

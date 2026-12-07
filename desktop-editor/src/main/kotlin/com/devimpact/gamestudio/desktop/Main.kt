@@ -1197,7 +1197,14 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "Web export cancelled because the project could not be saved: ${e.message}"
                     }
                 }
-                "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
+                "Clean Build" -> {
+                    if (projectDirectory == null) status = "Open or create a game project before cleaning build outputs."
+                    else {
+                        buildManagerInitialAction = "Clean Build"
+                        showBuildManager = true
+                    }
+                }
+                "Build Configuration", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

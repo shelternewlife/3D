@@ -4,6 +4,7 @@ import java.io.File
 import java.time.Instant
 import java.util.Properties
 import javax.swing.JFileChooser
+import javax.swing.SwingUtilities
 
 enum class BuildTarget { WINDOWS, ANDROID, LINUX, WEB }
 
@@ -104,6 +105,15 @@ object BuildManager {
                 "Build source not found. Set DEVIMPACT_3D_SOURCE to the repository root or launch the editor from the repository checkout.")
         if (!configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) {
             return report(projectDirectory, action, false, "Build version must use a numeric version format such as 1.2.3.")
+        }
+        if (!configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
+            return report(projectDirectory, action, false, "Android application ID is invalid.")
+        }
+        if (configuration.compileSdk < 26 || configuration.minSdk < 21 || configuration.targetSdk < configuration.minSdk || configuration.compileSdk < configuration.targetSdk) {
+            return report(projectDirectory, action, false, "SDK values are invalid: require minSdk >= 21, minSdk <= targetSdk <= compileSdk.")
+        }
+        if (configuration.variant !in setOf("debug", "release") || configuration.orientation !in setOf("portrait", "landscape")) {
+            return report(projectDirectory, action, false, "Build variant or Android orientation is invalid.")
         }
         val target = when (action) {
             "Build for Windows" -> BuildTarget.WINDOWS
@@ -234,13 +244,17 @@ object BuildManager {
             File(root, "android-game/build/outputs/apk/" + selectedVariant).walkTopDown().firstOrNull { it.isFile && it.extension.equals("apk", true) }
         else File(root, "android-game/build/outputs/bundle/release").walkTopDown().firstOrNull { it.isFile && it.extension.equals("aab", true) }
         require(source?.isFile == true) { "No $type file found. Run Build for Android first." }
-        val chooser = JFileChooser().apply {
-            dialogTitle = "Export $type"
-            dialogType = JFileChooser.SAVE_DIALOG
-            selectedFile = File(projectDirectory ?: root, "${root.name}-${configuration.version}.${type.lowercase()}")
+        var selectedFile: File? = null
+        val showChooser = {
+            val chooser = JFileChooser().apply {
+                dialogTitle = "Export $type"
+                dialogType = JFileChooser.SAVE_DIALOG
+                selectedFile = File(projectDirectory ?: root, "${root.name}-${configuration.version}.${type.lowercase()}")
+            }
+            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) selectedFile = chooser.selectedFile
         }
-        require(chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) { "Export cancelled." }
-        val target = chooser.selectedFile
+        if (SwingUtilities.isEventDispatchThread()) showChooser() else SwingUtilities.invokeAndWait(showChooser)
+        val target = selectedFile ?: error("Export cancelled.")
         source.copyTo(target, overwrite = true)
         return target.absolutePath
     }

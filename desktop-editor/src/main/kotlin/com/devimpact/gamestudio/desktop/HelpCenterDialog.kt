@@ -118,13 +118,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
             "WINDOWS AND TOOLS — Open auxiliary editor windows and inspect available project/runtime data. A tool's scope is described in its own panel; unavailable engine capabilities are not simulated.",
             "BUILD — Use the Build Manager for available targets. The repository's manual-build.yml workflow is manually dispatched and is not started automatically by editor changes."
         )
-        "API Reference" -> listOf(
-            "The shared engine API is in the :game-core Gradle module (platform-independent Kotlin). The desktop editor is in :desktop-editor; the Android renderer and app are in :android-game.",
-            "Core public entry points documented by this repository include EndlessRunnerEngine (gameplay simulation), Scene3D (scene graph), GltfImporter (glTF 2.x / GLB import), GltfSkinning (hierarchical skeletal pose and CPU deformation), Material3D, CameraRig, AnimationClip, Animator3D and ParticleEmitter3D.",
-            "Android rendering is implemented in the android-game module. Desktop preview integration and editor UI are implemented in desktop-editor.",
-            "For exact declarations, parameter types and visibility, open the Kotlin source in the repository. This in-app reference intentionally does not invent signatures that may change between commits.",
-            "Repository source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin"
-        )
+        "API Reference" -> emptyList()
         "Tutorials" -> listOf(
             "TUTORIAL 1 — Create a project: choose + New Game Project, select a workspace, name the game, then write a short specification and save.",
             "TUTORIAL 2 — Create a scene: open a project, choose GameObject > Cube (or another primitive), select it, adjust its Transform in the object editor, then use Scene > Save Scene.",
@@ -237,6 +231,9 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             }
                         }
                     }
+                    "API Reference" -> {
+                        ApiReferencePanel(onStatus = onStatus)
+                    }
                     "Documentation" -> {
                         Text("Search the built-in GPlatform manual, select a topic, and read its instructions below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(
@@ -323,7 +320,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             onStatus(if (openHelpUrl("$HELP_REPOSITORY/blob/main/README.md")) "Opened the GPlatform repository documentation." else "Could not open a browser on this computer.")
                         }) { Text("Open repository docs") }
                     }
-                    "Getting Started", "User Manual", "API Reference", "Tutorials", "About GPlatform" -> {
+                    "Getting Started", "User Manual", "Tutorials", "About GPlatform" -> {
                         val onlineUrl = if (topic == "API Reference") "$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin" else "$HELP_REPOSITORY/blob/main/README.md"
                         OutlinedButton(onClick = {
                             onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")

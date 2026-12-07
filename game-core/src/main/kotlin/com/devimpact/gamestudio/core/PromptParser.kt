@@ -22,8 +22,25 @@ object PromptParser {
             if (isEmpty()) addAll(listOf("barrier", "train"))
         }
         val title = source.lineSequence().firstOrNull()?.take(48)?.ifBlank { null }
-            ?: "My ${theme.name.lowercase().replaceFirstChar { it.uppercase() }} Runner"
-        return GameSpec(title = title, theme = theme, laneCount = lanes.coerceIn(3, 5),
-            startSpeed = speed, obstacles = obstacles, originalPrompt = source)
+            ?: "My \${theme.name.lowercase().replaceFirstChar { it.uppercase() }} Runner"
+        val style = if (listOf("cartoon", "toon", "stylized", "كرتون", "كرتوني", "رسوم متحركة").any(normalized::contains))
+            CharacterStyle.CARTOON else CharacterStyle.REALISTIC
+        val clothing = when {
+            listOf("red", "أحمر", "حمراء", "rouge").any(normalized::contains) -> CharacterClothing.RED
+            listOf("black", "أسود", "سوداء", "noir").any(normalized::contains) -> CharacterClothing.BLACK
+            listOf("white", "أبيض", "بيضاء", "blanc").any(normalized::contains) -> CharacterClothing.WHITE
+            listOf("green", "أخضر", "خضراء", "vert").any(normalized::contains) -> CharacterClothing.GREEN
+            else -> CharacterClothing.BLUE
+        }
+        val skin = when {
+            listOf("dark skin", "dark-skinned", "بشرة داكنة", "أسمر", "سمراء").any(normalized::contains) -> CharacterSkinTone.DARK
+            listOf("light skin", "fair skin", "بشرة فاتحة", "فاتح البشرة").any(normalized::contains) -> CharacterSkinTone.LIGHT
+            else -> CharacterSkinTone.MEDIUM
+        }
+        return GameSpec(
+            title = title, theme = theme, laneCount = lanes.coerceIn(3, 5),
+            startSpeed = speed, obstacles = obstacles, originalPrompt = source,
+            characterStyle = style, characterClothing = clothing, characterSkinTone = skin
+        )
     }
 }

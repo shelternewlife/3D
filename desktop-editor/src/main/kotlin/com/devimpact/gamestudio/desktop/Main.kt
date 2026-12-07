@@ -1432,12 +1432,41 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
             }
             "Delete" -> {
-                if (selected == null) status = "Select a GameObject in the Hierarchy first."
-                else {
-                    graph.remove(selected.id)
-                    updateGameObjectScene(graph.document())
-                    selectedGameObjectId = null
-                    status = "GameObject hierarchy deleted."
+                if (selected == null) {
+                    status = "Delete failed: select an existing GameObject in the Hierarchy first."
+                } else {
+                    val deletingId = selected.id
+                    val deletingName = selected.name
+                    val parentId = selected.parentId?.takeIf { graph.find(it) != null }
+                    val subtreeSize = graph.subtree(deletingId).size
+                    val confirmation = JOptionPane.showConfirmDialog(
+                        null,
+                        "Delete \"$deletingName\" and its $subtreeSize object(s) from the active scene? This cannot be undone outside Undo.",
+                        "Confirm GameObject Deletion",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.WARNING_MESSAGE
+                    )
+                    if (confirmation == JOptionPane.YES_OPTION) {
+                        runCatching {
+                            require(graph.find(deletingId) != null) { "The selected GameObject no longer exists." }
+                            graph.remove(deletingId)
+                            val updatedScene = graph.document()
+                            require(updatedScene.objects.none { it.id == deletingId }) { "The GameObject was not removed from the scene graph." }
+                            updateGameObjectScene(updatedScene)
+                            selectedGameObjectId = parentId?.takeIf { id -> updatedScene.objects.any { it.id == id } }
+                                ?: updatedScene.objects.firstOrNull()?.id
+                            selectedGameObjectId?.let { remainingId ->
+                                viewportCommandSequence += 1
+                                viewportCommand = Triple("FRAME_SELECTED", remainingId, viewportCommandSequence)
+                            }
+                            status = "Deleted \"$deletingName\" and its $subtreeSize object(s) from the active scene. Use Undo to restore them."
+                        }.onFailure {
+                            status = "Delete failed: ${it.message}"
+                            ConsoleLogStore.error("Delete", "Could not delete GameObject hierarchy: ${it.message}")
+                        }
+                    } else {
+                        status = "Delete cancelled; the scene was not changed."
+                    }
                 }
             }
             "Replace" -> {

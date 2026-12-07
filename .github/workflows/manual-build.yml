@@ -81,25 +81,25 @@ jobs:
             throw "Checked-out repository source did not contain settings.gradle.kts"
           }
 
-      - name: Run JVM tests
+      - name: Compile game core and run JVM tests
         shell: pwsh
         working-directory: source
         run: |
-          gradle :game-core:test
+          gradle :game-core:test --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
 
       - name: Build Windows desktop installers
         shell: pwsh
         working-directory: source
         run: |
-          gradle :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable
+          gradle :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed" }
 
       - name: Build Android APK and AAB
         shell: pwsh
         working-directory: source
         run: |
-          gradle :android-game:assembleDebug :android-game:bundleRelease
+          gradle :android-game:assembleDebug :android-game:bundleRelease --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Android APK/AAB build failed" }
 
       - name: Collect build outputs

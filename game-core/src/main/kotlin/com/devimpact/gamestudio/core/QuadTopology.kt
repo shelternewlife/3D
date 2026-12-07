@@ -274,4 +274,5 @@ object QuadTopology {
         val map=IntArray(vertices.size){-1}
         used.sorted().forEach { old -> map[old]=compact.size;compact.add(vertices[old]) }
         return QuadMesh(compact,faces.map { face -> face.map { map[it] } })
-    }}
+    }
+}

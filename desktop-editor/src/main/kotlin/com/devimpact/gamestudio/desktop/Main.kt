@@ -420,24 +420,25 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 }
                             }
                         }
-                        kind == "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
-                            val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
-                            if (selected == null) Text("No GameObject selected. Select an object in the Hierarchy to inspect it.")
-                            else {
-                                Text(selected.name, style = MaterialTheme.typography.titleLarge)
-                                Text("ID: ${selected.id}")
-                                Text("Type: ${selected.type}")
-                                Text("Active: ${selected.active}")
-                                Text("Position: ${selected.transform.position}")
-                                Text("Rotation: ${selected.transform.rotationDegrees}")
-                                Text("Scale: ${selected.transform.scale}")
-                                Text("Mesh: ${selected.mesh != null} • Renderer: ${selected.meshRenderer != null}")
-                                Text("Material: ${selected.material != null} • Collider: ${selected.collider != null}")
-                                Text("Rigidbody: ${selected.rigidBody != null} • Animator: ${selected.animator != null}")
-                            }
-                            Text("Scene objects: ${gameObjectScene.objects.size}")
-                        }
+                        kind == "Inspector Window" -> GameObjectEditorPanel(
+                            scene = gameObjectScene,
+                            selectedId = selectedGameObjectId,
+                            onSelect = { selectedGameObjectId = it },
+                            onSceneChange = { updateGameObjectScene(it) },
+                            canUndoScene = sceneUndoIndex > 0,
+                            canRedoScene = sceneUndoIndex < sceneUndoHistory.lastIndex,
+                            onUndoScene = ::undoSceneEdit,
+                            onRedoScene = ::redoSceneEdit,
+                            onCharacterCommand = { id, command ->
+                                characterCommandSequence += 1
+                                characterPreviewCommand = Triple(id, command, characterCommandSequence)
+                            },
+                            onAudioCommand = { id, command ->
+                                audioCommandSequence += 1
+                                audioPreviewCommand = Triple(id, command, audioCommandSequence)
+                            },
+                            onClose = { auxiliaryWindows[kind]?.isVisible = false }
+                        )
                         kind == "Console Window" -> ConsoleDialog()
                         kind == "Frame Rate Monitor Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             val fps = runtimeMetrics.fps

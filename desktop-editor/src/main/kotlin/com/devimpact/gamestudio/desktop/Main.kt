@@ -1400,6 +1400,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         gameProjects.add(game)
                         projectDirectory = game.directory
                         GraphicsSettingsRuntime.apply(DesktopGraphicsSettings())
+                        AudioSettingsRuntime.apply(DesktopAudioSettings())
                         projectPreferences.put("recentProject0", game.directory.absolutePath)
                         projectPreferences.put("lastProjectDirectory", game.directory.absolutePath)
                         projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)

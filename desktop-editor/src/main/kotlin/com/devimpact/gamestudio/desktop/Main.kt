@@ -186,6 +186,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
+    var showProjectBrowser by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
     var activeToolsTool by remember { mutableStateOf("Tool Manager") }
@@ -663,6 +664,19 @@ private fun EditorScreen(onExit: () -> Unit) {
                     if (labels.isEmpty()) status = "There are no recent projects yet." else {
                         val selected = JOptionPane.showInputDialog(null, "Choose a recent project", "Open Recent", JOptionPane.PLAIN_MESSAGE, null, labels, null)
                         val index = labels.indexOf(selected?.toString() ?: ""); if (index >= 0) loadProjectFrom(recent[index])
+                    }
+                }
+                "Project Browser" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        val chosen = DevImpactProjectStore.chooseDirectory("Choose a DevImpact 3D project to browse", true)
+                        if (chosen != null) {
+                            loadProjectFrom(chosen)
+                            showProjectBrowser = true
+                        } else status = "Project Browser requires an open project."
+                    } else {
+                        showProjectBrowser = true
+                        status = "Project Browser opened for ${current.name}."
                     }
                 }
                 "Inspector", "Inspector Window" -> {
@@ -1174,6 +1188,17 @@ private fun EditorScreen(onExit: () -> Unit) {
             onDismiss = { showToolsWorkbench = false },
             onStatus = { status = it }
         )
+    }
+
+    if (showProjectBrowser) {
+        val currentProject = projectDirectory
+        if (currentProject != null) {
+            ProjectBrowserDialog(
+                projectDirectory = currentProject,
+                onDismiss = { showProjectBrowser = false },
+                onStatus = { status = it }
+            )
+        } else showProjectBrowser = false
     }
 
     if (showAssetManager) {

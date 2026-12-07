@@ -116,10 +116,10 @@ object SubdivisionSurface {
                     val n1 = vertices[sharpEdges[1].third]
                     val creasePoint = Float3((6f*p.x+n0.x+n1.x)/8f,
                         (6f*p.y+n0.y+n1.y)/8f, (6f*p.z+n0.z+n1.z)/8f)
-                    target = blend(target, creasePoint, sharpEdges[1].second.coerceIn(0f, 1f) * smoothness)
+                    target = blend(target, creasePoint, sharpEdges[1].second.coerceIn(0f, 1f))
                 }
                 if (sharpEdges.size >= 3) {
-                    target = blend(target, p, sharpEdges[2].second.coerceIn(0f, 1f) * smoothness)
+                    target = blend(target, p, sharpEdges[2].second.coerceIn(0f, 1f))
                 }
                 updatedVertices.add(blend(p, target, smoothness))
             }

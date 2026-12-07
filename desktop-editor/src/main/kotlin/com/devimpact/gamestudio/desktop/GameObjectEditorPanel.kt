@@ -1071,6 +1071,89 @@ internal fun GameObjectEditorPanel(
                         }
                         MeshRendererSection()
                         MeshFilterSection()
+                        if (selected.mesh != null) {
+                            Text("SCULPT & MESH EDITING", style = MaterialTheme.typography.titleSmall)
+                            var brushRadius by remember(selected.id) { mutableStateOf("0.55") }
+                            var brushStrength by remember(selected.id) { mutableStateOf("0.35") }
+                            val editable = selected.editableMesh
+                            Text(
+                                if (editable == null) "Create an editable copy of this object's primitive. Editing changes real vertex positions and triangle topology." else
+                                    "Editable mesh active • " + editable.vertices.size + " vertices • " + editable.triangleCount + " triangles",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (editable == null) {
+                                Button(onClick = {
+                                    runCatching {
+                                        val primitive = selected.meshFilter?.primitive ?: selected.mesh!!.primitive
+                                        val geometry = MeshSculpting.createFromPrimitive(primitive)
+                                        mutate { it.setEditableMesh(selected.id, geometry) }
+                                        componentError = null
+                                        componentNotice = "Editable mesh created from the selected primitive and connected to the live 3D viewport."
+                                    }.onFailure { componentError = it.message }
+                                }) { Text("Begin Mesh Editing") }
+                            } else {
+                                OutlinedTextField(
+                                    brushRadius,
+                                    { brushRadius = it },
+                                    label = { Text("Brush radius (local units)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                OutlinedTextField(
+                                    brushStrength,
+                                    { brushStrength = it },
+                                    label = { Text("Brush strength (0–2)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Text("Brush center: object origin (0, 0, 0). The radius falloff affects nearby vertices only.", style = MaterialTheme.typography.bodySmall)
+                                fun applySculpt(brush: SculptBrush) {
+                                    runCatching {
+                                        val radius = brushRadius.toFloatOrNull() ?: error("Enter a valid brush radius.")
+                                        val strength = brushStrength.toFloatOrNull() ?: error("Enter a valid brush strength.")
+                                        val updated = MeshSculpting.applyBrush(
+                                            editable,
+                                            Float3(),
+                                            radius,
+                                            strength,
+                                            brush
+                                        )
+                                        mutate { it.setEditableMesh(selected.id, updated) }
+                                        componentError = null
+                                        componentNotice = brush.name + " applied to actual mesh vertices."
+                                    }.onFailure { componentError = it.message }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = { applySculpt(SculptBrush.INFLATE) }) { Text("Inflate") }
+                                    OutlinedButton(onClick = { applySculpt(SculptBrush.DEFLATE) }) { Text("Deflate") }
+                                    OutlinedButton(onClick = { applySculpt(SculptBrush.SMOOTH) }) { Text("Smooth") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = { applySculpt(SculptBrush.FLATTEN) }) { Text("Flatten") }
+                                    OutlinedButton(onClick = { applySculpt(SculptBrush.PINCH) }) { Text("Pinch") }
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            val refined = MeshSculpting.subdivide(editable)
+                                            mutate { it.setEditableMesh(selected.id, refined) }
+                                            componentError = null
+                                            componentNotice = "Mesh subdivided: each triangle was split into four real triangles."
+                                        }.onFailure { componentError = it.message }
+                                    }) { Text("Subdivide") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = {
+                                        runCatching {
+                                            val primitive = selected.meshFilter?.primitive ?: selected.mesh!!.primitive
+                                            val reset = MeshSculpting.createFromPrimitive(primitive)
+                                            mutate { it.setEditableMesh(selected.id, reset) }
+                                            componentError = null
+                                            componentNotice = "Editable geometry regenerated from the source primitive."
+                                        }.onFailure { componentError = it.message }
+                                    }) { Text("Reset Mesh") }
+                                }
+                                Text("All edits are stored in the scene file, rendered in the viewport, and included in scene Undo/Redo.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         MaterialSection()
                         componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
                         CameraSection()

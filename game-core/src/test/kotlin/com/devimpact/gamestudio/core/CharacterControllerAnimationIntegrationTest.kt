@@ -66,6 +66,21 @@ class CharacterControllerAnimationIntegrationTest {
         assertTrue(scene.find(character.id)!!.transform.position.x < 0.3f)
     }
 
+    @Test fun controllerAndFootIkSampleElevatedTriangleMeshGround() {
+        val scene=GameObjectScene()
+        val platform=scene.create(GameObjectType.PLANE,"Raised Platform")
+        scene.setEditableMesh(platform.id,MeshSculpting.createFromPrimitive(GameObjectType.PLANE))
+        scene.setTransform(platform.id,ObjectTransform(Float3(0f,0.25f,0f)))
+        val character=scene.create(GameObjectType.CHARACTER,"Grounded Character")
+        scene.setEditableMesh(character.id,MeshSculpting.createFromPrimitive(GameObjectType.CAPSULE))
+        scene.generateAutoRig(character.id)
+        scene.enableCharacterController(character.id)
+        val rig=scene.find(character.id)!!.autoRig!!
+        val foot=rig.bones.indexOfFirst { it.name=="Foot_L" }
+        val worldFootY=scene.find(character.id)!!.transform.position.y+AutoRigging.posedTail(rig,foot).y
+        assertEquals(0.25f,worldFootY,0.03f)
+    }
+
     @Test fun footIkStoresWorldSpaceStanceAnchorsAndSurvivesSerialization() {
         val (scene,id)=riggedCharacter()
         scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f))

@@ -57,6 +57,17 @@ class AutoRiggingTest {
         })
     }
 
+    @Test fun movingParentBoneMovesItsDescendantsTogether() {
+        val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
+        val parent = 3
+        val child = AutoRigging.addBone(rig, "Child", parent, Float3(0f,0f,0f), Float3(0f,0.2f,0f))
+        val grandchild = AutoRigging.addBone(child, "Grandchild", child.bones.lastIndex, Float3(0f,0.2f,0f), Float3(0f,0.3f,0f))
+        val before = grandchild.bones.last()
+        val moved = AutoRigging.translateBone(grandchild, parent, Float3(0.25f,0f,0f))
+        assertEquals(before.head.x + 0.25f, moved.bones.last().head.x, 0.0001f)
+        assertEquals(before.tail.x + 0.25f, moved.bones.last().tail.x, 0.0001f)
+    }
+
     @Test fun reparentingRejectsDescendantCycles() {
         val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
         var failed = false

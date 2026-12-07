@@ -694,14 +694,21 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return AutoRigging.setBoneRotation(rig, boneIndex, rotation).also { obj.autoRig = it }
     }
 
-    fun solveTwoBoneIk(id: String, rootBoneName: String, middleBoneName: String, endEffectorBoneName: String, target: Float3): AutoRigComponent {
+    fun solveTwoBoneIk(
+        id: String,
+        rootBoneName: String,
+        middleBoneName: String,
+        endEffectorBoneName: String,
+        target: Float3,
+        poleTarget: Float3? = null
+    ): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         val root = rig.bones.indexOfFirst { it.name.equals(rootBoneName, ignoreCase = true) }
         val middle = rig.bones.indexOfFirst { it.name.equals(middleBoneName, ignoreCase = true) }
         val end = rig.bones.indexOfFirst { it.name.equals(endEffectorBoneName, ignoreCase = true) }
         require(root >= 0 && middle >= 0 && end >= 0) { "The selected limb chain is not available in this skeleton." }
-        return AutoRigging.solveTwoBoneIk(rig, root, middle, end, target).also { obj.autoRig = it }
+        return AutoRigging.solveTwoBoneIk(rig, root, middle, end, target, poleTarget = poleTarget).also { obj.autoRig = it }
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */

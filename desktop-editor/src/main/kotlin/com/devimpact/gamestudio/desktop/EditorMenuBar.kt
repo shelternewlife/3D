@@ -35,7 +35,7 @@ private val editorMenus = listOf(
         "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache"
     )),
     EditorMenu("Window", listOf("New Window", "Scene Window", "Game Window", "Inspector Window", "Console Window", "Profiler Window", "Asset Window", "Tile All Windows", "Cascade Windows", "Restore Default Windows")),
-    EditorMenu("Help", listOf("Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About DevImpact 3D Game Studio"))
+    EditorMenu("Help", listOf("Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About GPlatform"))
 )
 
 @Composable

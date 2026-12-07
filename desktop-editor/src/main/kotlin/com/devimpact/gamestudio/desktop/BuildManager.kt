@@ -105,7 +105,7 @@ object BuildManager {
             setProperty("target", configuration.target.name)
             setProperty("version", configuration.version)
             setProperty("outputDirectory", configuration.outputDirectory)
-        }.store(file.outputStream(), "DevImpact 3D Build Configuration")
+        }.store(file.outputStream(), "GPlatform Build Configuration")
         val settingsFile = File(projectDirectory, ".devimpact/settings.properties")
         val settings = readProjectSettings(projectDirectory)
         settings.setProperty("project.version", configuration.version)
@@ -125,7 +125,7 @@ object BuildManager {
         settings.setProperty("platform.linux", configuration.linuxEnabled.toString())
         settings.setProperty("platform.web", configuration.webEnabled.toString())
         require(settingsFile.parentFile.exists() || settingsFile.parentFile.mkdirs()) { "Cannot create project settings folder." }
-        settings.store(settingsFile.outputStream(), "DevImpact 3D project configuration")
+        settings.store(settingsFile.outputStream(), "GPlatform project configuration")
     }
 
     fun execute(
@@ -150,7 +150,7 @@ object BuildManager {
         }
         val root = locateSourceRoot()
             ?: return report(projectDirectory, action, false,
-                "Build source not found. Set DEVIMPACT_3D_SOURCE to the repository root or launch the editor from the repository checkout.")
+                "GPlatform source not found. Set the legacy DEVIMPACT_3D_SOURCE environment variable to the repository root or launch GPlatform from the repository checkout.")
         if (action != "Clean Build" && !configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) {
             return report(projectDirectory, action, false, "Build version must use a numeric version format such as 1.2.3.")
         }
@@ -399,7 +399,7 @@ object BuildManager {
         val reportFile = runCatching {
             reportDir.mkdirs()
             File(reportDir, "build-report-${System.currentTimeMillis()}.txt").apply {
-                writeText("DevImpact 3D Build Report\nTime: $timestamp\nAction: $action\nResult: ${if (success) "SUCCESS" else "FAILED"}\n$message\n\n$log", Charsets.UTF_8)
+                writeText("GPlatform Build Report\nTime: $timestamp\nAction: $action\nResult: ${if (success) "SUCCESS" else "FAILED"}\n$message\n\n$log", Charsets.UTF_8)
             }
         }.getOrNull()
         return BuildResult(success, message, log, reportFile)

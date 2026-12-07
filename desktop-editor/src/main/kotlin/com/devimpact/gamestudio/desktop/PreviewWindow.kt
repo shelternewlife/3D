@@ -343,6 +343,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.2") }
     var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var ikBindingIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
+    var blendLayerNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("UpperBody") }
+    var blendLayerClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Walk") }
+    var blendLayerBonesUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Spine,Chest,Shoulder_L,UpperArm_L,Forearm_L,Hand_L,Shoulder_R,UpperArm_R,Forearm_R,Hand_R") }
+    var blendLayerWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -580,6 +584,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     androidx.compose.material3.OutlinedTextField(value = ikTargetXUi, onValueChange = { ikTargetXUi = it }, label = { Text("Target X") }, singleLine = true, modifier = Modifier.width(75.dp))
                     androidx.compose.material3.OutlinedTextField(value = ikTargetYUi, onValueChange = { ikTargetYUi = it }, label = { Text("Target Y") }, singleLine = true, modifier = Modifier.width(75.dp))
                     androidx.compose.material3.OutlinedTextField(value = ikTargetZUi, onValueChange = { ikTargetZUi = it }, label = { Text("Target Z") }, singleLine = true, modifier = Modifier.width(75.dp))
+                }
+                Text("MASKED LIMB BLENDING — override only the named bones using a second clip")
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = blendLayerNameUi, onValueChange = { blendLayerNameUi = it }, label = { Text("Layer name") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    androidx.compose.material3.OutlinedTextField(value = blendLayerClipUi, onValueChange = { blendLayerClipUi = it }, label = { Text("Layer clip") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    androidx.compose.material3.OutlinedTextField(value = blendLayerWeightUi, onValueChange = { blendLayerWeightUi = it }, label = { Text("Weight 0..1") }, singleLine = true, modifier = Modifier.width(95.dp))
+                    Button(onClick = { runCatching { canvas.addAnimationBlendLayer(blendLayerNameUi,blendLayerClipUi,blendLayerBonesUi,blendLayerWeightUi.toFloatOrNull() ?: error("Enter layer weight.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Add Blend Layer") }
+                    Button(onClick = { runCatching { canvas.setAnimationBlendLayerWeight(blendLayerNameUi,blendLayerWeightUi.toFloatOrNull() ?: error("Enter layer weight.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Set Layer Weight") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = blendLayerBonesUi, onValueChange = { blendLayerBonesUi = it }, label = { Text("Bone mask (comma-separated)") }, singleLine = true, modifier = Modifier.width(520.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { runCatching { canvas.createAnimatedIkBinding(ikChainUi,rigTimelineTimeUi.toFloatOrNull() ?: error("Enter key time."),ikTargetXUi.toFloatOrNull() ?: error("Target X required."),ikTargetYUi.toFloatOrNull() ?: error("Target Y required."),ikTargetZUi.toFloatOrNull() ?: error("Target Z required.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Create IK Target Track") }
@@ -945,6 +960,23 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.recordAnimatedIkTargetKeyframe(id,index,IkTargetKeyframe(time,Float3(x,y,z)))
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun addAnimationBlendLayer(name: String, clip: String, bonesText: String, weight: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val bones = bonesText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.addAnimationBlendLayer(id,AnimationBlendLayer(name,clip,bones,weight))
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun setAnimationBlendLayerWeight(name: String, weight: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.setAnimationBlendLayerWeight(id,name,weight)
         latestGameObjectScene.set(graph.document())
         publishEditorScene()
     }

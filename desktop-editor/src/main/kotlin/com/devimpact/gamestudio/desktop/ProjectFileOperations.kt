@@ -9,20 +9,72 @@ import java.util.zip.ZipOutputStream
 
 internal object ProjectFileOperations {
     fun importFiles(project: File, files: List<File>): List<File> {
-        require(project.isDirectory) { "Open a project before importing files." }
-        val destination = File(project, "assets/imported")
+        val projectRoot = project.canonicalFile
+        require(projectRoot.isDirectory && File(projectRoot, "specifications").isDirectory) {
+            "Open a valid DevImpact 3D project before importing files."
+        }
+        require(files.isNotEmpty()) { "Select at least one file to import." }
+
+        val sources = files.map { it.canonicalFile }.distinctBy { it.path }
+        sources.forEach { source ->
+            require(source.isFile && source.canRead()) { "The selected item is not a readable file: ${source.name}" }
+        }
+
+        val destination = File(projectRoot, "assets/imported")
         require(destination.exists() || destination.mkdirs()) { "Could not create the imported assets folder." }
-        return files.map { source ->
-            require(source.isFile) { "Not a regular file: ${source.name}" }
-            var target = File(destination, source.name)
-            var index = 2
-            while (target.exists()) {
-                target = File(destination, "${source.nameWithoutExtension}-${index}" +
-                    if (source.extension.isBlank()) "" else ".${source.extension}")
-                index++
+        val canonicalDestination = destination.canonicalFile
+        val staging = File(canonicalDestination, ".import-staging-${java.util.UUID.randomUUID()}")
+        require(staging.mkdir()) { "Could not create a temporary import workspace." }
+        val committed = mutableListOf<File>()
+
+        try {
+            // Copy into a private staging directory first. A failed batch never leaves
+            // a half-imported set of files in the user's project.
+            val stagedFiles = sources.mapIndexed { index, source ->
+                val staged = File(staging, "${index}-${source.name}")
+                Files.copy(source.toPath(), staged.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+                require(staged.isFile && staged.length() == source.length()) {
+                    "Import verification failed for ${source.name}."
+                }
+                source to staged
             }
-            Files.copy(source.toPath(), target.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
-            target
+
+            val reservedNames = canonicalDestination.list()?.toMutableSet() ?: mutableSetOf()
+            val targets = stagedFiles.map { (source, _) ->
+                var name = source.name
+                var suffix = 2
+                while (name in reservedNames) {
+                    val extension = source.extension
+                    val base = source.nameWithoutExtension
+                    name = "${base}-${suffix}" + if (extension.isBlank()) "" else ".${extension}"
+                    suffix++
+                }
+                reservedNames += name
+                File(canonicalDestination, name)
+            }
+
+            stagedFiles.zip(targets).forEach { (entry, target) ->
+                val staged = entry.second
+                try {
+                    Files.move(staged.toPath(), target.toPath())
+                } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                    Files.copy(staged.toPath(), target.toPath(), StandardCopyOption.COPY_ATTRIBUTES)
+                    require(target.length() == entry.first.length()) {
+                        "Final import verification failed for ${entry.first.name}."
+                    }
+                    Files.delete(staged.toPath())
+                }
+                require(target.isFile && target.length() == entry.first.length()) {
+                    "Final import verification failed for ${entry.first.name}."
+                }
+                committed += target
+            }
+            return committed.toList()
+        } catch (failure: Exception) {
+            committed.forEach { runCatching { it.delete() } }
+            throw IllegalStateException("Import batch was rolled back: ${failure.message}", failure)
+        } finally {
+            runCatching { staging.deleteRecursively() }
         }
     }
 

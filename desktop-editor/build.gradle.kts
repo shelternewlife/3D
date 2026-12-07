@@ -11,6 +11,7 @@ dependencies {
     implementation(project(":game-core"))
     implementation(compose.desktop.currentOs)
     implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
 
     // LWJGLX provides the AWTGLCanvas / GLData integration used by the

@@ -41,9 +41,9 @@ import kotlin.math.sqrt
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false) {
     val canvas = remember { EmbeddedGameCanvas() }
-    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand); canvas.updateViewportCommand(viewportCommand) }
+    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand); canvas.updateViewportCommand(viewportCommand); canvas.updateRunCommand(runCommand); canvas.updateMetricsListener(onRuntimeMetrics) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
         SwingPanel(
@@ -62,6 +62,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 color = Color.White,
                 style = MaterialTheme.typography.labelMedium
             )
+            if (showDebugOverlay) Text("DEBUG VIEW • Runtime instrumentation active", color = Color(0xFF8BE9FD), style = MaterialTheme.typography.labelSmall)
         }
     }
 }
@@ -72,6 +73,14 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestCharacterCommand = AtomicReference<Triple<String, String, Long>?>(null)
     private val latestAudioCommand = AtomicReference<Triple<String, String, Long>?>(null)
     private val latestViewportCommand = AtomicReference<Triple<String, String?, Long>?>(null)
+    private val latestRunCommand = AtomicReference<Triple<String, String?, Long>?>(null)
+    private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
+    private var lastRunCommandSequence = -1L
+    private var paused = false
+    private var simulationEnabled = true
+    private var debugMode = false
+    private var frameCounter = 0
+    private var smoothedFps = 0f
     private var lastViewportCommandSequence = -1L
     private var framedCamera: Camera3D? = null
     private val characterControllers = mutableMapOf<String, CharacterController3D>()
@@ -117,6 +126,40 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     fun updateCharacterCommand(command: Triple<String, String, Long>?) { latestCharacterCommand.set(command) }
     fun updateAudioCommand(command: Triple<String, String, Long>?) { latestAudioCommand.set(command) }
     fun updateViewportCommand(command: Triple<String, String?, Long>?) { latestViewportCommand.set(command) }
+    fun updateRunCommand(command: Triple<String, String?, Long>?) { latestRunCommand.set(command) }
+    fun updateMetricsListener(listener: (RuntimeMetrics) -> Unit) { metricsListener.set(listener) }
+
+    private fun resetRuntime(resume: Boolean) {
+        engine = createEngine(latestSpec.get())
+        scene.clear()
+        populateScene(scene, latestSpec.get())
+        runAnimation.reset()
+        particles.clear()
+        sceneRuntime.reset()
+        characterControllers.clear()
+        elapsedSeconds = 0f
+        lastCoinCount = 0
+        framedCamera = null
+        lastFrameNanos = 0L
+        paused = !resume
+        simulationEnabled = true
+    }
+
+    private fun processRunCommand() {
+        val command = latestRunCommand.get() ?: return
+        if (command.third == lastRunCommandSequence) return
+        when (command.first) {
+            "PLAY" -> { paused = false; simulationEnabled = true }
+            "PAUSE" -> paused = true
+            "STOP" -> resetRuntime(false)
+            "RESTART" -> resetRuntime(true)
+            "SIMULATION_ON" -> simulationEnabled = true
+            "SIMULATION_OFF" -> simulationEnabled = false
+            "DEBUG_ON" -> debugMode = true
+            "DEBUG_OFF" -> debugMode = false
+        }
+        lastRunCommandSequence = command.third
+    }
 
     fun chooseAndLoadModel() {
         val chooser = JFileChooser().apply {
@@ -139,7 +182,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         }
     }
 
-    fun stop() { repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear() }
+    fun stop() { repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear(); sceneRuntime.reset() }
 
     override fun initGL() {
         GL.createCapabilities()
@@ -175,13 +218,27 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             lastCoinCount = 0
             lastFrameNanos = 0L
         }
+        processRunCommand()
         val now = System.nanoTime()
         val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
         lastFrameNanos = now
-        elapsedSeconds += dt
-        val frame = if (dt > 0f) engine.update(dt) else engine.snapshot()
-        val animated = runAnimation.update(dt)
+        val simulationDt = if (paused || !simulationEnabled) 0f else dt
+        elapsedSeconds += simulationDt
+        val frame = if (simulationDt > 0f) engine.update(simulationDt) else engine.snapshot()
+        val animated = runAnimation.update(simulationDt)
         val objectScene = latestGameObjectScene.get()
+        frameCounter++
+        if (dt > 0f) {
+            val instantaneous = 1f / dt
+            smoothedFps = if (smoothedFps <= 0f) instantaneous else smoothedFps * 0.9f + instantaneous * 0.1f
+        }
+        if (frameCounter % 10 == 0) {
+            val renderer = runCatching { glGetString(GL_RENDERER) ?: "Unknown GPU" }.getOrDefault("Unknown GPU")
+            val version = runCatching { glGetString(GL_VERSION) ?: "Unknown OpenGL" }.getOrDefault("Unknown OpenGL")
+            val active = objectScene.objects.count { it.active }
+            val diag = "GL=" + version + " | GPU=" + renderer + " | context=READY | frame=" + (dt * 1000f) + "ms"
+            metricsListener.get().invoke(RuntimeMetrics(smoothedFps, dt * 1000f, elapsedSeconds, objectScene.objects.size, active, if (paused) "PAUSED" else if (!simulationEnabled) "SIMULATION DISABLED" else "PLAYING", renderer, diag))
+        }
         val frameCommand = latestViewportCommand.get()
         if (frameCommand != null && frameCommand.third != lastViewportCommandSequence) {
             val targets = if (frameCommand.first == "FRAME_SELECTED") objectScene.objects.filter { it.id == frameCommand.second && it.active }
@@ -227,7 +284,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
 
         drawSceneGrid(objectScene.settings)
         drawSceneBase(scene, spec)
-        drawGameObjectScene(objectScene, elapsedSeconds, dt)
+        drawGameObjectScene(objectScene, elapsedSeconds, simulationDt)
         importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
         val player = frame.player
         val playerX = player.position.x
@@ -280,7 +337,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         }
         if (frame.coins > lastCoinCount) particles.burst(Vec3(playerX, 1.3f, -0.2f), 18 * (frame.coins - lastCoinCount))
         lastCoinCount = frame.coins
-        particles.update(dt).forEach { particle ->
+        particles.update(simulationDt).forEach { particle ->
             val alpha = (1f - particle.ageSeconds / particle.lifetimeSeconds).coerceIn(0f, 1f)
             setMaterial(Material3D("particle", Vec3(1f, 0.68f, 0.16f) * alpha, emissive = Vec3(0.3f, 0.12f, 0.02f) * alpha))
             drawBoxAt(particle.position.x, particle.position.y, particle.position.z, 0.035f, 0.035f, 0.035f)

@@ -248,7 +248,16 @@ private class EmbeddedGameCanvas(
     )
     private val particles = ParticleEmitter3D(96, 0.7f, 0x3D5EED)
     private val sceneParticleEmitters = mutableMapOf<String, ParticleEmitter3D>()
+    private val sceneParticleEmitterSettings = mutableMapOf<String, ParticleSystemComponent>()
     private val sceneParticleEmission = mutableMapOf<String, Float>()
+    private fun particleEmitter(id: String, settings: ParticleSystemComponent): ParticleEmitter3D {
+        if (sceneParticleEmitterSettings[id] != settings) {
+            sceneParticleEmitters[id] = ParticleEmitter3D(settings.capacity, settings.lifetimeSeconds, id.hashCode().toLong(), settings.gravity, settings.startSpeed)
+            sceneParticleEmitterSettings[id] = settings
+            sceneParticleEmission[id] = 0f
+        }
+        return sceneParticleEmitters.getValue(id)
+    }
     private val cameraRig = CameraRig()
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
@@ -643,6 +652,7 @@ private class EmbeddedGameCanvas(
         }
         val activeParticleIds = runtimeDocument.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
         sceneParticleEmitters.keys.retainAll(activeParticleIds)
+        sceneParticleEmitterSettings.keys.retainAll(activeParticleIds)
         sceneParticleEmission.keys.retainAll(activeParticleIds)
         val characterIds = runtimeDocument.objects.filter { it.type == GameObjectType.CHARACTER }.map { it.id }.toSet()
         characterControllers.keys.retainAll(characterIds)
@@ -727,9 +737,7 @@ private class EmbeddedGameCanvas(
                 GameObjectType.LIGHT -> { setMaterial(Material3D("light gizmo",Vec3(1f,.86f,.24f),emissive=Vec3(.25f,.18f,.02f))); drawSphere(.12f) }
                 GameObjectType.PARTICLE_SYSTEM -> {
                     val settings = obj.particleSystem!!
-                    val emitter = sceneParticleEmitters.getOrPut(obj.id) {
-                        ParticleEmitter3D(settings.capacity, settings.lifetimeSeconds, obj.id.hashCode().toLong(), settings.gravity, settings.startSpeed)
-                    }
+                    val emitter = particleEmitter(obj.id, settings)
                     val accumulated = (sceneParticleEmission[obj.id] ?: 0f) + settings.emissionRate * deltaSeconds
                     val emissionCount = accumulated.toInt()
                     sceneParticleEmission[obj.id] = accumulated - emissionCount

@@ -60,7 +60,7 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
             "TUTORIAL 5 — Build: open Build > Build Game, choose an available target and review the build manager output. Repository CI packaging is a separate manual GitHub Actions operation."
         )
         else -> listOf(
-            "DevImpact 3D Game Studio is a desktop editor backed by a shared Kotlin game engine.",
+            "GPlatform is a desktop editor backed by a shared Kotlin game engine.",
             "This help center covers project setup, editing, scenes, objects/components, assets, runtime preview and build workflow.",
             "The repository README describes the engine architecture, supported glTF/GLB features, rendering paths, current implementation boundaries and developer build tasks.",
             "Online documentation and source: $HELP_REPOSITORY"
@@ -84,8 +84,8 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
                         Text("Installed editor version: $STUDIO_VERSION")
                         Text(updateState)
                     }
-                    "About DevImpact 3D Game Studio" -> {
-                        Text("DevImpact 3D Game Studio")
+                    "About GPlatform" -> {
+                        Text("GPlatform")
                         Text("Version $STUDIO_VERSION")
                         Text("A Kotlin-based desktop game editor with a shared game-core module, desktop OpenGL preview and Android renderer.")
                         Text("Project repository: $HELP_REPOSITORY")
@@ -98,7 +98,7 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (topic) {
-                    "Documentation", "Getting Started", "User Manual", "API Reference", "Tutorials", "About DevImpact 3D Game Studio" -> {
+                    "Documentation", "Getting Started", "User Manual", "API Reference", "Tutorials", "About GPlatform" -> {
                         val onlineUrl = if (topic == "API Reference") "$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin" else "$HELP_REPOSITORY/blob/main/README.md"
                         OutlinedButton(onClick = {
                             onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")
@@ -149,7 +149,7 @@ private fun fetchLatestRelease(): Triple<String, String?, Boolean> {
         connection.connectTimeout = 7000
         connection.readTimeout = 7000
         connection.setRequestProperty("Accept", "application/vnd.github+json")
-        connection.setRequestProperty("User-Agent", "DevImpact-3D-Game-Studio")
+        connection.setRequestProperty("User-Agent", "GPlatform-Desktop")
         val code = connection.responseCode
         if (code == 404) {
             Triple("No published GitHub release was found yet. Open Releases to review available versions.", "$HELP_REPOSITORY/releases", false)

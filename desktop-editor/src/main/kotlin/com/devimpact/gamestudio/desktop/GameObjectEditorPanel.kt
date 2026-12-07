@@ -9,6 +9,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.*
+import java.io.File
+import javax.swing.JFileChooser
+import javax.swing.filechooser.FileNameExtensionFilter
 
 @Composable
 internal fun GameObjectEditorPanel(
@@ -743,15 +746,110 @@ internal fun GameObjectEditorPanel(
                             }
                         }
                         selected.audioSource?.let { audio ->
-                            var file by remember(selected.id, audio.filePath) { mutableStateOf(audio.filePath) }
-                            OutlinedTextField(file, { value -> file=value; mutate { graph -> graph.find(selected.id)?.audioSource=audio.copy(filePath=value) } }, label={Text("Audio file path (WAV)")}, modifier=Modifier.fillMaxWidth())
-                            var volume by remember(selected.id, audio.volume) { mutableStateOf(audio.volume.toString()) }
-                            OutlinedTextField(volume, { volume=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(volume=v) } } }, label={Text("Volume 0–1")})
-                            Row { Checkbox(audio.loop, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(loop=v) } }); Text("Loop") }
-                            Row { Checkbox(audio.playOnStart, { v -> mutate { it.find(selected.id)?.audioSource=audio.copy(playOnStart=v) } }); Text("Play on start") }
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = { onAudioCommand(selected.id, "PLAY") }) { Text("Play in Preview") }
-                                OutlinedButton(onClick = { onAudioCommand(selected.id, "STOP") }) { Text("Stop") }
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Audio Source • WAV Playback", style = MaterialTheme.typography.titleSmall)
+                                        Text(if (audio.enabled) "Enabled • audio output is available to this source" else "Disabled • this source will not play", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { mutate { it.removeComponent(selected.id, "AUDIO_SOURCE") } }
+                                            .onSuccess { componentError = null; componentNotice = "Audio Source removed." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Remove") }
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(audio.enabled, { value ->
+                                        runCatching { mutate { it.setAudioSourceEnabled(selected.id, value) } }
+                                            .onSuccess {
+                                                componentError = null
+                                                componentNotice = if (value) "Audio Source enabled." else {
+                                                    onAudioCommand(selected.id, "STOP")
+                                                    "Audio Source disabled and playback stopped."
+                                                }
+                                            }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Enable Audio Source")
+                                }
+                                var file by remember(selected.id, audio.filePath) { mutableStateOf(audio.filePath) }
+                                OutlinedTextField(
+                                    file,
+                                    { value ->
+                                        file = value
+                                        runCatching { mutate { it.setAudioSource(selected.id, audio.copy(filePath = value)) } }
+                                            .onFailure { componentError = it.message }
+                                    },
+                                    label = { Text("Audio file path (.wav)") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                                OutlinedButton(onClick = {
+                                    val chooser = JFileChooser().apply {
+                                        dialogTitle = "Choose a WAV audio file"
+                                        fileFilter = FileNameExtensionFilter("WAV audio (*.wav)", "wav")
+                                        isAcceptAllFileFilterUsed = false
+                                        if (file.isNotBlank()) selectedFile = File(file)
+                                    }
+                                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        val chosen = chooser.selectedFile
+                                        if (chosen.isFile && chosen.extension.equals("wav", ignoreCase = true)) {
+                                            file = chosen.absolutePath
+                                            runCatching { mutate { it.setAudioSource(selected.id, audio.copy(filePath = chosen.absolutePath)) } }
+                                                .onSuccess { componentError = null; componentNotice = "WAV source selected: " + chosen.name }
+                                                .onFailure { componentError = it.message }
+                                        } else componentError = "Choose an existing WAV audio file."
+                                    }
+                                }) { Text("Browse WAV…") }
+                                var volume by remember(selected.id, audio.volume) { mutableStateOf(audio.volume.toString()) }
+                                OutlinedTextField(
+                                    volume,
+                                    { value ->
+                                        volume = value
+                                        value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f }?.let { v ->
+                                            runCatching { mutate { it.setAudioSource(selected.id, audio.copy(volume = v)) } }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    },
+                                    label = { Text("Source Volume (0–1)") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(audio.loop, { value ->
+                                        runCatching { mutate { it.setAudioSource(selected.id, audio.copy(loop = value)) } }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Loop continuously")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(audio.playOnStart, { value ->
+                                        runCatching { mutate { it.setAudioSource(selected.id, audio.copy(playOnStart = value)) } }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Play automatically when simulation starts")
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(
+                                        enabled = audio.enabled && audio.filePath.isNotBlank(),
+                                        onClick = {
+                                            onAudioCommand(selected.id, "PLAY")
+                                            componentNotice = "Play command sent to the scene preview."
+                                            componentError = null
+                                        }
+                                    ) { Text("▶ Play in Preview") }
+                                    OutlinedButton(onClick = {
+                                        onAudioCommand(selected.id, "STOP")
+                                        componentNotice = "Stop command sent to the scene preview."
+                                        componentError = null
+                                    }) { Text("Stop") }
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.setAudioSource(selected.id, AudioSourceComponent()) } }
+                                            .onSuccess { componentError = null; componentNotice = "Audio Source reset." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Reset") }
+                                }
+                                Text("Supported format: WAV (PCM supported by the desktop audio device). Playback uses the Audio Settings master volume and this source's volume. Play in Preview sends playback to the scene preview; Play on start starts it when simulation begins.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         selected.animator?.let { animator ->

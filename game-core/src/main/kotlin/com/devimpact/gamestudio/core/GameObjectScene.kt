@@ -272,7 +272,7 @@ private fun compileSceneScript(source: String): List<ScriptInstruction> {
                 fail("Unknown command '$command'.")
             }
             if (parts.size != 4) fail("Use: $command x y z")
-            val values = parts.drop(1).map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: fail("Coordinates must be finite numbers.") }
+            val values = parts.drop(1).map { it.toFloatOrNull()?.takeIf { value -> value.isFinite() } ?: fail("Coordinates must be finite numbers.") }
             if (command == "set-scale" && values.any { it <= 0f }) fail("Scale values must be greater than zero.")
             ScriptInstruction(command, values)
         }
@@ -879,7 +879,8 @@ class GameObjectRuntime3D {
                 fun mix3(a: Float3,b: Float3) = Float3(mix(a.x,b.x),mix(a.y,b.y),mix(a.z,b.z))
                 transform = ObjectTransform(mix3(previous.position,next.position),mix3(previous.rotationDegrees,next.rotationDegrees),mix3(previous.scale,next.scale))
             }
-            obj.script?.takeIf { it.enabled }?.let { script ->
+            if (dt > 0f) obj.script?.takeIf { it.enabled }?.let { script ->
+                // Scripts run only during active simulation steps, never while the preview is paused.
                 // Invalid legacy or externally edited scripts are safely skipped; the Inspector reports validation errors.
                 runCatching { compileSceneScript(script.source) }.getOrDefault(emptyList()).forEach { instruction ->
                     val v = instruction.values

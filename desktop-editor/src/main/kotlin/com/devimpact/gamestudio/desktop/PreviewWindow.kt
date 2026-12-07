@@ -1973,7 +1973,8 @@ private class EmbeddedGameCanvas(
         glBegin(GL_LINES)
         rig.bones.forEach { bone ->
             glVertex3f(bone.head.x, bone.head.y, bone.head.z)
-            glVertex3f(bone.tail.x, bone.tail.y, bone.tail.z)
+            val tail = AutoRigging.posedTail(bone)
+            glVertex3f(tail.x, tail.y, tail.z)
         }
         glEnd()
         glPointSize(6f)

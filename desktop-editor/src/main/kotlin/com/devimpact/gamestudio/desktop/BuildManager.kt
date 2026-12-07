@@ -144,7 +144,21 @@ object BuildManager {
         BuildTarget.WEB -> emptyList()
     }
 
-    private fun stageArtifacts(root: File, projectDirectory: File?, configuration: BuildConfiguration, artifacts: List<File>): List<File> {\n        val base = projectDirectory ?: root\n        val output = File(base, configuration.outputDirectory.trim().ifBlank { "release-artifacts" })\n        require(output.canonicalFile.toPath().startsWith(base.canonicalFile.toPath())) { "Output folder must stay inside the selected project." }\n        output.mkdirs()\n        return artifacts.map { source ->\n            val destination = File(output, source.name)\n            if (source.canonicalFile != destination.canonicalFile) source.copyTo(destination, overwrite = true)\n            destination\n        }\n    }\n\n    private fun collectArtifacts(root: File, target: BuildTarget): List<File> {
+    private fun stageArtifacts(root: File, projectDirectory: File?, configuration: BuildConfiguration, artifacts: List<File>): List<File> {
+        val base = projectDirectory ?: root
+        val output = File(base, configuration.outputDirectory.trim().ifBlank { "release-artifacts" })
+        val canonicalBase = base.canonicalFile.toPath()
+        val canonicalOutput = output.canonicalFile.toPath()
+        require(canonicalOutput.startsWith(canonicalBase)) { "Output folder must stay inside the selected project." }
+        output.mkdirs()
+        return artifacts.map { source ->
+            val destination = File(output, source.name)
+            if (source.canonicalFile != destination.canonicalFile) source.copyTo(destination, overwrite = true)
+            destination
+        }
+    }
+
+    private fun collectArtifacts(root: File, target: BuildTarget): List<File> {
         val dirs = when (target) {
             BuildTarget.WINDOWS -> listOf("desktop-editor/build/compose/binaries/main/exe", "desktop-editor/build/compose/binaries/main/msi", "desktop-editor/build/compose/binaries/main/app")
             BuildTarget.ANDROID -> listOf("android-game/build/outputs/apk/debug", "android-game/build/outputs/bundle/release")

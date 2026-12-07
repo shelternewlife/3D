@@ -21,16 +21,29 @@ internal fun BuildManagerDialog(
     var running by remember { mutableStateOf(false) }
     var log by remember { mutableStateOf("Configure the target and Android settings, save them, then run a real Gradle build.") }
     var resultFile by remember { mutableStateOf<File?>(null) }
+    var compileSdkText by remember(projectDirectory) { mutableStateOf(configuration.compileSdk.toString()) }
+    var minSdkText by remember(projectDirectory) { mutableStateOf(configuration.minSdk.toString()) }
+    var targetSdkText by remember(projectDirectory) { mutableStateOf(configuration.targetSdk.toString()) }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
 
-    fun saveConfiguration(): Boolean = try {
-        BuildManager.saveConfiguration(projectDirectory, configuration)
-        onStatus("Build settings saved to .devimpact/settings.properties and .devimpact-build.properties.")
-        true
-    } catch (e: Exception) {
-        onStatus("Could not save Build Settings: ${e.message}")
-        false
+    fun saveConfiguration(): Boolean {
+        val compile = compileSdkText.toIntOrNull()
+        val min = minSdkText.toIntOrNull()
+        val target = targetSdkText.toIntOrNull()
+        if (compile == null || min == null || target == null) {
+            onStatus("Compile SDK, Minimum SDK and Target SDK must be valid integers.")
+            return false
+        }
+        configuration = configuration.copy(compileSdk = compile, minSdk = min, targetSdk = target)
+        return try {
+            BuildManager.saveConfiguration(projectDirectory, configuration)
+            onStatus("Build settings saved to .devimpact/settings.properties and .devimpact-build.properties.")
+            true
+        } catch (e: Exception) {
+            onStatus("Could not save Build Settings: ${e.message}")
+            false
+        }
     }
 
     fun runBuild(action: String) {
@@ -92,18 +105,18 @@ internal fun BuildManagerDialog(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
-                        value = configuration.compileSdk.toString(),
-                        onValueChange = { it.toIntOrNull()?.let { value -> configuration = configuration.copy(compileSdk = value) } },
+                        value = compileSdkText,
+                        onValueChange = { compileSdkText = it },
                         label = { Text("Compile SDK") }, singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = configuration.minSdk.toString(),
-                        onValueChange = { it.toIntOrNull()?.let { value -> configuration = configuration.copy(minSdk = value) } },
+                        value = minSdkText,
+                        onValueChange = { minSdkText = it },
                         label = { Text("Minimum SDK") }, singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
                     )
                     OutlinedTextField(
-                        value = configuration.targetSdk.toString(),
-                        onValueChange = { it.toIntOrNull()?.let { value -> configuration = configuration.copy(targetSdk = value) } },
+                        value = targetSdkText,
+                        onValueChange = { targetSdkText = it },
                         label = { Text("Target SDK") }, singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
                     )
                 }

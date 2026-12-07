@@ -174,6 +174,10 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
+    var showSceneManager by remember { mutableStateOf(false) }
+    var activeSceneFile by remember { mutableStateOf<File?>(null) }
+    var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
+    var viewportCommandSequence by remember { mutableStateOf(0L) }
     var characterPreviewCommand by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
     var characterCommandSequence by remember { mutableStateOf(0L) }
     var audioPreviewCommand by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
@@ -212,8 +216,11 @@ private fun EditorScreen(onExit: () -> Unit) {
     fun updateGameObjectScene(document: GameObjectSceneDocument) {
         gameObjectScene = document
         val directory = projectDirectory
-        if (directory != null) runCatching { GameObjectSceneStore.save(directory, GameObjectScene(document)) }
-            .onFailure { status = "Scene save failed: ${it.message}" }
+        if (directory != null) runCatching {
+            val target = activeSceneFile ?: File(directory, "scenes/main.scene.json")
+            GameObjectSceneStore.saveTo(directory, target, document)
+            activeSceneFile = target
+        }.onFailure { status = "Scene save failed: ${it.message}" }
     }
     fun createGameObject(type: GameObjectType) {
         try {
@@ -255,6 +262,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     fun loadProjectFrom(directory: File) {
         try {
             val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)
+            activeSceneFile = File(directory, "scenes/main.scene.json").takeIf { it.isFile }
             gameObjectScene = GameObjectSceneStore.load(directory).document()
             selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             projectDirectory = directory
@@ -338,6 +346,13 @@ private fun EditorScreen(onExit: () -> Unit) {
                         if (target != null) try { DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.copyProject(current, target); projectDirectory = target; loadProjectFrom(target); status = "Save As completed; original project preserved." } catch (e: Exception) { status = "Save As failed: " + e.message }
                     }
                 }
+                "New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All" -> {
+                    if (projectDirectory == null) status = "Open or create a project before managing scenes."
+                    else if (command == "Frame Selected" || command == "Frame All") {
+                        viewportCommandSequence += 1
+                        viewportCommand = Triple(if (command == "Frame All") "FRAME_ALL" else "FRAME_SELECTED", selectedGameObjectId, viewportCommandSequence)
+                    } else showSceneManager = true
+                }
                 "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else showAssetManager = true
@@ -370,7 +385,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     if (projectDirectory == null) status = "Open a project before viewing project information."
                     else projectSettingsSection = "Project Information"
                 }
-                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); GameObjectSceneStore.save(current, GameObjectScene(gameObjectScene)); projectDirectory = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; gameObjectScene = GameObjectSceneDocument(); selectedGameObjectId = null; status = "Project closed after saving its working copy and scene." } catch (e: Exception) { status = "Close failed: " + e.message } }
+                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene); projectDirectory = null; activeSceneFile = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; gameObjectScene = GameObjectSceneDocument(); selectedGameObjectId = null; status = "Project closed after saving its working copy and scene." } catch (e: Exception) { status = "Close failed: " + e.message } }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
                 "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
                 "Create Empty" -> createGameObject(GameObjectType.EMPTY)
@@ -510,7 +525,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     modifier = Modifier.fillMaxWidth().weight(1f)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand)
+                    EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand)
                 }
                 Text(
                     "The scene refreshes when the current specification parses successfully.",
@@ -562,6 +577,26 @@ private fun EditorScreen(onExit: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+
+    if (showSceneManager) {
+        val currentProject = projectDirectory
+        if (currentProject != null) {
+            SceneManagerDialog(
+                projectDirectory = currentProject,
+                document = gameObjectScene,
+                activeFile = activeSceneFile,
+                selectedObjectId = selectedGameObjectId,
+                onDocumentChange = { updateGameObjectScene(it) },
+                onActiveFileChange = { activeSceneFile = it },
+                onFrame = { action, objectId ->
+                    viewportCommandSequence += 1
+                    viewportCommand = Triple(action, objectId, viewportCommandSequence)
+                },
+                onStatus = { status = it },
+                onDismiss = { showSceneManager = false }
+            )
+        } else showSceneManager = false
     }
 
     if (showAssetManager) {
@@ -635,6 +670,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                         resetEditorHistory("")
                         spec = null
                         gameObjectScene = GameObjectSceneDocument()
+                        activeSceneFile = null
                         selectedGameObjectId = null
                         status = "Created ${game.name}. Describe this new game; it is stored separately from every other game."
                         showNewProjectDialog = false

@@ -1577,7 +1577,47 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     status = "Find cancelled: enter text to search for."
                 }
             }
-            "Replace" -> { val query = JOptionPane.showInputDialog(null, "Text to find:"); if (!query.isNullOrEmpty()) { val replacement = JOptionPane.showInputDialog(null, "Replace with:"); if (replacement != null) { val count = Regex(Regex.escape(query)).findAll(source).count(); if (count > 0) { setEditorText(source.replace(query, replacement)); status = "Replaced " + count + " occurrence(s)." } else status = "Text not found." } } }
+            "Replace" -> {
+                val query = JOptionPane.showInputDialog(
+                    null, "Enter the exact text to find:", "Replace", JOptionPane.QUESTION_MESSAGE
+                )
+                if (query != null && query.isNotEmpty()) {
+                    val replacement = JOptionPane.showInputDialog(
+                        null, "Replace each occurrence with:", "Replace", JOptionPane.QUESTION_MESSAGE
+                    )
+                    if (replacement != null) {
+                        val matches = Regex(Regex.escape(query)).findAll(source).toList()
+                        if (matches.isEmpty()) {
+                            status = "No exact match found; the specification was not changed."
+                        } else if (replacement == query) {
+                            status = "Replacement text is identical to the search text; nothing changed."
+                        } else {
+                            val confirmation = JOptionPane.showConfirmDialog(
+                                null,
+                                "Replace all ${matches.size} occurrence(s) of the selected search text? This change can be undone with Undo.",
+                                "Confirm Replace All",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.QUESTION_MESSAGE
+                            )
+                            if (confirmation == JOptionPane.YES_OPTION) {
+                                val firstMatch = matches.first().range.first
+                                val updatedText = source.replace(query, replacement)
+                                setEditorText(updatedText)
+                                val selectedStart = firstMatch.coerceAtMost((updatedText.length - replacement.length).coerceAtLeast(0))
+                                textSelection = TextRange(selectedStart, selectedStart + replacement.length)
+                                specificationFocusRequester.requestFocus()
+                                status = "Replaced all ${matches.size} occurrence(s). The first replacement is selected; use Undo to restore the previous text."
+                            } else {
+                                status = "Replace cancelled; the specification was not changed."
+                            }
+                        }
+                    } else {
+                        status = "Replace cancelled; the specification was not changed."
+                    }
+                } else if (query != null) {
+                    status = "Replace cancelled: enter text to find."
+                }
+            }
             "Preferences" -> showPreferencesDialog = true
             "Keyboard Shortcuts" -> showShortcutsDialog = true
         }

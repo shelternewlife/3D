@@ -786,7 +786,7 @@ private class EmbeddedGameCanvas(
     }
     private fun selectMeshElement(hit: EditorMeshHit,x: Int,y: Int,shift: Boolean) {
         val obj=GameObjectScene(latestGameObjectScene.get()).find(hit.objectId) ?: return
-        val mesh=obj.editableMesh ?: return
+        val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
         val triangle=mesh.indices.drop(hit.triangleIndex*3).take(3)
         val objects=latestGameObjectScene.get().objects.associateBy { it.id }
         val projected=triangle.map { projectToScreen(worldPoint(obj.id,mesh.vertices[it],objects)) }

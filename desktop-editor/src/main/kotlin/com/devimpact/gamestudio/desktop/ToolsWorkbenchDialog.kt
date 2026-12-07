@@ -64,7 +64,7 @@ private fun analyzeCrashReports(projectRoot: File, selectedFile: File? = null): 
     }
     val groups = findings.groupBy { it.signature }.entries.sortedByDescending { it.value.size }
     return buildString {
-        appendLine("DEVIMPACT CRASH ANALYSIS REPORT")
+        appendLine("GPLATFORM CRASH ANALYSIS REPORT")
         appendLine("Project: " + root.absolutePath)
         appendLine("Generated: " + java.time.Instant.now())
         appendLine("Files discovered: " + candidates.size)
@@ -291,7 +291,7 @@ private fun captureSystemInformation(projectRoot: File): String {
         .getOrDefault(emptyList())
     val processName = runCatching { ManagementFactory.getRuntimeMXBean().name }.getOrDefault("Unavailable")
     return buildString {
-        appendLine("DEVIMPACT — SYSTEM INFORMATION")
+        appendLine("GPLATFORM — SYSTEM INFORMATION")
         appendLine("Captured: " + java.time.Instant.now())
         appendLine("PROCESS & JVM")
         appendLine("Process identifier/name: " + processName)
@@ -555,14 +555,14 @@ private fun installManagedPlugin(projectRoot: File, archive: File): ManagedPlugi
         val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
         val pluginId = p.getProperty("id", "").trim(); require(Regex("[A-Za-z0-9][A-Za-z0-9._-]{1,79}").matches(pluginId)) { "Invalid manifest id." }
         require(p.getProperty("name", "").isNotBlank() && p.getProperty("version", "").isNotBlank()) { "Manifest requires name and version." }
-        p.setProperty("enabled", "false"); manifest.outputStream().use { p.store(it, "DevImpact managed plugin") }
+        p.setProperty("enabled", "false"); manifest.outputStream().use { p.store(it, "GPlatform managed plugin") }
         val destination = File(root, pluginId).canonicalFile; require(destination.parentFile == root && !destination.exists()) { "Plugin already installed or invalid destination." }
         require(staging.renameTo(destination)) { "Could not finalize plugin installation." }; return readManagedPlugin(destination)
     } catch (e: Throwable) { staging.deleteRecursively(); throw e }
 }
 private fun setManagedPluginEnabled(plugin: ManagedPlugin, enabled: Boolean): ManagedPlugin {
     val manifest = File(plugin.directory, "plugin.properties"); val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
-    p.setProperty("enabled", enabled.toString()); manifest.outputStream().use { p.store(it, "DevImpact managed plugin") }; return readManagedPlugin(plugin.directory)
+    p.setProperty("enabled", enabled.toString()); manifest.outputStream().use { p.store(it, "GPlatform managed plugin") }; return readManagedPlugin(plugin.directory)
 }
 private fun uninstallManagedPlugin(projectRoot: File, plugin: ManagedPlugin) {
     val root = pluginRoot(projectRoot); val target = plugin.directory.canonicalFile
@@ -570,7 +570,7 @@ private fun uninstallManagedPlugin(projectRoot: File, plugin: ManagedPlugin) {
     require(target.deleteRecursively()) { "Could not completely remove plugin directory." }
 }
 private fun managedPluginReport(projectRoot: File, plugins: List<ManagedPlugin>) = buildString {
-    appendLine("DEVIMPACT PLUGIN MANAGER"); appendLine("Directory: " + pluginRoot(projectRoot).absolutePath)
+    appendLine("GPLATFORM PLUGIN MANAGER"); appendLine("Directory: " + pluginRoot(projectRoot).absolutePath)
     appendLine("Installed: " + plugins.size + " | Enabled in registry: " + plugins.count { it.enabled } + " | Disabled: " + plugins.count { !it.enabled })
     plugins.forEach { appendLine(); appendLine(it.name + " (" + it.id + ")"); appendLine("Version: " + it.version); appendLine("State: " + if (it.enabled) "Enabled" else "Disabled"); appendLine("Description: " + it.description) }
     appendLine(); appendLine("ZIP format: plugin.properties at archive root; required id, name, version; optional description.")
@@ -2745,7 +2745,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 runCatching {
                                     val chooser = JFileChooser().apply {
                                         dialogTitle = "Export System Information"
-                                        selectedFile = File("devimpact-system-information.txt")
+                                        selectedFile = File("gplatform-system-information.txt")
                                         fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
                                     }
                                     if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
@@ -2755,7 +2755,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                         onStatus("System information report exported: " + target.absolutePath)
                                     }
                                 }.onFailure { output += "\\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
-                            }, enabled=output.startsWith("DEVIMPACT — SYSTEM INFORMATION")) { Text("Export Report") }
+                            }, enabled=output.startsWith("GPLATFORM — SYSTEM INFORMATION")) { Text("Export Report") }
                         }
                         Text("Read-only snapshot. Unsupported hardware/OS metrics are clearly marked Unavailable; secrets and environment variables are not collected.", style=MaterialTheme.typography.labelSmall)
                     }
@@ -2780,7 +2780,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                         onStatus("Crash analysis report exported: " + target.absolutePath)
                                     }
                                 }.onFailure { output += "\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
-                            }, enabled=output.startsWith("DEVIMPACT CRASH ANALYSIS REPORT")) { Text("Export Crash Report") }
+                            }, enabled=output.startsWith("GPLATFORM CRASH ANALYSIS REPORT")) { Text("Export Crash Report") }
                         }
                         Text("Read-only analysis. Source logs are never modified. Binary minidumps are not decoded.", style=MaterialTheme.typography.labelSmall)
                     }
@@ -2804,7 +2804,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                         Text("Install validated ZIP packages, inspect manifests, enable or disable their managed registry state, and uninstall packages. This build does not execute third-party plugin code.", style=MaterialTheme.typography.bodySmall)
                         Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                             Button(onClick={ runCatching {
-                                val chooser = JFileChooser().apply { dialogTitle = "Install DevImpact Plugin ZIP"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Plugin ZIP", "zip") }
+                                val chooser = JFileChooser().apply { dialogTitle = "Install GPlatform Plugin ZIP"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Plugin ZIP", "zip") }
                                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) { val p = installManagedPlugin(project(), chooser.selectedFile); refreshManagedPlugins(); selectedPluginId = p.id; output = "PLUGIN INSTALLED\n" + p.name + "\nID: " + p.id + "\nVersion: " + p.version + "\n" + p.directory.absolutePath; onStatus("Plugin package installed: " + p.name) }
                             }.onFailure { output = "Plugin installation failed: " + (it.message ?: it.javaClass.simpleName) }) { Text("Install ZIP") }
                             OutlinedButton(onClick={ refreshManagedPlugins(); output = managedPluginReport(project(), managedPlugins) }) { Text("Refresh List") }

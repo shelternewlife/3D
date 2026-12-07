@@ -277,6 +277,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(sky[0], sky[1], sky[2], 1f)))
         glLightfv(GL_LIGHT0, GL_AMBIENT, floatBuffer(floatArrayOf(sceneSettings.ambientIntensity, sceneSettings.ambientIntensity, sceneSettings.ambientIntensity, 1f)))
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
+        glPolygonMode(GL_FRONT_AND_BACK, if (debugMode) GL_LINE else GL_FILL)
 
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
@@ -359,6 +360,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         }
         glDisable(GL_LIGHTING)
         glDisable(GL_FOG)
+        glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
         swapBuffers()
     }
 

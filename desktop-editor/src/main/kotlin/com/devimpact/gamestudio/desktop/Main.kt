@@ -465,7 +465,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     fun open3DPreview() {
         viewportCommandSequence += 1
         viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
-        open3DPreview()
+        showRunPreviewDialog = true
         status = "3D Preview opened with the current scene. The camera is framed to show all scene objects; use the preview controls to run or inspect the scene."
     }
 

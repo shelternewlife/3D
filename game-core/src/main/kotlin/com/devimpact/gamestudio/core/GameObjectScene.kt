@@ -46,7 +46,8 @@ data class CameraComponent(
     val primary: Boolean = false
 ) {
     init {
-        require(fieldOfViewDegrees in 25f..110f && nearPlane > 0f && farPlane > nearPlane)
+        require(fieldOfViewDegrees.isFinite() && fieldOfViewDegrees in 25f..110f)
+        require(nearPlane.isFinite() && nearPlane > 0f && farPlane.isFinite() && farPlane > nearPlane)
     }
 }
 
@@ -380,6 +381,25 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "ANIMATOR" -> obj.animator = obj.animator ?: AnimatorComponent()
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
             else -> error("Unsupported component: $component")
+        }
+    }
+
+    /** Updates camera optics and optionally makes this the sole active scene camera. */
+    fun setCamera(id: String, camera: CameraComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CAMERA || obj.camera != null) { "Add a Camera Component before editing camera settings." }
+        if (camera.primary) entries.values.forEach { other ->
+            if (other.id != id && other.camera?.primary == true) other.camera = other.camera!!.copy(primary = false)
+        }
+        obj.camera = camera
+    }
+
+    /** Makes one enabled camera the unique primary camera used by the scene renderer. */
+    fun setPrimaryCamera(id: String) {
+        val target = entries[id] ?: error("GameObject does not exist.")
+        require(target.active && target.camera != null) { "Select an active GameObject with a Camera Component." }
+        entries.values.forEach { obj ->
+            obj.camera?.let { camera -> obj.camera = camera.copy(primary = obj.id == id) }
         }
     }
 

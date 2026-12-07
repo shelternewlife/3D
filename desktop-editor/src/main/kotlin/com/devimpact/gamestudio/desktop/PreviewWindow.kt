@@ -325,6 +325,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var rigSelectedBoneUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No bone selected") }
     var rigNewBoneNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("NewBone") }
     var rigParentIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
+    var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -484,6 +486,33 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching { canvas.resetSelectedRigJoint(); brushSettingsError = null }
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Reset Joint") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = ikTargetXUi, onValueChange = { ikTargetXUi = it },
+                        label = { Text("IK Target X") }, singleLine = true, modifier = Modifier.width(105.dp)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = ikTargetYUi, onValueChange = { ikTargetYUi = it },
+                        label = { Text("IK Target Y") }, singleLine = true, modifier = Modifier.width(105.dp)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(
+                        Triple("Left Arm IK", "UpperArm_L", "Forearm_L") to "Hand_L",
+                        Triple("Right Arm IK", "UpperArm_R", "Forearm_R") to "Hand_R",
+                        Triple("Left Leg IK", "Thigh_L", "Shin_L") to "Foot_L",
+                        Triple("Right Leg IK", "Thigh_R", "Shin_R") to "Foot_R"
+                    ).forEach { (chain, endName) ->
+                        Button(onClick = {
+                            runCatching {
+                                canvas.solveRigLimbIk(chain.first.second, chain.first.third, endName,
+                                    ikTargetXUi.toFloatOrNull() ?: error("Enter a valid IK target X."),
+                                    ikTargetYUi.toFloatOrNull() ?: error("Enter a valid IK target Y."))
+                                brushSettingsError = null
+                            }.onFailure { brushSettingsError = it.message }
+                        }) { Text(chain.first.first) }
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigNewBoneNameUi, onValueChange = { rigNewBoneNameUi = it }, label = { Text("New bone name") }, singleLine = true, modifier = Modifier.width(130.dp))
@@ -783,6 +812,20 @@ private class EmbeddedGameCanvas(
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.setBoneRotation(id, index, Float3())
         latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    /** Runs the real two-joint IK solver and commits the resulting pose to the scene. */
+    fun solveRigLimbIk(rootName: String, middleName: String, endName: String, targetX: Float, targetY: Float) {
+        require(targetX.isFinite() && targetY.isFinite())
+        val id = selectedMeshObjectId ?: error("Select the rigged character first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.solveTwoBoneIk(id, rootName, middleName, endName, Float3(targetX, targetY, 0f))
+        latestGameObjectScene.set(graph.document())
+        val rig = graph.find(id)?.autoRig ?: error("The IK solver did not return a rig.")
+        val endIndex = rig.bones.indexOfFirst { it.name.equals(endName, ignoreCase = true) }
+        if (endIndex >= 0) selectBone(endIndex)
         pendingEditorSceneChange = true
         publishEditorScene()
     }

@@ -373,21 +373,28 @@ object MeshSculpting {
     }
 
     private fun uvSphere(rings: Int, sectors: Int): EditableMesh {
-        val vertices = mutableListOf<Float3>()
-        for (r in 0..rings) {
-            val phi = PI.toFloat() * r / rings
-            for (s in 0..sectors) {
-                val theta = 2f * PI.toFloat() * s / sectors
-                vertices += Float3(-0.5f*sin(phi)*cos(theta), 0.5f*cos(phi), 0.5f*sin(phi)*sin(theta))
+        val vertices=mutableListOf<Float3>()
+        val shared=hashMapOf<Triple<Int,Int,Int>,Int>()
+        fun vertex(point:Float3):Int {
+            val key=Triple((point.x*1_000_000f).roundToInt(),(point.y*1_000_000f).roundToInt(),(point.z*1_000_000f).roundToInt())
+            return shared.getOrPut(key) { vertices.add(point); vertices.lastIndex }
+        }
+        val grid=Array(rings+1) { IntArray(sectors+1) }
+        for(r in 0..rings) {
+            val phi=PI.toFloat()*r/rings
+            for(s in 0..sectors) {
+                val theta=2f*PI.toFloat()*s/sectors
+                grid[r][s]=vertex(Float3(-0.5f*sin(phi)*cos(theta),0.5f*cos(phi),0.5f*sin(phi)*sin(theta)))
             }
         }
-        val indices = mutableListOf<Int>()
-        for (r in 0 until rings) for (s in 0 until sectors) {
-            val a=r*(sectors+1)+s; val b=a+sectors+1
-            if (r != 0) indices.addAll(listOf(a,b,a+1))
-            if (r != rings-1) indices.addAll(listOf(a+1,b,b+1))
+        val indices=mutableListOf<Int>()
+        for(r in 0 until rings) for(s in 0 until sectors) {
+            val a=grid[r][s]; val b=grid[r+1][s]
+            val nextA=grid[r][s+1]; val nextB=grid[r+1][s+1]
+            if(r!=0 && a!=b && b!=nextA && nextA!=a) indices.addAll(listOf(a,b,nextA))
+            if(r!=rings-1 && nextA!=b && b!=nextB && nextB!=nextA) indices.addAll(listOf(nextA,b,nextB))
         }
-        return EditableMesh(vertices, indices)
+        return EditableMesh(vertices,indices)
     }
 
     private fun capsule(hemisphereSteps: Int, sectors: Int): EditableMesh {

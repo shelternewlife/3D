@@ -560,11 +560,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             val physicsProperties = readProjectSettings(directory)
             PhysicsSettingsRuntime.apply(
                 PhysicsSettings(
-                    gravityX = physicsProperties.getProperty("physics.gravityX", "0").toFloatOrNull() ?: 0f,
-                    gravityY = physicsProperties.getProperty("physics.gravityY", "-9.81").toFloatOrNull() ?: -9.81f,
-                    gravityZ = physicsProperties.getProperty("physics.gravityZ", "0").toFloatOrNull() ?: 0f,
-                    fixedDelta = physicsProperties.getProperty("physics.fixedDelta", "0.02").toFloatOrNull() ?: 0.02f,
-                    solverIterations = physicsProperties.getProperty("physics.solverIterations", "8").toIntOrNull() ?: 8
+                    gravityX = physicsProperties.getProperty("physics.gravityX", "0").toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1000f, 1000f) ?: 0f,
+                    gravityY = physicsProperties.getProperty("physics.gravityY", "-9.81").toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1000f, 1000f) ?: -9.81f,
+                    gravityZ = physicsProperties.getProperty("physics.gravityZ", "0").toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(-1000f, 1000f) ?: 0f,
+                    fixedDelta = physicsProperties.getProperty("physics.fixedDelta", "0.02").toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0.001f, 0.1f) ?: 0.02f,
+                    solverIterations = (physicsProperties.getProperty("physics.solverIterations", "8").toIntOrNull() ?: 8).coerceIn(1, 128)
                 )
             )
             workspaceDirectory = directory.parentFile

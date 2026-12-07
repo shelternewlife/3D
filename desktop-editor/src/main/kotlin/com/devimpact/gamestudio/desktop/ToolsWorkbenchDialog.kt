@@ -448,20 +448,20 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         val lines = source.lines()
         val errors = mutableListOf<String>()
         val warnings = mutableListOf<String>()
-        if (!Regex("""#version\\s+\\d+""").containsMatchIn(source)) warnings += "No #version directive found."
-        if (!Regex("""\\bvoid\\s+main\\s*\\(""").containsMatchIn(source)) errors += "Missing void main() entry point."
+        if (!Regex("""#version\s+\d+""").containsMatchIn(source)) warnings += "No #version directive found."
+        if (!Regex("""\bvoid\s+main\s*\(""").containsMatchIn(source)) errors += "Missing void main() entry point."
         val opens = source.count { it == '{' }; val closes = source.count { it == '}' }
         if (opens != closes) errors += "Unbalanced braces: $opens opening and $closes closing."
         val parenOpen = source.count { it == '(' }; val parenClose = source.count { it == ')' }
         if (parenOpen != parenClose) errors += "Unbalanced parentheses: $parenOpen opening and $parenClose closing."
-        if (Regex("""\\bTODO\\b|\\bFIXME\\b""").containsMatchIn(source)) warnings += "TODO/FIXME markers remain."
+        if (Regex("""\bTODO\b|\bFIXME\b""").containsMatchIn(source)) warnings += "TODO/FIXME markers remain."
         val deprecated = listOf("texture2D", "gl_FragColor", "attribute", "varying")
-        deprecated.filter { Regex("""\\b$it\\b""").containsMatchIn(source) }.forEach { warnings += "Legacy GLSL token: $it." }
+        deprecated.filter { Regex("""\b$it\b""").containsMatchIn(source) }.forEach { warnings += "Legacy GLSL token: $it." }
         return buildString {
             appendLine("GLSL SHADER SOURCE CHECK")
             appendLine("Lines: ${lines.size}")
             appendLine("Characters: ${source.length}")
-            appendLine("Main entry point: ${if (Regex("""\\bvoid\\s+main\\s*\\(""").containsMatchIn(source)) "found" else "missing"}")
+            appendLine("Main entry point: ${if (Regex("""\bvoid\s+main\s*\(""").containsMatchIn(source)) "found" else "missing"}")
             appendLine("Brace balance: ${opens - closes}")
             appendLine("Errors: ${errors.size}")
             errors.forEach { appendLine("ERROR: $it") }

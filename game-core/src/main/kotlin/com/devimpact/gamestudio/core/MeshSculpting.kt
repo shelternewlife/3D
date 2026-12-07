@@ -142,7 +142,7 @@ object MeshSculpting {
                 sqrt((q.x-r.x).pow(2)+(q.y-r.y).pow(2)+(q.z-r.z).pow(2)),
                 sqrt((r.x-p.x).pow(2)+(r.y-p.y).pow(2)+(r.z-p.z).pow(2))
             )
-            if(distance<=radius && longest>radius*.18f) {
+            if(distance<=radius+longest*.5f && longest>radius*.18f) {
                 splitEdges.add(edgeKey(tri[0],tri[1]))
                 splitEdges.add(edgeKey(tri[1],tri[2]))
                 splitEdges.add(edgeKey(tri[2],tri[0]))

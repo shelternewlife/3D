@@ -450,24 +450,107 @@ rotate 0 45 0
     }
 
     fun dependencies(project: File): List<String> {
-        val files = root(project).walkTopDown().filter { it.isFile }.toList()
-        val known = files.map { it.relativeTo(project).invariantSeparatorsPath }.toSet()
-        val refs = mutableListOf<String>()
-        val patterns = listOf(
-            Regex("""(?:texture|shader|audio|model|prefab|script|uri)\s*[:=]\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
-            Regex("""#include\s+["']([^"']+)["']""")
-        )
-        files.filter { it.extension.lowercase() in setOf("json","glsl","frag","vert","d3script","material","txt") }.forEach { file ->
-            val text = runCatching { file.readText() }.getOrNull() ?: return@forEach
-            patterns.flatMap { it.findAll(text).toList() }.forEach { match ->
-                val ref = match.groupValues[1].replace('\\', '/').removePrefix("./")
-                val candidates = listOf(ref, "assets/$ref", File(file.parentFile, ref).relativeTo(project).invariantSeparatorsPath)
-                val found = candidates.firstOrNull { it in known }
-                refs += if (found == null) "MISSING: ${file.relativeTo(project).invariantSeparatorsPath} -> $ref"
-                    else "${file.relativeTo(project).invariantSeparatorsPath} -> $found"
-            }
+        val projectRoot = project.canonicalFile
+        val assetRoot = root(project).canonicalFile
+        val allFiles = projectRoot.walkTopDown()
+            .onEnter { dir -> dir == projectRoot || dir.name !in setOf(".git", ".gradle", "build", ".idea", "node_modules") }
+            .filter { it.isFile && it.canRead() }.toList()
+        val assetFiles = allFiles.filter { file ->
+            runCatching {
+                file.canonicalFile.toPath().startsWith(assetRoot.toPath()) &&
+                    file.extension.lowercase() in supported &&
+                    !file.name.endsWith(".asset.json") && !file.name.endsWith(".texture.json") &&
+                    !file.name.endsWith(".audio.json") && !file.invariantSeparatorsPath.contains("/optimized/")
+            }.getOrDefault(false)
         }
-        return refs.distinct().sorted()
+        val known = assetFiles.associateBy { it.relativeTo(projectRoot).invariantSeparatorsPath }
+        val edges = linkedMapOf<String, MutableSet<String>>()
+        val missing = mutableListOf<String>()
+        val referenceKeys = setOf("texture", "shader", "audio", "model", "mesh", "prefab", "script", "uri", "file", "filepath", "asset", "assetpath", "source")
+        val pathExtensions = supported + setOf("material", "prefab", "animation")
+
+        fun resolveReference(owner: File, rawValue: String): String? {
+            val ref = rawValue.trim().replace('\\', '/').removePrefix("./")
+            if (ref.isBlank() || ref.startsWith("http://") || ref.startsWith("https://") ||
+                ref.startsWith("data:") || ref.startsWith("classpath:")) return null
+            val normalized = ref.removePrefix("/")
+            val candidates = linkedSetOf<File>()
+            candidates += File(projectRoot, normalized)
+            candidates += File(assetRoot, normalized)
+            candidates += File(owner.parentFile, normalized)
+            if (!normalized.startsWith("assets/")) candidates += File(projectRoot, "assets/$normalized")
+            return candidates.firstOrNull { candidate ->
+                candidate.isFile && runCatching {
+                    candidate.canonicalFile.toPath().startsWith(assetRoot.toPath()) &&
+                        candidate.canonicalFile.relativeTo(projectRoot).invariantSeparatorsPath in known
+                }.getOrDefault(false)
+            }?.canonicalFile?.relativeTo(projectRoot)?.invariantSeparatorsPath
+        }
+
+        fun record(owner: File, raw: String) {
+            val value = raw.trim()
+            val ext = value.substringAfterLast('.', "").substringBefore('?').substringBefore('#').lowercase()
+            if ('/' !in value && '\\' !in value && ext !in pathExtensions) return
+            val ownerPath = owner.relativeTo(projectRoot).invariantSeparatorsPath
+            val target = resolveReference(owner, value)
+            if (target == null) missing += "$ownerPath -> $value"
+            else edges.getOrPut(ownerPath) { linkedSetOf() }.add(target)
+        }
+
+        allFiles.filter { it.extension.lowercase() in setOf("json", "glsl", "frag", "vert", "d3script", "material", "txt") }
+            .forEach { owner ->
+                val text = runCatching { owner.readText() }.getOrNull() ?: return@forEach
+                if (owner.extension.equals("json", true)) {
+                    runCatching { json.parseToJsonElement(text) }.onSuccess { rootElement ->
+                        fun visit(element: kotlinx.serialization.json.JsonElement) {
+                            when (element) {
+                                is kotlinx.serialization.json.JsonObject -> element.forEach { (key, value) ->
+                                    if (key.lowercase() in referenceKeys && value is kotlinx.serialization.json.JsonPrimitive && value.isString)
+                                        record(owner, value.content)
+                                    visit(value)
+                                }
+                                is kotlinx.serialization.json.JsonArray -> element.forEach(::visit)
+                                else -> Unit
+                            }
+                        }
+                        visit(rootElement)
+                    }.onFailure { missing += "${owner.relativeTo(projectRoot).invariantSeparatorsPath} -> INVALID JSON (${it.message})" }
+                }
+                val patterns = listOf(
+                    Regex("""(?:texture|shader|audio|model|mesh|prefab|script|uri|filePath|assetPath)\\s*[:=]\\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+                    Regex("""#include\\s+["']([^"']+)["']""")
+                )
+                patterns.flatMap { it.findAll(text).toList() }.forEach { match -> record(owner, match.groupValues[1]) }
+            }
+
+        val incoming = mutableMapOf<String, MutableSet<String>>()
+        edges.forEach { (owner, targets) -> targets.forEach { target -> incoming.getOrPut(target) { linkedSetOf() }.add(owner) } }
+        val orphanAssets = known.keys.filter { it !in incoming }.sorted()
+        val output = mutableListOf<String>()
+        output += "ASSET DEPENDENCY ANALYSIS"
+        output += "Project: ${project.name}"
+        output += "Assets discovered: ${known.size}"
+        output += "Files with dependencies: ${edges.size}"
+        output += "Resolved links: ${edges.values.sumOf { it.size }}"
+        output += "Missing references: ${missing.distinct().size}"
+        output += "Unreferenced assets: ${orphanAssets.size}"
+        output += ""
+        output += "DEPENDENCY GRAPH (source -> target)"
+        if (edges.isEmpty()) output += "No resolvable asset links were found."
+        edges.toSortedMap().forEach { (owner, targets) -> targets.sorted().forEach { target -> output += "$owner -> $target" } }
+        output += ""
+        output += "ASSET USAGE (asset <- referencing files)"
+        known.keys.sorted().forEach { asset ->
+            val users = incoming[asset].orEmpty().sorted()
+            output += if (users.isEmpty()) "UNREFERENCED: $asset" else "$asset <- ${users.joinToString(", ")}"
+        }
+        output += ""
+        output += "MISSING REFERENCES"
+        if (missing.isEmpty()) output += "None." else missing.distinct().sorted().forEach { output += "MISSING: $it" }
+        output += ""
+        output += "UNREFERENCED ASSETS"
+        if (orphanAssets.isEmpty()) output += "None." else orphanAssets.forEach { output += it }
+        return output
     }
 
     fun optimize(project: File): String {

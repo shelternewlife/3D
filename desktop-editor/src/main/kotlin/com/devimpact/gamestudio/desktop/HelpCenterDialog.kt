@@ -160,6 +160,32 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             }
                         }
                     }
+                    "Tutorials" -> {
+                        val lessons = listOf(
+                            TutorialLesson("01 - Create a project", "Create a real GPlatform project workspace.", "Choose a workspace folder and project name. The editor creates the project structure, default scene and asset directory.", "CREATE_PROJECT" to "Create Project"),
+                            TutorialLesson("02 - Write the game specification", "Open the actual game specification editor.", "Describe the game mechanics and supported systems. Valid parsed changes can refresh the preview. Save the project after editing.", "FOCUS_SPECIFICATION" to "Open Specification Editor"),
+                            TutorialLesson("03 - Build a scene", "Create a real object in the active scene.", "Add a cube, select it in the hierarchy and inspect its Transform and supported component properties. Save the scene when ready.", "ADD_CUBE" to "Add Cube to Scene"),
+                            TutorialLesson("04 - Import a 3D model", "Import supported assets into the current project.", "Choose a glTF 2.x JSON or GLB v2 file. For JSON glTF, keep external buffers and textures available to the importer. An open project is required.", "IMPORT_ASSETS" to "Open Asset Import"),
+                            TutorialLesson("05 - Run and inspect", "Launch the desktop game simulation.", "Start the preview and inspect the game view. Use runtime controls to pause, stop or restart. Diagnostics are not a full GPU profiler.", "PLAY_GAME" to "Play Game"),
+                            TutorialLesson("06 - Review build targets", "Open the build manager and inspect supported targets.", "Review the target and configuration. This opens the manager but does not claim a platform build has completed. CI packaging remains a separate manual workflow.", "OPEN_BUILD_MANAGER" to "Open Build Manager")
+                        )
+                        val lesson = lessons[tutorialIndex.coerceIn(0, lessons.lastIndex)]
+                        Text("Hands-on tutorials run real editor commands. Choose a lesson, read its goal and instructions, then launch its linked editor operation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        lessons.forEachIndexed { index, item ->
+                            TextButton(onClick = { tutorialIndex = index }, modifier = Modifier.fillMaxWidth()) { Text(item.title, modifier = Modifier.fillMaxWidth()) }
+                        }
+                        LinearProgressIndicator(progress = (tutorialIndex + 1).toFloat() / lessons.size.toFloat(), modifier = Modifier.fillMaxWidth())
+                        Text("LESSON " + (tutorialIndex + 1) + " OF " + lessons.size, style = MaterialTheme.typography.labelLarge)
+                        Text(lesson.title, style = MaterialTheme.typography.titleMedium)
+                        Text("Goal: " + lesson.goal, style = MaterialTheme.typography.bodyMedium)
+                        Text(lesson.instructions, style = MaterialTheme.typography.bodyMedium)
+                        Button(onClick = { onAction(lesson.action.first) }, modifier = Modifier.fillMaxWidth()) { Text(lesson.action.second) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(enabled = tutorialIndex > 0, onClick = { tutorialIndex = (tutorialIndex - 1).coerceAtLeast(0) }) { Text("Previous lesson") }
+                            TextButton(enabled = tutorialIndex < lessons.lastIndex, onClick = { tutorialIndex = (tutorialIndex + 1).coerceAtMost(lessons.lastIndex) }) { Text("Next lesson") }
+                        }
+                    }
+
                     "Getting Started" -> {
                         val steps = listOf(
                             Triple("Create your first project", "Choose a workspace and give your game a name. GPlatform creates the project marker, specification files, default scene and asset folders.", "CREATE_PROJECT" to "Create Project"),
@@ -286,6 +312,10 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                     "Getting Started" -> {
                         OutlinedButton(onClick = { gettingStartedStep = 0 }) { Text("Restart Guide") }
                     }
+                    "Tutorials" -> {
+                        OutlinedButton(onClick = { tutorialIndex = 0 }) { Text("Restart Tutorials") }
+                        OutlinedButton(onClick = { tutorialIndex = (tutorialIndex + 1).coerceAtMost(5) }) { Text("Next Lesson") }
+                    }
                     "User Manual" -> {
                         OutlinedButton(onClick = {
                             try {
@@ -316,7 +346,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             onStatus(if (openHelpUrl("$HELP_REPOSITORY/blob/main/README.md")) "Opened the GPlatform repository documentation." else "Could not open a browser on this computer.")
                         }) { Text("Open repository docs") }
                     }
-                    "Getting Started", "User Manual", "Tutorials", "About GPlatform" -> {
+                    "Getting Started", "User Manual", "About GPlatform" -> {
                         val onlineUrl = if (topic == "API Reference") "$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin" else "$HELP_REPOSITORY/blob/main/README.md"
                         OutlinedButton(onClick = {
                             onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")

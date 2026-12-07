@@ -664,6 +664,30 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.autoRig = null
     }
 
+    fun addBone(id: String, name: String, parentIndex: Int, head: Float3, tail: Float3): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        return AutoRigging.addBone(rig, name, parentIndex, head, tail).also { obj.autoRig = it }
+    }
+
+    fun removeBone(id: String, boneIndex: Int): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        return AutoRigging.removeBone(rig, boneIndex).also { obj.autoRig = it }
+    }
+
+    fun reparentBone(id: String, boneIndex: Int, parentIndex: Int): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        return AutoRigging.reparentBone(rig, boneIndex, parentIndex).also { obj.autoRig = it }
+    }
+
+    fun translateBone(id: String, boneIndex: Int, delta: Float3): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        return AutoRigging.translateBone(rig, boneIndex, delta).also { obj.autoRig = it }
+    }
+
     fun setBoneRotation(id: String, boneIndex: Int, rotation: Float3): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")

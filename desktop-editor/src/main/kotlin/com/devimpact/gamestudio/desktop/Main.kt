@@ -58,7 +58,7 @@ private object DevImpactProjectStore {
     }
 
     fun createProject(workspace: File, requestedName: String): GameProject {
-        require(workspace.isDirectory) { "Choose an existing workspace folder." }
+        require(workspace.isDirectory && workspace.canWrite()) { "Choose a writable workspace folder." }
         val cleanName = requestedName.trim().replace(Regex("[\\\\/:*?\"<>|]+"), "-")
             .replace(Regex("\\s+"), " ").trim().take(80)
         require(cleanName.isNotBlank()) { "Enter a game name." }
@@ -66,14 +66,40 @@ private object DevImpactProjectStore {
         var suffix = 2
         while (directory.exists()) { directory = File(workspace, "$cleanName ($suffix)"); suffix++ }
         require(directory.mkdirs()) { "Could not create the game project folder." }
-        File(directory, ".devimpact-game-project").writeText(cleanName, Charsets.UTF_8)
-        val specs = File(directory, "specifications")
-        require(specs.mkdirs()) { "Could not create specifications folder." }
-        File(specs, "working-copy.txt").writeText("", Charsets.UTF_8)
-        projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)
-        projectPreferences.put("lastProjectDirectory", directory.absolutePath)
-        projectPreferences.flush()
-        return GameProject(cleanName, directory)
+
+        try {
+            File(directory, ".devimpact-game-project").writeText(cleanName, Charsets.UTF_8)
+            val specs = File(directory, "specifications")
+            require(specs.mkdirs()) { "Could not create specifications folder." }
+            File(specs, "original.txt").writeText("", Charsets.UTF_8)
+            File(specs, "working-copy.txt").writeText("", Charsets.UTF_8)
+
+            val folderNames = listOf(
+                "scenes", "assets/models", "assets/textures", "assets/materials",
+                "assets/audio", "assets/animations", "assets/prefabs", "scripts",
+                "shaders", "build", "exports"
+            )
+            folderNames.forEach { relative ->
+                val folder = File(directory, relative)
+                require(folder.exists() || folder.mkdirs()) { "Could not create project folder: $relative" }
+            }
+
+            val initialSceneFile = File(directory, "scenes/main.scene.json")
+            GameObjectSceneStore.saveTo(directory, initialSceneFile, GameObjectScene().document())
+            File(directory, ".active-scene").writeText(
+                "scenes/main.scene.json", Charsets.UTF_8
+            )
+            projectPreferences.put("lastWorkspaceDirectory", workspace.canonicalPath)
+            projectPreferences.put("lastProjectDirectory", directory.canonicalPath)
+            projectPreferences.flush()
+            return GameProject(cleanName, directory)
+        } catch (failure: Exception) {
+            runCatching { directory.deleteRecursively() }
+            throw IllegalStateException(
+                "Project creation was rolled back because its files could not be initialized: ${failure.message}",
+                failure
+            )
+        }
     }
 
     fun listProjects(workspace: File): List<GameProject> =
@@ -2559,18 +2585,41 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             onDismissRequest = { showNewProjectDialog = false },
             title = { Text("Create a completely new game project") },
             text = {
-                OutlinedTextField(value = newProjectName, onValueChange = { newProjectName = it },
-                    label = { Text("Game name") }, placeholder = { Text("Example: Neon Drift") }, singleLine = true)
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = newProjectName,
+                        onValueChange = { newProjectName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Game name") },
+                        placeholder = { Text("Example: Neon Drift") },
+                        singleLine = true
+                    )
+                    Text("Project location", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        workspaceDirectory?.absolutePath ?: "No workspace selected",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            DevImpactProjectStore.chooseDirectory("Choose the games workspace folder", true)?.let {
+                                workspaceDirectory = it
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Choose workspace folder…") }
+                    Text(
+                        "A complete project folder will be created with a default scene, asset folders, scripts, shaders and separate specification files.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             },
             confirmButton = {
                 TextButton(onClick = {
                     try {
-                        var workspace = workspaceDirectory
-                        if (workspace == null) {
-                            workspace = DevImpactProjectStore.chooseDirectory("Choose the games workspace folder")
-                            if (workspace == null) return@TextButton
-                            workspaceDirectory = workspace
-                        }
+                        val workspace = workspaceDirectory
+                            ?: throw IllegalStateException("Choose a workspace folder before creating the project.")
                         projectDirectory?.let { current -> DevImpactProjectStore.saveWorkingCopy(current, source) }
                         val game = DevImpactProjectStore.createProject(workspace, newProjectName)
                         gameProjects.add(game)

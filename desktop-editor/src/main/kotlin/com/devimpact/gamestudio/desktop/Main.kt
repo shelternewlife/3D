@@ -61,7 +61,7 @@ private object DevImpactProjectStore {
 
     fun chooseProjectDirectory(initialDirectory: File?): File? {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Open DevImpact 3D project folder"
+            dialogTitle = "Open GPlatform project folder"
             fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
             isAcceptAllFileFilterUsed = false
             isMultiSelectionEnabled = false
@@ -76,10 +76,10 @@ private object DevImpactProjectStore {
         val root = directory.canonicalFile
         require(root.isDirectory && root.canRead()) { "Select an existing folder that you can read." }
         val specs = File(root, "specifications")
-        require(specs.isDirectory) { "This folder is not a DevImpact 3D project: the specifications folder is missing." }
+        require(specs.isDirectory) { "This folder is not a GPlatform project: the specifications folder is missing." }
         val hasProjectData = File(root, ".devimpact-game-project").isFile ||
             File(specs, "working-copy.txt").isFile || File(specs, "original.txt").isFile
-        require(hasProjectData) { "This folder does not contain a recognizable DevImpact 3D project." }
+        require(hasProjectData) { "This folder does not contain a recognizable GPlatform project." }
         return root
     }
 
@@ -214,7 +214,7 @@ private object DevImpactProjectStore {
 
     fun loadProject(directory: File): Pair<String, List<SavedSpecification>> {
         val specs = File(directory, "specifications")
-        require(specs.isDirectory) { "This folder does not contain a saved DevImpact 3D project." }
+        require(specs.isDirectory) { "This folder does not contain a saved GPlatform project." }
         val original = File(specs, "original.txt")
         if (!File(directory, ".devimpact-game-project").exists()) {
             File(directory, ".devimpact-game-project").writeText(directory.name, Charsets.UTF_8)
@@ -240,7 +240,7 @@ fun main() {
         ConsoleLogStore.error("Uncaught", "Thread ${thread.name}: ${throwable.stackTraceToString()}")
         previousExceptionHandler?.uncaughtException(thread, throwable)
     }
-    ConsoleLogStore.info("Startup", "DevImpact 3D Game Studio process started.")
+    ConsoleLogStore.info("Startup", "GPlatform process started.")
     // Enable Compose/Swing interop blending before creating the Compose window.
     // The embedded LWJGL AWTGLCanvas is a heavyweight Swing surface; without
     // blending it is painted above Compose dialogs and blocks their controls.
@@ -248,7 +248,7 @@ fun main() {
     application {
         var fullScreen by remember { mutableStateOf(false) }
         val windowState = rememberWindowState()
-        Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio", state = windowState) {
+        Window(onCloseRequest = ::exitApplication, title = "GPlatform", state = windowState) {
             DevImpactEditorTheme {
                 EditorScreen(
                     onExit = ::exitApplication,
@@ -1245,7 +1245,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             if (directory == null) {
                 val workspace = DevImpactProjectStore.chooseDirectory("Choose the workspace folder for your new project", existingOnly = true)
                     ?: run { status = "Save cancelled. Choose a workspace to create a project."; return }
-                val enteredName = JOptionPane.showInputDialog(null, "Enter a name for the new DevImpact 3D project:", "Save New Project", JOptionPane.PLAIN_MESSAGE)?.trim()
+                val enteredName = JOptionPane.showInputDialog(null, "Enter a name for the new GPlatform project:", "Save New Project", JOptionPane.PLAIN_MESSAGE)?.trim()
                 if (enteredName.isNullOrBlank()) { status = "Save cancelled. A project name is required."; return }
                 val created = DevImpactProjectStore.createProject(workspace, enteredName)
                 directory = created.directory
@@ -1663,7 +1663,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         EditorMenuBar { command ->
             when (command) {
                 "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command, sceneContext = true)
-                "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About DevImpact 3D Game Studio" -> helpTopic = command
+                "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About GPlatform" -> helpTopic = command
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
                 "Open Project" -> {
                     try {
@@ -1746,7 +1746,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Project Browser" -> {
                     val current = projectDirectory
                     if (current == null) {
-                        val chosen = DevImpactProjectStore.chooseDirectory("Choose a DevImpact 3D project to browse", true)
+                        val chosen = DevImpactProjectStore.chooseDirectory("Choose a GPlatform project to browse", true)
                         if (chosen != null) {
                             loadProjectFrom(chosen)
                             showProjectBrowser = true
@@ -1884,8 +1884,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             val directory = projectDirectory!!
                             val scenesRoot = File(directory, "scenes").apply { require(exists() || mkdirs()) { "Could not create scenes folder." } }
                             val chooser = JFileChooser(scenesRoot).apply {
-                                dialogTitle = "Open DevImpact Scene"
-                                fileFilter = FileNameExtensionFilter("DevImpact Scene (*.scene.json)", "json")
+                                dialogTitle = "Open GPlatform Scene"
+                                fileFilter = FileNameExtensionFilter("GPlatform Scene (*.scene.json)", "json")
                                 isAcceptAllFileFilterUsed = false
                                 isMultiSelectionEnabled = false
                             }
@@ -1939,7 +1939,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 val chooser = JFileChooser(scenesRoot).apply {
                                     dialogTitle = if (command == "Save Scene As") "Save Scene As" else "Save Scene"
                                     dialogType = JFileChooser.SAVE_DIALOG
-                                    fileFilter = FileNameExtensionFilter("DevImpact Scene (*.scene.json)", "json")
+                                    fileFilter = FileNameExtensionFilter("GPlatform Scene (*.scene.json)", "json")
                                     isAcceptAllFileFilterUsed = false
                                     isMultiSelectionEnabled = false
                                     selectedFile = File(scenesRoot, current?.name ?: "main.scene.json")
@@ -2385,7 +2385,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "Open or create a project before importing files."
                     } else {
                         val chooser = JFileChooser().apply {
-                            dialogTitle = "Import files into the current DevImpact 3D project"
+                            dialogTitle = "Import files into the current GPlatform project"
                             fileSelectionMode = JFileChooser.FILES_ONLY
                             isMultiSelectionEnabled = true
                             isAcceptAllFileFilterUsed = true
@@ -2645,7 +2645,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     val choice = if (current == null) {
                         JOptionPane.showConfirmDialog(
                             null,
-                            "Exit DevImpact 3D Game Studio?",
+                            "Exit GPlatform?",
                             "Exit Application",
                             JOptionPane.OK_CANCEL_OPTION,
                             JOptionPane.QUESTION_MESSAGE
@@ -2653,8 +2653,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     } else {
                         JOptionPane.showOptionDialog(
                             null,
-                            "Exit DevImpact 3D Game Studio with project '${current.name}' open? Save and Exit writes the current specification and active scene first. Exit Without Saving discards unsaved editor changes. Cancel returns to the editor.",
-                            "Exit DevImpact 3D Game Studio",
+                            "Exit GPlatform with project '${current.name}' open? Save and Exit writes the current specification and active scene first. Exit Without Saving discards unsaved editor changes. Cancel returns to the editor.",
+                            "Exit GPlatform",
                             JOptionPane.DEFAULT_OPTION,
                             JOptionPane.WARNING_MESSAGE,
                             null,
@@ -2707,7 +2707,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             status = "Exit cancelled; the application remains open and your project is still loaded: ${e.message}"
                         }
                     } else {
-                        status = "Exit cancelled. DevImpact 3D Game Studio remains open."
+                        status = "Exit cancelled. GPlatform remains open."
                     }
                 }
                 else -> status = command + ": this command is not implemented yet."

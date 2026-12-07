@@ -25,7 +25,7 @@ private fun captureCpuProfileReport(): String {
     fun percent(value: Double): String = if (value < 0.0) "N/A" else "%.2f%%".format(value)
     return buildString {
         appendLine("CPU PROFILER SNAPSHOT")
-        appendLine("Captured: \${snapshot.capturedAt}")
+        appendLine("Captured: " + snapshot.capturedAt)
         appendLine("Sample interval: " + "%.1f".format(snapshot.sampledIntervalMillis) + " ms")
         appendLine()
         appendLine("PROCESS / SYSTEM CPU")

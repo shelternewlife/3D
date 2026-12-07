@@ -1236,7 +1236,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "APK export cancelled because the project could not be saved: ${e.message}"
                     }
                 }
-                "Build Configuration", "Export AAB", "Build Report" -> {
+                "Export AAB" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        status = "Open or create a game project before exporting an Android App Bundle."
+                    } else try {
+                        // Persist the current project and active scene before starting the release AAB pipeline.
+                        DevImpactProjectStore.saveProject(current, source)
+                        val sceneFile = activeSceneFile ?: File(current, "scenes/main.scene.json")
+                        GameObjectSceneStore.saveTo(current, sceneFile, gameObjectScene)
+                        activeSceneFile = sceneFile
+                        buildManagerInitialAction = "Export AAB"
+                        showBuildManager = true
+                        status = "Project and active scene saved. Building the Android release App Bundle, staging the artifacts, then opening the AAB save dialog."
+                    } catch (e: Exception) {
+                        status = "AAB export cancelled because the project could not be saved: ${e.message}"
+                    }
+                }
+                "Build Configuration", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

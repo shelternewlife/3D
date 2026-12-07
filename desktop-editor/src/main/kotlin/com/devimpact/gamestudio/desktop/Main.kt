@@ -567,6 +567,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     solverIterations = (physicsProperties.getProperty("physics.solverIterations", "8").toIntOrNull() ?: 8).coerceIn(1, 128)
                 )
             )
+            val frameLimit = (physicsProperties.getProperty("graphics.frameLimit", "60").toIntOrNull() ?: 60).coerceIn(1, 1000)
+            val msaaSamples = (physicsProperties.getProperty("graphics.msaaSamples", "4").toIntOrNull() ?: 4)
+                .let { if (it in setOf(0, 2, 4, 8)) it else 4 }
+            val softwareVsync = physicsProperties.getProperty("graphics.vsync", "true").toBooleanStrictOrNull() ?: true
+            GraphicsSettingsRuntime.apply(DesktopGraphicsSettings(frameLimit, softwareVsync, msaaSamples))
             workspaceDirectory = directory.parentFile
             gameProjects.clear()
             gameProjects.addAll(DevImpactProjectStore.listProjects(directory.parentFile))
@@ -1388,6 +1393,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         val game = DevImpactProjectStore.createProject(workspace, newProjectName)
                         gameProjects.add(game)
                         projectDirectory = game.directory
+                        GraphicsSettingsRuntime.apply(DesktopGraphicsSettings())
                         projectPreferences.put("recentProject0", game.directory.absolutePath)
                         projectPreferences.put("lastProjectDirectory", game.directory.absolutePath)
                         projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)

@@ -49,10 +49,11 @@ internal fun BuildManagerDialog(
     fun runBuild(action: String) {
         if (running || projectDirectory == null) return
         if (!saveConfiguration()) return
+        val selectedConfiguration = configuration
         running = true
         log = "Starting $action…\n"
         thread(name = "devimpact-build-$action", isDaemon = true) {
-            val result = BuildManager.execute(projectDirectory, configuration, action) { line ->
+            val result = BuildManager.execute(projectDirectory, selectedConfiguration, action) { line ->
                 SwingUtilities.invokeLater { log += line + "\n" }
             }
             SwingUtilities.invokeLater {

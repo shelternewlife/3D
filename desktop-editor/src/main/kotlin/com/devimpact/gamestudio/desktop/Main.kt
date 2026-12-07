@@ -3082,7 +3082,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     }
                     "PLAY_GAME" -> playGame()
                     "OPEN_BUILD_MANAGER" -> showBuildManager = true
-                    else -> status = "Unknown Getting Started action: $action"
+                    "OPEN_TOOLS" -> showToolsWorkbench = true
+                    "OPEN_DOCUMENTATION" -> helpTopic = "Documentation"
+                    else -> status = "Unknown help action: $action"
                 }
             }
         )

@@ -41,6 +41,7 @@ import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.pow
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
@@ -119,7 +120,7 @@ private class EmbeddedGameCanvas(
                 }
             })
             addMouseWheelListener { event: MouseWheelEvent ->
-                editorDistance = (editorDistance * kotlin.math.pow(1.12f, event.preciseWheelRotation.toFloat())).coerceIn(1.5f, 500f)
+                editorDistance = (editorDistance * 1.12f.pow(event.preciseWheelRotation.toFloat())).coerceIn(1.5f, 500f)
                 framedCamera = null
             }
         }
@@ -144,8 +145,8 @@ private class EmbeddedGameCanvas(
     private val latestRunCommand = AtomicReference<Triple<String, String?, Long>?>(null)
     private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
     private var lastRunCommandSequence = -1L
-    private var paused = false
-    private var simulationEnabled = true
+    private var paused = sceneOnly
+    private var simulationEnabled = !sceneOnly
     private var debugMode = false
     private var frameCounter = 0
     private var smoothedFps = 0f

@@ -1,13 +1,13 @@
-# DevImpact 3D Game Studio
+# GPlatform
 
 ## Run a build manually
 
-The repository has one GitHub Actions workflow: **DevImpact 3D Studio - Manual Build**.
+The repository has one GitHub Actions workflow: **GPlatform - Manual Build**.
 
 1. Open the [Actions page](https://github.com/shelternewlife/3D/actions/workflows/manual-build.yml).
-2. Select **DevImpact 3D Studio - Manual Build**.
+2. Select **GPlatform - Manual Build**.
 3. Keep the branch set to `main`, then press **Run workflow**.
-4. After a successful run, download `devimpact-3d-studio-all-builds`.
+4. After a successful run, download `gplatform-all-builds`.
 
 The workflow is manual-only and runs JVM tests, Windows desktop packaging, and Android APK/AAB builds. It does not run on pushes, pull requests, or a schedule. Repository changes do not start it automatically.
 

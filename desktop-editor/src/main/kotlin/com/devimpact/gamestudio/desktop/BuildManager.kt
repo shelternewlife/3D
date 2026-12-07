@@ -106,21 +106,23 @@ object BuildManager {
         if (!configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) {
             return report(projectDirectory, action, false, "Build version must use a numeric version format such as 1.2.3.")
         }
-        if (!configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
-            return report(projectDirectory, action, false, "Android application ID is invalid.")
-        }
-        if (configuration.compileSdk < 26 || configuration.minSdk < 21 || configuration.targetSdk < configuration.minSdk || configuration.compileSdk < configuration.targetSdk) {
-            return report(projectDirectory, action, false, "SDK values are invalid: require minSdk >= 21, minSdk <= targetSdk <= compileSdk.")
-        }
-        if (configuration.variant !in setOf("debug", "release") || configuration.orientation !in setOf("portrait", "landscape")) {
-            return report(projectDirectory, action, false, "Build variant or Android orientation is invalid.")
-        }
         val target = when (action) {
             "Build for Windows" -> BuildTarget.WINDOWS
             "Build for Android", "Export APK", "Export AAB" -> BuildTarget.ANDROID
             "Build for Linux" -> BuildTarget.LINUX
             "Build for Web" -> BuildTarget.WEB
             else -> configuration.target
+        }
+        if (target == BuildTarget.ANDROID) {
+            if (!configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
+                return report(projectDirectory, action, false, "Android application ID is invalid.")
+            }
+            if (configuration.compileSdk < 26 || configuration.minSdk < 21 || configuration.targetSdk < configuration.minSdk || configuration.compileSdk < configuration.targetSdk) {
+                return report(projectDirectory, action, false, "SDK values are invalid: require minSdk >= 21, minSdk <= targetSdk <= compileSdk.")
+            }
+            if (configuration.variant !in setOf("debug", "release") || configuration.orientation !in setOf("portrait", "landscape")) {
+                return report(projectDirectory, action, false, "Build variant or Android orientation is invalid.")
+            }
         }
         if (action == "Build Report") {
             val latest = File(projectDirectory ?: root, "build-reports").listFiles()

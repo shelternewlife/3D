@@ -77,24 +77,20 @@ object AutoRigging {
         var current = if (includeSelf) index else bones[index].parentIndex
         while (current >= 0) { chain.add(current); current = bones[current].parentIndex }
         chain.reverse()
-        var result = point
-        val applied = mutableListOf<Int>()
-        chain.forEach { boneIndex ->
-            val bone = bones[boneIndex]
-            var pivot = bone.head
-            applied.forEach { parentIndex ->
-                val parent = bones[parentIndex]
-                val relative = Float3(pivot.x-parent.head.x,pivot.y-parent.head.y,pivot.z-parent.head.z)
-                val rotated = rotate(relative,parent.rotationDegrees)
-                pivot = Float3(parent.head.x+rotated.x,parent.head.y+rotated.y,parent.head.z+rotated.z)
+        fun apply(value: Float3, count: Int): Float3 {
+            var result = value
+            for (position in 0 until count) {
+                val bone = bones[chain[position]]
+                val pivot = apply(bone.head, position)
+                val relative = Float3(result.x-pivot.x,result.y-pivot.y,result.z-pivot.z)
+                val rotated = rotate(relative,bone.rotationDegrees)
+                result = Float3(pivot.x+rotated.x,pivot.y+rotated.y,pivot.z+rotated.z)
             }
-            val relative = Float3(result.x-pivot.x,result.y-pivot.y,result.z-pivot.z)
-            val rotated = rotate(relative,bone.rotationDegrees)
-            result = Float3(pivot.x+rotated.x,pivot.y+rotated.y,pivot.z+rotated.z)
-            applied.add(boneIndex)
+            return result
         }
-        return result
+        return apply(point, chain.size)
     }
+
     fun setBoneRotation(rig:AutoRigComponent,index:Int,rotation:Float3):AutoRigComponent {
         require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
         return rig.copy(bones=rig.bones.toMutableList().also { it[index]=it[index].copy(rotationDegrees=rotation) })

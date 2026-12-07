@@ -12,6 +12,14 @@ class QuadTopologyTest {
         assertTrue(quads.toEditableMesh().indices.all { it in quads.vertices.indices })
     }
 
+    @Test fun quadBoundariesSurviveEditableMeshSerializationShape() {
+        val source=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4)
+        val quad=QuadMesh.fromEditableMesh(source)
+        val editable=quad.toEditableMesh()
+        assertEquals(quad.faces,editable.quadFaces)
+        assertEquals(quad.faces,QuadMesh.fromEditableMesh(editable).faces)
+    }
+
     @Test fun edgeLoopTraversesOppositeEdgesAcrossQuadFaces() {
         val mesh=QuadMesh.fromEditableMesh(MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4))
         val face=mesh.faces.first { it.size==4 }

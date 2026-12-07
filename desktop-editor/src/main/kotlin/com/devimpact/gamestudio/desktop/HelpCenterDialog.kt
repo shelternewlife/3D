@@ -59,6 +59,22 @@ Repository: $HELP_REPOSITORY
 Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
 """
     )
+    val manualSections = listOf(
+        Triple("Projects", "Create, open and save projects", "Create projects from File > New Project. Open existing folders with File > Open Project. Save regularly; Save As creates a separate project copy. Recent projects can be reopened from File > Open Recent.", "CREATE_PROJECT" to "Create a project"),
+        Triple("Game specification", "Describe and validate your game", "Use the Game Specification editor to describe gameplay and supported systems. Parsed and validated edits refresh the preview. Use Find, Replace, Undo and Redo while the editor is focused. Save a named version when you want an independent revision.", "FOCUS_SPECIFICATION" to "Open the specification editor"),
+        Triple("Scenes and objects", "Build the scene hierarchy", "Create supported primitives from GameObject. Select objects in the hierarchy and edit supported Transform, material and collider properties in the Inspector. Scene edits have their own Undo and Redo history. Save the active scene from the Scene menu.", "ADD_CUBE" to "Add a cube to the scene"),
+        Triple("Assets", "Import and organize project assets", "Import supported files into the current project's Assets directory. The importer supports glTF 2.x JSON and GLB v2 within its documented resource-resolution limits. Some authoring panels create or inspect basic asset data and are not complete production conversion pipelines.", "IMPORT_ASSETS" to "Open asset import"),
+        Triple("Run and preview", "Test the current game", "Use Run > Play to start the desktop simulation. Pause, Stop and Restart control the active preview. Game View and 3D Preview expose the rendering paths available in this build. Runtime diagnostics are not a full hardware GPU profiler.", "PLAY_GAME" to "Run the game"),
+        Triple("Build and export", "Review platform build targets", "Open Build Manager from Build > Build Game. Review the available target and configuration before building. Repository packaging through GitHub Actions is a separate manual workflow; editor changes do not automatically start CI.", "OPEN_BUILD_MANAGER" to "Open Build Manager"),
+        Triple("Tools and windows", "Inspect editor tools and diagnostics", "Use Tools and Window menus to open the available workbench, asset manager, inspectors, logs and diagnostic panels. Each panel reports only the data its implementation currently supports. Check the built-in Documentation for implementation boundaries.", "OPEN_TOOLS" to "Open Tools Workbench"),
+        Triple("Known limitations", "Understand current engine boundaries", "GPlatform is an evolving engine foundation. Desktop and Android renderers have different implementation scopes. Do not assume full FBX support, every glTF extension, arbitrary gameplay scripting, production-grade physics or identical behavior across desktop, Android and Web. Validate the exact assets and target platform you intend to ship.", "OPEN_DOCUMENTATION" to "Read technical documentation")
+    )
+    var manualQuery by remember(topic) { mutableStateOf("") }
+    var selectedManualSection by remember(topic) { mutableStateOf("Projects") }
+    val visibleManualSections = manualSections.filter { (title, subtitle, body, _) ->
+        manualQuery.isBlank() || title.contains(manualQuery, true) || subtitle.contains(manualQuery, true) || body.contains(manualQuery, true)
+    }
+    val currentManual = manualSections.firstOrNull { it.first == selectedManualSection } ?: manualSections.first()
     val visibleDocumentationSections = documentationSections.filter { (title, body) ->
         documentationQuery.isBlank() || title.contains(documentationQuery, ignoreCase = true) ||
             body.contains(documentationQuery, ignoreCase = true)
@@ -165,6 +181,36 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         }
                         Text("You can revisit this guide at any time from Help > Getting Started.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    "User Manual" -> {
+                        Text("Search the user guide, choose a topic, and use its action button to perform the related task in the editor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = manualQuery,
+                            onValueChange = { manualQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Search user manual") },
+                            placeholder = { Text("Try: project, scene, assets, preview, build…") }
+                        )
+                        Text("Sections (${visibleManualSections.size}/${manualSections.size})", style = MaterialTheme.typography.labelLarge)
+                        if (visibleManualSections.isEmpty()) {
+                            Text("No sections match this search. Try another term.")
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                visibleManualSections.forEach { section ->
+                                    TextButton(onClick = { selectedManualSection = section.first }, modifier = Modifier.fillMaxWidth()) {
+                                        Text(if (selectedManualSection == section.first) "●  ${section.first}" else section.first, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                            Divider()
+                            Text(currentManual.first, style = MaterialTheme.typography.titleMedium)
+                            Text(currentManual.second, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            Text(currentManual.third, style = MaterialTheme.typography.bodyMedium)
+                            Button(onClick = { onAction(currentManual.fourth.first) }, modifier = Modifier.fillMaxWidth()) {
+                                Text(currentManual.fourth.second)
+                            }
+                        }
+                    }
                     "Documentation" -> {
                         Text("Search the built-in GPlatform manual, select a topic, and read its instructions below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(
@@ -210,6 +256,20 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                 when (topic) {
                     "Getting Started" -> {
                         OutlinedButton(onClick = { gettingStartedStep = 0 }) { Text("Restart Guide") }
+                    }
+                    "User Manual" -> {
+                        OutlinedButton(onClick = {
+                            try {
+                                Toolkit.getDefaultToolkit().systemClipboard.setContents(
+                                    StringSelection(currentManual.first + "\n" + currentManual.second + "\n\n" + currentManual.third),
+                                    null
+                                )
+                                onStatus("Copied the '${currentManual.first}' user-manual section to the system clipboard.")
+                            } catch (error: Exception) {
+                                onStatus("Could not copy user-manual section: ${error.message}")
+                            }
+                        }) { Text("Copy section") }
+                        OutlinedButton(onClick = { selectedManualSection = "Projects"; manualQuery = "" }) { Text("Start manual") }
                     }
                     "Documentation" -> {
                         OutlinedButton(onClick = {

@@ -738,7 +738,7 @@ private class EmbeddedGameCanvas(
                         glPopMatrix()
                     }
                 }
-                GameObjectType.CAMERA -> drawCameraGizmo()
+                GameObjectType.CAMERA -> drawCameraGizmo(obj.camera!!)
                 GameObjectType.LIGHT -> { setMaterial(Material3D("light gizmo",Vec3(1f,.86f,.24f),emissive=Vec3(.25f,.18f,.02f))); drawSphere(.12f) }
                 GameObjectType.PARTICLE_SYSTEM -> {
                     val settings = obj.particleSystem!!
@@ -899,10 +899,45 @@ private class EmbeddedGameCanvas(
             glEnd()
         }
     }
-    private fun drawCameraGizmo() {
-        glDisable(GL_LIGHTING); glColor3f(.25f,.82f,1f); glBegin(GL_LINES)
-        val v=arrayOf(floatArrayOf(-.22f,-.15f,-.25f),floatArrayOf(.22f,-.15f,-.25f),floatArrayOf(.22f,-.15f,-.25f),floatArrayOf(.22f,.15f,-.25f),floatArrayOf(.22f,.15f,-.25f),floatArrayOf(-.22f,.15f,-.25f),floatArrayOf(-.22f,.15f,-.25f),floatArrayOf(-.22f,-.15f,-.25f),floatArrayOf(-.22f,-.15f,-.25f),floatArrayOf(0f,0f,-.85f),floatArrayOf(.22f,-.15f,-.25f),floatArrayOf(0f,0f,-.85f),floatArrayOf(.22f,.15f,-.25f),floatArrayOf(0f,0f,-.85f),floatArrayOf(-.22f,.15f,-.25f),floatArrayOf(0f,0f,-.85f))
-        v.forEach { glVertex3f(it[0],it[1],it[2]) }; glEnd(); glEnable(GL_LIGHTING)
+    /** Draws a camera body plus its configured near/far clipping frustum in local space. */
+    private fun drawCameraGizmo(camera: CameraComponent) {
+        val farDistance = camera.nearPlane + (camera.farPlane - camera.nearPlane).coerceAtMost(8f)
+        val nearDistance = camera.nearPlane
+        fun halfHeight(distance: Float) = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)).toFloat() * distance
+        fun corners(distance: Float): Array<Float3> {
+            val halfH = halfHeight(distance)
+            val halfW = halfH * (16f / 9f)
+            return arrayOf(
+                Float3(-halfW, -halfH, -distance), Float3(halfW, -halfH, -distance),
+                Float3(halfW, halfH, -distance), Float3(-halfW, halfH, -distance)
+            )
+        }
+        val near = corners(nearDistance)
+        val far = corners(farDistance)
+        glDisable(GL_LIGHTING)
+        glColor3f(.25f, .82f, 1f)
+        glBegin(GL_LINES)
+        // Camera body.
+        val body = arrayOf(
+            Float3(-.22f,-.15f,-.25f), Float3(.22f,-.15f,-.25f),
+            Float3(.22f,-.15f,-.25f), Float3(.22f,.15f,-.25f),
+            Float3(.22f,.15f,-.25f), Float3(-.22f,.15f,-.25f),
+            Float3(-.22f,.15f,-.25f), Float3(-.22f,-.15f,-.25f),
+            Float3(-.22f,-.15f,-.25f), Float3(0f,0f,-.85f),
+            Float3(.22f,-.15f,-.25f), Float3(0f,0f,-.85f),
+            Float3(.22f,.15f,-.25f), Float3(0f,0f,-.85f),
+            Float3(-.22f,.15f,-.25f), Float3(0f,0f,-.85f)
+        )
+        body.forEach { glVertex3f(it.x,it.y,it.z) }
+        // Near and far clipping rectangles plus four frustum edges.
+        for (i in 0..3) {
+            val next = (i + 1) % 4
+            glVertex3f(near[i].x,near[i].y,near[i].z); glVertex3f(near[next].x,near[next].y,near[next].z)
+            glVertex3f(far[i].x,far[i].y,far[i].z); glVertex3f(far[next].x,far[next].y,far[next].z)
+            glVertex3f(near[i].x,near[i].y,near[i].z); glVertex3f(far[i].x,far[i].y,far[i].z)
+        }
+        glEnd()
+        glEnable(GL_LIGHTING)
     }
 
     private fun createEngine(spec: GameSpec) = EndlessRunnerEngine(

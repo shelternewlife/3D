@@ -2483,7 +2483,76 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     viewportCommand = Triple(if (selectedGameObjectId != null) "FRAME_SELECTED" else "FRAME_ALL", selectedGameObjectId, viewportCommandSequence)
                     show3DViewportDialog = true
                 }
-                "Exit" -> { try { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } } catch (e: Exception) { status = "Exit cancelled: " + e.message; return@EditorMenuBar }; onExit() }
+                "Exit" -> {
+                    val current = projectDirectory
+                    val choice = if (current == null) {
+                        JOptionPane.showConfirmDialog(
+                            null,
+                            "Exit DevImpact 3D Game Studio?",
+                            "Exit Application",
+                            JOptionPane.OK_CANCEL_OPTION,
+                            JOptionPane.QUESTION_MESSAGE
+                        ).let { if (it == JOptionPane.OK_OPTION) 1 else 2 }
+                    } else {
+                        JOptionPane.showOptionDialog(
+                            null,
+                            "Exit DevImpact 3D Game Studio with project '${current.name}' open? Save and Exit writes the current specification and active scene first. Exit Without Saving discards unsaved editor changes. Cancel returns to the editor.",
+                            "Exit DevImpact 3D Game Studio",
+                            JOptionPane.DEFAULT_OPTION,
+                            JOptionPane.WARNING_MESSAGE,
+                            null,
+                            arrayOf("Save and Exit", "Exit Without Saving", "Cancel"),
+                            "Save and Exit"
+                        )
+                    }
+                    if (choice == 0 || choice == 1) {
+                        try {
+                            if (choice == 0 && current != null) {
+                                val projectRoot = DevImpactProjectStore.validateProjectDirectory(current)
+                                require(projectRoot.canWrite()) { "The project folder is not writable." }
+                                val scenesRoot = File(projectRoot, "scenes").canonicalFile
+                                val targetScene = (activeSceneFile ?: File(scenesRoot, "main.scene.json")).canonicalFile
+                                require(targetScene.toPath().startsWith(scenesRoot.toPath())) {
+                                    "The active scene is outside this project's scenes folder."
+                                }
+                                require(targetScene.parentFile.exists() || targetScene.parentFile.mkdirs()) {
+                                    "Could not create the active scene folder."
+                                }
+                                DevImpactProjectStore.saveProject(projectRoot, source)
+                                GameObjectSceneStore.saveTo(projectRoot, targetScene, gameObjectScene)
+                                File(projectRoot, ".active-scene").writeText(
+                                    targetScene.relativeTo(projectRoot.canonicalFile).invariantSeparatorsPath,
+                                    Charsets.UTF_8
+                                )
+                                DevImpactProjectStore.recordRecentProject(projectRoot)
+                            }
+                            // Stop the running preview before tearing down editor windows and the application.
+                            runCatching { sendRunCommand("STOP") }
+                            showRunPreviewDialog = false
+                            showGameViewDialog = false
+                            show3DViewportDialog = false
+                            auxiliaryWindows.values.toList().forEach { frame ->
+                                runCatching { frame.isVisible = false }
+                                runCatching { frame.dispose() }
+                            }
+                            auxiliaryWindows.clear()
+                            val message = if (choice == 0 && current != null) {
+                                "Application exit requested. Project '${current.name}' was saved; runtime preview and auxiliary windows were closed."
+                            } else if (choice == 1 && current != null) {
+                                "Application exit requested without saving the current editor state for '${current.name}'. Existing project files were retained."
+                            } else {
+                                "Application exit requested."
+                            }
+                            ConsoleLogStore.info("Application", message)
+                            onExit()
+                        } catch (e: Exception) {
+                            ConsoleLogStore.error("Application", "Exit was cancelled because saving or shutdown preparation failed: " + e.stackTraceToString())
+                            status = "Exit cancelled; the application remains open and your project is still loaded: ${e.message}"
+                        }
+                    } else {
+                        status = "Exit cancelled. DevImpact 3D Game Studio remains open."
+                    }
+                }
                 else -> status = command + ": this command is not implemented yet."
             }
         }

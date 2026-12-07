@@ -272,10 +272,41 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
                             }
                         }
-                        kind.startsWith("Window ") -> Column(Modifier.fillMaxSize().padding(8.dp)) {
-                            Text(kind)
-                            Box(Modifier.weight(1f).fillMaxWidth()) {
-                                EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                        kind.startsWith("Window ") -> {
+                            var detachedSource by remember { mutableStateOf(source) }
+                            LaunchedEffect(source) { detachedSource = source }
+                            Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Column {
+                                        Text("DETACHED EDITOR WORKSPACE", style = MaterialTheme.typography.titleMedium)
+                                        Text(projectDirectory?.name ?: "Unsaved workspace", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text(kind, style = MaterialTheme.typography.labelMedium)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = {
+                                        val parsed = runCatching { PromptParser.parse(detachedSource) }
+                                        parsed.onSuccess { document ->
+                                            source = detachedSource
+                                            spec = document
+                                            projectDirectory?.let { directory ->
+                                                runCatching { DevImpactProjectStore.saveWorkingCopy(directory, detachedSource) }
+                                                    .onFailure { status = "Detached editor applied, but autosave failed: " + (it.message ?: it.javaClass.simpleName) }
+                                            }
+                                            status = "Changes from $kind applied to the main editor and preview."
+                                        }.onFailure { status = "Cannot apply detached editor text: " + (it.message ?: it.javaClass.simpleName) }
+                                    }) { Text("Apply to Main Editor") }
+                                    OutlinedButton(onClick = { detachedSource = source }) { Text("Reload Main Text") }
+                                    OutlinedButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
+                                    OutlinedButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                                    OutlinedButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                                }
+                                Text("Game specification", style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(value = detachedSource, onValueChange = { detachedSource = it }, modifier = Modifier.fillMaxWidth().weight(0.42f), label = { Text("Editable project specification") }, minLines = 5)
+                                Text("Live 3D preview", style = MaterialTheme.typography.titleSmall)
+                                Box(Modifier.weight(0.58f).fillMaxWidth()) {
+                                    EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                                }
                             }
                         }
                         kind == "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {

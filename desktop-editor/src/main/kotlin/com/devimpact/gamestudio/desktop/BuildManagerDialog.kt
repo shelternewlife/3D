@@ -82,7 +82,7 @@ internal fun BuildManagerDialog(
             else -> null
         }
         if (action == "Build for Web") configuration = configuration.copy(webEnabled = true)
-        if (!saveConfiguration(requestedTarget)) return
+        if (action != "Clean Build" && !saveConfiguration(requestedTarget)) return
         val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
         running = true
         log = "Starting $action…\n"

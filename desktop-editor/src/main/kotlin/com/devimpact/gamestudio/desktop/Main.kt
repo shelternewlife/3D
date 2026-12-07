@@ -437,7 +437,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 audioCommandSequence += 1
                                 audioPreviewCommand = Triple(id, command, audioCommandSequence)
                             },
-                            onClose = { auxiliaryWindows[kind]?.isVisible = false }
+                            onClose = { auxiliaryWindows[kind]?.isVisible = false },
+                            embedded = true
                         )
                         kind == "Console Window" -> ConsoleDialog()
                         kind == "Frame Rate Monitor Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {

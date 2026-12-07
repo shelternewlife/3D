@@ -226,7 +226,7 @@ internal fun ProjectSettingsDialog(
                         if (errors.isEmpty()) {
                             try {
                                 writeProjectSettings(projectDirectory, settingsToProperties(values))
-                                onStatus("Project settings saved. Build version and output folder are now shared with Build Manager.")
+                                onStatus("Project settings saved. Android package ID, SDK levels, build variant, version, output directory and orientation are consumed by Build Manager and Gradle.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
                         } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")

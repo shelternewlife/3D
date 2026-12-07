@@ -82,7 +82,7 @@ internal fun BuildManagerDialog(
             else -> null
         }
         if (action == "Build for Web") configuration = configuration.copy(webEnabled = true)
-        if (action != "Clean Build" && !saveConfiguration(requestedTarget)) return
+        if (action !in setOf("Clean Build", "Build Report") && !saveConfiguration(requestedTarget)) return
         val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
         running = true
         log = "Starting $action…\n"
@@ -94,7 +94,10 @@ internal fun BuildManagerDialog(
                 log += "\n${if (result.success) "SUCCESS" else "FAILED"}: ${result.message}\n"
                 resultFile = result.reportFile
                 running = false
-                onStatus(result.message + (result.reportFile?.let { " Report: ${it.absolutePath}" } ?: ""))
+                val reportLocation = result.reportFile?.let { " Report: ${it.absolutePath}" } ?: ""
+                onStatus(if (action == "Build Report") {
+                    if (result.success) "Latest build report loaded.$reportLocation" else result.message
+                } else result.message + reportLocation)
             }
         }
     }

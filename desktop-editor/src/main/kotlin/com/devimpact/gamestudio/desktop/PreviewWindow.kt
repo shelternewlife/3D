@@ -23,6 +23,8 @@ import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.awt.AWTGLCanvas
 import org.lwjgl.opengl.awt.GLData
 import java.awt.BorderLayout
+import java.awt.event.KeyAdapter
+import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
@@ -338,6 +340,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     color = Color.White,
                     style = MaterialTheme.typography.labelMedium
                 )
+                if (!editorCameraControls) {
+                    Text(
+                        "Click preview to focus  •  ← / → Move  •  ↑ Jump  •  ↓ Slide",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
                 if (showDebugOverlay) Text("DEBUG VIEW • Runtime instrumentation active", color = Color(0xFF8BE9FD), style = MaterialTheme.typography.labelSmall)
             }
         }
@@ -398,6 +407,31 @@ private class EmbeddedGameCanvas(
                 editorDistance = (editorDistance * 1.12f.pow(event.preciseWheelRotation.toFloat())).coerceIn(1.5f, 500f)
                 framedCamera = null
             }
+        } else {
+            addMouseListener(object : MouseAdapter() {
+                override fun mousePressed(event: MouseEvent) {
+                    requestFocusInWindow()
+                }
+            })
+            if (!sceneOnly) {
+                addKeyListener(object : KeyAdapter() {
+                    override fun keyPressed(event: KeyEvent) {
+                        if (paused || runtimeStopped || !simulationEnabled) return
+                        if (!pressedGameKeys.add(event.keyCode)) return
+                        when (event.keyCode) {
+                            KeyEvent.VK_LEFT, KeyEvent.VK_A -> engine.moveLeft()
+                            KeyEvent.VK_RIGHT, KeyEvent.VK_D -> engine.moveRight()
+                            KeyEvent.VK_UP, KeyEvent.VK_W, KeyEvent.VK_SPACE -> engine.jump()
+                            KeyEvent.VK_DOWN, KeyEvent.VK_S -> engine.slide()
+                            else -> pressedGameKeys.remove(event.keyCode)
+                        }
+                    }
+
+                    override fun keyReleased(event: KeyEvent) {
+                        pressedGameKeys.remove(event.keyCode)
+                    }
+                })
+            }
         }
     }
 
@@ -420,6 +454,7 @@ private class EmbeddedGameCanvas(
     private val latestRunCommand = AtomicReference<Triple<String, String?, Long>?>(null)
     private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
     private var lastRunCommandSequence = -1L
+    private val pressedGameKeys = mutableSetOf<Int>()
     private var paused = true
     private var runtimeStopped = true
     private var simulationEnabled = !sceneOnly
@@ -566,13 +601,22 @@ private class EmbeddedGameCanvas(
         val command = latestRunCommand.get() ?: return
         if (command.third == lastRunCommandSequence) return
         when (command.first) {
-            "PLAY" -> { paused = false; runtimeStopped = false; simulationEnabled = true; if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } } }
+            "PLAY" -> {
+                paused = false
+                runtimeStopped = false
+                simulationEnabled = true
+                pressedGameKeys.clear()
+                SwingUtilities.invokeLater { requestFocusInWindow() }
+                if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } }
+            }
             "PAUSE" -> {
                 paused = true
+                pressedGameKeys.clear()
                 audioClips.values.forEach { runCatching { it.stop() } }
             }
             "STOP" -> {
                 runtimeStopped = true
+                pressedGameKeys.clear()
                 audioClips.values.forEach { runCatching { it.stop(); it.close() } }
                 audioClips.clear()
                 startedAudioSources.clear()
@@ -617,7 +661,7 @@ private class EmbeddedGameCanvas(
         }
     }
 
-    fun stop() { repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear(); sceneRuntime.reset() }
+    fun stop() { pressedGameKeys.clear(); repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear(); sceneRuntime.reset() }
 
     override fun initGL() {
         GL.createCapabilities()

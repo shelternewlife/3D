@@ -126,8 +126,8 @@ object BuildManager {
                 report(projectDirectory, action, false, "Gradle tasks completed, but no expected distributable artifact was found.", log.toString())
             } else {
                 report(projectDirectory, action, true,
-                    if (action == "Clean Build") "Gradle clean completed." else "Build completed. Artifacts: ${artifacts.joinToString { it.absolutePath }}",
-                    log.toString() + "\nArtifacts:\n" + artifacts.joinToString("\n") { it.absolutePath })
+                    if (action == "Clean Build") "Gradle clean completed." else "Build completed. Staged artifacts: ${staged.joinToString { it.absolutePath }}" + (exported?.let { "\nExported: $it" } ?: ""),
+                    log.toString() + "\nArtifacts:\n" + staged.joinToString("\n") { it.absolutePath } + (exported?.let { "\nExported: $it" } ?: ""))
             }
         } catch (e: Exception) {
             report(projectDirectory, action, false, "Build execution failed: ${e.message}", e.stackTraceToString())

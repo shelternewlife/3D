@@ -371,6 +371,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     }
 }
 
+private data class EditorRay(val origin: Float3, val direction: Float3)
+private data class EditorMeshHit(val objectId: String, val triangleIndex: Int, val distance: Float, val worldPoint: Float3, val localPoint: Float3)
+
 private class EmbeddedGameCanvas(
     private val sceneOnly: Boolean,
     private val editorCameraControls: Boolean,
@@ -384,6 +387,24 @@ private class EmbeddedGameCanvas(
     private var dragButton = 0
     private var lastMouseX = 0
     private var lastMouseY = 0
+    private val editorTool = AtomicReference("OBJECT")
+    private val sceneChangeListener = AtomicReference<(GameObjectSceneDocument) -> Unit>({})
+    private val objectSelectionListener = AtomicReference<(String?) -> Unit>({})
+    private val selectedObjectRef = AtomicReference<String?>(null)
+    private var selectedMeshObjectId: String? = null
+    private val selectedVertexIndices = linkedSetOf<Int>()
+    private var selectedEdge: Pair<Int, Int>? = null
+    private var selectedFaceTriangle: Int? = null
+    private var lastEditorCamera: Camera3D? = null
+    private var dragStartX = 0
+    private var dragStartY = 0
+    private var dragStartDepth = 1f
+    private var dragStartMesh: EditableMesh? = null
+    private var dragStartVertices: Set<Int> = emptySet()
+    private var dragObjectId: String? = null
+    private var pendingEditorSceneChange = false
+    private val editorBrushRadius = 0.42f
+    private val editorBrushStrength = 0.28f
 
     init {
         if (editorCameraControls) {
@@ -393,8 +414,16 @@ private class EmbeddedGameCanvas(
                     lastMouseX = event.x
                     lastMouseY = event.y
                     requestFocusInWindow()
+                    if (event.button == MouseEvent.BUTTON1 && !event.isAltDown && !event.isShiftDown) {
+                        handleEditorPress(event)
+                    }
                 }
-                override fun mouseReleased(event: MouseEvent) { dragButton = 0 }
+                override fun mouseReleased(event: MouseEvent) {
+                    if (pendingEditorSceneChange) publishEditorScene()
+                    dragButton = 0
+                    dragStartMesh = null
+                    dragObjectId = null
+                }
             })
             addMouseMotionListener(object : MouseAdapter() {
                 override fun mouseDragged(event: MouseEvent) {
@@ -403,9 +432,11 @@ private class EmbeddedGameCanvas(
                     lastMouseX = event.x
                     lastMouseY = event.y
                     when {
-                        dragButton == MouseEvent.BUTTON1 && !event.isShiftDown -> {
+                        dragButton == MouseEvent.BUTTON1 && !event.isAltDown && !event.isShiftDown -> handleEditorDrag(event)
+                        dragButton == MouseEvent.BUTTON1 && event.isAltDown -> {
                             editorYaw = (editorYaw + dx * 0.45f) % 360f
                             editorPitch = (editorPitch + dy * 0.45f).coerceIn(-80f, 80f)
+                            framedCamera = null
                         }
                         dragButton == MouseEvent.BUTTON2 || dragButton == MouseEvent.BUTTON3 ||
                             (dragButton == MouseEvent.BUTTON1 && event.isShiftDown) -> {
@@ -416,9 +447,9 @@ private class EmbeddedGameCanvas(
                                 editorTarget.y + dy * scale,
                                 editorTarget.z + (kotlin.math.sin(yaw) * dx * scale).toFloat()
                             )
+                            framedCamera = null
                         }
                     }
-                    framedCamera = null
                 }
             })
             addMouseWheelListener { event: MouseWheelEvent ->
@@ -451,6 +482,327 @@ private class EmbeddedGameCanvas(
                 })
             }
         }
+    }
+
+    fun updateEditorCallbacks(
+        onSceneChange: (GameObjectSceneDocument) -> Unit,
+        onSelectObject: (String?) -> Unit,
+        selectedObjectId: String?
+    ) {
+        sceneChangeListener.set(onSceneChange)
+        objectSelectionListener.set(onSelectObject)
+        if (selectedObjectRef.getAndSet(selectedObjectId) != selectedObjectId) {
+            selectedMeshObjectId = selectedObjectId
+            selectedVertexIndices.clear()
+            selectedEdge = null
+            selectedFaceTriangle = null
+        }
+    }
+
+    fun setEditorTool(tool: String) {
+        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE"))
+        editorTool.set(tool)
+        selectedVertexIndices.clear()
+        selectedEdge = null
+        selectedFaceTriangle = null
+    }
+
+    fun runTopologyOperation(operation: String) {
+        runCatching {
+            val id = selectedMeshObjectId ?: error("Select a mesh object first.")
+            val document = latestGameObjectScene.get()
+            val graph = GameObjectScene(document)
+            val obj = graph.find(id) ?: error("Selected object no longer exists.")
+            val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh?.primitive ?: obj.type)
+            val updated = when (operation) {
+                "EXTRUDE" -> MeshSculpting.extrudeFace(mesh, selectedFaceTriangle ?: error("Select a face in FACE mode first."), 0.2f)
+                "BEVEL" -> {
+                    val edge = selectedEdge ?: error("Select an interior edge in EDGE mode first.")
+                    MeshSculpting.bevelEdge(mesh, edge.first, edge.second, 0.16f)
+                }
+                "LOOP_CUT" -> {
+                    val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
+                    MeshSculpting.loopCut(mesh, edge.first, edge.second)
+                }
+                "MERGE" -> MeshSculpting.mergeVertices(mesh, selectedVertexIndices.toSet())
+                else -> error("Unsupported mesh operation.")
+            }
+            graph.setEditableMesh(id, updated)
+            latestGameObjectScene.set(graph.document())
+            pendingEditorSceneChange = true
+            publishEditorScene()
+        }.onFailure { ConsoleLogStore.error("Mesh Editing", it.message ?: "Mesh operation failed.") }
+    }
+
+    private fun publishEditorScene() {
+        val document = latestGameObjectScene.get()
+        pendingEditorSceneChange = false
+        sceneChangeListener.get().invoke(document)
+    }
+
+    private fun editScene(action: (GameObjectScene) -> Unit) {
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        action(graph)
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+    }
+
+    private fun normalize(v: Float3): Float3 {
+        val length = sqrt(v.x*v.x+v.y*v.y+v.z*v.z).coerceAtLeast(0.000001f)
+        return Float3(v.x/length,v.y/length,v.z/length)
+    }
+    private fun add(a: Float3,b: Float3)=Float3(a.x+b.x,a.y+b.y,a.z+b.z)
+    private fun sub(a: Float3,b: Float3)=Float3(a.x-b.x,a.y-b.y,a.z-b.z)
+    private fun mul(a: Float3,s: Float)=Float3(a.x*s,a.y*s,a.z*s)
+    private fun dot(a: Float3,b: Float3)=a.x*b.x+a.y*b.y+a.z*b.z
+    private fun cross(a: Float3,b: Float3)=Float3(a.y*b.z-a.z*b.y,a.z*b.x-a.x*b.z,a.x*b.y-a.y*b.x)
+
+    private fun rotate(point: Float3, rotation: Float3): Float3 {
+        val x=Math.toRadians(rotation.x.toDouble()); val y=Math.toRadians(rotation.y.toDouble()); val z=Math.toRadians(rotation.z.toDouble())
+        val cz=cos(z).toFloat(); val sz=sin(z).toFloat()
+        val rz=Float3(point.x*cz-point.y*sz,point.x*sz+point.y*cz,point.z)
+        val cy=cos(y).toFloat(); val sy=sin(y).toFloat()
+        val ry=Float3(rz.x*cy+rz.z*sy,rz.y,-rz.x*sy+rz.z*cy)
+        val cx=cos(x).toFloat(); val sx=sin(x).toFloat()
+        return Float3(ry.x,ry.y*cx-ry.z*sx,ry.y*sx+ry.z*cx)
+    }
+    private fun inverseRotate(point: Float3, rotation: Float3): Float3 {
+        val x=Math.toRadians(-rotation.x.toDouble()); val y=Math.toRadians(-rotation.y.toDouble()); val z=Math.toRadians(-rotation.z.toDouble())
+        val cx=cos(x).toFloat(); val sx=sin(x).toFloat()
+        val rx=Float3(point.x,point.y*cx-point.z*sx,point.y*sx+point.z*cx)
+        val cy=cos(y).toFloat(); val sy=sin(y).toFloat()
+        val ry=Float3(rx.x*cy+rx.z*sy,rx.y,-rx.x*sy+rx.z*cy)
+        val cz=cos(z).toFloat(); val sz=sin(z).toFloat()
+        return Float3(ry.x*cz-ry.y*sz,ry.x*sz+ry.y*cz,ry.z)
+    }
+    private fun localToParent(obj: GameObject, point: Float3): Float3 {
+        val scaled=Float3(point.x*obj.transform.scale.x,point.y*obj.transform.scale.y,point.z*obj.transform.scale.z)
+        return add(rotate(scaled,obj.transform.rotationDegrees),obj.transform.position)
+    }
+    private fun parentToLocal(obj: GameObject, point: Float3): Float3 {
+        val unrotated=inverseRotate(sub(point,obj.transform.position),obj.transform.rotationDegrees)
+        return Float3(unrotated.x/obj.transform.scale.x,unrotated.y/obj.transform.scale.y,unrotated.z/obj.transform.scale.z)
+    }
+    private fun worldPoint(id: String, point: Float3, objects: Map<String,GameObject>): Float3 {
+        val obj=objects[id] ?: return point
+        val parentSpace=localToParent(obj,point)
+        return obj.parentId?.let { worldPoint(it,parentSpace,objects) } ?: parentSpace
+    }
+    private fun localPoint(id: String, point: Float3, objects: Map<String,GameObject>): Float3 {
+        val obj=objects[id] ?: return point
+        val parentSpace=obj.parentId?.let { localPoint(it,point,objects) } ?: point
+        return parentToLocal(obj,parentSpace)
+    }
+    private fun worldVectorToLocal(id: String, vector: Float3, objects: Map<String,GameObject>): Float3 {
+        val obj=objects[id] ?: return vector
+        val parentVector=obj.parentId?.let { worldVectorToLocal(it,vector,objects) } ?: vector
+        val unrotated=inverseRotate(parentVector,obj.transform.rotationDegrees)
+        return Float3(unrotated.x/obj.transform.scale.x,unrotated.y/obj.transform.scale.y,unrotated.z/obj.transform.scale.z)
+    }
+
+    private fun screenRay(x: Int, y: Int): EditorRay? {
+        val camera=lastEditorCamera ?: return null
+        val aspect=width.toFloat()/height.coerceAtLeast(1)
+        val forward=normalize(sub(camera.target,camera.position))
+        val right=normalize(cross(forward,Float3(0f,1f,0f)))
+        val up=normalize(cross(right,forward))
+        val tangent=kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*.5)).toFloat()
+        val nx=(2f*x/width.coerceAtLeast(1))-1f
+        val ny=1f-(2f*y/height.coerceAtLeast(1))
+        val direction=normalize(add(forward,add(mul(right,nx*aspect*tangent),mul(up,ny*tangent))))
+        return EditorRay(Float3(camera.position.x,camera.position.y,camera.position.z),direction)
+    }
+
+    private fun rayTriangle(ray: EditorRay,a: Float3,b: Float3,c: Float3): Float? {
+        val edge1=sub(b,a); val edge2=sub(c,a); val h=cross(ray.direction,edge2)
+        val determinant=dot(edge1,h)
+        if(kotlin.math.abs(determinant)<0.000001f) return null
+        val inverse=1f/determinant; val s=sub(ray.origin,a); val u=inverse*dot(s,h)
+        if(u<0f || u>1f) return null
+        val q=cross(s,edge1); val v=inverse*dot(ray.direction,q)
+        if(v<0f || u+v>1f) return null
+        val distance=inverse*dot(edge2,q)
+        return distance.takeIf { it>0.001f }
+    }
+
+    private fun raycast(x: Int,y: Int): EditorMeshHit? {
+        val ray=screenRay(x,y) ?: return null
+        val doc=latestGameObjectScene.get()
+        val objects=doc.objects.associateBy { it.id }
+        var best: EditorMeshHit?=null
+        doc.objects.filter { it.active && it.mesh!=null && it.meshRenderer?.enabled==true && it.meshFilter?.visible!=false }.forEach { obj ->
+            val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh!!.primitive)
+            mesh.indices.chunked(3).forEachIndexed { triangle,indices ->
+                val a=worldPoint(obj.id,mesh.vertices[indices[0]],objects)
+                val b=worldPoint(obj.id,mesh.vertices[indices[1]],objects)
+                val c=worldPoint(obj.id,mesh.vertices[indices[2]],objects)
+                val distance=rayTriangle(ray,a,b,c)
+                if(distance!=null && (best==null || distance<best!!.distance)) {
+                    val hit=add(ray.origin,mul(ray.direction,distance))
+                    best=EditorMeshHit(obj.id,triangle,distance,hit,localPoint(obj.id,hit,objects))
+                }
+            }
+        }
+        return best
+    }
+
+    private fun projectToScreen(point: Float3): Pair<Float,Float>? {
+        val camera=lastEditorCamera ?: return null
+        val forward=normalize(sub(camera.target,camera.position))
+        val right=normalize(cross(forward,Float3(0f,1f,0f)))
+        val up=normalize(cross(right,forward))
+        val relative=sub(point,Float3(camera.position.x,camera.position.y,camera.position.z))
+        val depth=dot(relative,forward)
+        if(depth<=0.001f) return null
+        val tangent=kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*.5)).toFloat()
+        val aspect=width.toFloat()/height.coerceAtLeast(1)
+        val nx=dot(relative,right)/(depth*tangent*aspect)
+        val ny=dot(relative,up)/(depth*tangent)
+        return Pair((nx+1f)*width*.5f,(1f-ny)*height*.5f)
+    }
+    private fun pointSegmentDistance(px: Float,py: Float,a: Pair<Float,Float>,b: Pair<Float,Float>): Float {
+        val dx=b.first-a.first; val dy=b.second-a.second
+        val t=(((px-a.first)*dx+(py-a.second)*dy)/(dx*dx+dy*dy).coerceAtLeast(.0001f)).coerceIn(0f,1f)
+        return sqrt((px-(a.first+t*dx)).pow(2)+(py-(a.second+t*dy)).pow(2))
+    }
+    private fun selectMeshElement(hit: EditorMeshHit,x: Int,y: Int,shift: Boolean) {
+        val obj=GameObjectScene(latestGameObjectScene.get()).find(hit.objectId) ?: return
+        val mesh=obj.editableMesh ?: return
+        val triangle=mesh.indices.drop(hit.triangleIndex*3).take(3)
+        val objects=latestGameObjectScene.get().objects.associateBy { it.id }
+        val projected=triangle.map { projectToScreen(worldPoint(obj.id,mesh.vertices[it],objects)) }
+        when(editorTool.get()) {
+            "FACE" -> { selectedFaceTriangle=hit.triangleIndex; selectedEdge=null; selectedVertexIndices.clear() }
+            "VERTEX","MOVE" -> {
+                val nearest=triangle.indices.mapNotNull { i -> projected[i]?.let { i to sqrt((it.first-x).pow(2)+(it.second-y).pow(2)) } }.minByOrNull { it.second }
+                val chosen=nearest?.takeIf { it.second<=24f }?.first?.let { triangle[it] } ?: triangle.minByOrNull { index ->
+                    val p=projectToScreen(worldPoint(obj.id,mesh.vertices[index],objects)) ?: Pair(Float.MAX_VALUE,Float.MAX_VALUE)
+                    (p.first-x).pow(2)+(p.second-y).pow(2)
+                } ?: return
+                if(!shift) selectedVertexIndices.clear()
+                if(!selectedVertexIndices.add(chosen) && shift) selectedVertexIndices.remove(chosen)
+                selectedEdge=null; selectedFaceTriangle=null
+            }
+            "EDGE" -> {
+                val pairs=listOf(triangle[0] to triangle[1],triangle[1] to triangle[2],triangle[2] to triangle[0])
+                selectedEdge=pairs.mapNotNull { edge ->
+                    val a=projectToScreen(worldPoint(obj.id,mesh.vertices[edge.first],objects))
+                    val b=projectToScreen(worldPoint(obj.id,mesh.vertices[edge.second],objects))
+                    if(a==null || b==null) null else edge to pointSegmentDistance(x.toFloat(),y.toFloat(),a,b)
+                }.minByOrNull { it.second }?.takeIf { it.second<=28f }?.first
+                selectedVertexIndices.clear(); selectedFaceTriangle=null
+            }
+        }
+        selectedMeshObjectId=hit.objectId
+        selectedObjectRef.set(hit.objectId)
+        objectSelectionListener.get().invoke(hit.objectId)
+    }
+
+    private fun handleEditorPress(event: MouseEvent) {
+        val hit=raycast(event.x,event.y)
+        if(editorTool.get()=="OBJECT") {
+            selectedMeshObjectId=hit?.objectId
+            selectedObjectRef.set(hit?.objectId)
+            selectedVertexIndices.clear(); selectedEdge=null; selectedFaceTriangle=null
+            objectSelectionListener.get().invoke(hit?.objectId)
+            return
+        }
+        if(hit==null) return
+        val doc=latestGameObjectScene.get()
+        val graph=GameObjectScene(doc)
+        val obj=graph.find(hit.objectId) ?: return
+        if(obj.editableMesh==null) {
+            val primitive=obj.meshFilter?.primitive ?: obj.mesh!!.primitive
+            graph.setEditableMesh(obj.id,MeshSculpting.createFromPrimitive(primitive))
+            latestGameObjectScene.set(graph.document())
+        }
+        selectedMeshObjectId=hit.objectId
+        selectedObjectRef.set(hit.objectId)
+        objectSelectionListener.get().invoke(hit.objectId)
+        if(editorTool.get()=="SCULPT") {
+            sculptAt(event.x,event.y)
+            return
+        }
+        selectMeshElement(hit,event.x,event.y,event.isShiftDown)
+        if(editorTool.get()=="MOVE" || editorTool.get()=="VERTEX") {
+            val mesh=GameObjectScene(latestGameObjectScene.get()).find(hit.objectId)?.editableMesh ?: return
+            dragObjectId=hit.objectId
+            dragStartMesh=mesh
+            dragStartVertices=selectedVertexIndices.toSet()
+            dragStartX=event.x; dragStartY=event.y; dragStartDepth=hit.distance
+        }
+    }
+
+    private fun sculptAt(x: Int,y: Int) {
+        val hit=raycast(x,y) ?: return
+        val doc=latestGameObjectScene.get()
+        val graph=GameObjectScene(doc)
+        val obj=graph.find(hit.objectId) ?: return
+        val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh!!.primitive)
+        val updated=MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,SculptBrush.INFLATE)
+        graph.setEditableMesh(obj.id,updated)
+        latestGameObjectScene.set(graph.document())
+        selectedMeshObjectId=obj.id
+        selectedObjectRef.set(obj.id)
+        pendingEditorSceneChange=true
+    }
+
+    private fun handleEditorDrag(event: MouseEvent) {
+        when(editorTool.get()) {
+            "SCULPT" -> sculptAt(event.x,event.y)
+            "MOVE","VERTEX" -> {
+                val id=dragObjectId ?: return
+                val start=dragStartMesh ?: return
+                if(dragStartVertices.isEmpty()) return
+                val camera=lastEditorCamera ?: return
+                val forward=normalize(sub(camera.target,camera.position))
+                val right=normalize(cross(forward,Float3(0f,1f,0f)))
+                val up=normalize(cross(right,forward))
+                val worldPerPixel=2f*dragStartDepth*kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*.5)).toFloat()/height.coerceAtLeast(1)
+                val worldDelta=add(mul(right,(event.x-dragStartX)*worldPerPixel),mul(up,-(event.y-dragStartY)*worldPerPixel))
+                val objects=latestGameObjectScene.get().objects.associateBy { it.id }
+                val localDelta=worldVectorToLocal(id,worldDelta,objects)
+                val vertices=start.vertices.toMutableList()
+                dragStartVertices.forEach { index ->
+                    val p=start.vertices[index]
+                    vertices[index]=add(p,localDelta)
+                }
+                val graph=GameObjectScene(latestGameObjectScene.get())
+                graph.setEditableMesh(id,start.copy(vertices=vertices))
+                latestGameObjectScene.set(graph.document())
+                pendingEditorSceneChange=true
+            }
+        }
+    }
+
+    private fun drawMeshSelectionOverlay(obj: GameObject) {
+        val mesh=obj.editableMesh ?: return
+        glDisable(GL_LIGHTING)
+        glLineWidth(2f)
+        if(selectedFaceTriangle!=null) {
+            val offset=selectedFaceTriangle!!*3
+            if(offset+2<mesh.indices.size) {
+                glColor3f(1f,.65f,.12f); glBegin(GL_LINE_LOOP)
+                repeat(3) { i -> val p=mesh.vertices[mesh.indices[offset+i]]; glVertex3f(p.x,p.y,p.z) }
+                glEnd()
+            }
+        }
+        selectedEdge?.let { (a,b) ->
+            if(a in mesh.vertices.indices && b in mesh.vertices.indices) {
+                val p=mesh.vertices[a]; val q=mesh.vertices[b]
+                glColor3f(.15f,.9f,1f); glBegin(GL_LINES)
+                glVertex3f(p.x,p.y,p.z); glVertex3f(q.x,q.y,q.z); glEnd()
+            }
+        }
+        if(selectedVertexIndices.isNotEmpty()) {
+            glColor3f(1f,.25f,.2f); glPointSize(11f); glBegin(GL_POINTS)
+            selectedVertexIndices.filter { it in mesh.vertices.indices }.forEach { index ->
+                val p=mesh.vertices[index]; glVertex3f(p.x,p.y,p.z)
+            }
+            glEnd(); glPointSize(1f)
+        }
+        glLineWidth(1f)
+        glEnable(GL_LIGHTING)
     }
 
     private fun editorCamera(): Camera3D {

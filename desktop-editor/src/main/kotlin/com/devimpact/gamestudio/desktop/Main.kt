@@ -1180,7 +1180,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "Linux build cancelled because the project could not be saved: ${e.message}"
                     }
                 }
-                "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
+                "Build for Web" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        status = "Open or create a game project before exporting Web."
+                    } else try {
+                        // Save the exact editor document and active scene before producing the browser build.
+                        DevImpactProjectStore.saveProject(current, source)
+                        val sceneFile = activeSceneFile ?: File(current, "scenes/main.scene.json")
+                        GameObjectSceneStore.saveTo(current, sceneFile, gameObjectScene)
+                        activeSceneFile = sceneFile
+                        buildManagerInitialAction = "Build for Web"
+                        showBuildManager = true
+                        status = "Project and active scene saved. Starting the Web browser export."
+                    } catch (e: Exception) {
+                        status = "Web export cancelled because the project could not be saved: ${e.message}"
+                    }
+                }
+                "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

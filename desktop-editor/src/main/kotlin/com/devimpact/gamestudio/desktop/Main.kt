@@ -327,11 +327,54 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 TextButton(onClick = { showGameObjectEditor = true }) { Text("Open full Inspector") }
                             }
                         }
-                        kind == "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(kind, style = MaterialTheme.typography.titleMedium)
+                        kind == "Game Window" -> Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Column {
+                                    Text("GAME WINDOW", style = MaterialTheme.typography.titleLarge)
+                                    Text(projectDirectory?.name ?: "Current unsaved scene", style = MaterialTheme.typography.bodySmall)
+                                }
+                                val stateColor = when (runtimeMetrics.state) {
+                                    "PLAYING" -> Color(0xFF43A047)
+                                    "PAUSED" -> Color(0xFFFFB300)
+                                    "STOPPED" -> MaterialTheme.colorScheme.onSurfaceVariant
+                                    else -> MaterialTheme.colorScheme.primary
+                                }
+                                Text(runtimeMetrics.state, color = stateColor, style = MaterialTheme.typography.titleMedium)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(onClick = { playGame() }) { Text("Play") }
+                                OutlinedButton(onClick = { pauseGame() }) { Text("Pause") }
+                                OutlinedButton(onClick = { stopGame() }) { Text("Stop") }
+                                OutlinedButton(onClick = { restartGame() }) { Text("Restart") }
+                                OutlinedButton(onClick = {
+                                    viewportCommandSequence += 1
+                                    viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+                                }) { Text("Frame Scene") }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    simulationEnabled = !simulationEnabled
+                                    sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
+                                }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
+                                OutlinedButton(onClick = {
+                                    debugModeEnabled = !debugModeEnabled
+                                    sendRunCommand(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF")
+                                }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
+                                Text("Objects: ${gameObjectScene.objects.size}", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("FPS", style = MaterialTheme.typography.labelMedium); Text(if (runtimeMetrics.fps > 0f) "%.1f".format(runtimeMetrics.fps) else "--", style = MaterialTheme.typography.headlineSmall) } }
+                                Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Frame time", style = MaterialTheme.typography.labelMedium); Text("%.2f ms".format(runtimeMetrics.frameTimeMs), style = MaterialTheme.typography.headlineSmall) } }
+                                Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Elapsed", style = MaterialTheme.typography.labelMedium); Text("%.1f s".format(runtimeMetrics.elapsedSeconds), style = MaterialTheme.typography.headlineSmall) } }
+                            }
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
                             }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Renderer: ${runtimeMetrics.renderer}", style = MaterialTheme.typography.bodySmall)
+                                Text("Active objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}", style = MaterialTheme.typography.bodySmall)
+                            }
+                            Text("Elapsed simulation: %.2f s  •  ${runtimeMetrics.state}".format(runtimeMetrics.elapsedSeconds), style = MaterialTheme.typography.bodySmall)
                         }
                         kind.startsWith("Window ") -> {
                             var detachedSource by remember { mutableStateOf(source) }

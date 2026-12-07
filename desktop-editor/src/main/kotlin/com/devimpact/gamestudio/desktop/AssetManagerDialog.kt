@@ -1,6 +1,9 @@
 package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -42,7 +45,16 @@ private data class MaterialAsset(
 )
 
 @Serializable
-private data class TextureAsset(val name: String, val file: String, val colorSpace: String = "sRGB")
+private data class TextureAsset(
+    val name: String,
+    val file: String,
+    val width: Int,
+    val height: Int,
+    val generator: String,
+    val primaryColor: String,
+    val secondaryColor: String,
+    val colorSpace: String = "sRGB"
+)
 @Serializable
 private data class AudioAssetMetadata(val name: String, val file: String, val format: String, val importedAtEpochMs: Long)
 
@@ -94,18 +106,54 @@ private object ProjectAssetPipeline {
         return file
     }
 
-    fun createTexture(project: File, name: String): File {
+    fun createTexture(
+        project: File,
+        name: String,
+        width: Int,
+        height: Int,
+        generator: String,
+        primaryHex: String,
+        secondaryHex: String
+    ): File {
+        require(width in 16..2048 && height in 16..2048) { "Texture dimensions must be between 16 and 2048 pixels." }
+        require(generator in setOf("SOLID", "CHECKER", "GRADIENT", "NOISE")) { "Choose a supported texture generator." }
+        fun parseColor(value: String): java.awt.Color {
+            val hex = value.trim().removePrefix("#")
+            require(hex.matches(Regex("[0-9a-fA-F]{6}"))) { "Texture colors must use #RRGGBB format." }
+            return java.awt.Color(hex.substring(0,2).toInt(16), hex.substring(2,4).toInt(16), hex.substring(4,6).toInt(16))
+        }
+        val primary = parseColor(primaryHex)
+        val secondary = parseColor(secondaryHex)
         val file = unique(File(root(project), "textures"), safeName(name) + ".png")
         file.parentFile.mkdirs()
-        val image = BufferedImage(256, 256, BufferedImage.TYPE_INT_ARGB)
-        val pixels = image.createGraphics()
-        try {
-            pixels.color = java.awt.Color(255, 255, 255, 255)
-            pixels.fillRect(0, 0, 256, 256)
-        } finally { pixels.dispose() }
+        val image = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        val random = java.util.Random(0x3D1A6L)
+        for (y in 0 until height) for (x in 0 until width) {
+            val color = when (generator) {
+                "SOLID" -> primary
+                "CHECKER" -> if (((x / maxOf(1, width / 8)) + (y / maxOf(1, height / 8))) % 2 == 0) primary else secondary
+                "GRADIENT" -> {
+                    val t = y.toFloat() / (height - 1).coerceAtLeast(1)
+                    java.awt.Color(
+                        (primary.red + (secondary.red - primary.red) * t).toInt(),
+                        (primary.green + (secondary.green - primary.green) * t).toInt(),
+                        (primary.blue + (secondary.blue - primary.blue) * t).toInt()
+                    )
+                }
+                else -> {
+                    val value = random.nextInt(256)
+                    java.awt.Color(
+                        (primary.red * value + secondary.red * (255 - value)) / 255,
+                        (primary.green * value + secondary.green * (255 - value)) / 255,
+                        (primary.blue * value + secondary.blue * (255 - value)) / 255
+                    )
+                }
+            }
+            image.setRGB(x, y, color.rgb or (0xFF shl 24))
+        }
         check(ImageIO.write(image, "png", file)) { "PNG encoder is unavailable." }
-        File(file.parentFile, file.name + ".texture.json").writeText(
-            json.encodeToString(TextureAsset(file.nameWithoutExtension, "textures/${file.name}")))
+        val metadata = TextureAsset(file.nameWithoutExtension, "assets/textures/${file.name}", width, height, generator, "#%02X%02X%02X".format(primary.red, primary.green, primary.blue), "#%02X%02X%02X".format(secondary.red, secondary.green, secondary.blue))
+        File(file.parentFile, file.name + ".texture.json").writeText(json.encodeToString(metadata))
         return file
     }
 
@@ -311,6 +359,12 @@ internal fun AssetManagerDialog(
     var materialEmission by remember { mutableStateOf("#000000") }
     var materialMetallic by remember { mutableStateOf("0.0") }
     var materialRoughness by remember { mutableStateOf("0.65") }
+    var textureWidth by remember { mutableStateOf("256") }
+    var textureHeight by remember { mutableStateOf("256") }
+    var textureGenerator by remember { mutableStateOf("CHECKER") }
+    var texturePrimary by remember { mutableStateOf("#3978C8") }
+    var textureSecondary by remember { mutableStateOf("#E8F1FF") }
+    var texturePreview by remember { mutableStateOf<BufferedImage?>(null) }
     val files = remember(projectDirectory, refresh) {
         runCatching { ProjectAssetPipeline.root(projectDirectory).walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
     }
@@ -349,7 +403,13 @@ internal fun AssetManagerDialog(
                         message = "Created " + file.relativeTo(projectDirectory).invariantSeparatorsPath + ". Select a mesh GameObject to apply this material."
                     }
                 }
-                "Create Texture" -> message = "Created: " + ProjectAssetPipeline.createTexture(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
+                "Create Texture" -> {
+                    val width = textureWidth.toIntOrNull() ?: error("Texture width must be a whole number.")
+                    val height = textureHeight.toIntOrNull() ?: error("Texture height must be a whole number.")
+                    val created = ProjectAssetPipeline.createTexture(projectDirectory, assetName, width, height, textureGenerator, texturePrimary, textureSecondary)
+                    texturePreview = ImageIO.read(created)
+                    message = "Created ${created.relativeTo(projectDirectory).invariantSeparatorsPath} (${width}×${height}, ${textureGenerator.lowercase()})."
+                }
                 "Create Shader" -> message = "Created: " + ProjectAssetPipeline.createShader(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Script" -> message = "Created: " + ProjectAssetPipeline.createScript(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Animation" -> message = "Created: " + ProjectAssetPipeline.createAnimation(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
@@ -378,6 +438,24 @@ internal fun AssetManagerDialog(
                 Text("Asset Manager", style = MaterialTheme.typography.titleLarge)
                 Text("ASSET LIBRARY • ${files.size} file(s)", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(assetName, { assetName = it }, label = { Text("New asset name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Texture generator • creates a real PNG image and matching metadata", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(textureWidth, { textureWidth = it }, label = { Text("Width (16–2048)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(textureHeight, { textureHeight = it }, label = { Text("Height (16–2048)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(texturePrimary, { texturePrimary = it }, label = { Text("Primary (#RRGGBB)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(textureSecondary, { textureSecondary = it }, label = { Text("Secondary (#RRGGBB)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("SOLID", "CHECKER", "GRADIENT", "NOISE").forEach { mode ->
+                        if (textureGenerator == mode) Button(onClick = { textureGenerator = mode }) { Text(mode) }
+                        else OutlinedButton(onClick = { textureGenerator = mode }) { Text(mode) }
+                    }
+                    Button(onClick = { runAction("Create Texture") }) { Text("Generate Texture") }
+                }
+                texturePreview?.let { preview ->
+                    Image(bitmap = preview.asImageBitmap(), contentDescription = "Generated texture preview",
+                        modifier = Modifier.size(112.dp), contentScale = ContentScale.Fit)
+                }
                 Text("Material properties • applied to the selected mesh when available", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(materialColor, { materialColor = it }, label = { Text("Base color (#RRGGBB)") }, singleLine = true, modifier = Modifier.weight(1f))

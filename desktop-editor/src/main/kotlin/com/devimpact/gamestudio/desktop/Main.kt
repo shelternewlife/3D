@@ -1000,6 +1000,50 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             status = "Save Scene failed: ${e.message}"
                         }
                     }
+                    else if (command == "Duplicate Scene") {
+                        try {
+                            val directory = projectDirectory!!
+                            val scenesRoot = File(directory, "scenes").apply {
+                                require(exists() || mkdirs()) { "Could not create scenes folder." }
+                            }.canonicalFile
+                            val source = (activeSceneFile ?: File(scenesRoot, "main.scene.json")).canonicalFile
+                            require(source.toPath().startsWith(scenesRoot.toPath())) {
+                                "The active scene must be inside this project's scenes folder."
+                            }
+                            require(source.name.endsWith(".scene.json", ignoreCase = true)) {
+                                "The active scene must use the .scene.json extension."
+                            }
+                            GameObjectScene(gameObjectScene)
+                            GameObjectSceneStore.saveTo(directory, source, gameObjectScene)
+
+                            val baseName = source.name.removeSuffix(".scene.json")
+                            var duplicate = File(scenesRoot, "$baseName-copy.scene.json")
+                            var suffix = 2
+                            while (duplicate.exists()) {
+                                duplicate = File(scenesRoot, "$baseName-copy-$suffix.scene.json")
+                                suffix++
+                            }
+                            GameObjectSceneStore.saveTo(directory, duplicate, gameObjectScene)
+                            activeSceneFile = duplicate
+                            File(directory, ".active-scene").writeText(
+                                duplicate.relativeTo(directory.canonicalFile).invariantSeparatorsPath,
+                                Charsets.UTF_8
+                            )
+                            sceneUndoHistory.clear()
+                            sceneUndoHistory.add(gameObjectScene)
+                            sceneUndoIndex = 0
+                            showSceneManager = false
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple(
+                                if (selectedGameObjectId != null) "FRAME_SELECTED" else "FRAME_ALL",
+                                selectedGameObjectId,
+                                viewportCommandSequence
+                            )
+                            status = "Duplicated scene: ${source.name} → ${duplicate.name}. The copy is now active."
+                        } catch (e: Exception) {
+                            status = "Duplicate Scene failed: ${e.message}"
+                        }
+                    }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->

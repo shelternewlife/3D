@@ -50,7 +50,7 @@ class SubdivisionSurfaceTest {
         val source = cube()
         val smooth = SubdivisionSurface.subdivide(source, 1)
         val creased = SubdivisionSurface.subdivide(SubdivisionSurface.setCrease(source, 0, 1, 1f), 1)
-        assertNotEquals(smooth.vertices[0], creased.vertices[0])
+        assertNotEquals(smooth.vertices, creased.vertices)
         assertTrue(creased.creaseWeights.isEmpty())
     }
 

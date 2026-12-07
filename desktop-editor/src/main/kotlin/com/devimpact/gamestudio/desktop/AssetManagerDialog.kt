@@ -88,6 +88,8 @@ private data class PrefabAsset(
     val objects: List<GameObject>
 )
 
+private data class ReimportReport(val scanned: Int, val refreshed: Int, val failed: Int, val details: List<String>)
+
 private object ProjectAssetPipeline {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
     private val supported = setOf("png", "jpg", "jpeg", "webp", "ktx", "ktx2", "wav", "ogg", "mp3", "glb", "gltf", "obj", "fbx", "dae", "mtl", "blend", "ttf", "otf", "vert", "frag", "glsl", "d3script", "json")
@@ -386,15 +388,65 @@ rotate 0 45 0
         return imported to updated
     }
 
-    fun reimportAll(project: File): Pair<Int, List<String>> {
-        val assets = root(project).walkTopDown().filter { it.isFile && !it.name.endsWith(".asset.json") && !it.name.endsWith(".texture.json") && !it.name.endsWith(".audio.json") }.toList()
-        var updated = 0
-        val warnings = mutableListOf<String>()
-        assets.forEach { file ->
-            runCatching { writeManifest(project, file); updated++ }
-                .onFailure { warnings += "${file.relativeTo(project).invariantSeparatorsPath}: ${it.message}" }
+    fun reimportAll(project: File): ReimportReport {
+        val assetRoot = root(project).canonicalFile
+        val candidates = assetRoot.walkTopDown().filter { it.isFile }.filter { file ->
+            val name = file.name.lowercase()
+            file.extension.lowercase() in supported && !name.endsWith(".asset.json") &&
+                !name.endsWith(".texture.json") && !name.endsWith(".audio.json") &&
+                !file.invariantSeparatorsPath.contains("/optimized/")
+        }.toList()
+        var refreshed = 0
+        var failed = 0
+        val details = mutableListOf<String>()
+        candidates.forEach { file ->
+            val relative = file.relativeTo(project).invariantSeparatorsPath
+            try {
+                require(file.canonicalFile.toPath().startsWith(assetRoot.toPath())) { "Asset resolves outside the project assets directory." }
+                require(file.canRead() && file.length() > 0L) { "File is empty or unreadable." }
+                when (file.extension.lowercase()) {
+                    "png", "jpg", "jpeg", "webp" -> {
+                        val image = ImageIO.read(file) ?: error("Image decoder could not read this file.")
+                        val sidecar = File(file.parentFile, file.name + ".texture.json")
+                        if (sidecar.isFile) {
+                            val previous = json.decodeFromString<TextureAsset>(sidecar.readText())
+                            sidecar.writeText(json.encodeToString(previous.copy(file = relative, width = image.width, height = image.height)))
+                        }
+                        details += "IMAGE OK: $relative (${image.width}x${image.height})"
+                    }
+                    "wav" -> {
+                        javax.sound.sampled.AudioSystem.getAudioInputStream(file).use { stream ->
+                            val format = stream.format
+                            require(format.sampleRate > 0f && format.channels > 0) { "Invalid WAV audio format." }
+                            val sidecar = File(file.parentFile, file.name + ".audio.json")
+                            if (sidecar.isFile) {
+                                val previous = json.decodeFromString<AudioAssetMetadata>(sidecar.readText())
+                                sidecar.writeText(json.encodeToString(previous.copy(file = relative, format = "wav", importedAtEpochMs = file.lastModified())))
+                            }
+                            details += "AUDIO OK: $relative (${format.sampleRate.toInt()} Hz, ${format.channels} channel(s))"
+                        }
+                    }
+                    "glsl" -> {
+                        val source = file.readText()
+                        if (source.contains("#stage vertex") || source.contains("#stage fragment")) validateShader(source)
+                        else require(source.isNotBlank()) { "Shader source is empty." }
+                        details += "SHADER OK: $relative"
+                    }
+                    "d3script" -> { validateScript(file.readText()); details += "SCRIPT OK: $relative" }
+                    "gltf", "json" -> { json.parseToJsonElement(file.readText()); details += "JSON OK: $relative" }
+                    else -> details += "FILE OK: $relative (${file.length()} bytes; format-specific importer not available)"
+                }
+                writeManifest(project, file)
+                refreshed++
+            } catch (failure: Exception) {
+                failed++
+                details += "FAILED: $relative -> ${failure.message ?: failure::class.simpleName}"
+            }
         }
-        return updated to warnings
+        details.add(0, "Reimport All report")
+        details.add(1, "Scanned: ${candidates.size} | Refreshed: $refreshed | Failed: $failed")
+        details.add(2, "Asset fingerprints and sizes recalculated; supported image/audio metadata refreshed.")
+        return ReimportReport(candidates.size, refreshed, failed, details)
     }
 
     fun dependencies(project: File): List<String> {
@@ -659,8 +711,8 @@ internal fun AssetManagerDialog(
                 }
                 "Reimport All" -> {
                     val result = ProjectAssetPipeline.reimportAll(projectDirectory)
-                    message = "Reimported/indexed ${result.first} asset(s); ${result.second.size} error(s)."
-                    report = result.second.joinToString("\n")
+                    message = "Reimport All finished: ${result.refreshed}/${result.scanned} asset(s) refreshed; ${result.failed} failed. See the operation report for per-file results."
+                    report = result.details.joinToString("\n")
                 }
                 "Asset Dependencies" -> report = ProjectAssetPipeline.dependencies(projectDirectory).ifEmpty { listOf("No explicit asset references were found.") }.joinToString("\n")
                 "Asset Optimization" -> report = ProjectAssetPipeline.optimize(projectDirectory)

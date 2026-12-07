@@ -244,6 +244,15 @@ object QuadTopology {
             val a=remap[QuadMesh.edgeA(edge)]
             val b=remap[QuadMesh.edgeB(edge)]
             if(a==b || (uses[edge]?:0)!=2 || dist(vertices[a],vertices[b])>=limit) return@forEach
+            val adjacent=mesh.faces.filter { face -> face.indices.any { i -> key(face[i],face[(i+1)%face.size])==edge } }
+            fun faceNormal(face:List<Int>):Float3 {
+                val p=mesh.vertices[face[0]];val q=mesh.vertices[face[1]];val r=mesh.vertices[face[2]]
+                return norm(cross(sub(q,p),sub(r,p)))
+            }
+            // Preserve creases and silhouette features: collapse only nearly coplanar interior edges.
+            if(adjacent.size!=2) return@forEach
+            val n0=faceNormal(adjacent[0]);val n1=faceNormal(adjacent[1])
+            if(dot(n0,n1)<0.72f) return@forEach
             // Do not collapse a short edge if any incident polygon would become degenerate.
             val safe=mesh.faces.all { face ->
                 val mapped=face.map { remap[it] }

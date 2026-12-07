@@ -337,6 +337,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
             )
         }
         if (editorCameraControls) {
+            Text(
+                "Click mesh to select • VERTEX/EDGE/FACE modes select components • Ctrl+click adds vertices • Drag selected vertices to move • SCULPT drag paints the surface • Alt+left drag orbits • Shift+left / right drag pans",
+                modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
+                color = Color.White,
+                style = MaterialTheme.typography.labelSmall
+            )
             Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE").forEach { tool ->

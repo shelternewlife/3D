@@ -178,6 +178,11 @@ object BuildManager {
                 return report(projectDirectory, action, false, "Input settings are invalid. Check scheme, sensitivity (0.01–10) and gamepad dead zone (0–0.9).")
             }
         }
+        if (action == "Clean Build") {
+            val project = projectDirectory
+                ?: return report(null, action, false, "Open a game project before cleaning build outputs.")
+            return cleanBuildOutputs(root, project, configuration, onOutput)
+        }
         if (action == "Build Report") {
             val latest = File(projectDirectory ?: root, "build-reports").listFiles()
                 ?.filter { it.isFile && it.name.startsWith("build-report-") }
@@ -202,7 +207,6 @@ object BuildManager {
         }
         val androidVariant = if (action == "Export AAB") "release" else configuration.variant
         val tasks = when (action) {
-            "Clean Build" -> listOf("clean")
             "Rebuild Project" -> listOf("clean") + tasksFor(target, androidVariant)
             "Build for Windows" -> tasksFor(BuildTarget.WINDOWS)
             "Build for Android", "Export APK", "Export AAB" -> tasksFor(BuildTarget.ANDROID, androidVariant)
@@ -210,9 +214,6 @@ object BuildManager {
             "Build for Web" -> tasksFor(BuildTarget.WEB)
             "Build Game" -> tasksFor(configuration.target, androidVariant)
             else -> return report(projectDirectory, action, false, "Unknown build operation: $action")
-        }
-        if (configuration.target == BuildTarget.WEB && action == "Clean Build") {
-            // Cleaning is platform independent.
         }
         return try {
             val executable = if (System.getProperty("os.name").startsWith("Windows", true)) {
@@ -260,6 +261,67 @@ object BuildManager {
             }
         } catch (e: Exception) {
             report(projectDirectory, action, false, "Build execution failed: ${e.message}", e.stackTraceToString())
+        }
+    }
+
+    private fun cleanBuildOutputs(
+        root: File,
+        project: File,
+        configuration: BuildConfiguration,
+        onOutput: (String) -> Unit
+    ): BuildResult {
+        val log = StringBuilder()
+        var removedFiles = 0
+        var removedDirectories = 0
+        fun record(message: String) {
+            log.appendLine(message)
+            onOutput(message)
+        }
+        fun deleteGenerated(target: File) {
+            if (!target.exists()) return
+            require(target.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()) ||
+                target.canonicalFile.toPath().startsWith(project.canonicalFile.toPath())) {
+                "Refusing to clean a path outside the source or selected project."
+            }
+            val wasDirectory = target.isDirectory
+            val count = if (wasDirectory) target.walkTopDown().count { it.isFile } else 1
+            require(target.deleteRecursively()) { "Could not delete generated output: ${target.absolutePath}" }
+            if (wasDirectory) removedDirectories++ else removedFiles++
+            removedFiles += if (wasDirectory) count else 0
+            record("Removed ${target.absolutePath}")
+        }
+        return try {
+            record("Cleaning Gradle build directories...")
+            val executable = if (System.getProperty("os.name").startsWith("Windows", true)) {
+                if (File(root, "gradlew.bat").isFile) File(root, "gradlew.bat").absolutePath else "gradle"
+            } else if (File(root, "gradlew").isFile) File(root, "gradlew").absolutePath else "gradle"
+            val command = (if (System.getProperty("os.name").startsWith("Windows", true) && executable.endsWith(".bat", true))
+                listOf("cmd.exe", "/c", executable) else listOf(executable)) + listOf("clean")
+            record("> " + command.joinToString(" "))
+            val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
+            process.inputStream.bufferedReader().useLines { lines -> lines.forEach { line -> record(line) } }
+            val exit = process.waitFor()
+            if (exit != 0) return report(project, "Clean Build", false, "Gradle clean failed with exit code $exit. Generated project exports were left untouched.", log.toString())
+
+            val projectOutput = File(project, configuration.outputDirectory.trim().ifBlank { "build/outputs" }).canonicalFile
+            require(projectOutput.toPath().startsWith(project.canonicalFile.toPath())) {
+                "Configured output directory resolves outside the selected project; refusing to delete it."
+            }
+            val knownOutputDirectories = listOf(File(projectOutput, "web"))
+            knownOutputDirectories.forEach(::deleteGenerated)
+            if (projectOutput.isDirectory) {
+                val generated = projectOutput.listFiles().orEmpty().filter { file ->
+                    file.isFile && (file.name.startsWith("web-build-") && file.extension.equals("zip", true) ||
+                        file.extension.lowercase() in setOf("apk", "aab", "msi", "exe", "deb", "rpm"))
+                }
+                generated.forEach(::deleteGenerated)
+            }
+            record("Gradle clean completed. Generated project build exports removed: ${removedFiles} files, ${removedDirectories} directories.")
+            report(project, "Clean Build", true,
+                "Clean completed. Gradle module build directories and recognized generated exports in '${configuration.outputDirectory}' were removed. Project scenes, assets, source files, settings and build reports were preserved.",
+                log.toString())
+        } catch (e: Exception) {
+            report(project, "Clean Build", false, "Clean Build failed: ${e.message}", log.toString() + "\\n" + e.stackTraceToString())
         }
     }
 

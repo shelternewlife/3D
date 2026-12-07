@@ -52,9 +52,17 @@ internal fun SceneManagerDialog(
                 Text(activeFile?.name ?: "Unsaved Scene", style = MaterialTheme.typography.bodyMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     Button(onClick = {
-                        onDocumentChange(GameObjectSceneDocument())
-                        onActiveFileChange(null)
-                        onStatus("Created a new empty scene.")
+                        try {
+                            val root = File(projectDirectory, "scenes").apply { mkdirs() }
+                            var target = File(root, "Untitled.scene.json")
+                            var suffix = 2
+                            while (target.exists()) target = File(root, "Untitled-${suffix++}.scene.json")
+                            val fresh = GameObjectSceneDocument()
+                            GameObjectSceneStore.saveTo(projectDirectory, target, fresh)
+                            onDocumentChange(fresh)
+                            onActiveFileChange(target)
+                            onStatus("Created new scene: ${target.name}")
+                        } catch (e: Exception) { onStatus("New Scene failed: ${e.message}") }
                     }) { Text("New Scene") }
                     OutlinedButton(onClick = {
                         try {

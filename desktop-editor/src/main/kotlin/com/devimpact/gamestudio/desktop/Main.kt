@@ -173,6 +173,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var gameObjectScene by remember { mutableStateOf(GameObjectSceneDocument()) }
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
+    var showAssetManager by remember { mutableStateOf(false) }
     var characterPreviewCommand by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
     var characterCommandSequence by remember { mutableStateOf(0L) }
     var audioPreviewCommand by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
@@ -336,6 +337,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                         val target = DevImpactProjectStore.chooseDirectory("Choose a new or empty folder for Save As")
                         if (target != null) try { DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.copyProject(current, target); projectDirectory = target; loadProjectFrom(target); status = "Save As completed; original project preserved." } catch (e: Exception) { status = "Save As failed: " + e.message }
                     }
+                }
+                "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                    if (projectDirectory == null) status = "Open or create a project before managing assets."
+                    else showAssetManager = true
                 }
                 "Import File" -> {
                     val current = projectDirectory
@@ -557,6 +562,18 @@ private fun EditorScreen(onExit: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+
+    if (showAssetManager) {
+        val currentProject = projectDirectory
+        if (currentProject != null) {
+            AssetManagerDialog(
+                projectDirectory = currentProject,
+                scene = gameObjectScene,
+                onDismiss = { showAssetManager = false },
+                onStatus = { status = it }
+            )
+        } else showAssetManager = false
     }
 
     if (showGameObjectEditor) {

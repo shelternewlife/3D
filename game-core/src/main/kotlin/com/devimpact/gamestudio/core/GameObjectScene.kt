@@ -843,20 +843,6 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             machine = obj.animationStateMachine
             animation = obj.rigAnimation
             val rig = obj.autoRig
-            if (machine != null && machine.enabled && rig != null && machine.ikBindings.isNotEmpty()) {
-                val clipTime = animation?.playbackTimeSeconds ?: 0f
-                var solved = rig
-                machine.ikBindings.filter { it.enabled }.forEach { binding ->
-                    val indices = binding.boneNames.map { name -> solved.bones.indexOfFirst { it.name.equals(name,true) } }
-                    require(indices.all { it >= 0 }) { "Animated IK binding references a removed bone." }
-                    require(indices.zipWithNext().all { (a,b) -> solved.bones[b].parentIndex == a }) {
-                        "Animated IK chain is no longer connected."
-                    }
-                    val sample = AnimationStateMachine.sampleTarget(binding,clipTime)
-                    solved = AutoRigging.solveChainIk(solved,indices,sample.target,binding.iterations,sample.poleTarget)
-                }
-                obj.autoRig = solved
-            }
             if (machine != null && machine.enabled && obj.autoRig != null && machine.layers.isNotEmpty()) {
                 var layeredRig = obj.autoRig!!
                 val updatedLayers = machine.layers.map { layer ->
@@ -875,6 +861,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 }
                 obj.autoRig = layeredRig
                 obj.animationStateMachine = machine.copy(layers = updatedLayers)
+            }
+            if (machine != null && machine.enabled && rig != null && machine.ikBindings.isNotEmpty()) {
+                val clipTime = animation?.playbackTimeSeconds ?: 0f
+                var solved = rig
+                machine.ikBindings.filter { it.enabled }.forEach { binding ->
+                    val indices = binding.boneNames.map { name -> solved.bones.indexOfFirst { it.name.equals(name,true) } }
+                    require(indices.all { it >= 0 }) { "Animated IK binding references a removed bone." }
+                    require(indices.zipWithNext().all { (a,b) -> solved.bones[b].parentIndex == a }) {
+                        "Animated IK chain is no longer connected."
+                    }
+                    val sample = AnimationStateMachine.sampleTarget(binding,clipTime)
+                    solved = AutoRigging.solveChainIk(solved,indices,sample.target,binding.iterations,sample.poleTarget)
+                }
+                obj.autoRig = solved
             }
         }
     }

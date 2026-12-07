@@ -654,7 +654,13 @@ private class EmbeddedGameCanvas(
             lastCharacterCommandSequence = command.third
         }
         val children = runtimeDocument.objects.filter { it.parentId != null }.groupBy { it.parentId }
-        runtimeDocument.objects.firstOrNull { it.active && it.light != null }?.let { obj ->
+        // Configure every active scene light, bounded by the OpenGL context's
+        // actual hardware limit. This makes added lights affect rendered geometry,
+        // rather than merely displaying a decorative gizmo.
+        val hardwareLightLimit = glGetInteger(GL_MAX_LIGHTS).coerceAtLeast(1)
+        val activeLights = runtimeDocument.objects.filter { it.active && it.light != null }.take(hardwareLightLimit)
+        activeLights.forEachIndexed { index, obj ->
+            val slot = GL_LIGHT0 + index
             val light = obj.light!!
             val p = obj.transform.position
             val rotation = obj.transform.rotationDegrees
@@ -666,16 +672,18 @@ private class EmbeddedGameCanvas(
                 (-kotlin.math.cos(yaw) * kotlin.math.cos(pitch)).toFloat()
             )
             val directional = light.kind == "DIRECTIONAL"
-            glEnable(GL_LIGHTING); glEnable(GL_LIGHT0)
-            glLightfv(GL_LIGHT0, GL_POSITION, floatBuffer(if (directional) floatArrayOf(direction[0], direction[1], direction[2], 0f) else floatArrayOf(p.x,p.y,p.z,1f)))
-            glLightfv(GL_LIGHT0, GL_DIFFUSE, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
-            glLightfv(GL_LIGHT0, GL_SPOT_DIRECTION, floatBuffer(direction))
-            glLightf(GL_LIGHT0, GL_SPOT_CUTOFF, if (light.kind == "SPOT") 38f else 180f)
-            glLightf(GL_LIGHT0, GL_SPOT_EXPONENT, 12f)
-            glLightf(GL_LIGHT0, GL_CONSTANT_ATTENUATION, 1f)
-            glLightf(GL_LIGHT0, GL_LINEAR_ATTENUATION, if (directional) 0f else 2f / light.range)
-            glLightf(GL_LIGHT0, GL_QUADRATIC_ATTENUATION, if (directional) 0f else 0.02f / (light.range * light.range))
+            glEnable(GL_LIGHTING); glEnable(slot)
+            glLightfv(slot, GL_POSITION, floatBuffer(if (directional) floatArrayOf(direction[0], direction[1], direction[2], 0f) else floatArrayOf(p.x,p.y,p.z,1f)))
+            glLightfv(slot, GL_DIFFUSE, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
+            glLightfv(slot, GL_SPECULAR, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
+            glLightfv(slot, GL_SPOT_DIRECTION, floatBuffer(direction))
+            glLightf(slot, GL_SPOT_CUTOFF, if (light.kind == "SPOT") 38f else 180f)
+            glLightf(slot, GL_SPOT_EXPONENT, 12f)
+            glLightf(slot, GL_CONSTANT_ATTENUATION, 1f)
+            glLightf(slot, GL_LINEAR_ATTENUATION, if (directional) 0f else 2f / light.range)
+            glLightf(slot, GL_QUADRATIC_ATTENUATION, if (directional) 0f else 0.02f / (light.range * light.range))
         }
+        for (index in activeLights.size until hardwareLightLimit) glDisable(GL_LIGHT0 + index)
         fun drawObject(obj: GameObject) {
             if (!obj.active) return
             val t=obj.transform

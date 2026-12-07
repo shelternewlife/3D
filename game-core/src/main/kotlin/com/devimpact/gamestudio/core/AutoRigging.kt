@@ -95,6 +95,54 @@ object AutoRigging {
         require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
         return rig.copy(bones=rig.bones.toMutableList().also { it[index]=it[index].copy(rotationDegrees=rotation) })
     }
+
+    /**
+     * Solves a two-segment limb in the generated biped's local XY plane using
+     * cyclic coordinate descent. The chain must be root joint -> middle joint -> end effector.
+     * The original bind mesh and skin weights remain untouched.
+     */
+    fun solveTwoBoneIk(
+        source: AutoRigComponent,
+        rootIndex: Int,
+        middleIndex: Int,
+        endEffectorIndex: Int,
+        target: Float3,
+        iterations: Int = 24
+    ): AutoRigComponent {
+        require(rootIndex in source.bones.indices && middleIndex in source.bones.indices && endEffectorIndex in source.bones.indices)
+        require(source.bones[middleIndex].parentIndex == rootIndex && source.bones[endEffectorIndex].parentIndex == middleIndex) {
+            "IK requires a direct root, middle, and end-effector bone chain."
+        }
+        require(listOf(target.x, target.y, target.z).all { it.isFinite() })
+        require(iterations in 1..128)
+        var rig = source
+        val initialEnd = posedTail(rig, endEffectorIndex)
+        val goal = Float3(target.x, target.y, initialEnd.z)
+        fun distanceSquared(a: Float3, b: Float3): Float {
+            val dx = a.x - b.x
+            val dy = a.y - b.y
+            return dx * dx + dy * dy
+        }
+        repeat(iterations) {
+            for (jointIndex in listOf(rootIndex, middleIndex)) {
+                val pivot = posedHead(rig, jointIndex)
+                val end = posedTail(rig, endEffectorIndex)
+                val ax = end.x - pivot.x
+                val ay = end.y - pivot.y
+                val bx = goal.x - pivot.x
+                val by = goal.y - pivot.y
+                if (ax * ax + ay * ay > 0.0000001f && bx * bx + by * by > 0.0000001f) {
+                    val cross = ax * by - ay * bx
+                    val dot = ax * bx + ay * by
+                    val delta = Math.toDegrees(atan2(cross.toDouble(), dot.toDouble())).toFloat()
+                    val current = rig.bones[jointIndex].rotationDegrees
+                    rig = setBoneRotation(rig, jointIndex, current.copy(z = current.z + delta))
+                }
+            }
+            if (distanceSquared(posedTail(rig, endEffectorIndex), goal) < 0.000001f) return rig
+        }
+        return rig
+    }
     fun deform(mesh:EditableMesh,rig:AutoRigComponent):EditableMesh {
         require(mesh.vertices.size==rig.bindVertexCount) { "Mesh topology changed after rigging. Regenerate automatic weights." }
         val vertices=mesh.vertices.mapIndexed { i,p ->

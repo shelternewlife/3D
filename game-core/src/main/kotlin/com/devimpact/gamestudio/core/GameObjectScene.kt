@@ -336,6 +336,23 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return obj
     }
 
+    /**
+     * Wraps an existing object in a new transform-only parent without changing
+     * its world-space transform. The wrapper inherits the object's former local
+     * transform and the object becomes an identity-local child.
+     */
+    fun createEmptyParentFor(id: String, name: String = defaultName(GameObjectType.EMPTY_PARENT)): GameObject {
+        val child = entries[id] ?: error("GameObject does not exist.")
+        val previousParentId = child.parentId
+        val previousTransform = child.transform
+        val parent = create(GameObjectType.EMPTY_PARENT, name, previousParentId)
+        parent.transform = previousTransform
+        child.parentId = parent.id
+        child.transform = ObjectTransform()
+        validateGraph()
+        return parent
+    }
+
     fun add(obj: GameObject) {
         require(!entries.containsKey(obj.id)) { "GameObject id already exists." }
         require(obj.parentId == null || entries.containsKey(obj.parentId)) { "Parent GameObject does not exist." }

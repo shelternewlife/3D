@@ -23,6 +23,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var tool by remember(initialTool) { mutableStateOf(initialTool) }
     var output by remember { mutableStateOf("Select a tool and press Run / Inspect.") }
     var input by remember { mutableStateOf<File?>(null) }
+    var toolSearch by remember { mutableStateOf("") }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -51,7 +52,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return "File: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
     }
     fun run(): String { return when (tool) {
-        "Tool Manager" -> "Registered tools: " + toolsList.size + "\nChoose a tool to inspect assets, scene data, project structure, runtime and system information."
+        "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
             val r = Runtime.getRuntime()
             val os = ManagementFactory.getOperatingSystemMXBean()
@@ -268,6 +269,33 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 }
                 VerticalDivider()
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    if (tool == "Tool Manager") {
+                        Text("TOOL MANAGER", style = MaterialTheme.typography.titleLarge)
+                        Text("Browse, search and launch the editor's registered tools.", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value = toolSearch, onValueChange = { toolSearch = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search tools") }, placeholder = { Text("e.g. Scene Profiler, GLTF, Validator") })
+                        Text("${toolsList.size} registered tools • ${toolsList.count { it.contains(toolSearch, true) }} matching", style = MaterialTheme.typography.labelMedium)
+                        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            toolsList.filter { it.contains(toolSearch, true) }.forEach { name ->
+                                Card(Modifier.fillMaxWidth()) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(name, style = MaterialTheme.typography.titleSmall)
+                                            Text(when (name) {
+                                                "Project Validator" -> "Check project files, scenes and component consistency"
+                                                "Scene Profiler" -> "Inspect scene object and component counts"
+                                                "Memory Profiler", "CPU Profiler", "System Information" -> "Inspect JVM and system metrics"
+                                                "GPU Profiler" -> "Report graphics metrics exposed by the active backend"
+                                                "Reset Editor Cache" -> "Remove the project's generated editor cache"
+                                                else -> "Inspect supported project, scene or asset data"
+                                            }, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                        Button(onClick = { tool = name; input = null; output = "Opened $name. Press Run / Inspect to execute it." }) { Text("Open") }
+                                    }
+                                }
+                            }
+                            if (toolsList.none { it.contains(toolSearch, true) }) Text("No tools match this search.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    } else {
                     Text(tool, style=MaterialTheme.typography.titleLarge)
                     Text(projectDirectory?.absolutePath ?: "No project open", style=MaterialTheme.typography.bodySmall)
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -292,6 +320,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     }
                     Text(output, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), style=MaterialTheme.typography.bodySmall)
                     Text("Only measurements exposed by the current runtime are reported.", style=MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }

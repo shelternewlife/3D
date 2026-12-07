@@ -809,6 +809,60 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return out
     }
 
+    fun runPhysicsDebugger(document: GameObjectSceneDocument): String {
+        val colliders = document.objects.filter { it.active && it.collider?.enabled == true }
+        val bodies = document.objects.filter { it.active && it.rigidBody != null && !it.rigidBody!!.isKinematic }
+        fun extents(obj: com.devimpact.gamestudio.core.GameObject): Triple<Float,Float,Float> {
+            val c = requireNotNull(obj.collider); val t = obj.transform
+            return when (c.shape) {
+                com.devimpact.gamestudio.core.ColliderShape.BOX -> Triple(.5f*t.scale.x,.5f*t.scale.y,.5f*t.scale.z)
+                com.devimpact.gamestudio.core.ColliderShape.SPHERE -> Triple(c.radius*t.scale.x,c.radius*t.scale.y,c.radius*t.scale.z)
+                com.devimpact.gamestudio.core.ColliderShape.CAPSULE -> Triple(c.radius*t.scale.x,c.height*.5f*t.scale.y,c.radius*t.scale.z)
+            }
+        }
+        val overlaps = mutableListOf<String>()
+        for (i in colliders.indices) for (j in i+1 until colliders.size) {
+            val a=colliders[i]; val b=colliders[j]; val ea=extents(a); val eb=extents(b)
+            val dx=kotlin.math.abs(a.transform.position.x-b.transform.position.x)
+            val dy=kotlin.math.abs(a.transform.position.y-b.transform.position.y)
+            val dz=kotlin.math.abs(a.transform.position.z-b.transform.position.z)
+            if(dx<ea.first+eb.first && dy<ea.second+eb.second && dz<ea.third+eb.third)
+                overlaps += "${a.name} <-> ${b.name}: " + if(a.collider!!.isTrigger || b.collider!!.isTrigger) "TRIGGER OVERLAP" else "SOLID AABB OVERLAP CANDIDATE"
+        }
+        val simulator=com.devimpact.gamestudio.core.GameObjectScene(document)
+        var simulated=document
+        repeat(120) { simulated=simulator.update(simulated,1f/60f) }
+        val finalObjects=simulated.objects.associateBy { it.id }
+        return buildString {
+            appendLine("PHYSICS DEBUGGER REPORT")
+            appendLine("Scene objects: ${document.objects.size} | Enabled colliders: ${colliders.size} | Dynamic bodies: ${bodies.size}")
+            appendLine("Isolated simulation: 120 fixed steps at 1/60 s (2 seconds)")
+            appendLine("The editor scene document is not modified.")
+            appendLine()
+            appendLine("COLLIDER INVENTORY")
+            colliders.forEach { appendLine("${it.name} [${it.id}] shape=${it.collider!!.shape} trigger=${it.collider!!.isTrigger} radius=${it.collider!!.radius} height=${it.collider!!.height}") }
+            appendLine()
+            appendLine("INITIAL OVERLAPS: ${overlaps.size}")
+            if(overlaps.isEmpty()) appendLine("No enabled collider AABB overlaps detected.") else overlaps.forEach { appendLine(it) }
+            appendLine()
+            appendLine("RIGID BODY SIMULATION")
+            if(bodies.isEmpty()) appendLine("No active non-kinematic Rigidbody components found.")
+            bodies.forEach { body ->
+                val after=finalObjects[body.id]
+                val p=after?.transform?.position
+                appendLine("${body.name}: mass=${body.rigidBody!!.mass}, gravity=${body.rigidBody!!.useGravity}, initialVelocity=${body.rigidBody!!.linearVelocity}")
+                if(p!=null) appendLine("  simulated final position=(${p.x}, ${p.y}, ${p.z})")
+            }
+            val moved=document.objects.count { before ->
+                val after=finalObjects[before.id] ?: return@count false
+                val a=before.transform.position; val b=after.transform.position
+                kotlin.math.abs(a.x-b.x)+kotlin.math.abs(a.y-b.y)+kotlin.math.abs(a.z-b.z)>0.0001f
+            }
+            appendLine("Objects moved during isolated simulation: $moved")
+            appendLine("Uses the existing fixed-step axis-aligned solver. Rotated SAT, continuous collision detection and live viewport contact overlays are not implemented.")
+        }
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -835,13 +889,13 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nColliders: " + scene.objects.count { it.collider != null } + "\nRigid bodies: " + scene.objects.count { it.rigidBody != null } +
             "\nAnimators: " + scene.objects.count { it.animator != null } + "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
             "\nHierarchy roots: " + scene.objects.count { it.parentId == null }
-        "Physics Debugger", "Collision Visualizer" -> {
-            val rows = scene.objects.filter { it.collider != null }.joinToString("\n") {
+        "Physics Debugger" -> runPhysicsDebugger(scene)
+        "Collision Visualizer" -> {
+            val rows = scene.objects.filter { it.collider?.enabled == true }.joinToString("\\n") {
                 it.name + " [" + it.id + "] shape=" + it.collider!!.shape + " trigger=" + it.collider!!.isTrigger + " radius=" + it.collider!!.radius + " height=" + it.collider!!.height
             }
-            "Collider components: " + scene.objects.count { it.collider != null } + "\nRigid bodies: " +
-            scene.objects.count { it.rigidBody != null } + "\n" + rows.ifBlank { "No colliders in this scene." } +
-            "\nSerialized component inspection only; no live contact overlay is claimed."
+            "Enabled colliders: " + scene.objects.count { it.collider?.enabled == true } + "\\nTrigger colliders: " +
+            scene.objects.count { it.collider?.enabled == true && it.collider!!.isTrigger } + "\\n" + rows.ifBlank { "No enabled colliders in this scene." }
         }
         "Render Diagnostics" -> "Scene objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
             "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
@@ -1277,6 +1331,15 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Physics Debugger") {
+                        Text("PHYSICS SIMULATION DEBUGGER", style=MaterialTheme.typography.titleSmall)
+                        Text("Analyze enabled colliders, detect initial AABB overlap candidates, and run a two-second isolated simulation using the scene's fixed-step physics solver.", style=MaterialTheme.typography.bodySmall)
+                        Button(onClick={
+                            output = runCatching { runPhysicsDebugger(scene) }
+                                .getOrElse { "Physics debugger failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }) { Text("Run Physics Analysis") }
+                        Text("Runs against an isolated scene copy; the editor scene is not modified. Limitations: axis-aligned solver only, no rotated SAT, no continuous collision detection, and no live viewport contact overlay.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Skeletal Skinning Inspector") {
                         Text("SKELETAL SKINNING VALIDATION WORKSPACE", style=MaterialTheme.typography.titleSmall)

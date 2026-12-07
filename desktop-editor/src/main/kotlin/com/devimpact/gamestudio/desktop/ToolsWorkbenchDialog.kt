@@ -20,6 +20,45 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.swing.JFileChooser
+import java.util.Date
+import java.util.logging.Handler
+import java.util.logging.LogRecord
+import java.util.logging.Logger
+
+
+private object EditorLogCapture {
+    private val installed = mutableSetOf<String>()
+    @Synchronized
+    fun install(projectDirectory: File): File {
+        val logFile = File(projectDirectory, ".devimpact/logs/editor.log").canonicalFile
+        if (installed.add(logFile.absolutePath)) {
+            logFile.parentFile.mkdirs()
+            val handler = object : Handler() {
+                override fun publish(record: LogRecord?) {
+                    if (record == null || !isLoggable(record)) return
+                    runCatching {
+                        val entry = buildString {
+                            append(Date(record.millis)); append(" ["); append(record.level.name); append("] ")
+                            append(record.loggerName ?: "application"); append(" - "); append(record.message ?: "")
+                            record.thrown?.let { append("\n"); append(it.stackTraceToString()) }
+                        }
+                        synchronized(logFile) { logFile.appendText(entry + "\n", Charsets.UTF_8) }
+                    }
+                }
+                override fun flush() = Unit
+                override fun close() = Unit
+            }
+            Logger.getLogger("").addHandler(handler)
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                runCatching { synchronized(logFile) { logFile.appendText(Date().toString() + " [SEVERE] uncaught:" + thread.name + " - " + error.stackTraceToString() + "\n", Charsets.UTF_8) } }
+                previous?.uncaughtException(thread, error)
+            }
+            synchronized(logFile) { logFile.appendText(Date().toString() + " [INFO] Log Viewer - Live JVM log capture enabled\n", Charsets.UTF_8) }
+        }
+        return logFile
+    }
+}
 
 private fun captureRenderDiagnosticsReport(): String {
     val snapshot = RenderDiagnosticsRuntime.latestSnapshot
@@ -426,6 +465,10 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var rigNodeIndex by remember { mutableStateOf("0") }
     var rigNodeName by remember { mutableStateOf("") }
     var riggingStatus by remember { mutableStateOf("No glTF rig loaded.") }
+    var logSearch by remember { mutableStateOf("") }
+    var logLevel by remember { mutableStateOf("ALL") }
+    var logContent by remember { mutableStateOf("") }
+    var logFilePath by remember { mutableStateOf<File?>(null) }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -1800,15 +1843,22 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 "Project editor cache cleared: " + cache.absolutePath
             }
         }
-        "Log Viewer", "Crash Analyzer" -> {
+        "Log Viewer" -> {
+            val file = EditorLogCapture.install(project())
+            logFilePath = file
+            logContent = if (file.exists()) file.readText(Charsets.UTF_8) else ""
+            "LIVE EDITOR LOG\nLog file: ${file.absolutePath}\nLines: ${logContent.lineSequence().count()}\n\n" + logContent.ifBlank { "No log entries yet. JVM logging and uncaught exceptions will appear here after capture starts." }
+        }
+        "Crash Analyzer" -> {
             val d = project()
-            val logs = d.walkTopDown().filter { it.isFile && (it.extension.lowercase() in setOf("log","crash","stacktrace") || it.name.contains("crash", true)) }.take(20).toList()
-            if (logs.isEmpty()) "No project log/crash files found." else logs.joinToString("\n\n") { f ->
-                val lines = f.readLines().takeLast(150)
-                f.relativeTo(d).toString() + "\n" + if (tool == "Crash Analyzer") lines.filter {
-                    it.contains("Exception", true) || it.contains("Error", true) || it.contains("Caused by", true) || it.trimStart().startsWith("at ")
-                }.joinToString("\n") else lines.joinToString("\n")
+            val logs = d.walkTopDown().onEnter { it == d || it.name !in setOf(".git", ".gradle", "build", ".devimpact-cache") }
+                .filter { it.isFile && (it.extension.lowercase() in setOf("log", "crash", "stacktrace") || it.name.contains("crash", true)) }.take(100).toList()
+            val findings = logs.flatMap { f ->
+                runCatching { f.readLines().takeLast(500).mapIndexedNotNull { index, line ->
+                    if (line.contains("Exception", true) || line.contains("Error", true) || line.contains("Caused by", true) || line.trimStart().startsWith("at ")) f.relativeTo(d).invariantSeparatorsPath + ":" + (index + 1) + " " + line else null
+                } }.getOrDefault(emptyList())
             }
+            "CRASH / ERROR SCAN\nFiles scanned: ${logs.size}\nFindings: ${findings.size}\n\n" + findings.joinToString("\n").ifBlank { "No exception/error patterns found in supported log files." }
         }
         "3D Model Inspector", "GLTF/GLB Inspector" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
@@ -2427,6 +2477,43 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Material update failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Apply Material Changes") }
                     }
+                    if (tool == "Log Viewer") {
+                        Text("LIVE EDITOR LOG", style=MaterialTheme.typography.titleSmall)
+                        Text("Captures java.util.logging records and uncaught JVM exceptions into the current project's .devimpact/logs/editor.log. Capture starts when this viewer is opened.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Button(onClick={
+                                runCatching {
+                                    val file = EditorLogCapture.install(project())
+                                    logFilePath = file
+                                    logContent = if (file.exists()) file.readText(Charsets.UTF_8) else ""
+                                    output = "LIVE EDITOR LOG\nLog file: ${file.absolutePath}\nLines: ${logContent.lineSequence().count()}"
+                                }.onFailure { output = "Log refresh failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Refresh") }
+                            OutlinedButton(onClick={
+                                runCatching {
+                                    val file = EditorLogCapture.install(project())
+                                    file.writeText("", Charsets.UTF_8)
+                                    logFilePath = file
+                                    logContent = ""
+                                    output = "Log file cleared: " + file.absolutePath
+                                }.onFailure { output = "Could not clear log: " + it.message }
+                            }) { Text("Clear Log") }
+                            OutlinedButton(onClick={
+                                runCatching {
+                                    val chooser = JFileChooser().apply { dialogTitle = "Export Editor Log"; selectedFile = File("editor.log") }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        chooser.selectedFile.writeText(logContent, Charsets.UTF_8)
+                                        onStatus("Editor log exported: " + chooser.selectedFile.absolutePath)
+                                    }
+                                }.onFailure { output = "Log export failed: " + it.message }
+                            }, enabled=logContent.isNotBlank()) { Text("Export Log") }
+                        }
+                        Text(logFilePath?.absolutePath ?: "Log capture not started", style=MaterialTheme.typography.labelSmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(value=logSearch, onValueChange={ logSearch=it }, modifier=Modifier.weight(1f), singleLine=true, label={ Text("Search log") })
+                            OutlinedTextField(value=logLevel, onValueChange={ logLevel=it.uppercase().take(10) }, modifier=Modifier.width(110.dp), singleLine=true, label={ Text("Level (ALL)") })
+                        }
+                    }
                     if (tool == "Dependency Analyzer") {
                         Text("PROJECT DEPENDENCY GRAPH", style=MaterialTheme.typography.titleSmall)
                         Text("Read-only dependency inventory: resolved and missing references, likely orphan assets, highly referenced files, dependency cycles and paths outside the project root.", style=MaterialTheme.typography.bodySmall)
@@ -2478,7 +2565,16 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             enabled = tool == "Project Validator" && output.startsWith("PROJECT VALIDATION REPORT")
                         ) { Text("Save Report") }
                     }
-                    Text(output, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), style=MaterialTheme.typography.bodySmall)
+                    if (tool == "Log Viewer") {
+                        val visibleLines = logContent.lineSequence().filter { line ->
+                            (logSearch.isBlank() || line.contains(logSearch, true)) &&
+                                (logLevel == "ALL" || line.contains("[$logLevel]", true) || line.contains(logLevel, true))
+                        }.toList()
+                        Text("Showing ${visibleLines.size} / ${logContent.lineSequence().count()} lines", style=MaterialTheme.typography.labelSmall)
+                        Text(visibleLines.joinToString("\n").ifBlank { "No entries match the current filters." }, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), style=MaterialTheme.typography.bodySmall)
+                    } else {
+                        Text(output, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), style=MaterialTheme.typography.bodySmall)
+                    }
                     Text("Only measurements exposed by the current runtime are reported.", style=MaterialTheme.typography.labelSmall)
                     }
                 }

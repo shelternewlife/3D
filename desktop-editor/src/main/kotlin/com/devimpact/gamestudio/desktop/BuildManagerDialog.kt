@@ -106,14 +106,8 @@ internal fun BuildManagerDialog(
                     OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = !running) { Text("Web") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = {
-                        try { onStatus("APK exported to ${BuildManager.exportAndroidArtifact(projectDirectory, configuration, "APK")}") }
-                        catch (e: Exception) { onStatus("APK export failed: ${e.message}") }
-                    }, enabled = !running) { Text("Export APK") }
-                    OutlinedButton(onClick = {
-                        try { onStatus("AAB exported to ${BuildManager.exportAndroidArtifact(projectDirectory, configuration, "AAB")}") }
-                        catch (e: Exception) { onStatus("AAB export failed: ${e.message}") }
-                    }, enabled = !running) { Text("Export AAB") }
+                    OutlinedButton(onClick = { runBuild("Export APK") }, enabled = !running) { Text("Build + Export APK") }
+                    OutlinedButton(onClick = { runBuild("Export AAB") }, enabled = !running) { Text("Build + Export AAB") }
                 }
                 Text("Build Report", style = MaterialTheme.typography.titleSmall)
                 Text(log, style = MaterialTheme.typography.bodySmall)

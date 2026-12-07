@@ -603,13 +603,57 @@ private fun EditorScreen(onExit: () -> Unit) {
                         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) try { val added = ProjectFileOperations.importFiles(current, chooser.selectedFiles.toList()); status = "Imported " + added.size + " file(s) into assets/imported." } catch (e: Exception) { status = "Import failed: " + e.message }
                     }
                 }
-                "Export Project", "Package Project" -> {
-                    val current = projectDirectory
-                    if (current == null) status = "Open or create a project first." else {
-                        val packaged = command == "Package Project"
-                        val chooser = JFileChooser().apply { dialogTitle = command; dialogType = JFileChooser.SAVE_DIALOG; selectedFile = File(current.parentFile, current.name + if (packaged) "-package.zip" else "-export.zip") }
-                        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) try { val target = chooser.selectedFile; val zip = if (target.extension.equals("zip", true)) target else File(target.parentFile, target.name + ".zip"); DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.archiveProject(current, zip, packaged); status = "Created archive: " + zip.absolutePath } catch (e: Exception) { status = "Archive failed: " + e.message }
+                "Export Project" -> {
+                    try {
+                        // Export always starts by persisting the active editor state.
+                        var current = projectDirectory
+                        if (current == null) {
+                            saveProjectNow()
+                            current = projectDirectory
+                        } else {
+                            DevImpactProjectStore.saveProject(current, source)
+                            GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene)
+                        }
+                        if (current == null) {
+                            status = "Export cancelled: save or create a game project first."
+                        } else {
+                            val sourceRoot = BuildManager.locateSourceRoot()
+                                ?: error("DevImpact 3D platform source was not found. Set DEVIMPACT_3D_SOURCE to the Studio source root.")
+                            val chooser = JFileChooser().apply {
+                                dialogTitle = "Choose an empty folder for the exported game project"
+                                fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+                                isAcceptAllFileFilterUsed = false
+                                isMultiSelectionEnabled = false
+                                selectedFile = File(current.parentFile, current.name + "-Export")
+                            }
+                            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                val selected = chooser.selectedFile.canonicalFile
+                                val destination = if (selected.name.equals(current.name + "-Export", true)) selected
+                                    else File(selected, current.name + "-Export")
+                                val exported = ProjectFileOperations.exportProjectBundle(current, sourceRoot, destination)
+                                status = "Game project exported successfully to: ${destination.absolutePath}. Included: Game-Project, Android-Studio, Windows-Desktop and Linux-Desktop."
+                            } else status = "Export cancelled; the game project was saved."
+                        }
+                    } catch (e: Exception) {
+                        status = "Project export failed: ${e.message}"
                     }
+                }
+                "Package Project" -> {
+                    val current = projectDirectory
+                    if (current == null) status = "Open or create a project first."
+                    else try {
+                        DevImpactProjectStore.saveProject(current, source)
+                        GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene)
+                        val chooser = JFileChooser().apply {
+                            dialogTitle = "Save packaged game project archive"
+                            dialogType = JFileChooser.SAVE_DIALOG
+                            selectedFile = File(current.parentFile, current.name + "-package.zip")
+                        }
+                        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                            ProjectFileOperations.archiveProject(current, chooser.selectedFile, true)
+                            status = "Packaged saved game data: ${chooser.selectedFile.absolutePath}"
+                        }
+                    } catch (e: Exception) { status = "Package failed: ${e.message}" }
                 }
                 "Project Settings", "Build Settings", "Input Settings", "Physics Settings", "Graphics Settings",
                 "Audio Settings", "Quality Settings", "Platform Settings" -> {

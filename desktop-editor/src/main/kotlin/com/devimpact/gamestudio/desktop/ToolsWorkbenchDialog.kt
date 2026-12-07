@@ -308,10 +308,10 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         fun indexOf(element: kotlinx.serialization.json.JsonElement?): Int? =
             (element as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
         fun validateRef(index: Int?, size: Int, label: String) {
-            if (index == null || index !in 0 until size) warnings += "Invalid reference: $label = $index (valid range: 0..\${size - 1})."
+            if (index == null || index !in 0 until size) warnings += "Invalid reference: $label = $index (valid range: 0..${size - 1})."
         }
         val cameras = arr("cameras")
-        val samplers = arr("samplers)
+        val samplers = arr("samplers")
         val bufferViews = arr("bufferViews")
         nodes.forEachIndexed { i, item ->
             val n = obj(item)
@@ -364,9 +364,9 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         val requiredExtensions = arr("extensionsRequired").map { value(it, "") }
         val usedExtensions = arr("extensionsUsed").map { value(it, "") }
         val unlistedRequired = requiredExtensions.filterNot { it in usedExtensions }
-        if (unlistedRequired.isNotEmpty()) warnings += "extensionsRequired entries missing from extensionsUsed: \${unlistedRequired.joinToString()}."
+        if (unlistedRequired.isNotEmpty()) warnings += "extensionsRequired entries missing from extensionsUsed: ${unlistedRequired.joinToString()}."
         val glbBinaryNote = if (file.extension.equals("glb", true) && buffers.any { obj(it)?.get("uri") == null }) {
-            "GLB embedded buffer declarations: " + buffers.mapIndexed { i, b -> "[$i]=\${value(obj(b)?.get("byteLength"))}" }.joinToString()
+            "GLB embedded buffer declarations: " + buffers.mapIndexed { i, b -> "[$i]=${value(obj(b)?.get("byteLength"))}" }.joinToString()
         } else "Buffers with URI declarations: " + buffers.count { obj(it)?.get("uri") != null }
         return buildString {
             appendLine("3D MODEL INSPECTION & STRUCTURAL VALIDATION")

@@ -50,10 +50,8 @@ private val projectSettingGroups = linkedMapOf(
         ProjectSettingField("graphics.msaaSamples", "MSAA samples", "4", "0, 2, 4, or 8")
     ),
     "Audio Settings" to listOf(
-        ProjectSettingField("audio.enabled", "Enable audio", "true", "true or false"),
-        ProjectSettingField("audio.master", "Master volume", "1.0"),
-        ProjectSettingField("audio.music", "Music volume", "0.8"),
-        ProjectSettingField("audio.effects", "Effects volume", "1.0")
+        ProjectSettingField("audio.enabled", "Enable audio", "true", "true or false; controls desktop preview playback"),
+        ProjectSettingField("audio.master", "Master volume", "1.0", "0.0 = mute, 1.0 = full volume")
     ),
     "Quality Settings" to listOf(
         ProjectSettingField("quality.preset", "Quality preset", "high", "low, medium, high, ultra"),
@@ -123,8 +121,6 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     decimal("physics.gravityZ", -1000.0, 1000.0)
     decimal("physics.fixedDelta", 0.001, 0.1)
     decimal("audio.master", 0.0, 1.0)
-    decimal("audio.music", 0.0, 1.0)
-    decimal("audio.effects", 0.0, 1.0)
     int("physics.solverIterations", 1, 128)
     int("graphics.frameLimit", 1, 1000)
     int("graphics.msaaSamples", 0, 8)
@@ -275,6 +271,28 @@ internal fun ProjectSettingsDialog(
                             Text("Renderer: OpenGL 2.1 compatibility (LWJGL AWTGLCanvas)")
                             Text("Renderer selection is fixed by the current desktop backend; switching to OpenGL ES or Vulkan is not supported.", style = MaterialTheme.typography.bodySmall)
                             Text("HDR: Not supported by the current fixed-function renderer. The setting is intentionally unavailable rather than pretending to enable HDR.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Audio Settings") {
+                            val enabled = (values["audio.enabled"] ?: "true").toBoolean()
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Enable audio playback")
+                                    Text("Disabling this stops all active WAV clips in the desktop preview.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = enabled,
+                                    onCheckedChange = { values["audio.enabled"] = it.toString(); validation = null }
+                                )
+                            }
+                            val master = (values["audio.master"] ?: "1.0").toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f
+                            Text("Master volume: ${"%.0f".format(master * 100f)}%")
+                            Slider(
+                                value = master,
+                                onValueChange = { values["audio.master"] = it.toString(); validation = null },
+                                valueRange = 0f..1f,
+                                enabled = enabled
+                            )
+                            Text("These controls are applied to WAV Audio Source playback in the desktop editor preview. Each Audio Source keeps its own local volume; the master volume is multiplied by that value.", style = MaterialTheme.typography.bodySmall)
+                            Text("Music/effects split is not offered because Audio Source components currently have no category field to distinguish those buses.", style = MaterialTheme.typography.bodySmall)
                         } else if (section == "Physics Settings") {
                             fun physicsValue(key: String, fallback: String): Float =
                                 (values[key] ?: fallback).toFloatOrNull()?.takeIf { it.isFinite() } ?: fallback.toFloat()
@@ -351,7 +369,13 @@ internal fun ProjectSettingsDialog(
                                         msaaSamples = values.getValue("graphics.msaaSamples").toInt()
                                     )
                                 )
-                                onStatus("Project settings saved. Graphics frame pacing and MSAA are applied to the desktop OpenGL preview.")
+                                AudioSettingsRuntime.apply(
+                                    DesktopAudioSettings(
+                                        enabled = values.getValue("audio.enabled").toBoolean(),
+                                        masterVolume = values.getValue("audio.master").toFloat()
+                                    )
+                                )
+                                onStatus("Project settings saved. Audio enable/master volume are applied to desktop WAV preview playback; graphics settings are applied to the OpenGL preview.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
                         } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")

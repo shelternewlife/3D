@@ -78,6 +78,45 @@ object QuadTopology {
         return found.map { QuadMesh.edgeA(it) to QuadMesh.edgeB(it) }
     }
 
+    /**
+     * Inserts a continuous cut through a quad edge loop. Each traversed quad is split into
+     * two quads; shared cut vertices are created once and reused by neighboring faces.
+     */
+    fun cutEdgeLoop(mesh: QuadMesh, edgeA: Int, edgeB: Int, factor: Float = 0.5f): QuadMesh {
+        require(factor.isFinite() && factor in 0.05f..0.95f)
+        val loop = selectEdgeLoop(mesh, edgeA, edgeB)
+        val cutEdges = loop.map { key(it.first, it.second) }.toSet()
+        val vertices = mesh.vertices.toMutableList()
+        val cutVertices = hashMapOf<Long, Int>()
+        fun pointOnEdge(a: Int, b: Int): Int {
+            val k = key(a, b)
+            return cutVertices.getOrPut(k) {
+                val t = if (a <= b) factor else 1f - factor
+                vertices.add(lerp(mesh.vertices[a], mesh.vertices[b], t))
+                vertices.lastIndex
+            }
+        }
+        val output = mutableListOf<List<Int>>()
+        mesh.faces.forEach { face ->
+            if (face.size == 4) {
+                val crossed = face.indices.firstOrNull { i -> key(face[i], face[(i + 1) % 4]) in cutEdges }
+                if (crossed != null) {
+                    val i = crossed
+                    val a = face[i]; val b = face[(i + 1) % 4]
+                    val c = face[(i + 2) % 4]; val d = face[(i + 3) % 4]
+                    val onSelected = pointOnEdge(a, b)
+                    val onOpposite = pointOnEdge(c, d)
+                    output.add(listOf(a, onSelected, onOpposite, d))
+                    output.add(listOf(onSelected, b, c, onOpposite))
+                    return@forEach
+                }
+            }
+            output.add(face)
+        }
+        require(output.size > mesh.faces.size) { "The selected edge loop did not cross any quad faces." }
+        return QuadMesh(vertices, output)
+    }
+
     /** Removes an interior edge and joins its adjacent faces into one polygon. */
     fun dissolveEdge(mesh:QuadMesh,a:Int,b:Int):QuadMesh {
         val k=key(a,b)

@@ -140,7 +140,12 @@ private object DevImpactProjectStore {
     fun read(snapshot: SavedSpecification): String = snapshot.file.readText(Charsets.UTF_8)
 }
 
-fun main() = application {
+fun main() {
+    // Enable Compose/Swing interop blending before creating the Compose window.
+    // The embedded LWJGL AWTGLCanvas is a heavyweight Swing surface; without
+    // blending it is painted above Compose dialogs and blocks their controls.
+    System.setProperty("compose.interop.blending", "true")
+    application {
     Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio") {
         MaterialTheme(colorScheme = darkColorScheme()) {
             EditorScreen(onExit = ::exitApplication)
@@ -979,4 +984,5 @@ private fun EditorScreen(onExit: () -> Unit) {
             }
         }
     }
+}
 }

@@ -8,6 +8,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -268,6 +270,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         "glowing coins, buildings, and a starting speed of 9.5."
     var source by remember { mutableStateOf(initialPrompt) }
     var textSelection by remember { mutableStateOf(TextRange(0, 0)) }
+    val specificationFocusRequester = remember { FocusRequester() }
     var undoIndex by remember { mutableIntStateOf(0) }
     val undoHistory = remember { mutableStateListOf(initialPrompt) }
     var historyDomain by remember { mutableStateOf("TEXT") }
@@ -1543,7 +1546,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             "Paste" -> try { val clipboard = Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String; if (clipboard == null) status = "Clipboard does not contain text." else { setEditorText(source.replaceRange(start, end, clipboard)); textSelection = TextRange(start + clipboard.length); status = "Paste completed." } } catch (e: Exception) { status = "Paste failed: " + e.message }
             "Duplicate" -> if (selected.isEmpty()) status = "Select text to duplicate." else { setEditorText(source.substring(0, end) + selected + source.substring(end)); textSelection = TextRange(end, end + selected.length); status = "Selection duplicated." }
             "Delete" -> if (selected.isEmpty()) status = "Select text to delete." else { setEditorText(source.removeRange(start, end)); status = "Selected text deleted." }
-            "Select All" -> { textSelection = TextRange(0, source.length); status = "All specification text selected." }
+            "Select All" -> {
+                textSelection = TextRange(0, source.length)
+                specificationFocusRequester.requestFocus()
+                status = if (source.isEmpty()) "The specification is empty; there is no text to select."
+                    else "Selected all ${source.length} characters in the game specification. You can now copy, cut or replace the selection."
+            }
             "Find" -> { val query = JOptionPane.showInputDialog(null, "Find text in the game specification:"); if (!query.isNullOrEmpty()) { val first = source.indexOf(query, start.coerceAtMost(source.length)); val index = if (first >= 0) first else source.indexOf(query); if (index >= 0) { textSelection = TextRange(index, index + query.length); status = "Found at character " + (index + 1) } else status = "Text not found." } }
             "Replace" -> { val query = JOptionPane.showInputDialog(null, "Text to find:"); if (!query.isNullOrEmpty()) { val replacement = JOptionPane.showInputDialog(null, "Replace with:"); if (replacement != null) { val count = Regex(Regex.escape(query)).findAll(source).count(); if (count > 0) { setEditorText(source.replace(query, replacement)); status = "Replaced " + count + " occurrence(s)." } else status = "Text not found." } } }
             "Preferences" -> showPreferencesDialog = true
@@ -2666,7 +2674,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             status = "Keep editing: the preview shows the last valid description."
                         }
                     },
-                    modifier = Modifier.fillMaxWidth().weight(1f).onPreviewKeyEvent { event ->
+                    modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(specificationFocusRequester).onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) false else when (event.key) {
                             Key.Z -> { editCommand("Undo"); true }
                             Key.Y -> { editCommand("Redo"); true }

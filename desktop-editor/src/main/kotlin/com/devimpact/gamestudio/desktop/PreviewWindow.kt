@@ -626,6 +626,8 @@ private class EmbeddedGameCanvas(
     private var ikPoleSide = 1f
     private var draggingIkTarget = false
     private var draggingIkPole = false
+    private var activeMultiIkTargets: List<IkChainTarget> = emptyList()
+    private var draggingMultiControl: Pair<Int, Boolean>? = null
 
     init {
         if (editorCameraControls) {
@@ -643,6 +645,7 @@ private class EmbeddedGameCanvas(
                     if (pendingEditorSceneChange) publishEditorScene()
                     draggingIkTarget = false
                     draggingIkPole = false
+                    draggingMultiControl = null
                     dragButton = 0
                     dragStartMesh = null
                     dragObjectId = null
@@ -727,6 +730,8 @@ private class EmbeddedGameCanvas(
             ikPoleLocal = null
             draggingIkTarget = false
             draggingIkPole = false
+            activeMultiIkTargets = emptyList()
+            draggingMultiControl = null
             selectBone(null)
         }
     }
@@ -875,6 +880,8 @@ private class EmbeddedGameCanvas(
         require(listOf(targetX, targetY, targetZ).all { it.isFinite() })
         val id = selectedMeshObjectId ?: error("Select the rigged character first.")
         activeIkChain = Triple(rootName, middleName, endName)
+        activeMultiIkTargets = emptyList()
+        draggingMultiControl = null
         draggingIkTarget = false
         draggingIkPole = false
         val graph = GameObjectScene(latestGameObjectScene.get())
@@ -917,6 +924,28 @@ private class EmbeddedGameCanvas(
         if (poleControl) applyActiveIkTarget(target)
     }
 
+    private fun dragMultiIkControlTo(x: Int, y: Int, index: Int, poleControl: Boolean) {
+        val id = selectedMeshObjectId ?: return
+        val request = activeMultiIkTargets.getOrNull(index) ?: return
+        val current = if (poleControl) request.poleTarget ?: return else request.target
+        val camera = lastEditorCamera ?: return
+        val ray = screenRay(x,y) ?: return
+        val objects = latestGameObjectScene.get().objects.associateBy { it.id }
+        val worldControl = worldPoint(id,current,objects)
+        val normal = normalize(sub(Float3(camera.target.x,camera.target.y,camera.target.z),Float3(camera.position.x,camera.position.y,camera.position.z)))
+        val denominator = dot(ray.direction,normal)
+        if(kotlin.math.abs(denominator)<0.00001f) return
+        val distance = dot(sub(worldControl,ray.origin),normal)/denominator
+        if(distance<=0f || !distance.isFinite()) return
+        val local = localPoint(id,add(ray.origin,mul(ray.direction,distance)),objects)
+        val updated = if(poleControl) request.copy(poleTarget=local) else request.copy(target=local)
+        activeMultiIkTargets = activeMultiIkTargets.toMutableList().also { it[index]=updated }
+        val graph=GameObjectScene(latestGameObjectScene.get())
+        graph.solveMultiTargetIk(id,activeMultiIkTargets)
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange=true
+    }
+
     fun solveRigMultiTarget(count: Int, x: Float, y: Float, z: Float) {
         require(count in 2..3 && listOf(x,y,z).all { it.isFinite() })
         val id = selectedMeshObjectId ?: error("Select the rigged character first.")
@@ -938,6 +967,10 @@ private class EmbeddedGameCanvas(
             IkChainTarget(names,Float3(x+offset,y,z),pole)
         }
         graph.solveMultiTargetIk(id,requests)
+        activeIkChain = null
+        ikTargetLocal = null
+        ikPoleLocal = null
+        activeMultiIkTargets = requests
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()
@@ -1246,6 +1279,18 @@ private class EmbeddedGameCanvas(
             val obj = GameObjectScene(doc).find(id) ?: return
             val rig = obj.autoRig ?: return
             val objects = doc.objects.associateBy { it.id }
+            activeMultiIkTargets.forEachIndexed { index, request ->
+                val poleScreen = request.poleTarget?.let { projectToScreen(worldPoint(id,it,objects)) }
+                if(poleScreen!=null && sqrt((poleScreen.first-event.x).pow(2)+(poleScreen.second-event.y).pow(2))<=18f) {
+                    draggingMultiControl=index to true
+                    return
+                }
+                val targetScreen=projectToScreen(worldPoint(id,request.target,objects))
+                if(targetScreen!=null && sqrt((targetScreen.first-event.x).pow(2)+(targetScreen.second-event.y).pow(2))<=18f) {
+                    draggingMultiControl=index to false
+                    return
+                }
+            }
             val target = ikTargetLocal
             if (activeIkChain != null && target != null) {
                 val poleScreen = ikPoleLocal?.let { projectToScreen(worldPoint(id,it,objects)) }
@@ -1332,6 +1377,10 @@ private class EmbeddedGameCanvas(
     }
 
     private fun handleEditorDrag(event: MouseEvent) {
+        draggingMultiControl?.let { (index,pole) ->
+            dragMultiIkControlTo(event.x,event.y,index,pole)
+            return
+        }
         if (draggingIkPole) {
             dragIkControlTo(event.x,event.y,true)
             return
@@ -2375,6 +2424,27 @@ private class EmbeddedGameCanvas(
                     glEnd()
                 }
                 glPointSize(1f)
+            }
+        }
+        activeMultiIkTargets.forEach { request ->
+            val endIndex=rig.bones.indexOfFirst { it.name.equals(request.boneNames.last(),true) }
+            if(endIndex>=0) {
+                val actual=AutoRigging.posedTail(rig,endIndex)
+                glColor3f(0.25f,1f,0.45f)
+                glPointSize(11f)
+                glBegin(GL_POINTS); glVertex3f(actual.x,actual.y,actual.z); glEnd()
+            }
+            glPushMatrix()
+            glTranslatef(request.target.x,request.target.y,request.target.z)
+            glColor3f(1f,0.72f,0.08f)
+            drawSphere(0.075f)
+            glPopMatrix()
+            request.poleTarget?.let { pole ->
+                glPushMatrix()
+                glTranslatef(pole.x,pole.y,pole.z)
+                glColor3f(0.92f,0.2f,0.95f)
+                drawSphere(0.065f)
+                glPopMatrix()
             }
         }
         glPointSize(6f)

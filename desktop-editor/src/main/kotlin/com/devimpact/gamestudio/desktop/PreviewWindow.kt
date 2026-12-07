@@ -590,16 +590,15 @@ private class EmbeddedGameCanvas(
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
-        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource != null }.map { it.id }.toSet()
-        audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id); suppressedAudioSources.remove(id) }
+        val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource?.enabled == true }.map { it.id }.toSet()
+        audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.let { runCatching { it.stop(); it.close() } }; startedAudioSources.remove(id); suppressedAudioSources.remove(id) }
         val audioSettings = AudioSettingsRuntime.current
         if (!audioSettings.enabled) {
             audioClips.values.forEach { clip -> runCatching { clip.stop() } }
         }
-        if (!paused && simulationEnabled) {
         val audioCommand = latestAudioCommand.get()
         if (audioCommand != null && audioCommand.third != lastAudioCommandSequence) {
-            val target = runtimeDocument.objects.firstOrNull { it.id == audioCommand.first && it.audioSource != null }
+            val target = runtimeDocument.objects.firstOrNull { it.id == audioCommand.first && it.active && it.audioSource?.enabled == true }
             if (target != null) {
                 when (audioCommand.second) {
                     "PLAY" -> runCatching {
@@ -627,18 +626,23 @@ private class EmbeddedGameCanvas(
             }
             lastAudioCommandSequence = audioCommand.third
         }
-        if (audioSettings.enabled) runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true && it.id !in suppressedAudioSources }.forEach { obj ->
+        if (!paused && simulationEnabled) {
+        if (audioSettings.enabled) runtimeDocument.objects.filter { it.active && it.audioSource?.enabled == true && it.audioSource.playOnStart && it.id !in suppressedAudioSources }.forEach { obj ->
             val audio = obj.audioSource!!
             if (obj.id !in startedAudioSources && audio.filePath.isNotBlank()) runCatching {
                 val clip = AudioSystem.getClip()
                 AudioSystem.getAudioInputStream(File(audio.filePath)).use { stream -> clip.open(stream) }
                 audioClips[obj.id] = clip
+                (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
+                    val effectiveVolume = audio.volume * AudioSettingsRuntime.current.masterVolume
+                    control.value = if (effectiveVolume <= 0f) control.minimum else (20f * kotlin.math.log10(effectiveVolume)).coerceIn(control.minimum, control.maximum)
+                }
                 if (audio.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
                 startedAudioSources += obj.id
             }
         }
         if (audioSettings.enabled) {
-            runtimeDocument.objects.filter { it.active && it.audioSource != null }.forEach { obj ->
+            runtimeDocument.objects.filter { it.active && it.audioSource?.enabled == true }.forEach { obj ->
                 val audio = obj.audioSource!!
                 audioClips[obj.id]?.let { clip -> runCatching {
                     (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->

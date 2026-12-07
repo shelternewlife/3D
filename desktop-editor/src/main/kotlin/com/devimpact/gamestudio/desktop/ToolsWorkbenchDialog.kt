@@ -1,0 +1,211 @@
+package com.devimpact.gamestudio.desktop
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.devimpact.gamestudio.core.GameObjectSceneDocument
+import java.io.File
+import java.lang.management.ManagementFactory
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.security.MessageDigest
+import javax.swing.JFileChooser
+
+private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
+
+@Composable
+internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectSceneDocument, initialTool: String, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
+    var tool by remember(initialTool) { mutableStateOf(initialTool) }
+    var output by remember { mutableStateOf("Select a tool and press Run / Inspect.") }
+    var input by remember { mutableStateOf<File?>(null) }
+
+    fun chooseFile(): File? {
+        val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
+        return if (c.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
+    }
+    fun project(): File = requireNotNull(projectDirectory) { "Open a project first." }
+    fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    fun inspectModel(f: File): String {
+        val b = f.readBytes()
+        if (f.extension.equals("glb", true)) {
+            require(b.size >= 20) { "Truncated GLB." }
+            val h = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN)
+            require(h.int == 0x46546C67) { "Invalid GLB magic." }
+            val version = h.int
+            require(h.int == b.size) { "GLB length mismatch." }
+            val jsonLength = h.int
+            require(h.int == 0x4E4F534A && jsonLength >= 0 && jsonLength <= b.size - 20) { "Invalid GLB JSON chunk." }
+            val json = String(b, 20, jsonLength, Charsets.UTF_8)
+            return "GLB v" + version + "\nBytes: " + b.size + "\nJSON chunk: " + jsonLength + "\n" + countFields(json)
+        }
+        if (f.extension.equals("gltf", true)) {
+            val json = b.toString(Charsets.UTF_8)
+            require(json.trimStart().startsWith("{")) { "Invalid glTF JSON." }
+            return "glTF JSON\nBytes: " + b.size + "\n" + countFields(json)
+        }
+        return "File: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
+    }
+    fun run(): String = when (tool) {
+        "Tool Manager" -> "Registered tools: " + toolsList.size + "\nChoose a tool to inspect assets, scene data, project structure, runtime and system information."
+        "System Information" -> {
+            val r = Runtime.getRuntime()
+            val os = ManagementFactory.getOperatingSystemMXBean()
+            "OS: " + System.getProperty("os.name") + " " + System.getProperty("os.version") +
+            "\nArchitecture: " + System.getProperty("os.arch") + "\nJava: " + System.getProperty("java.version") +
+            "\nProcessors: " + r.availableProcessors() + "\nHeap used: " + (r.totalMemory()-r.freeMemory())/1048576 +
+            " MiB\nHeap max: " + r.maxMemory()/1048576 + " MiB\nSystem load: " + os.systemLoadAverage
+        }
+        "Memory Profiler" -> {
+            val r = Runtime.getRuntime()
+            "JVM heap used: " + (r.totalMemory()-r.freeMemory())/1048576 + " MiB\nCommitted: " + r.totalMemory()/1048576 +
+            " MiB\nMaximum: " + r.maxMemory()/1048576 + " MiB\nNative OpenGL allocations are not included."
+        }
+        "CPU Profiler" -> {
+            val t = ManagementFactory.getThreadMXBean()
+            "JVM live threads: " + t.threadCount + "\nPeak threads: " + t.peakThreadCount +
+            "\nProcessors: " + Runtime.getRuntime().availableProcessors() +
+            "\nThis is a JVM snapshot, not sampled per-method CPU profiling."
+        }
+        "GPU Profiler" -> "GPU timing, utilization, VRAM and hardware counters are not exposed by the current preview backend. No fabricated GPU measurements are shown."
+        "Scene Profiler" -> "Objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
+            "\nColliders: " + scene.objects.count { it.collider != null } + "\nRigid bodies: " + scene.objects.count { it.rigidBody != null } +
+            "\nAnimators: " + scene.objects.count { it.animator != null } + "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
+            "\nHierarchy roots: " + scene.objects.count { it.parentId == null }
+        "Physics Debugger", "Collision Visualizer" -> {
+            val rows = scene.objects.filter { it.collider != null }.joinToString("\n") {
+                it.name + " [" + it.id + "] shape=" + it.collider!!.shape + " enabled=" + it.collider!!.enabled +
+                " trigger=" + it.collider!!.isTrigger + " center=" + it.collider!!.center + " size=" + it.collider!!.size
+            }
+            "Collider components: " + scene.objects.count { it.collider != null } + "\nRigid bodies: " +
+            scene.objects.count { it.rigidBody != null } + "\n" + rows.ifBlank { "No colliders in this scene." } +
+            "\nSerialized component inspection only; no live contact overlay is claimed."
+        }
+        "Render Diagnostics" -> "Scene objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
+            "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
+            "\nMaterials: " + scene.objects.count { it.material != null } +
+            "\nCamera components: " + scene.objects.count { it.camera != null } +
+            "\nLight components: " + scene.objects.count { it.light != null } +
+            "\nOpenGL vendor/renderer details are available while the preview context is running."
+        "Asset Pipeline" -> {
+            val root = File(project(), "assets").apply { mkdirs() }
+            val fs = root.walkTopDown().filter { it.isFile }.toList()
+            "Asset root: " + root.absolutePath + "\nFiles: " + fs.size + "\nBytes: " + fs.sumOf { it.length() } +
+            "\nExtensions: " + fs.groupingBy { it.extension.lowercase() }.eachCount().toSortedMap()
+        }
+        "Project Validator" -> {
+            val d = project()
+            val issues = mutableListOf<String>()
+            if (!File(d, ".devimpact-game-project").isFile) issues.add("Missing project marker")
+            if (!File(d, "specifications/working-copy.txt").isFile) issues.add("Missing working specification")
+            val scenes = File(d, "scenes")
+            if (scenes.isDirectory) scenes.walkTopDown().filter { it.isFile && it.extension == "json" }.forEach {
+                runCatching { com.devimpact.gamestudio.core.GameObjectSceneStore.readDocument(it) }
+                    .onFailure { e -> issues.add("Invalid scene " + it.relativeTo(d) + ": " + e.message) }
+            } else issues.add("No scenes directory")
+            "Project validation\nIssues: " + issues.size + "\n" + issues.joinToString("\n").ifBlank { "No structural issues found." }
+        }
+        "Dependency Analyzer" -> {
+            val d = project()
+            val known = d.walkTopDown().filter { it.isFile }.map { it.canonicalFile }.toSet()
+            val files = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("gltf","json","glsl","vert","frag","d3script") }
+            val refs = mutableListOf<String>()
+            val rx = Regex("""(?:uri|texture|shader|file|source)\s*["']?\s*[:=]\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
+            files.forEach { f -> runCatching { f.readText() }.getOrNull()?.let { txt ->
+                rx.findAll(txt).forEach { m ->
+                    val target = File(f.parentFile, m.groupValues[1]).canonicalFile
+                    refs.add(f.relativeTo(d).toString() + " -> " + m.groupValues[1] + " : " + if (target in known) "OK" else "MISSING")
+                }
+            } }
+            "References: " + refs.size + "\n" + refs.joinToString("\n").ifBlank { "No recognized file references." }
+        }
+        "Plugin Manager" -> {
+            val dir = File(project(), "plugins").apply { mkdirs() }
+            val files = dir.listFiles().orEmpty()
+            "Plugin folder: " + dir.absolutePath + "\nEntries: " + files.size + "\n" +
+            files.joinToString("\n") { it.name } + "\nPlugin discovery only; dynamic plugin loading is not implemented."
+        }
+        "Reset Editor Cache" -> {
+            val d = project()
+            val caches = listOf(File(d, ".devimpact-cache"), File(d, ".gradle")).filter { it.exists() }
+            "Cache candidates: " + caches.size + "\n" + caches.joinToString("\n") { it.absolutePath } +
+            "\nNo project data or build outputs were deleted. Confirm cache ownership before removal."
+        }
+        "Log Viewer", "Crash Analyzer" -> {
+            val d = project()
+            val logs = d.walkTopDown().filter { it.isFile && (it.extension.lowercase() in setOf("log","crash","stacktrace") || it.name.contains("crash", true)) }.take(20).toList()
+            if (logs.isEmpty()) "No project log/crash files found." else logs.joinToString("\n\n") { f ->
+                val lines = f.readLines().takeLast(150)
+                f.relativeTo(d).toString() + "\n" + if (tool == "Crash Analyzer") lines.filter {
+                    it.contains("Exception", true) || it.contains("Error", true) || it.contains("Caused by", true) || it.trimStart().startsWith("at ")
+                }.joinToString("\n") else lines.joinToString("\n")
+            }
+        }
+        "3D Model Inspector", "GLTF/GLB Inspector", "Mesh Tools", "UV Editor", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
+            inspectModel(f)
+        }
+        "KTX2/BasisU Inspector", "Texture Tools", "Texture Compression" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."
+            val b = f.readBytes()
+            if (f.extension.equals("ktx2", true)) {
+                require(b.size >= 80) { "Truncated KTX2 header." }
+                val id = byteArrayOf(0xAB.toByte(),0x4B,0x54,0x58,0x20,0x32,0x30,0xBB.toByte(),0x0D,0x0A,0x1A,0x0A)
+                require(id.indices.all { b[it] == id[it] }) { "Invalid KTX2 identifier." }
+                val h = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).apply { position(12) }
+                val vk=h.int; val type=h.int; val w=h.int; val height=h.int; val depth=h.int
+                val layers=h.int; val faces=h.int; val levels=h.int; val scheme=h.int
+                "KTX2 metadata\nDimensions: " + w + "x" + height + "x" + depth + "\nLayers: " + layers +
+                "\nFaces: " + faces + "\nMip levels: " + levels + "\nVkFormat: " + vk + "\nType size: " + type +
+                "\nSupercompression: " + scheme + "\nBytes: " + b.size
+            } else "Texture: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
+        }
+        "Material Editor", "Shader Editor" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No file selected."
+            require(f.isFile) { "File not found." }
+            f.readText().take(16000)
+        }
+        "Batch Asset Converter" -> {
+            val d = project()
+            val imgs = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("png","jpg","jpeg") }.count()
+            "Raster files found: " + imgs + "\nThis workbench does not yet batch-convert model or audio formats. Use the Asset Manager image optimization operation for safe raster re-encoding."
+        }
+        else -> "This tool has no destructive action enabled. Select an input file or inspect the current scene/project."
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(Modifier.fillMaxWidth().fillMaxHeight(.9f), color = MaterialTheme.colorScheme.surface) {
+            Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.width(230.dp).fillMaxHeight()) {
+                    Text("TOOLS", style = MaterialTheme.typography.titleMedium)
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                        toolsList.forEach { name -> TextButton(onClick = { tool=name; input=null; output="Selected: " + name }, modifier=Modifier.fillMaxWidth()) { Text(name) } }
+                    }
+                    TextButton(onClick=onDismiss) { Text("Close") }
+                }
+                VerticalDivider()
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(tool, style=MaterialTheme.typography.titleLarge)
+                    Text(projectDirectory?.absolutePath ?: "No project open", style=MaterialTheme.typography.bodySmall)
+                    Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text("Run / Inspect") }
+                        OutlinedButton(onClick={ input=chooseFile(); output=input?.absolutePath ?: "No file selected." }) { Text("Select File") }
+                        OutlinedButton(onClick={ output="" }) { Text("Clear") }
+                    }
+                    Text(output, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), style=MaterialTheme.typography.bodySmall)
+                    Text("Only measurements exposed by the current runtime are reported.", style=MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
+    }
+}
+
+private fun countFields(json: String): String {
+    fun count(key: String) = Regex("\\"" + key + "\\"\\s*:").findAll(json).count()
+    return "Meshes: " + count("meshes") + "\nNodes: " + count("nodes") + "\nSkins: " + count("skins") +
+        "\nAnimations: " + count("animations") + "\nImages: " + count("images") + "\nBuffers: " + count("buffers")
+}

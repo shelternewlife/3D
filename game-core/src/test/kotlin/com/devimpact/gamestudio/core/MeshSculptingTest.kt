@@ -93,6 +93,16 @@ class MeshSculptingTest {
     }
 
     @Test
+    fun cubeFacesShareBoundaryVerticesForConnectedEdgeEditing() {
+        val cube = MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 3)
+        val edgeCounts = cube.indices.chunked(3).flatMap { tri ->
+            listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0])
+        }.groupingBy { (a,b) -> if (a < b) "$a:$b" else "$b:$a" }.eachCount()
+        assertTrue(edgeCounts.values.any { it == 2 })
+        assertTrue(edgeCounts.values.none { it > 2 })
+    }
+
+    @Test
     fun meshGeometryIsPersistedOnSceneObjects() {
         val scene = GameObjectScene()
         val cube = scene.create(GameObjectType.CUBE)

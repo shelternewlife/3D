@@ -381,15 +381,16 @@ internal fun GameObjectEditorPanel(
                             selected.type == GameObjectType.PARTICLE_SYSTEM -> {
                                 val p = selected.particleSystem!!
                                 var capacity by remember(selected.id, p.capacity) { mutableStateOf(p.capacity.toString()) }
-                                OutlinedTextField(capacity, { capacity = it; it.toIntOrNull()?.takeIf { v -> v in 1..100000 }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(capacity = v) } } }, label = { Text("Particle capacity (1–4096)") })
+                                OutlinedTextField(capacity, { capacity = it; it.toIntOrNull()?.takeIf { v -> v in 1..4096 }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(capacity = v) } } }, label = { Text("Particle capacity (1–4096)") })
                                 var rate by remember(selected.id, p.emissionRate) { mutableStateOf(p.emissionRate.toString()) }
-                                OutlinedTextField(rate, { rate = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(emissionRate = v) } } }, label = { Text("Emission rate / second") })
+                                OutlinedTextField(rate, { rate = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..5000f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(emissionRate = v) } } }, label = { Text("Emission rate / second (0–5000)") })
                                 var lifetime by remember(selected.id, p.lifetimeSeconds) { mutableStateOf(p.lifetimeSeconds.toString()) }
-                                OutlinedTextField(lifetime, { lifetime = it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(lifetimeSeconds = v) } } }, label = { Text("Particle lifetime (seconds)") })
+                                OutlinedTextField(lifetime, { lifetime = it; it.toFloatOrNull()?.takeIf { v -> v in 0.05f..120f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(lifetimeSeconds = v) } } }, label = { Text("Particle lifetime (0.05–120 seconds)") })
                                 var speed by remember(selected.id, p.startSpeed) { mutableStateOf(p.startSpeed.toString()) }
-                                OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(startSpeed = v) } } }, label = { Text("Start speed") })
+                                OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..100f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(startSpeed = v) } } }, label = { Text("Start speed (0–100)") })
                                 var gravity by remember(selected.id, p.gravity) { mutableStateOf(p.gravity.toString()) }
-                                OutlinedTextField(gravity, { gravity = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(gravity = v) } } }, label = { Text("Gravity") })
+                                OutlinedTextField(gravity, { gravity = it; it.toFloatOrNull()?.takeIf { v -> v in -100f..100f }?.let { v -> mutate { it.find(selected.id)?.particleSystem = p.copy(gravity = v) } } }, label = { Text("Gravity (-100–100)") })
+                                Text("The emitter runs in the live 3D preview. Emission rate controls particles per second; capacity limits simultaneous particles; lifetime, speed and gravity control each particle. Move or rotate the GameObject Transform to reposition the emitter.", style = MaterialTheme.typography.bodySmall)
                             }
                             else -> selected.mesh?.let { Text("Mesh primitive: ${it.primitive}") }
                         }

@@ -29,16 +29,16 @@ dependencies {
 
     runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-windows")
     runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-windows")
-    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")\n    runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-linux")\n    runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-linux")\n    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-linux")
 }
 
 compose.desktop {
     application {
         mainClass = "com.devimpact.gamestudio.desktop.MainKt"
         nativeDistributions {
-            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe)
+            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Rpm)
             packageName = "DevImpact3DGameStudio"
-            packageVersion = "0.1.0"
+            packageVersion = providers.gradleProperty("devimpactVersion").orElse("0.1.0").get()
             // LWJGL 3.4.x uses sun.misc.Unsafe for its default MemoryUtil backend
             // on Java 17. jlink cannot infer this reflective dependency, so the
             // packaged runtime must explicitly include jdk.unsupported.

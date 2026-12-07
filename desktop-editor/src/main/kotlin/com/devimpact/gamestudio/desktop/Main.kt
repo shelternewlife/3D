@@ -665,6 +665,19 @@ private fun EditorScreen(onExit: () -> Unit) {
                         val index = labels.indexOf(selected?.toString() ?: ""); if (index >= 0) loadProjectFrom(recent[index])
                     }
                 }
+                "Inspector", "Inspector Window" -> {
+                    // Open the live scene inspector, not the old read-only snapshot window.
+                    // Preserve the current selection; otherwise select the first scene object.
+                    if (selectedGameObjectId !in gameObjectScene.objects.map { it.id }) {
+                        selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
+                    }
+                    showGameObjectEditor = true
+                    status = if (selectedGameObjectId == null) {
+                        "Inspector opened. Create a GameObject to begin editing its properties and components."
+                    } else {
+                        "Inspector opened for the selected GameObject. Property and component edits update the active scene."
+                    }
+                }
                 "Scene View" -> {
                     viewportCommandSequence += 1
                     viewportCommand = Triple(

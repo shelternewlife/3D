@@ -63,7 +63,12 @@ internal fun BuildManagerDialog(
 
     fun runBuild(action: String) {
         if (running || projectDirectory == null) return
-        val requestedTarget = if (action == "Build for Windows") BuildTarget.WINDOWS else null
+        val requestedTarget = when (action) {
+            "Build for Windows" -> BuildTarget.WINDOWS
+            "Build for Android", "Export APK", "Export AAB" -> BuildTarget.ANDROID
+            "Build for Linux" -> BuildTarget.LINUX
+            else -> null
+        }
         if (!saveConfiguration(requestedTarget)) return
         val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
         running = true

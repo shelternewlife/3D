@@ -632,7 +632,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                             }
                                         }
                                     }
-                                    VerticalDivider()
+                                    Box(Modifier.width(1.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
                                     Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                         Text("ASSET DETAILS", style = MaterialTheme.typography.titleMedium)
                                         if (selectedAsset == null) Text("Choose a file from the asset list.")
@@ -653,7 +653,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                                         val target = selectedAsset.canonicalFile
                                                         require(target.toPath().startsWith(root.toPath()) && target.isFile) { "Selected file is outside the project assets directory." }
                                                         require(target.delete()) { "Could not delete asset file." }
-                                                        selectedAssetPath = null; refreshAssets++; assetMessage = "Deleted ${selectedAsset.name}."
+                                                        listOf(".asset.json", ".texture.json", ".audio.json", ".shader.json").forEach { suffix ->
+                                                            val sidecar = File(target.parentFile, target.name + suffix).canonicalFile
+                                                            if (sidecar.toPath().startsWith(root.toPath()) && sidecar.isFile) sidecar.delete()
+                                                        }
+                                                        selectedAssetPath = null; refreshAssets++; assetMessage = "Deleted ${selectedAsset.name} and its generated metadata files."
                                                     }.onFailure { assetMessage = "Delete failed: ${it.message}" }
                                                 }) { Text("Delete") }
                                             }

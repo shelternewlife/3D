@@ -734,7 +734,9 @@ private class EmbeddedGameCanvas(
                     val emissionCount = accumulated.toInt()
                     sceneParticleEmission[obj.id] = accumulated - emissionCount
                     if (emissionCount > 0) emitter.burst(Vec3(), emissionCount)
-                    setMaterial(Material3D("particle preview", Vec3(1f, .58f, .12f), emissive = Vec3(.28f, .12f, .02f)))
+                    val particleColor = obj.material?.color ?: Float3(1f, .58f, .12f)
+                    val particleEmission = obj.material?.emissive ?: Float3(.28f, .12f, .02f)
+                    setMaterial(Material3D("particle preview", Vec3(particleColor.x, particleColor.y, particleColor.z), roughness = obj.material?.roughness ?: .35f, emissive = Vec3(particleEmission.x, particleEmission.y, particleEmission.z)))
                     emitter.update(deltaSeconds).forEach { particle ->
                         glPushMatrix()
                         glTranslatef(particle.position.x, particle.position.y, particle.position.z)

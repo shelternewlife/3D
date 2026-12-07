@@ -16,12 +16,18 @@ internal fun GameObjectEditorPanel(
     selectedId: String?,
     onSelect: (String) -> Unit,
     onSceneChange: (GameObjectSceneDocument) -> Unit,
+    canUndoScene: Boolean,
+    canRedoScene: Boolean,
+    onUndoScene: () -> Unit,
+    onRedoScene: () -> Unit,
     onCharacterCommand: (String, String) -> Unit,
     onAudioCommand: (String, String) -> Unit,
     onClose: () -> Unit
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
     var componentError by remember { mutableStateOf<String?>(null) }
+    var sceneClipboard by remember { mutableStateOf<GameObject?>(null) }
+    var replaceMenuExpanded by remember { mutableStateOf(false) }
     val selected = selectedId?.let(graph::find)
     fun mutate(action: (GameObjectScene) -> Unit) {
         val next = GameObjectScene(scene)
@@ -42,9 +48,56 @@ internal fun GameObjectEditorPanel(
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedButton(enabled = selected != null, onClick = { mutate { it.duplicate(selected!!.id).also { copy -> onSelect(copy.id) } } }) { Text("Duplicate") }
-                        OutlinedButton(enabled = selected != null, onClick = { mutate { it.remove(selected!!.id) }; onSelect("") }) { Text("Delete") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedButton(enabled = selected != null, onClick = {
+                            val target = selected ?: return@OutlinedButton
+                            sceneClipboard = target.copy()
+                            mutate { it.remove(target.id) }
+                            onSelect("")
+                        }) { Text("Cut") }
+                        OutlinedButton(enabled = selected != null, onClick = { sceneClipboard = selected?.copy() }) { Text("Copy") }
+                        OutlinedButton(enabled = sceneClipboard != null, onClick = {
+                            val source = sceneClipboard ?: return@OutlinedButton
+                            val parent = source.parentId?.takeIf { graph.find(it) != null }
+                            val pasted = source.copy(
+                                id = java.util.UUID.randomUUID().toString(),
+                                name = source.name + " Copy",
+                                parentId = parent
+                            )
+                            mutate { it.add(pasted) }
+                            onSelect(pasted.id)
+                        }) { Text("Paste") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedButton(enabled = selected != null, onClick = {
+                            val target = selected ?: return@OutlinedButton
+                            mutate { it.duplicate(target.id).also { copy -> onSelect(copy.id) } }
+                        }) { Text("Duplicate") }
+                        OutlinedButton(enabled = selected != null, onClick = {
+                            selected?.let { target -> mutate { it.remove(target.id) } }
+                            onSelect("")
+                        }) { Text("Delete") }
+                        Box {
+                            OutlinedButton(enabled = selected != null, onClick = { replaceMenuExpanded = true }) { Text("Replace") }
+                            DropdownMenu(expanded = replaceMenuExpanded, onDismissRequest = { replaceMenuExpanded = false }) {
+                                GameObjectType.values().forEach { type ->
+                                    DropdownMenuItem(text = { Text(type.name.replace('_', ' ')) }, onClick = {
+                                        selected?.let { target ->
+                                            runCatching {
+                                                mutate { it.replace(target.id, type) }
+                                                onSelect(target.id)
+                                                componentError = null
+                                            }.onFailure { componentError = it.message }
+                                        }
+                                        replaceMenuExpanded = false
+                                    })
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        OutlinedButton(enabled = canUndoScene, onClick = onUndoScene) { Text("Undo") }
+                        OutlinedButton(enabled = canRedoScene, onClick = onRedoScene) { Text("Redo") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         OutlinedButton(enabled = selected != null, onClick = { mutate { it.setParent(selected!!.id, null) } }) { Text("Unparent") }

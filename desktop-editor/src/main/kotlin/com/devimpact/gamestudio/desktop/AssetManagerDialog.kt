@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
+import com.devimpact.gamestudio.core.MaterialComponent
+import com.devimpact.gamestudio.core.Float3
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -35,6 +37,7 @@ private data class MaterialAsset(
     val baseColor: List<Float> = listOf(1f, 1f, 1f, 1f),
     val metallic: Float = 0f,
     val roughness: Float = 0.7f,
+    val emissive: List<Float> = listOf(0f, 0f, 0f),
     val texture: String? = null
 )
 
@@ -75,12 +78,19 @@ private object ProjectAssetPipeline {
         }
     }
 
-    fun createMaterial(project: File, name: String): File {
+    fun createMaterial(project: File, name: String, material: MaterialComponent): File {
         val shader = File(root(project), "shaders/standard.glsl")
         if (!shader.exists()) createShader(project, "standard")
         val file = unique(File(root(project), "materials"), safeName(name) + ".material.json")
         file.parentFile.mkdirs()
-        file.writeText(json.encodeToString(MaterialAsset(name = file.nameWithoutExtension.removeSuffix(".material"))))
+        val asset = MaterialAsset(
+            name = file.nameWithoutExtension.removeSuffix(".material"),
+            baseColor = listOf(material.color.x, material.color.y, material.color.z, 1f),
+            metallic = material.metallic,
+            roughness = material.roughness,
+            emissive = listOf(material.emissive.x, material.emissive.y, material.emissive.z)
+        )
+        file.writeText(json.encodeToString(asset))
         return file
     }
 
@@ -287,6 +297,9 @@ internal fun AssetManagerDialog(
     projectDirectory: File,
     scene: GameObjectSceneDocument,
     startWithImport: Boolean = false,
+    startWithCreateMaterial: Boolean = false,
+    selectedObjectId: String? = null,
+    onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
     onStatus: (String) -> Unit
 ) {
@@ -294,6 +307,10 @@ internal fun AssetManagerDialog(
     var assetName by remember { mutableStateOf("NewAsset") }
     var message by remember { mutableStateOf("Project assets are stored in the assets/ directory.") }
     var report by remember { mutableStateOf("") }
+    var materialColor by remember { mutableStateOf("#6B9EE8") }
+    var materialEmission by remember { mutableStateOf("#000000") }
+    var materialMetallic by remember { mutableStateOf("0.0") }
+    var materialRoughness by remember { mutableStateOf("0.65") }
     val files = remember(projectDirectory, refresh) {
         runCatching { ProjectAssetPipeline.root(projectDirectory).walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
     }
@@ -314,7 +331,24 @@ internal fun AssetManagerDialog(
                         message = "Imported ${imported.size} file(s): " + imported.joinToString { it.name }
                     }
                 }
-                "Create Material" -> message = "Created: " + ProjectAssetPipeline.createMaterial(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
+                "Create Material" -> {
+                    fun parseColor(value: String): Float3 {
+                        val hex = value.trim().removePrefix("#")
+                        require(hex.matches(Regex("[0-9a-fA-F]{6}"))) { "Colors must use #RRGGBB format." }
+                        return Float3(hex.substring(0, 2).toInt(16) / 255f, hex.substring(2, 4).toInt(16) / 255f, hex.substring(4, 6).toInt(16) / 255f)
+                    }
+                    val metallic = materialMetallic.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f } ?: error("Metallic must be between 0 and 1.")
+                    val roughness = materialRoughness.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f } ?: error("Roughness must be between 0 and 1.")
+                    val material = MaterialComponent(color = parseColor(materialColor), metallic = metallic, roughness = roughness, emissive = parseColor(materialEmission))
+                    val file = ProjectAssetPipeline.createMaterial(projectDirectory, assetName, material)
+                    val selected = selectedObjectId?.let { id -> scene.objects.firstOrNull { it.id == id } }
+                    if (selected != null && selected.mesh != null) {
+                        onSceneChange(scene.copy(objects = scene.objects.map { obj -> if (obj.id == selected.id) obj.copy(material = material) else obj }))
+                        message = "Created " + file.relativeTo(projectDirectory).invariantSeparatorsPath + " and applied it to " + selected.name + "."
+                    } else {
+                        message = "Created " + file.relativeTo(projectDirectory).invariantSeparatorsPath + ". Select a mesh GameObject to apply this material."
+                    }
+                }
                 "Create Texture" -> message = "Created: " + ProjectAssetPipeline.createTexture(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Shader" -> message = "Created: " + ProjectAssetPipeline.createShader(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Script" -> message = "Created: " + ProjectAssetPipeline.createScript(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
@@ -333,8 +367,9 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial) {
         if (startWithImport) runAction("Import Assets")
+        else if (startWithCreateMaterial) runAction("Create Material")
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -343,6 +378,16 @@ internal fun AssetManagerDialog(
                 Text("Asset Manager", style = MaterialTheme.typography.titleLarge)
                 Text("ASSET LIBRARY • ${files.size} file(s)", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(assetName, { assetName = it }, label = { Text("New asset name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Material properties • applied to the selected mesh when available", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(materialColor, { materialColor = it }, label = { Text("Base color (#RRGGBB)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(materialEmission, { materialEmission = it }, label = { Text("Emission (#RRGGBB)") }, singleLine = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(materialMetallic, { materialMetallic = it }, label = { Text("Metallic (0–1)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedTextField(materialRoughness, { materialRoughness = it }, label = { Text("Roughness (0–1)") }, singleLine = true, modifier = Modifier.weight(1f))
+                    OutlinedButton(onClick = { runAction("Create Material") }) { Text("Create & Apply") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { runAction("Import Assets") }) { Text("Import Assets") }
                     OutlinedButton(onClick = { runAction("Reimport All") }) { Text("Reimport All") }

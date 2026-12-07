@@ -5,6 +5,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItemDefaults
@@ -49,7 +51,7 @@ internal fun EditorMenuBar(onCommand: (String) -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth().background(Color(0xFF101010)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
-        editorMenus.forEach { menu ->
+        editorMenus.forEachIndexed { index, menu ->
             androidx.compose.foundation.layout.Box {
                 TextButton(
                     onClick = { expandedMenu = if (expandedMenu == menu.title) null else menu.title },
@@ -73,6 +75,15 @@ internal fun EditorMenuBar(onCommand: (String) -> Unit) {
                         )
                     }
                 }
+            }
+            if (index < editorMenus.lastIndex) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(22.dp)
+                        .padding(vertical = 4.dp)
+                        .background(Color.White.copy(alpha = 0.48f))
+                )
             }
         }
     }

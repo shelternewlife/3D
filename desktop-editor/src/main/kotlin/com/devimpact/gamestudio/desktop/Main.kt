@@ -1436,9 +1436,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     fun editCommand(command: String, sceneContext: Boolean = false) {
-        if (sceneContext && showGameObjectEditor &&
-            command in setOf("Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Replace")
-        ) {
+        val sceneHistoryCanHandleCommand = when (command) {
+            "Undo" -> sceneUndoIndex > 0
+            "Redo" -> sceneUndoIndex < sceneUndoHistory.lastIndex
+            else -> command in setOf("Cut", "Copy", "Paste", "Duplicate", "Delete", "Replace")
+        }
+        // The global Edit menu serves both the specification editor and the scene editor.
+        // Prefer scene history only when it can actually perform the requested operation;
+        // otherwise let Undo/Redo fall through to the specification text history.
+        if (sceneContext && showGameObjectEditor && sceneHistoryCanHandleCommand) {
             editSceneCommand(command)
             return
         }

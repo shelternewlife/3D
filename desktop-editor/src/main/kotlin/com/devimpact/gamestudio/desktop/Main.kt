@@ -221,6 +221,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var activeToolsTool by remember { mutableStateOf("Tool Manager") }
     var showSceneManager by remember { mutableStateOf(false) }
     var showLightingDialog by remember { mutableStateOf(false) }
+    var showEnvironmentDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
@@ -1053,6 +1054,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         showLightingDialog = true
                         status = "Lighting manager opened for the active scene."
                     }
+                    else if (command == "Environment") {
+                        showEnvironmentDialog = true
+                        status = "Environment settings opened for the active scene."
+                    }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->
@@ -1600,6 +1605,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
             }
         }
+    }
+
+    if (showEnvironmentDialog) {
+        EnvironmentDialog(
+            document = gameObjectScene,
+            onDocumentChange = { updateGameObjectScene(it) },
+            onStatus = { status = it },
+            onDismiss = { showEnvironmentDialog = false }
+        )
     }
 
     if (showLightingDialog) {

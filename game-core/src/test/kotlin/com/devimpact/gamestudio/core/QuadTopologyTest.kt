@@ -12,6 +12,15 @@ class QuadTopologyTest {
         assertTrue(quads.toEditableMesh().indices.all { it in quads.vertices.indices })
     }
 
+    @Test fun curvedPrimitivesAreCreatedWithQuadSurfaceFaces() {
+        listOf(GameObjectType.SPHERE,GameObjectType.CAPSULE,GameObjectType.CYLINDER).forEach { type ->
+            val mesh=MeshSculpting.createFromPrimitive(type,8)
+            assertTrue("$type should contain polygon topology",mesh.quadFaces.isNotEmpty())
+            assertTrue("$type should contain quad surface patches",mesh.quadFaces.any { it.size==4 })
+            assertTrue(mesh.quadFaces.all { it.size==3 || it.size==4 || it.size>4 })
+        }
+    }
+
     @Test fun quadBoundariesSurviveEditableMeshSerializationShape() {
         val source=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4)
         val quad=QuadMesh.fromEditableMesh(source)

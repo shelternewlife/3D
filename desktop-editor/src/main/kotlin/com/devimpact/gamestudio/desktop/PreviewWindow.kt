@@ -332,6 +332,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var rigClipDurationUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("2.0") }
     var rigTimelineTimeUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var rigTransitionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.25") }
+    var idleClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Idle") }
+    var walkClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Walk") }
+    var runClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Run") }
+    var jumpClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Jump") }
+    var motionSpeedUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var groundedUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
+    var ikChainUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Thigh_L,Shin_L,Foot_L") }
+    var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.2") }
+    var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var ikBindingIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -547,6 +558,32 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { runCatching { canvas.seekRigAnimation(rigClipNameUi, rigTimelineTimeUi.toFloatOrNull() ?: error("Enter timeline time.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Preview Time") }
                     Button(onClick = { runCatching { canvas.pauseRigAnimation(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Pause") }
                     Button(onClick = { runCatching { canvas.stopRigAnimation(false); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Stop") }
+                }
+                Text("ANIMATION STATE MACHINE — map clips for all four locomotion states")
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = idleClipUi, onValueChange = { idleClipUi = it }, label = { Text("Idle clip") }, singleLine = true, modifier = Modifier.width(100.dp))
+                    androidx.compose.material3.OutlinedTextField(value = walkClipUi, onValueChange = { walkClipUi = it }, label = { Text("Walk clip") }, singleLine = true, modifier = Modifier.width(100.dp))
+                    androidx.compose.material3.OutlinedTextField(value = runClipUi, onValueChange = { runClipUi = it }, label = { Text("Run clip") }, singleLine = true, modifier = Modifier.width(100.dp))
+                    androidx.compose.material3.OutlinedTextField(value = jumpClipUi, onValueChange = { jumpClipUi = it }, label = { Text("Jump clip") }, singleLine = true, modifier = Modifier.width(100.dp))
+                    Button(onClick = { runCatching { canvas.createAnimationStateMachine(idleClipUi,walkClipUi,runClipUi,jumpClipUi); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Create State Machine") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = motionSpeedUi, onValueChange = { motionSpeedUi = it }, label = { Text("Speed") }, singleLine = true, modifier = Modifier.width(90.dp))
+                    androidx.compose.material3.OutlinedTextField(value = groundedUi, onValueChange = { groundedUi = it }, label = { Text("Grounded 0/1") }, singleLine = true, modifier = Modifier.width(110.dp))
+                    Button(onClick = { runCatching { canvas.setAnimationParameter("speed",motionSpeedUi.toFloatOrNull() ?: error("Enter speed.")); canvas.setAnimationParameter("grounded",groundedUi.toFloatOrNull() ?: error("Enter grounded value.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Apply Motion") }
+                    Button(onClick = { runCatching { canvas.triggerAnimationJump(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Trigger Jump") }
+                }
+                Text("ANIMATED IK — target track is sampled on the active clip timeline and solved after bone animation")
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = ikChainUi, onValueChange = { ikChainUi = it }, label = { Text("Bone chain, comma-separated") }, singleLine = true, modifier = Modifier.width(260.dp))
+                    androidx.compose.material3.OutlinedTextField(value = ikBindingIndexUi, onValueChange = { ikBindingIndexUi = it }, label = { Text("IK track #") }, singleLine = true, modifier = Modifier.width(75.dp))
+                    androidx.compose.material3.OutlinedTextField(value = ikTargetXUi, onValueChange = { ikTargetXUi = it }, label = { Text("Target X") }, singleLine = true, modifier = Modifier.width(75.dp))
+                    androidx.compose.material3.OutlinedTextField(value = ikTargetYUi, onValueChange = { ikTargetYUi = it }, label = { Text("Target Y") }, singleLine = true, modifier = Modifier.width(75.dp))
+                    androidx.compose.material3.OutlinedTextField(value = ikTargetZUi, onValueChange = { ikTargetZUi = it }, label = { Text("Target Z") }, singleLine = true, modifier = Modifier.width(75.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { canvas.createAnimatedIkBinding(ikChainUi,rigTimelineTimeUi.toFloatOrNull() ?: error("Enter key time."),ikTargetXUi.toFloatOrNull() ?: error("Target X required."),ikTargetYUi.toFloatOrNull() ?: error("Target Y required."),ikTargetZUi.toFloatOrNull() ?: error("Target Z required.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Create IK Target Track") }
+                    Button(onClick = { runCatching { canvas.recordAnimatedIkTarget(ikBindingIndexUi.toIntOrNull() ?: error("Enter IK track index."),rigTimelineTimeUi.toFloatOrNull() ?: error("Enter key time."),ikTargetXUi.toFloatOrNull() ?: error("Target X required."),ikTargetYUi.toFloatOrNull() ?: error("Target Y required."),ikTargetZUi.toFloatOrNull() ?: error("Target Z required.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Record IK Target Key") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigNewBoneNameUi, onValueChange = { rigNewBoneNameUi = it }, label = { Text("New bone name") }, singleLine = true, modifier = Modifier.width(130.dp))
@@ -873,6 +910,41 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.stopRigAnimation(id, restoreRestPose)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun createAnimationStateMachine(idle: String, walk: String, run: String, jump: String) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.createAnimationStateMachine(id,mapOf("Idle" to idle,"Walk" to walk,"Run" to run,"Jump" to jump))
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun setAnimationParameter(name: String, value: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.setAnimationParameter(id,name,value)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun triggerAnimationJump() = setAnimationParameter("jump",1f)
+
+    fun createAnimatedIkBinding(chainText: String, time: Float, x: Float, y: Float, z: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val chain = chainText.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.addAnimatedIkBinding(id,chain,listOf(IkTargetKeyframe(time,Float3(x,y,z))))
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun recordAnimatedIkTarget(index: Int, time: Float, x: Float, y: Float, z: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.recordAnimatedIkTargetKeyframe(id,index,IkTargetKeyframe(time,Float3(x,y,z)))
         latestGameObjectScene.set(graph.document())
         publishEditorScene()
     }
@@ -1822,7 +1894,7 @@ private class EmbeddedGameCanvas(
         val frame = if (simulationDt > 0f) engine.update(simulationDt) else engine.snapshot()
         val animated = runAnimation.update(simulationDt)
         var objectScene = latestGameObjectScene.get()
-        if (editorCameraControls && dt > 0f && objectScene.objects.any { it.rigAnimation?.playing == true }) {
+        if (editorCameraControls && dt > 0f && objectScene.objects.any { it.rigAnimation?.playing == true || it.animationStateMachine?.enabled == true }) {
             val animationScene = GameObjectScene(objectScene)
             animationScene.advanceRigAnimations(dt)
             objectScene = animationScene.document()

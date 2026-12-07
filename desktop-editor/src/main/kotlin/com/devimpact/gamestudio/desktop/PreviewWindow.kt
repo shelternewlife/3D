@@ -678,7 +678,7 @@ private class EmbeddedGameCanvas(
         // actual hardware limit. This makes added lights affect rendered geometry,
         // rather than merely displaying a decorative gizmo.
         val hardwareLightLimit = glGetInteger(GL_MAX_LIGHTS).coerceAtLeast(1)
-        val activeLights = runtimeDocument.objects.filter { it.active && it.light != null }.take(hardwareLightLimit)
+        val activeLights = runtimeDocument.objects.filter { it.active && it.light?.enabled == true }.take(hardwareLightLimit)
         activeLights.forEachIndexed { index, obj ->
             val slot = GL_LIGHT0 + index
             val light = obj.light!!
@@ -697,7 +697,7 @@ private class EmbeddedGameCanvas(
             glLightfv(slot, GL_DIFFUSE, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
             glLightfv(slot, GL_SPECULAR, floatBuffer(floatArrayOf(light.color.x*light.intensity,light.color.y*light.intensity,light.color.z*light.intensity,1f)))
             glLightfv(slot, GL_SPOT_DIRECTION, floatBuffer(direction))
-            glLightf(slot, GL_SPOT_CUTOFF, if (light.kind == "SPOT") 38f else 180f)
+            glLightf(slot, GL_SPOT_CUTOFF, if (light.kind == "SPOT") light.spotAngleDegrees.coerceIn(1f, 90f) else 180f)
             glLightf(slot, GL_SPOT_EXPONENT, 12f)
             glLightf(slot, GL_CONSTANT_ATTENUATION, 1f)
             glLightf(slot, GL_LINEAR_ATTENUATION, if (directional) 0f else 2f / light.range)
@@ -739,7 +739,7 @@ private class EmbeddedGameCanvas(
                     }
                 }
                 GameObjectType.CAMERA -> drawCameraGizmo(obj.camera!!)
-                GameObjectType.LIGHT -> { setMaterial(Material3D("light gizmo",Vec3(1f,.86f,.24f),emissive=Vec3(.25f,.18f,.02f))); drawSphere(.12f) }
+                GameObjectType.LIGHT -> drawLightGizmo(obj.light!!)
                 GameObjectType.PARTICLE_SYSTEM -> {
                     val settings = obj.particleSystem!!
                     val emitter = particleEmitter(obj.id, settings)
@@ -765,6 +765,52 @@ private class EmbeddedGameCanvas(
             glPopMatrix()
         }
         runtimeDocument.objects.filter { it.parentId==null }.forEach(::drawObject)
+    }
+
+    /** Visualizes the actual light type, direction, range and spot cone in local space. */
+    private fun drawLightGizmo(light: LightComponent) {
+        glDisable(GL_LIGHTING)
+        glLineWidth(1.5f)
+        glColor3f(if (light.enabled) light.color.x.coerceIn(0f,1f) else .35f, if (light.enabled) light.color.y.coerceIn(0f,1f) else .35f, if (light.enabled) light.color.z.coerceIn(0f,1f) else .35f)
+        when (light.kind) {
+            "POINT" -> {
+                glBegin(GL_LINES)
+                for (axis in 0..2) {
+                    val d = when(axis) { 0 -> floatArrayOf(.22f,0f,0f); 1 -> floatArrayOf(0f,.22f,0f); else -> floatArrayOf(0f,0f,.22f) }
+                    glVertex3f(-d[0],-d[1],-d[2]); glVertex3f(d[0],d[1],d[2])
+                    glVertex3f(0f,0f,0f); glVertex3f(d[0]*2.2f,d[1]*2.2f,d[2]*2.2f)
+                }
+                glEnd()
+                drawSphere(.075f)
+            }
+            "SPOT" -> {
+                val length = light.range.coerceAtMost(4f).coerceAtLeast(.25f)
+                val radius = kotlin.math.tan(Math.toRadians(light.spotAngleDegrees.toDouble() * .5)).toFloat() * length
+                glBegin(GL_LINES)
+                for (i in 0 until 24) {
+                    val a = Math.PI * 2.0 * i / 24.0
+                    val x = kotlin.math.cos(a).toFloat() * radius
+                    val y = kotlin.math.sin(a).toFloat() * radius
+                    val next = Math.PI * 2.0 * (i + 1) / 24.0
+                    val nx = kotlin.math.cos(next).toFloat() * radius
+                    val ny = kotlin.math.sin(next).toFloat() * radius
+                    glVertex3f(x,y,-length); glVertex3f(nx,ny,-length)
+                    if (i % 6 == 0) { glVertex3f(0f,0f,0f); glVertex3f(x,y,-length) }
+                }
+                glEnd()
+                drawSphere(.075f)
+            }
+            else -> {
+                glBegin(GL_LINES)
+                glVertex3f(0f,0f,0f); glVertex3f(0f,0f,-.9f)
+                glVertex3f(0f,0f,-.9f); glVertex3f(-.12f,.1f,-.68f)
+                glVertex3f(0f,0f,-.9f); glVertex3f(.12f,.1f,-.68f)
+                glEnd()
+                drawSphere(.075f)
+            }
+        }
+        glLineWidth(1f)
+        glEnable(GL_LIGHTING)
     }
 
     /** Draws the collider's actual configured bounds as an editor-only wireframe. */

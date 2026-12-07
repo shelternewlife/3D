@@ -47,7 +47,10 @@ class CharacterControllerAnimationIntegrationTest {
         }
         val landed=scene.find(id)!!
         assertTrue(landed.characterControllerState!!.grounded)
-        assertTrue(landed.transform.position.y > 0f)\n        val rig = landed.autoRig!!\n        val leftFoot = rig.bones.indexOfFirst { it.name == "Foot_L" }\n        assertTrue(landed.transform.position.y + AutoRigging.posedTail(rig,leftFoot).y >= -0.001f)
+        assertTrue(landed.transform.position.y > 0f)
+        val rig = landed.autoRig!!
+        val leftFoot = rig.bones.indexOfFirst { it.name == "Foot_L" }
+        assertTrue(landed.transform.position.y + AutoRigging.posedTail(rig,leftFoot).y >= -0.001f)
         assertEquals(1f,landed.animationStateMachine!!.parameters["grounded"]!!,0.001f)
     }
 

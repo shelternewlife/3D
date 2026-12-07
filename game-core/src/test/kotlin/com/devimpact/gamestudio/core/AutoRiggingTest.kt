@@ -2,6 +2,7 @@ package com.devimpact.gamestudio.core
 
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.pow
 
 class AutoRiggingTest {
     @Test fun createsBipedHierarchyAndNormalizedSkinWeights() {
@@ -118,6 +119,55 @@ class AutoRiggingTest {
         )
         assertTrue("3D IK must reduce full XYZ end-effector error", after < before)
         assertTrue("The end effector must leave its original Z plane", kotlin.math.abs(finalHand.z-initial.z) > 0.0001f)
+    }
+
+    @Test fun generatedElbowAndKneeJointLimitsClampRotations() {
+        val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
+        val elbow = rig.bones.indexOfFirst { it.name == "Forearm_L" }
+        val knee = rig.bones.indexOfFirst { it.name == "Shin_R" }
+        assertTrue(AutoRigging.jointLimit(rig,elbow) != null)
+        assertTrue(AutoRigging.jointLimit(rig,knee) != null)
+        val elbowPose = AutoRigging.setBoneRotation(rig,elbow,Float3(90f,40f,90f)).bones[elbow].rotationDegrees
+        assertEquals(12f,elbowPose.x,0.0001f)
+        assertEquals(12f,elbowPose.y,0.0001f)
+        assertEquals(8f,elbowPose.z,0.0001f)
+        val kneePose = AutoRigging.setBoneRotation(rig,knee,Float3(-90f,-40f,-180f)).bones[knee].rotationDegrees
+        assertEquals(-10f,kneePose.x,0.0001f)
+        assertEquals(-10f,kneePose.y,0.0001f)
+        assertEquals(-155f,kneePose.z,0.0001f)
+    }
+
+    @Test fun multiJointChainIkSolvesAChainLongerThanTwoSegments() {
+        val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
+        val names = listOf("Root","Pelvis","Spine","Chest","Neck","Head")
+        val indices = names.map { name -> rig.bones.indexOfFirst { it.name == name } }
+        val initial = AutoRigging.posedTail(rig,indices.last())
+        val target = Float3(initial.x+0.025f,initial.y-0.01f,initial.z+0.015f)
+        val before = kotlin.math.sqrt((initial.x-target.x).pow(2)+(initial.y-target.y).pow(2)+(initial.z-target.z).pow(2))
+        val solved = AutoRigging.solveChainIk(rig,indices,target)
+        val actual = AutoRigging.posedTail(solved,indices.last())
+        val after = kotlin.math.sqrt((actual.x-target.x).pow(2)+(actual.y-target.y).pow(2)+(actual.z-target.z).pow(2))
+        assertTrue("A multi-joint chain should reduce its full 3D target error",after < before)
+    }
+
+    @Test fun twoTargetIkUpdatesBothIndependentLimbs() {
+        val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
+        val left = listOf("UpperArm_L","Forearm_L","Hand_L")
+        val right = listOf("UpperArm_R","Forearm_R","Hand_R")
+        val leftIndex = rig.bones.indexOfFirst { it.name == "Hand_L" }
+        val rightIndex = rig.bones.indexOfFirst { it.name == "Hand_R" }
+        val leftStart = AutoRigging.posedTail(rig,leftIndex)
+        val rightStart = AutoRigging.posedTail(rig,rightIndex)
+        val leftGoal = Float3(leftStart.x+0.015f,leftStart.y-0.01f,leftStart.z+0.01f)
+        val rightGoal = Float3(rightStart.x-0.015f,rightStart.y-0.01f,rightStart.z-0.01f)
+        val solved = AutoRigging.solveMultiTargetIk(rig,listOf(
+            IkChainTarget(left,leftGoal,Float3(leftStart.x,leftStart.y,leftStart.z+0.2f)),
+            IkChainTarget(right,rightGoal,Float3(rightStart.x,rightStart.y,rightStart.z-0.2f))
+        ),passes=3)
+        val leftEnd = AutoRigging.posedTail(solved,leftIndex)
+        val rightEnd = AutoRigging.posedTail(solved,rightIndex)
+        assertTrue("Left hand target must be processed",leftEnd != leftStart)
+        assertTrue("Right hand target must be processed",rightEnd != rightStart)
     }
 
     @Test fun topologyChangesRequireNewSkinWeights() {

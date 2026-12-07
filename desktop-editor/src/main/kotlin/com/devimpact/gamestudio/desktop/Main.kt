@@ -1484,24 +1484,55 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             val labels = recent.mapIndexed { index, file ->
                                 "${index + 1}. ${file.name}    —    ${file.absolutePath}"
                             }.toTypedArray()
-                            val selected = JOptionPane.showInputDialog(
+                            val action = JOptionPane.showOptionDialog(
                                 null,
-                                "Select a project to reopen. Missing or invalid projects are removed from this list.",
+                                "Recent projects are stored on this computer. Choose an action:",
                                 "Open Recent Projects",
+                                JOptionPane.DEFAULT_OPTION,
                                 JOptionPane.PLAIN_MESSAGE,
                                 null,
-                                labels,
-                                labels.first()
+                                arrayOf("Open selected project", "Remove selected from list", "Clear recent list", "Cancel"),
+                                "Open selected project"
                             )
-                            val index = labels.indexOf(selected?.toString() ?: "")
-                            if (index >= 0) {
-                                loadProjectFrom(recent[index])
+                            if (action == 0 || action == 1) {
+                                val selected = JOptionPane.showInputDialog(
+                                    null,
+                                    "Choose a project:",
+                                    if (action == 0) "Open Recent" else "Remove Recent Project",
+                                    JOptionPane.PLAIN_MESSAGE,
+                                    null,
+                                    labels,
+                                    labels.first()
+                                )
+                                val index = labels.indexOf(selected?.toString() ?: "")
+                                if (index >= 0 && action == 0) {
+                                    loadProjectFrom(recent[index])
+                                } else if (index >= 0 && action == 1) {
+                                    DevImpactProjectStore.removeRecentProject(recent[index])
+                                    status = "Removed ${recent[index].name} from the recent-project list. Project files were not deleted."
+                                } else {
+                                    status = "Open Recent cancelled. The current project remains open."
+                                }
+                            } else if (action == 2) {
+                                val confirm = JOptionPane.showConfirmDialog(
+                                    null,
+                                    "Clear the recent-project list? Project folders and files will not be deleted.",
+                                    "Clear Recent Projects",
+                                    JOptionPane.YES_NO_OPTION,
+                                    JOptionPane.WARNING_MESSAGE
+                                )
+                                if (confirm == JOptionPane.YES_OPTION) {
+                                    DevImpactProjectStore.clearRecentProjects()
+                                    status = "Recent-project list cleared. No project files were deleted."
+                                } else {
+                                    status = "Clear Recent cancelled."
+                                }
                             } else {
                                 status = "Open Recent cancelled. The current project remains open."
                             }
                         }
                     } catch (e: Exception) {
-                        status = "Could not display recent projects: ${e.message}"
+                        status = "Could not manage recent projects: ${e.message}"
                     }
                 }
                 "Project Browser" -> {

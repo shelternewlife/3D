@@ -32,7 +32,7 @@ internal fun BuildManagerDialog(
         BuildTarget.ANDROID -> configuration.androidEnabled
         BuildTarget.WINDOWS -> configuration.windowsEnabled
         BuildTarget.LINUX -> configuration.linuxEnabled
-        BuildTarget.WEB -> false
+        BuildTarget.WEB -> configuration.webEnabled
     }
 
     fun saveConfiguration(targetOverride: BuildTarget? = null): Boolean {
@@ -67,8 +67,10 @@ internal fun BuildManagerDialog(
             "Build for Windows" -> BuildTarget.WINDOWS
             "Build for Android", "Export APK", "Export AAB" -> BuildTarget.ANDROID
             "Build for Linux" -> BuildTarget.LINUX
+            "Build for Web" -> BuildTarget.WEB
             else -> null
         }
+        if (action == "Build for Web") configuration = configuration.copy(webEnabled = true)
         if (!saveConfiguration(requestedTarget)) return
         val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
         running = true
@@ -117,7 +119,7 @@ internal fun BuildManagerDialog(
                                     BuildTarget.WINDOWS -> "Build Windows EXE / MSI desktop packages"
                                     BuildTarget.ANDROID -> "Build Android APK / AAB using the configured variant"
                                     BuildTarget.LINUX -> "Build Linux DEB / RPM packages (requires Linux host)"
-                                    BuildTarget.WEB -> "Unavailable: this project has no browser runtime target"
+                                    BuildTarget.WEB -> "Export a browser-ready WebGL scene viewer, scene files, assets and ZIP package"
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -201,7 +203,7 @@ internal fun BuildManagerDialog(
                     OutlinedButton(onClick = { runBuild("Build for Windows") }, enabled = canBuild && targetEnabled(BuildTarget.WINDOWS)) { Text("Windows") }
                     OutlinedButton(onClick = { runBuild("Build for Android") }, enabled = canBuild && targetEnabled(BuildTarget.ANDROID)) { Text("Android") }
                     OutlinedButton(onClick = { runBuild("Build for Linux") }, enabled = canBuild && targetEnabled(BuildTarget.LINUX)) { Text("Linux") }
-                    OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = false) { Text("Web unavailable") }
+                    OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = canBuild && targetEnabled(BuildTarget.WEB)) { Text("Build Web") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { runBuild("Export APK") }, enabled = canBuild && targetEnabled(BuildTarget.ANDROID)) { Text("Build + Export APK") }
@@ -218,7 +220,7 @@ internal fun BuildManagerDialog(
                     Text("Open a game project before saving settings or running a build.", color = MaterialTheme.colorScheme.error)
                 }
                 Text(
-                    "Android build settings are passed to Gradle: application ID, compile/min/target SDK, version, build variant and orientation. Web builds are blocked because no browser runtime exists. Linux packages require a Linux build host.",
+                    "Android settings are passed to Gradle. Web exports a static browser project with a WebGL primitive-scene viewer, copied scene JSON/assets and a ZIP archive. Run it from a local web server (see exported README). Linux packages require a Linux build host.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }

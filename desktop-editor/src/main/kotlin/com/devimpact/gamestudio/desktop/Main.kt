@@ -524,14 +524,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            status = when {
-                type == GameObjectType.EMPTY && previousSelection != null ->
-                    "Created Empty under ${previousSelection.name}. Its Transform can group and position child objects."
-                type == GameObjectType.EMPTY ->
-                    "Created Empty as a root Transform object. It is ready for renaming, positioning, components and child objects."
-                type == GameObjectType.EMPTY_PARENT && previousSelection != null ->
-                    "Created an Empty Parent and moved ${previousSelection.name} under it."
-                else -> "Created ${created.name} with ${created.type} component data in the active scene."
+            if (type == GameObjectType.CUBE) {
+                // Cube is a primary scene primitive: immediately open the real 3D
+                // viewport and frame the newly-created mesh so the command has a
+                // visible result instead of leaving the user in an unchanged panel.
+                viewportCommandSequence += 1
+                viewportCommand = Triple("FRAME_SELECTED", created.id, viewportCommandSequence)
+                show3DViewportDialog = true
+                status = "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
+            } else {
+                status = when {
+                    type == GameObjectType.EMPTY && previousSelection != null ->
+                        "Created Empty under ${previousSelection.name}. Its Transform can group and position child objects."
+                    type == GameObjectType.EMPTY ->
+                        "Created Empty as a root Transform object. It is ready for renaming, positioning, components and child objects."
+                    type == GameObjectType.EMPTY_PARENT && previousSelection != null ->
+                        "Created an Empty Parent and moved ${previousSelection.name} under it."
+                    else -> "Created ${created.name} with ${created.type} component data in the active scene."
+                }
             }
         } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }
     }

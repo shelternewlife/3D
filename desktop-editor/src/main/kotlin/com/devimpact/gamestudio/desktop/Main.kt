@@ -1552,7 +1552,31 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 status = if (source.isEmpty()) "The specification is empty; there is no text to select."
                     else "Selected all ${source.length} characters in the game specification. You can now copy, cut or replace the selection."
             }
-            "Find" -> { val query = JOptionPane.showInputDialog(null, "Find text in the game specification:"); if (!query.isNullOrEmpty()) { val first = source.indexOf(query, start.coerceAtMost(source.length)); val index = if (first >= 0) first else source.indexOf(query); if (index >= 0) { textSelection = TextRange(index, index + query.length); status = "Found at character " + (index + 1) } else status = "Text not found." } }
+            "Find" -> {
+                val query = JOptionPane.showInputDialog(
+                    null,
+                    "Enter the exact text to find in the game specification:",
+                    "Find",
+                    JOptionPane.QUESTION_MESSAGE
+                )
+                if (query != null && query.isNotEmpty()) {
+                    // Continue after the current selection, then wrap to the beginning.
+                    val searchFrom = maxOf(textSelection.start, textSelection.end)
+                        .coerceIn(0, source.length)
+                    val nextMatch = source.indexOf(query, searchFrom)
+                    val matchIndex = if (nextMatch >= 0) nextMatch else source.indexOf(query)
+                    if (matchIndex >= 0) {
+                        textSelection = TextRange(matchIndex, matchIndex + query.length)
+                        specificationFocusRequester.requestFocus()
+                        val occurrence = Regex(Regex.escape(query)).findAll(source).count { it.range.first <= matchIndex }
+                        status = "Found occurrence $occurrence at character ${matchIndex + 1}; the matching text is selected."
+                    } else {
+                        status = "No exact match found in the game specification."
+                    }
+                } else if (query != null) {
+                    status = "Find cancelled: enter text to search for."
+                }
+            }
             "Replace" -> { val query = JOptionPane.showInputDialog(null, "Text to find:"); if (!query.isNullOrEmpty()) { val replacement = JOptionPane.showInputDialog(null, "Replace with:"); if (replacement != null) { val count = Regex(Regex.escape(query)).findAll(source).count(); if (count > 0) { setEditorText(source.replace(query, replacement)); status = "Replaced " + count + " occurrence(s)." } else status = "Text not found." } } }
             "Preferences" -> showPreferencesDialog = true
             "Keyboard Shortcuts" -> showShortcutsDialog = true

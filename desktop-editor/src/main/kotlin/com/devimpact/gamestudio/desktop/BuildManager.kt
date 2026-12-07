@@ -135,7 +135,8 @@ object BuildManager {
         onOutput: (String) -> Unit = {}
     ): BuildResult {
         if (action == "Build Report") {
-            val reportDirectory = File(projectDirectory ?: System.getProperty("user.dir"), "build-reports")
+            val baseDirectory = projectDirectory ?: File(System.getProperty("user.dir"))
+            val reportDirectory = File(baseDirectory, "build-reports")
             val latest = reportDirectory.listFiles()
                 ?.filter { it.isFile && it.name.startsWith("build-report-") && it.extension.equals("txt", true) }
                 ?.maxByOrNull { it.lastModified() }

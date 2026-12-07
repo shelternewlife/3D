@@ -26,7 +26,7 @@ internal fun GameObjectEditorPanel(
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
     var componentError by remember { mutableStateOf<String?>(null) }
-    var sceneClipboard by remember { mutableStateOf<GameObject?>(null) }
+    var sceneClipboard by remember { mutableStateOf<List<GameObject>?>(null) }
     var replaceMenuExpanded by remember { mutableStateOf(false) }
     val selected = selectedId?.let(graph::find)
     fun mutate(action: (GameObjectScene) -> Unit) {
@@ -51,21 +51,25 @@ internal fun GameObjectEditorPanel(
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         OutlinedButton(enabled = selected != null, onClick = {
                             val target = selected ?: return@OutlinedButton
-                            sceneClipboard = target.copy()
+                            sceneClipboard = graph.subtree(target.id)
                             mutate { it.remove(target.id) }
                             onSelect("")
                         }) { Text("Cut") }
-                        OutlinedButton(enabled = selected != null, onClick = { sceneClipboard = selected?.copy() }) { Text("Copy") }
+                        OutlinedButton(enabled = selected != null, onClick = { sceneClipboard = selected?.let { graph.subtree(it.id) } }) { Text("Copy") }
                         OutlinedButton(enabled = sceneClipboard != null, onClick = {
                             val source = sceneClipboard ?: return@OutlinedButton
-                            val parent = source.parentId?.takeIf { graph.find(it) != null }
-                            val pasted = source.copy(
-                                id = java.util.UUID.randomUUID().toString(),
-                                name = source.name + " Copy",
-                                parentId = parent
-                            )
-                            mutate { it.add(pasted) }
-                            onSelect(pasted.id)
+                            val newIds = source.associate { it.id to java.util.UUID.randomUUID().toString() }
+                            val rootId = source.first().id
+                            val externalParent = source.first().parentId?.takeIf { graph.find(it) != null }
+                            val pastedObjects = source.map { item ->
+                                item.copy(
+                                    id = newIds.getValue(item.id),
+                                    name = if (item.id == rootId) item.name + " Copy" else item.name,
+                                    parentId = if (item.id == rootId) externalParent else item.parentId?.let { newIds[it] }
+                                )
+                            }
+                            mutate { target -> pastedObjects.forEach(target::add) }
+                            onSelect(newIds.getValue(rootId))
                         }) { Text("Paste") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {

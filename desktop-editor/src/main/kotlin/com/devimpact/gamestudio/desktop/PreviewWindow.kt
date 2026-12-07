@@ -396,6 +396,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
         val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource != null }.map { it.id }.toSet()
         audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id); suppressedAudioSources.remove(id) }
+        if (!paused && simulationEnabled) {
         val audioCommand = latestAudioCommand.get()
         if (audioCommand != null && audioCommand.third != lastAudioCommandSequence) {
             val target = runtimeDocument.objects.firstOrNull { it.id == audioCommand.first && it.audioSource != null }
@@ -438,6 +439,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                     control.value = if (audio.volume <= 0f) control.minimum else (20f * kotlin.math.log10(audio.volume)).coerceIn(control.minimum, control.maximum)
                 }
             } }
+        }
         }
         val activeParticleIds = runtimeDocument.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()
         sceneParticleEmitters.keys.retainAll(activeParticleIds)

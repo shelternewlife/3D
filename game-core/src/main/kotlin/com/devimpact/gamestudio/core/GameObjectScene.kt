@@ -403,6 +403,35 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return copy
     }
 
+    /** Replaces an object in-place while retaining its identity, hierarchy and compatible components. */
+    fun replace(id: String, newType: GameObjectType): GameObject {
+        val old = entries[id] ?: error("GameObject does not exist.")
+        val supportsMesh = newType in setOf(
+            GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
+            GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CHARACTER,
+            GameObjectType.TERRAIN
+        )
+        val mesh = if (supportsMesh) old.mesh?.copy(primitive = if (newType == GameObjectType.CHARACTER) GameObjectType.CAPSULE else newType)
+            ?: MeshComponent(if (newType == GameObjectType.CHARACTER) GameObjectType.CAPSULE else newType) else null
+        val collider = old.collider
+        val replacement = GameObject(
+            id = old.id, name = old.name, type = newType, parentId = old.parentId,
+            transform = old.transform, active = old.active, mesh = mesh,
+            camera = if (newType == GameObjectType.CAMERA) old.camera ?: CameraComponent() else null,
+            light = if (newType == GameObjectType.LIGHT) old.light ?: LightComponent() else null,
+            terrain = if (newType == GameObjectType.TERRAIN) old.terrain ?: TerrainComponent() else null,
+            character = if (newType == GameObjectType.CHARACTER) old.character ?: CharacterComponent() else null,
+            particleSystem = if (newType == GameObjectType.PARTICLE_SYSTEM) old.particleSystem ?: ParticleSystemComponent() else null,
+            meshRenderer = if (supportsMesh) old.meshRenderer ?: MeshRendererComponent() else null,
+            meshFilter = if (supportsMesh) old.meshFilter?.copy(primitive = mesh!!.primitive) ?: MeshFilterComponent(mesh!!.primitive) else null,
+            material = if (supportsMesh) old.material ?: MaterialComponent(mesh!!.color) else null,
+            collider = collider, rigidBody = if (collider != null) old.rigidBody else null,
+            audioSource = old.audioSource, animator = old.animator, script = old.script
+        )
+        entries[id] = replacement
+        return replacement
+    }
+
     fun document() = GameObjectSceneDocument(objects = all().map { it.copy() })
 
     private fun validateGraph() {

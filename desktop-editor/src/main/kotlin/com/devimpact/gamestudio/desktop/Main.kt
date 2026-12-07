@@ -1044,6 +1044,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             status = "Duplicate Scene failed: ${e.message}"
                         }
                     }
+                    else if (command == "Scene Settings") {
+                        showSceneManager = true
+                        status = "Scene Settings opened for the active scene. Changes are applied and saved as you edit."
+                    }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->
@@ -1601,7 +1605,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 document = gameObjectScene,
                 activeFile = activeSceneFile,
                 selectedObjectId = selectedGameObjectId,
-                onDocumentChange = { gameObjectScene = it },
+                onDocumentChange = { updatedScene -> updateGameObjectScene(updatedScene) },
                 onActiveFileChange = { file ->
                     activeSceneFile = file
                     val marker = File(currentProject, ".active-scene")

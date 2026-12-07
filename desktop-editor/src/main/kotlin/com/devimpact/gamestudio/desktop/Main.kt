@@ -161,7 +161,7 @@ fun main() {
         var fullScreen by remember { mutableStateOf(false) }
         val windowState = rememberWindowState()
         Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio", state = windowState) {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            DevImpactEditorTheme {
                 EditorScreen(
                     onExit = ::exitApplication,
                     isFullScreen = fullScreen,
@@ -266,7 +266,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         }
         val panel = ComposePanel()
         panel.setContent {
-            MaterialTheme(colorScheme = darkColorScheme()) {
+            DevImpactEditorTheme {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
                         kind == "Scene Window" -> Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -81,11 +81,11 @@ jobs:
             throw "Checked-out repository source did not contain settings.gradle.kts"
           }
 
-      - name: Compile game core and run JVM tests
+      - name: Compile game core and desktop editor; run JVM tests
         shell: pwsh
         working-directory: source
         run: |
-          gradle :game-core:test --stacktrace --console=plain
+          gradle :game-core:test :desktop-editor:compileKotlin --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
 
       - name: Build Windows desktop installers

@@ -185,7 +185,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val frameCommand = latestViewportCommand.get()
         if (frameCommand != null && frameCommand.third != lastViewportCommandSequence) {
             val targets = if (frameCommand.first == "FRAME_SELECTED") objectScene.objects.filter { it.id == frameCommand.second && it.active }
-                else objectScene.objects.filter { it.active && it.parentId == null }
+                else objectScene.objects.filter { it.active }
             if (targets.isNotEmpty()) {
                 val center = Float3(targets.map { it.transform.position.x }.average().toFloat(), targets.map { it.transform.position.y }.average().toFloat(), targets.map { it.transform.position.z }.average().toFloat())
                 val radius = targets.maxOf { obj -> val p=obj.transform.position; sqrt((p.x-center.x)*(p.x-center.x)+(p.y-center.y)*(p.y-center.y)+(p.z-center.z)*(p.z-center.z)) }.coerceAtLeast(1.5f) + 1.5f

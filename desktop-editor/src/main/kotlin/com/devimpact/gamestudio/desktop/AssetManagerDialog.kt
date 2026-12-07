@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.devimpact.gamestudio.core.GameObject
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import com.devimpact.gamestudio.core.MaterialComponent
 import com.devimpact.gamestudio.core.ScriptComponent
@@ -75,6 +76,14 @@ private data class AudioAssetMetadata(val name: String, val file: String, val fo
 private data class AnimationAsset(val name: String, val targetObjectId: String?, val frames: List<AnimationFrameAsset>)
 @Serializable
 private data class AnimationFrameAsset(val timeSeconds: Float, val position: List<Float>, val rotationDegrees: List<Float>, val scale: List<Float>)
+
+@Serializable
+private data class PrefabAsset(
+    val schemaVersion: Int = 1,
+    val name: String,
+    val rootObjectId: String,
+    val objects: List<GameObject>
+)
 
 private object ProjectAssetPipeline {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
@@ -315,12 +324,62 @@ rotate 0 45 0
         return file to updatedScene
     }
 
-    fun createPrefab(project: File, name: String, scene: GameObjectSceneDocument): File {
-        require(scene.objects.isNotEmpty()) { "Create at least one GameObject before creating a prefab." }
+    fun createPrefab(project: File, name: String, scene: GameObjectSceneDocument, selectedObjectId: String?): File {
+        val rootId = selectedObjectId?.takeIf { id -> scene.objects.any { it.id == id } }
+            ?: error("Select a GameObject in the Hierarchy before creating a prefab.")
+        val includedIds = linkedSetOf(rootId)
+        var changed = true
+        while (changed) {
+            changed = false
+            scene.objects.filter { it.parentId in includedIds }.forEach { child ->
+                if (includedIds.add(child.id)) changed = true
+            }
+        }
+        val objects = scene.objects.filter { it.id in includedIds }.map { obj ->
+            if (obj.id == rootId) obj.copy(parentId = null) else obj
+        }
         val file = unique(File(root(project), "prefabs"), safeName(name) + ".prefab.json")
         file.parentFile.mkdirs()
-        file.writeText(Json { prettyPrint = true }.encodeToString(scene))
+        file.writeText(Json { prettyPrint = true }.encodeToString(PrefabAsset(
+            name = name,
+            rootObjectId = rootId,
+            objects = objects
+        )))
         return file
+    }
+
+    fun instantiatePrefab(project: File, prefabFile: File, scene: GameObjectSceneDocument): Pair<List<GameObject>, GameObjectSceneDocument> {
+        val prefabRoot = File(root(project), "prefabs").canonicalFile
+        val source = prefabFile.canonicalFile
+        require(source.toPath().startsWith(prefabRoot.toPath()) && source.isFile && source.extension.equals("json", true)) {
+            "Choose a .prefab.json asset from this project's assets/prefabs folder."
+        }
+        val prefab = Json { ignoreUnknownKeys = false }.decodeFromString<PrefabAsset>(source.readText())
+        require(prefab.schemaVersion == 1 && prefab.objects.isNotEmpty()) { "Prefab file is empty or uses an unsupported version." }
+        require(prefab.objects.any { it.id == prefab.rootObjectId }) { "Prefab root object is missing." }
+        val idMap = prefab.objects.associate { it.id to java.util.UUID.randomUUID().toString() }
+        val existingNames = scene.objects.map { it.name }.toSet()
+        val imported = prefab.objects.map { obj ->
+            val newName = if (obj.id == prefab.rootObjectId) {
+                var candidate = "${obj.name} (Instance)"
+                var suffix = 2
+                while (candidate in existingNames) candidate = "${obj.name} (Instance $suffix)".also { suffix++ }
+                candidate
+            } else obj.name
+            obj.copy(
+                id = idMap.getValue(obj.id),
+                name = newName,
+                parentId = obj.parentId?.let { idMap[it] },
+                transform = if (obj.id == prefab.rootObjectId) obj.transform.copy(
+                    position = obj.transform.position.copy(x = obj.transform.position.x + 2f)
+                ) else obj.transform
+            )
+        }
+        val existingIds = scene.objects.map { it.id }.toSet()
+        require(imported.none { it.id in existingIds }) { "Generated duplicate object IDs." }
+        val updated = scene.copy(objects = scene.objects + imported)
+        GameObjectScene(updated)
+        return imported to updated
     }
 
     fun reimportAll(project: File): Pair<Int, List<String>> {
@@ -445,6 +504,7 @@ internal fun AssetManagerDialog(
     startWithCreateShader: Boolean = false,
     startWithCreateScript: Boolean = false,
     startWithCreateAnimation: Boolean = false,
+    startWithCreatePrefab: Boolean = false,
     selectedObjectId: String? = null,
     onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
@@ -553,7 +613,28 @@ internal fun AssetManagerDialog(
                     message = "Created ${created.relativeTo(projectDirectory).invariantSeparatorsPath}, attached an enabled looping Animator to '${target.name}', and added a 1-second animation (rise + 360° rotation). Press Play to preview it; open Animation Timeline to edit its keyframes."
                     report = "Target: ${target.name} (${target.id})\nKeyframes: 0.00s and 1.00s\nPlayback: enabled • looping • speed 1.0x\nAsset: ${created.name}"
                 }
-                "Create Prefab" -> message = "Created: " + ProjectAssetPipeline.createPrefab(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
+                "Create Prefab" -> {
+                    val target = scene.objects.firstOrNull { it.id == selectedObjectId }
+                        ?: error("Select a GameObject in the Hierarchy before creating a prefab.")
+                    val created = ProjectAssetPipeline.createPrefab(projectDirectory, assetName, scene, selectedObjectId)
+                    val included = Json.decodeFromString<PrefabAsset>(created.readText()).objects
+                    message = "Created reusable prefab: ${created.relativeTo(projectDirectory).invariantSeparatorsPath}. Captured '${target.name}' and ${(included.size - 1).coerceAtLeast(0)} child object(s). The original scene objects remain unchanged."
+                    report = "Prefab: ${created.name}\nRoot: ${target.name}\nIncluded objects: ${included.size}\nTo reuse it, choose Instantiate Prefab below."
+                }
+                "Instantiate Prefab" -> {
+                    val directory = File(ProjectAssetPipeline.root(projectDirectory), "prefabs").apply { mkdirs() }
+                    val chooser = JFileChooser(directory).apply {
+                        dialogTitle = "Choose a prefab to instantiate"
+                        isMultiSelectionEnabled = false
+                        fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Prefab assets (*.prefab.json)", "json")
+                    }
+                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                        val (created, updatedScene) = ProjectAssetPipeline.instantiatePrefab(projectDirectory, chooser.selectedFile, scene)
+                        onSceneChange(updatedScene)
+                        message = "Instantiated prefab as ${created.size} new GameObject(s). The new root is '${created.firstOrNull { it.parentId == null }?.name ?: created.first().name}'."
+                        report = "Source: ${chooser.selectedFile.name}\nNew objects: ${created.size}\nThe instance has fresh IDs and can be edited independently."
+                    }
+                }
                 "Reimport All" -> {
                     val result = ProjectAssetPipeline.reimportAll(projectDirectory)
                     message = "Reimported/indexed ${result.first} asset(s); ${result.second.size} error(s)."
@@ -567,7 +648,7 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript, startWithCreateAnimation) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript, startWithCreateAnimation, startWithCreatePrefab) {
         if (startWithImport) runAction("Import Assets")
         else if (startWithCreateMaterial) runAction("Create Material")
         else if (startWithCreateTexture) runAction("Create Texture")
@@ -584,6 +665,11 @@ internal fun AssetManagerDialog(
             assetName = scene.objects.firstOrNull { it.id == selectedObjectId }?.name
                 ?.let { "$it-Animation" } ?: "NewAnimation"
             runAction("Create Animation")
+        }
+        else if (startWithCreatePrefab) {
+            assetName = scene.objects.firstOrNull { it.id == selectedObjectId }?.name
+                ?.let { "$it-Prefab" } ?: "NewPrefab"
+            runAction("Create Prefab")
         }
     }
 

@@ -169,8 +169,8 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 suppressedAudioSources.clear()
                 resetRuntime(true)
             }
-            "SIMULATION_ON" -> simulationEnabled = true
-            "SIMULATION_OFF" -> simulationEnabled = false
+            "SIMULATION_ON" -> { simulationEnabled = true; if (!paused) audioClips.values.forEach { runCatching { it.start() } } }
+            "SIMULATION_OFF" -> { simulationEnabled = false; audioClips.values.forEach { runCatching { it.stop() } } }
             "DEBUG_ON" -> debugMode = true
             "DEBUG_OFF" -> debugMode = false
         }

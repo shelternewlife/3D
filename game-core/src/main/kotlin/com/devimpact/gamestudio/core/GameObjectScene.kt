@@ -181,7 +181,7 @@ data class MaterialComponent(
 }
 
 @Serializable
-data class ColliderComponent(val shape: ColliderShape = ColliderShape.BOX, val isTrigger: Boolean = false, val radius: Float = 0.5f, val height: Float = 1f) {
+data class ColliderComponent(val shape: ColliderShape = ColliderShape.BOX, val isTrigger: Boolean = false, val radius: Float = 0.5f, val height: Float = 1f, val enabled: Boolean = true, val showGizmo: Boolean = false) {
     init { require(radius.isFinite() && radius > 0f && height.isFinite() && height > 0f) }
 }
 
@@ -406,6 +406,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     /** Restores the selected object's local position, rotation and scale defaults. */
     fun resetTransform(id: String) {
         setTransform(id, ObjectTransform())
+    }
+
+    /** Updates collider shape, dimensions and trigger/debug state used by the scene physics runtime. */
+    fun setCollider(id: String, collider: ColliderComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.collider != null) { "Add a Collider component first." }
+        obj.collider = collider
+    }
+
+    /** Enables or disables collision participation without removing the component. */
+    fun setColliderEnabled(id: String, enabled: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val collider = obj.collider ?: error("Add a Collider component first.")
+        obj.collider = collider.copy(enabled = enabled)
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */
@@ -649,7 +663,7 @@ class GameObjectRuntime3D {
                 val damping = (1f - body.linearDamping * dt).coerceAtLeast(0f)
                 velocity = Float3(velocity.x*damping, velocity.y*damping, velocity.z*damping)
                 var position = Float3(transform.position.x + velocity.x*dt, transform.position.y + velocity.y*dt, transform.position.z + velocity.z*dt)
-                val floor = obj.collider?.let { if (it.shape == ColliderShape.SPHERE) it.radius else it.height * 0.5f } ?: 0f
+                val floor = obj.collider?.takeIf { it.enabled }?.let { collider -> when (collider.shape) { ColliderShape.SPHERE -> collider.radius * transform.scale.y; ColliderShape.CAPSULE, ColliderShape.BOX -> collider.height * 0.5f * transform.scale.y } } ?: 0f
                 if (body.useGravity && position.y < floor) {
                     position = position.copy(y = floor)
                     velocity = velocity.copy(y = if (velocity.y < -0.5f) -velocity.y * body.restitution else 0f)
@@ -684,27 +698,50 @@ class GameObjectRuntime3D {
             runtimeActive[obj.id] = obj.active
             objects[index] = obj
         }
-        // Iterative sphere-bound collision response; solverIterations controls convergence.
+        // Shape-aware axis-aligned collider solver. BOX uses scaled half-extents;
+        // SPHERE and CAPSULE use their configured dimensions. Rotated collider SAT is not yet supported.
         repeat(physics.solverIterations) {
             for (i in objects.indices) for (j in i+1 until objects.size) {
-                val a=objects[i]; val b=objects[j]
-                if (!a.active || !b.active || a.collider == null || b.collider == null || a.collider!!.isTrigger || b.collider!!.isTrigger) continue
-                val body = when { a.rigidBody != null && a.rigidBody!!.isKinematic.not() -> a; b.rigidBody != null && b.rigidBody!!.isKinematic.not() -> b; else -> null } ?: continue
+                val a = objects[i]; val b = objects[j]
+                val ca = a.collider; val cb = b.collider
+                if (!a.active || !b.active || ca == null || cb == null || !ca.enabled || !cb.enabled || ca.isTrigger || cb.isTrigger) continue
+                val body = when {
+                    a.rigidBody != null && !a.rigidBody!!.isKinematic -> a
+                    b.rigidBody != null && !b.rigidBody!!.isKinematic -> b
+                    else -> null
+                } ?: continue
                 val other = if (body.id == a.id) b else a
-                val ba=body.collider!!; val bb=other.collider!!
-                val ra=if(ba.shape==ColliderShape.SPHERE) ba.radius else max(ba.radius,ba.height*0.5f)
-                val rb=if(bb.shape==ColliderShape.SPHERE) bb.radius else max(bb.radius,bb.height*0.5f)
-                val dx=body.transform.position.x-other.transform.position.x
-                val dy=body.transform.position.y-other.transform.position.y
-                val dz=body.transform.position.z-other.transform.position.z
-                val distance=sqrt(dx*dx+dy*dy+dz*dz)
-                val minimum=ra+rb
-                if(distance < minimum && distance > 0.0001f) {
-                    val correction=(minimum-distance)/distance
-                    body.transform=body.transform.copy(position=Float3(body.transform.position.x+dx*correction,body.transform.position.y+dy*correction,body.transform.position.z+dz*correction))
-                    velocities[body.id]=Float3()
-                    runtimeTransforms[body.id]=body.transform
+                val bodyCollider = body.collider!!
+                val otherCollider = other.collider!!
+                fun halfExtents(collider: ColliderComponent, transform: ObjectTransform): Float3 = when (collider.shape) {
+                    ColliderShape.BOX -> Float3(0.5f * transform.scale.x, 0.5f * transform.scale.y, 0.5f * transform.scale.z)
+                    ColliderShape.SPHERE -> Float3(collider.radius * transform.scale.x, collider.radius * transform.scale.y, collider.radius * transform.scale.z)
+                    ColliderShape.CAPSULE -> Float3(collider.radius * transform.scale.x, collider.height * 0.5f * transform.scale.y, collider.radius * transform.scale.z)
                 }
+                val eb = halfExtents(bodyCollider, body.transform)
+                val eo = halfExtents(otherCollider, other.transform)
+                val dx = body.transform.position.x - other.transform.position.x
+                val dy = body.transform.position.y - other.transform.position.y
+                val dz = body.transform.position.z - other.transform.position.z
+                val px = eb.x + eo.x - kotlin.math.abs(dx)
+                val py = eb.y + eo.y - kotlin.math.abs(dy)
+                val pz = eb.z + eo.z - kotlin.math.abs(dz)
+                if (px <= 0f || py <= 0f || pz <= 0f) continue
+                val velocity = velocities[body.id] ?: Float3()
+                val position = body.transform.position
+                val corrected = when {
+                    px <= py && px <= pz -> position.copy(x = position.x + if (dx >= 0f) px else -px)
+                    py <= pz -> position.copy(y = position.y + if (dy >= 0f) py else -py)
+                    else -> position.copy(z = position.z + if (dz >= 0f) pz else -pz)
+                }
+                body.transform = body.transform.copy(position = corrected)
+                val nextVelocity = when {
+                    px <= py && px <= pz -> velocity.copy(x = 0f)
+                    py <= pz -> velocity.copy(y = if (velocity.y < 0f && dy > 0f) -velocity.y * (body.rigidBody?.restitution ?: 0f) else 0f)
+                    else -> velocity.copy(z = 0f)
+                }
+                velocities[body.id] = nextVelocity
+                runtimeTransforms[body.id] = body.transform
             }
         }
         return GameObjectSceneDocument(document.formatVersion, objects, document.settings)

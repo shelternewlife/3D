@@ -5,6 +5,9 @@ import java.util.UUID
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -317,7 +320,10 @@ data class GameObject(
     var subdivisionModifier: SubdivisionModifierComponent? = null,
     var autoRig: AutoRigComponent? = null,
     var rigAnimation: RigAnimationComponent? = null,
-    var animationStateMachine: AnimationStateMachineComponent? = null
+    var animationStateMachine: AnimationStateMachineComponent? = null,
+    var characterControllerState: CharacterControllerState? = null,
+    var footIkSettings: FootIkSettings? = null,
+    var footPlantState: FootPlantState? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -807,6 +813,178 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
+    /** Enables persistent movement simulation for an object with a Character component. */
+    fun enableCharacterController(id: String, footIk: FootIkSettings = FootIkSettings()) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.character != null) { "Add a Character component before enabling its controller." }
+        obj.characterControllerState = obj.characterControllerState ?: CharacterControllerState()
+        obj.footIkSettings = footIk
+        obj.footPlantState = obj.footPlantState ?: FootPlantState()
+    }
+
+    fun setCharacterMoveInput(id: String, x: Float, z: Float) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(x.isFinite() && z.isFinite() && abs(x) <= 1f && abs(z) <= 1f)
+        val state = obj.characterControllerState ?: error("Enable the Character Controller first.")
+        obj.characterControllerState = state.copy(moveInput = Float3(x,0f,z))
+    }
+
+    fun requestCharacterJump(id: String): Boolean {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val state = obj.characterControllerState ?: error("Enable the Character Controller first.")
+        if (!state.grounded || state.jumpRequested || (obj.character?.jumpHeight ?: 0f) <= 0f) return false
+        obj.characterControllerState = state.copy(jumpRequested = true)
+        return true
+    }
+
+    fun setFootIkSettings(id: String, settings: FootIkSettings) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate a skeleton before configuring Foot IK." }
+        obj.footIkSettings = settings
+    }
+
+    /** Integrates input, acceleration, gravity, ground contact and obstacle blocking for every enabled character. */
+    fun advanceCharacterControllers(deltaSeconds: Float) {
+        require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
+        val dt = deltaSeconds.coerceAtMost(0.05f)
+        if (dt <= 0f) return
+        entries.values.toList().forEach { obj ->
+            val state = obj.characterControllerState ?: return@forEach
+            val settings = obj.character ?: return@forEach
+            if (!state.enabled) return@forEach
+            val inputLength = sqrt(state.moveInput.x*state.moveInput.x + state.moveInput.z*state.moveInput.z)
+            val inputScale = if (inputLength > 1f) 1f/inputLength else 1f
+            val desiredX = state.moveInput.x*inputScale*settings.moveSpeed
+            val desiredZ = state.moveInput.z*inputScale*settings.moveSpeed
+            val horizontalAcceleration = (settings.moveSpeed*12f).coerceAtLeast(1f)
+            fun approach(current: Float, target: Float) = current + (target-current).coerceIn(-horizontalAcceleration*dt,horizontalAcceleration*dt)
+            var vx = approach(state.velocity.x,desiredX)
+            var vz = approach(state.velocity.z,desiredZ)
+            if (inputLength < 0.0001f) {
+                val damping = (1f-10f*dt).coerceAtLeast(0f)
+                vx *= damping; vz *= damping
+            }
+            var vertical = state.verticalVelocity
+            var y = obj.transform.position.y
+            var grounded = state.grounded
+            if (state.jumpRequested && grounded) {
+                vertical = sqrt(2f*settings.gravity*settings.jumpHeight)
+                grounded = false
+            }
+            vertical -= settings.gravity*dt
+            val current = obj.transform.position
+            val candidateX = current.x+vx*dt
+            val candidateZ = current.z+vz*dt
+            fun blocked(x: Float,z: Float): Boolean = entries.values.any { obstacle ->
+                if (obstacle.id == obj.id || obstacle.collider?.let { !it.enabled || it.isTrigger } != false) false
+                else {
+                    val collider = obstacle.collider!!
+                    val halfX = (if (collider.shape == ColliderShape.SPHERE) collider.radius else collider.radius)*obstacle.transform.scale.x
+                    val halfZ = (if (collider.shape == ColliderShape.SPHERE) collider.radius else collider.radius)*obstacle.transform.scale.z
+                    val bottom = obstacle.transform.position.y
+                    val top = bottom+collider.height*obstacle.transform.scale.y
+                    val verticalOverlap = y < top && y+settings.height > bottom
+                    verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
+                        abs(z-obstacle.transform.position.z) < settings.radius+halfZ
+                }
+            }
+            if (!blocked(candidateX,current.z)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=candidateX)) else vx=0f
+            if (!blocked(obj.transform.position.x,candidateZ)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(z=candidateZ)) else vz=0f
+            val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id)
+            val nextY = y+vertical*dt
+            if (nextY <= ground && vertical <= 0f) {
+                y = ground; vertical = 0f; grounded = true
+            } else {
+                y = nextY; grounded = false
+            }
+            obj.transform = obj.transform.copy(position=obj.transform.position.copy(y=y))
+            val actualVx = (obj.transform.position.x-current.x)/dt
+            val actualVz = (obj.transform.position.z-current.z)/dt
+            obj.characterControllerState = state.copy(
+                velocity=Float3(actualVx,vertical,actualVz),verticalVelocity=vertical,
+                grounded=grounded,jumpRequested=false
+            )
+            obj.animationStateMachine?.let { machine ->
+                val speed = sqrt(actualVx*actualVx+actualVz*actualVz)
+                obj.animationStateMachine = machine.copy(parameters=machine.parameters +
+                    ("speed" to speed) + ("grounded" to if (grounded) 1f else 0f) +
+                    ("jump" to if (state.jumpRequested && !grounded) 1f else 0f))
+            }
+        }
+    }
+
+    private fun sampleGroundHeight(x: Float,z: Float,ignoreId: String): Float {
+        var height = 0f
+        entries.values.forEach { surface ->
+            if (surface.id == ignoreId) return@forEach
+            val collider = surface.collider
+            if (collider != null && collider.enabled && !collider.isTrigger) {
+                val halfX = collider.radius*surface.transform.scale.x
+                val halfZ = collider.radius*surface.transform.scale.z
+                if (abs(x-surface.transform.position.x) <= halfX && abs(z-surface.transform.position.z) <= halfZ) {
+                    val top = surface.transform.position.y+collider.height*surface.transform.scale.y
+                    if (top <= height+2f) height=max(height,top)
+                }
+            }
+        }
+        return height
+    }
+
+    /** Locks each stance foot in world space, then solves the leg chain after the animation pose is evaluated. */
+    private fun applyCharacterFootIk(obj: GameObject) {
+        val settings = obj.footIkSettings ?: return
+        val state = obj.characterControllerState ?: return
+        val machine = obj.animationStateMachine ?: return
+        val sourceRig = obj.autoRig ?: return
+        if (!settings.enabled || settings.weight <= 0f || !state.grounded) {
+            obj.footPlantState = FootPlantState()
+            return
+        }
+        val animation = obj.rigAnimation
+        val clip = animation?.activeClip?.let { name -> animation.clips.firstOrNull { it.name.equals(name,true) } }
+        val duration = clip?.durationSeconds ?: 1f
+        val phase = if (duration > 0f) ((animation?.playbackTimeSeconds ?: 0f)/duration).let { it-floor(it) } else 0f
+        val walking = (machine.parameters["speed"] ?: 0f) > 0.1f &&
+            (machine.currentState.equals("Walk",true) || machine.currentState.equals("Run",true))
+        val leftStance = walking && phase < 0.5f
+        val rightStance = walking && phase >= 0.5f
+        var plants = obj.footPlantState ?: FootPlantState()
+        val root = obj.transform.position
+        var rig = sourceRig
+        fun solve(side: String, indexName: String, stance: Boolean, previous: Boolean, anchor: Float3?): Pair<Boolean,Float3?> {
+            val chainNames = listOf("Thigh_"+side,"Shin_"+side,"Foot_"+side)
+            val indices = chainNames.map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }
+            if (indices.any { it < 0 } || !stance) return false to null
+            val footIndex = indices.last()
+            val currentLocal = AutoRigging.posedTail(rig,footIndex)
+            val currentWorld = Float3(root.x+currentLocal.x,root.y+currentLocal.y,root.z+currentLocal.z)
+            val ground = sampleGroundHeight(currentWorld.x,currentWorld.z,obj.id)
+            val locked = if (previous && anchor != null) anchor else Float3(currentWorld.x,ground+settings.soleOffset,currentWorld.z)
+            val localTarget = Float3(locked.x-root.x,locked.y-root.y,locked.z-root.z)
+            val currentFootY = currentWorld.y
+            if (abs(locked.y-currentFootY) > settings.maxCorrection) return true to locked
+            val kneeIndex = indices[1]
+            val pole = AutoRigging.posedTail(rig,kneeIndex)
+            val solved = AutoRigging.solveChainIk(rig,indices,localTarget,settings.iterations,pole)
+            val blended = solved.bones.indices.fold(rig) { acc, boneIndex ->
+                if (boneIndex !in indices) acc else {
+                    val before=acc.bones[boneIndex].rotationDegrees
+                    val after=solved.bones[boneIndex].rotationDegrees
+                    AutoRigging.setBoneRotation(acc,boneIndex,Float3(
+                        before.x+(after.x-before.x)*settings.weight,
+                        before.y+(after.y-before.y)*settings.weight,
+                        before.z+(after.z-before.z)*settings.weight))
+                }
+            }
+            rig=blended
+            return true to locked
+        }
+        val left = solve("L","Foot_L",leftStance,plants.leftPlanted,plants.leftAnchorWorld)
+        val right = solve("R","Foot_R",rightStance,plants.rightPlanted,plants.rightAnchorWorld)
+        obj.autoRig=rig
+        obj.footPlantState=FootPlantState(left.second,right.second,left.first,right.first)
+    }
+
     /** Evaluates state transitions, clip blending and animated IK in one deterministic frame step. */
     fun advanceRigAnimations(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
@@ -884,6 +1062,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 }
                 obj.autoRig = solved
             }
+            applyCharacterFootIk(obj)
         }
     }
 

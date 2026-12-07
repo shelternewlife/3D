@@ -322,14 +322,15 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
-    var rigBoneIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("7") }
-    var rigRotationXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
-    var rigRotationYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
-    var rigRotationZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("35") }
+    var rigSelectedBoneUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No bone selected") }
+    var rigNewBoneNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("NewBone") }
+    var rigParentIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
-        canvas.updateEditorCallbacks(onSceneChange, onSelectObject, selectedObjectId)
+        canvas.updateEditorCallbacks(onSceneChange, onSelectObject, selectedObjectId) { index, name ->
+            rigSelectedBoneUi = if (index == null) "No bone selected" else "Bone $index: $name"
+        }
         canvas.updateCharacterCommand(characterCommand)
         canvas.updateAudioCommand(audioCommand)
         canvas.updateViewportCommand(viewportCommand)
@@ -359,7 +360,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
             )
             Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE").forEach { tool ->
+                    listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG").forEach { tool ->
                         Button(onClick = { canvas.setEditorTool(tool) }) { Text(tool) }
                     }
                 }
@@ -448,21 +449,18 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { canvas.runTopologyOperation("AUTO_RIG_REMOVE") }) { Text("Remove Skeleton") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    androidx.compose.material3.OutlinedTextField(value = rigBoneIndexUi, onValueChange = { rigBoneIndexUi = it }, label = { Text("Bone #") }, singleLine = true, modifier = Modifier.width(72.dp))
-                    androidx.compose.material3.OutlinedTextField(value = rigRotationXUi, onValueChange = { rigRotationXUi = it }, label = { Text("Pose X°") }, singleLine = true, modifier = Modifier.width(78.dp))
-                    androidx.compose.material3.OutlinedTextField(value = rigRotationYUi, onValueChange = { rigRotationYUi = it }, label = { Text("Pose Y°") }, singleLine = true, modifier = Modifier.width(78.dp))
-                    androidx.compose.material3.OutlinedTextField(value = rigRotationZUi, onValueChange = { rigRotationZUi = it }, label = { Text("Pose Z°") }, singleLine = true, modifier = Modifier.width(78.dp))
-                    Button(onClick = {
-                        runCatching {
-                            canvas.setBonePose(
-                                rigBoneIndexUi.toIntOrNull() ?: error("Enter a valid bone index."),
-                                rigRotationXUi.toFloatOrNull() ?: error("Invalid X rotation."),
-                                rigRotationYUi.toFloatOrNull() ?: error("Invalid Y rotation."),
-                                rigRotationZUi.toFloatOrNull() ?: error("Invalid Z rotation.")
-                            )
-                            brushSettingsError = null
-                        }.onFailure { brushSettingsError = it.message }
-                    }) { Text("Apply Bone Pose") }
+                    Text(rigSelectedBoneUi, color = Color(0xFF8BE9FD))
+                    Button(onClick = { canvas.setRigTransformMode("MOVE") }) { Text("Move Gizmo") }
+                    Button(onClick = { canvas.setRigTransformMode("ROTATE") }) { Text("Rotate Gizmo") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = rigNewBoneNameUi, onValueChange = { rigNewBoneNameUi = it }, label = { Text("New bone name") }, singleLine = true, modifier = Modifier.width(130.dp))
+                    Button(onClick = { runCatching { canvas.addRigBone(rigNewBoneNameUi); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Add Child Bone") }
+                    Button(onClick = { runCatching { canvas.removeSelectedRigBone(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Delete Bone") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = rigParentIndexUi, onValueChange = { rigParentIndexUi = it }, label = { Text("New parent #") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    Button(onClick = { runCatching { canvas.reparentSelectedRigBone(rigParentIndexUi.toIntOrNull() ?: error("Enter a valid parent index.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Reparent Selected") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
@@ -522,6 +520,9 @@ private class EmbeddedGameCanvas(
     private val objectSelectionListener = AtomicReference<(String?) -> Unit>({})
     private val selectedObjectRef = AtomicReference<String?>(null)
     private var selectedMeshObjectId: String? = null
+    private var selectedBoneIndex: Int? = null
+    private val boneSelectionListener = AtomicReference<(Int?, String?) -> Unit>({ _, _ -> })
+    private val rigTransformMode = AtomicReference("MOVE")
     private val selectedVertexIndices = linkedSetOf<Int>()
     private var selectedEdge: Pair<Int, Int>? = null
     private val selectedEdgeLoop = linkedSetOf<Pair<Int, Int>>()
@@ -624,10 +625,12 @@ private class EmbeddedGameCanvas(
     fun updateEditorCallbacks(
         onSceneChange: (GameObjectSceneDocument) -> Unit,
         onSelectObject: (String?) -> Unit,
-        selectedObjectId: String?
+        selectedObjectId: String?,
+        onBoneSelection: (Int?, String?) -> Unit = { _, _ -> }
     ) {
         sceneChangeListener.set(onSceneChange)
         objectSelectionListener.set(onSelectObject)
+        boneSelectionListener.set(onBoneSelection)
         if (selectedObjectRef.getAndSet(selectedObjectId) != selectedObjectId) {
             selectedMeshObjectId = selectedObjectId
             selectedVertexIndices.clear()
@@ -638,12 +641,20 @@ private class EmbeddedGameCanvas(
     }
 
     fun setEditorTool(tool: String) {
-        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE"))
+        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG"))
         editorTool.set(tool)
         selectedVertexIndices.clear()
         selectedEdge = null
         selectedEdgeLoop.clear()
         selectedFaceTriangle = null
+        if (tool != "RIG") selectBone(null)
+    }
+
+    fun setRigTransformMode(mode: String) { require(mode in setOf("MOVE", "ROTATE")); rigTransformMode.set(mode) }
+    private fun selectBone(index: Int?) {
+        selectedBoneIndex = index
+        val rig = selectedMeshObjectId?.let { GameObjectScene(latestGameObjectScene.get()).find(it)?.autoRig }
+        boneSelectionListener.get().invoke(index, index?.let { rig?.bones?.getOrNull(it)?.name })
     }
 
     fun setSculptBrush(brush: SculptBrush) { editorBrush.set(brush) }
@@ -658,6 +669,43 @@ private class EmbeddedGameCanvas(
     fun setSubdivisionLevel(level: Int) { require(level in 1..4); subdivisionLevel = level }
     fun setCreaseWeight(weight: Float) { require(weight.isFinite() && weight in 0f..10f); creaseWeight = weight }
     fun setSubdivisionSmoothness(value: Float) { require(value.isFinite() && value in 0f..1f); subdivisionSmoothness = value }
+    fun addRigBone(name: String) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val parentIndex = selectedBoneIndex ?: error("Select a parent bone in the viewport first.")
+        val rig = GameObjectScene(latestGameObjectScene.get()).find(id)?.autoRig ?: error("Generate an automatic skeleton first.")
+        val parent = rig.bones[parentIndex]
+        val head = AutoRigging.posedTail(rig, parentIndex)
+        val length = sqrt((parent.tail.x-parent.head.x).pow(2)+(parent.tail.y-parent.head.y).pow(2)+(parent.tail.z-parent.head.z).pow(2)).coerceAtLeast(0.08f) * 0.65f
+        val tail = Float3(head.x, head.y + length, head.z)
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val updated = graph.addBone(id, name, parentIndex, head, tail)
+        latestGameObjectScene.set(graph.document())
+        selectBone(updated.bones.lastIndex)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun removeSelectedRigBone() {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val index = selectedBoneIndex ?: error("Select a bone in the viewport first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.removeBone(id, index)
+        latestGameObjectScene.set(graph.document())
+        selectBone(null)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun reparentSelectedRigBone(parentIndex: Int) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val index = selectedBoneIndex ?: error("Select a bone in the viewport first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.reparentBone(id, index, parentIndex)
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
     fun setBonePose(index: Int, x: Float, y: Float, z: Float) {
         val id = selectedMeshObjectId ?: error("Select the rigged mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
@@ -964,6 +1012,25 @@ private class EmbeddedGameCanvas(
     }
 
     private fun handleEditorPress(event: MouseEvent) {
+        if (editorTool.get() == "RIG") {
+            val id = selectedMeshObjectId ?: return
+            val doc = latestGameObjectScene.get()
+            val obj = GameObjectScene(doc).find(id) ?: return
+            val rig = obj.autoRig ?: return
+            val objects = doc.objects.associateBy { it.id }
+            var bestIndex: Int? = null
+            var bestDistance = 15f
+            rig.bones.forEachIndexed { index, _ ->
+                val a = projectToScreen(worldPoint(id, AutoRigging.posedHead(rig, index), objects))
+                val b = projectToScreen(worldPoint(id, AutoRigging.posedTail(rig, index), objects))
+                if (a != null && b != null) {
+                    val distance = pointSegmentDistance(event.x.toFloat(), event.y.toFloat(), a, b)
+                    if (distance < bestDistance) { bestDistance = distance; bestIndex = index }
+                }
+            }
+            selectBone(bestIndex)
+            return
+        }
         val hit=raycast(event.x,event.y)
         if(editorTool.get()=="OBJECT") {
             selectedMeshObjectId=hit?.objectId
@@ -1025,6 +1092,32 @@ private class EmbeddedGameCanvas(
 
     private fun handleEditorDrag(event: MouseEvent) {
         when(editorTool.get()) {
+            "RIG" -> {
+                val id = selectedMeshObjectId ?: return
+                val index = selectedBoneIndex ?: return
+                val camera = lastEditorCamera ?: return
+                val dx = event.x - lastMouseX
+                val dy = event.y - lastMouseY
+                val doc = latestGameObjectScene.get()
+                val objects = doc.objects.associateBy { it.id }
+                val rig = GameObjectScene(doc).find(id)?.autoRig ?: return
+                val graph = GameObjectScene(doc)
+                if (rigTransformMode.get() == "ROTATE") {
+                    val current = rig.bones[index].rotationDegrees
+                    graph.setBoneRotation(id, index, current.copy(x = current.x + dy * 0.7f, y = current.y + dx * 0.7f))
+                } else {
+                    val forward = normalize(sub(camera.target, camera.position))
+                    val right = normalize(cross(forward, Float3(0f,1f,0f)))
+                    val up = normalize(cross(right, forward))
+                    val worldHead = worldPoint(id, AutoRigging.posedHead(rig,index), objects)
+                    val depth = dot(sub(worldHead, Float3(camera.position.x,camera.position.y,camera.position.z)), forward).coerceAtLeast(0.1f)
+                    val perPixel = 2f * depth * kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * .5)).toFloat() / height.coerceAtLeast(1)
+                    val worldDelta = add(mul(right, dx * perPixel), mul(up, -dy * perPixel))
+                    graph.translateBone(id, index, worldVectorToLocal(id, worldDelta, objects))
+                }
+                latestGameObjectScene.set(graph.document())
+                pendingEditorSceneChange = true
+            }
             "SCULPT" -> sculptAt(event.x,event.y)
             "MOVE","VERTEX" -> {
                 val id=dragObjectId ?: return
@@ -1969,9 +2062,9 @@ private class EmbeddedGameCanvas(
     private fun drawSkeletonGizmo(rig: AutoRigComponent) {
         glDisable(GL_LIGHTING)
         glLineWidth(3f)
-        glColor3f(1f, 0.72f, 0.12f)
         glBegin(GL_LINES)
         rig.bones.forEachIndexed { index, bone ->
+            if (index == selectedBoneIndex) glColor3f(0.15f, 0.95f, 1f) else glColor3f(1f, 0.72f, 0.12f)
             val head = AutoRigging.posedHead(rig, index)
             val tail = AutoRigging.posedTail(rig, index)
             glVertex3f(head.x, head.y, head.z)
@@ -1980,7 +2073,10 @@ private class EmbeddedGameCanvas(
         glEnd()
         glPointSize(6f)
         glBegin(GL_POINTS)
-        rig.bones.forEach { bone -> glVertex3f(bone.head.x, bone.head.y, bone.head.z) }
+        rig.bones.forEachIndexed { index, bone ->
+            if (index == selectedBoneIndex) glColor3f(0.15f, 0.95f, 1f) else glColor3f(1f, 0.72f, 0.12f)
+            val p = AutoRigging.posedHead(rig, index); glVertex3f(p.x, p.y, p.z)
+        }
         glEnd()
         glLineWidth(1f)
         glEnable(GL_LIGHTING)

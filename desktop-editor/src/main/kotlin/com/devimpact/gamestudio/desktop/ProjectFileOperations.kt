@@ -99,29 +99,96 @@ internal object ProjectFileOperations {
     }
 
     fun archiveProject(project: File, archive: File, packaged: Boolean) {
-        require(project.isDirectory && File(project, "specifications").isDirectory) {
-            "Open a valid project before exporting or packaging it."
+        val source = project.canonicalFile
+        require(source.isDirectory && File(source, "specifications").isDirectory) {
+            "Open a valid project before packaging it."
         }
         require(archive.extension.equals("zip", true)) { "Choose a .zip destination." }
-        require(archive.canonicalFile != project.canonicalFile &&
-            !archive.canonicalPath.startsWith(project.canonicalPath + File.separator)) {
-            "The archive must be outside the project folder."
+        val target = archive.canonicalFile
+        require(target != source && !target.toPath().startsWith(source.toPath())) {
+            "The package archive must be outside the project folder."
         }
-        ZipOutputStream(archive.outputStream().buffered()).use { zip ->
-            project.walkTopDown().filter { it.isFile }.forEach { file ->
-                val relative = project.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/')
-                zip.putNextEntry(ZipEntry("${project.name}/${relative}"))
-                file.inputStream().buffered().use { it.copyTo(zip) }
-                zip.closeEntry()
+        require(!target.exists() || target.isFile) { "The package destination is not a regular file." }
+        val parent = target.parentFile ?: error("Choose a valid package destination.")
+        require(parent.isDirectory || parent.mkdirs()) { "Could not create the package destination folder." }
+        val temporary = File.createTempFile(".${target.nameWithoutExtension}-", ".zip.tmp", parent)
+        var fileCount = 0
+        var totalBytes = 0L
+        try {
+            ZipOutputStream(temporary.outputStream().buffered()).use { zip ->
+                source.walkTopDown().forEach { entry ->
+                    val canonical = entry.canonicalFile
+                    require(canonical.toPath().startsWith(source.toPath())) {
+                        "Project contains a file or link outside its root: ${entry.name}"
+                    }
+                    if (entry.isDirectory) {
+                        val relative = source.toPath().relativize(entry.toPath()).toString()
+                        if (relative.isNotEmpty()) {
+                            zip.putNextEntry(ZipEntry("${source.name}/${relative.replace(File.separatorChar, '/')}/"))
+                            zip.closeEntry()
+                        }
+                    } else if (entry.isFile) {
+                        val relative = source.toPath().relativize(entry.toPath()).toString()
+                            .replace(File.separatorChar, '/')
+                        zip.putNextEntry(ZipEntry("${source.name}/$relative"))
+                        entry.inputStream().buffered().use { input ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                zip.write(buffer, 0, read)
+                                totalBytes += read
+                            }
+                        }
+                        zip.closeEntry()
+                        fileCount++
+                    }
+                }
+                if (packaged) {
+                    zip.putNextEntry(ZipEntry("${source.name}/PACKAGE-INFO.txt"))
+                    val info = buildString {
+                        appendLine("DevImpact 3D packaged project")
+                        appendLine("Project: ${source.name}")
+                        appendLine("Files: $fileCount")
+                        appendLine("Uncompressed bytes: $totalBytes")
+                        appendLine("Archive format: ZIP")
+                        appendLine("This archive contains the project data, not a compiled game executable.")
+                    }
+                    zip.write(info.toByteArray(Charsets.UTF_8))
+                    zip.closeEntry()
+                }
             }
-            if (packaged) {
-                zip.putNextEntry(ZipEntry("${project.name}/PACKAGE-INFO.txt"))
-                zip.write(("DevImpact 3D packaged project\nProject: ${project.name}\n").toByteArray(Charsets.UTF_8))
-                zip.closeEntry()
+            require(temporary.isFile && temporary.length() > 0L) { "The package archive is empty." }
+            java.util.zip.ZipFile(temporary).use { check ->
+                val entries = check.entries()
+                var verifiedFiles = 0
+                while (entries.hasMoreElements()) {
+                    val item = entries.nextElement()
+                    if (!item.isDirectory) {
+                        check.getInputStream(item).use { input ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (input.read(buffer) >= 0) Unit
+                        }
+                        verifiedFiles++
+                    }
+                }
+                require(verifiedFiles >= fileCount + if (packaged) 1 else 0) {
+                    "Package verification failed: one or more project files are missing."
+                }
             }
+            try {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                Files.move(temporary.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
+            }
+            require(target.isFile && target.length() > 0L) { "The verified package archive was not saved." }
+        } catch (failure: Exception) {
+            temporary.delete()
+            throw IllegalStateException("Project packaging failed; the destination archive was not replaced: ${failure.message}", failure)
+        } finally {
+            if (temporary.exists()) temporary.delete()
         }
     }
-
 
     /**
      * Exports the saved game data together with the actual platform source projects

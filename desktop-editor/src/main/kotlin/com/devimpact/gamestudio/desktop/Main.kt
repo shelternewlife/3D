@@ -524,7 +524,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER)) {
+            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) {
                 // Mesh primitives open the viewport and frame the newly created
                 // object so creation has an immediate, visible editor result.
                 viewportCommandSequence += 1
@@ -537,6 +537,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         "Created Plane in the active scene. A flat Plane Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new surface and it is selected in the Inspector. Edit its Transform and Material in the Inspector."
                     GameObjectType.CYLINDER ->
                         "Created Cylinder in the active scene. A Cylinder Mesh Filter, Mesh Renderer, Material and current Box Collider approximation are attached; the 3D Viewport is focused on the new cylinder and it is selected in the Inspector. Edit its Transform and Material in the Inspector."
+                    GameObjectType.CAPSULE ->
+                        "Created Capsule in the active scene. A Capsule Mesh Filter, Mesh Renderer, Material and Capsule Collider are attached; the 3D Viewport is focused on the new capsule and it is selected in the Inspector. Edit its Transform, Material and Capsule Collider dimensions in the Inspector."
                     else ->
                         "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
                 }

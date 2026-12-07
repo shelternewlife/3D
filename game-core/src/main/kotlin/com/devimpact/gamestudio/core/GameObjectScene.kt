@@ -396,6 +396,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return true
     }
 
+    fun subtree(id: String): List<GameObject> {
+        require(entries.containsKey(id)) { "GameObject does not exist." }
+        val result = mutableListOf<GameObject>()
+        fun collect(currentId: String) {
+            val current = entries[currentId] ?: return
+            result += current.copy()
+            entries.values.filter { it.parentId == currentId }.forEach { collect(it.id) }
+        }
+        collect(id)
+        return result
+    }
+
     fun duplicate(id: String): GameObject {
         val source = entries[id] ?: error("GameObject does not exist.")
         val copy = source.copy(id = UUID.randomUUID().toString(), name = source.name + " Copy", parentId = source.parentId)
@@ -423,7 +435,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             character = if (newType == GameObjectType.CHARACTER) old.character ?: CharacterComponent() else null,
             particleSystem = if (newType == GameObjectType.PARTICLE_SYSTEM) old.particleSystem ?: ParticleSystemComponent() else null,
             meshRenderer = if (supportsMesh) old.meshRenderer ?: MeshRendererComponent() else null,
-            meshFilter = if (supportsMesh) old.meshFilter?.copy(primitive = mesh!!.primitive) ?: MeshFilterComponent(mesh!!.primitive) else null,
+            meshFilter = if (supportsMesh) {
+                val filterPrimitive = if (newType == GameObjectType.TERRAIN) GameObjectType.CUBE else mesh!!.primitive
+                old.meshFilter?.copy(primitive = filterPrimitive) ?: MeshFilterComponent(filterPrimitive)
+            } else null,
             material = if (supportsMesh) old.material ?: MaterialComponent(mesh!!.color) else null,
             collider = collider, rigidBody = if (collider != null) old.rigidBody else null,
             audioSource = old.audioSource, animator = old.animator, script = old.script

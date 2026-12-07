@@ -30,13 +30,13 @@ data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>) {
             val tris=mesh.indices.chunked(3); val uses=linkedMapOf<Long,MutableList<Int>>()
             tris.forEachIndexed { fi,t -> t.indices.forEach { i -> uses.getOrPut(edgeKey(t[i],t[(i+1)%3])){mutableListOf()}.add(fi) } }
             val done=mutableSetOf<Int>(); val faces=mutableListOf<List<Int>>()
-            fun normal(t:List<Int>):Float3 { val a=mesh.vertices[t[0]];val b=mesh.vertices[t[1]];val c=mesh.vertices[t[2]];return norm(cross(sub(b,a),sub(c,a))) }
+            fun normal(t:List<Int>):Float3 { val a=mesh.vertices[t[0]];val b=mesh.vertices[t[1]];val c=mesh.vertices[t[2]];val ux=b.x-a.x;val uy=b.y-a.y;val uz=b.z-a.z;val vx=c.x-a.x;val vy=c.y-a.y;val vz=c.z-a.z;val x=uy*vz-uz*vy;val y=uz*vx-ux*vz;val z=ux*vy-uy*vx;val len=sqrt(x*x+y*y+z*z).coerceAtLeast(1e-8f);return Float3(x/len,y/len,z/len) }
             tris.indices.forEach { i ->
                 if(i in done) return@forEach
                 val t=tris[i]; val n=normal(t)
                 val match=t.indices.asSequence().map { edgeKey(t[it],t[(it+1)%3]) }
                     .mapNotNull { k -> uses[k]?.firstOrNull { it!=i }?.let { k to it } }
-                    .firstOrNull { (_,j) -> j !in done && dot(n,normal(tris[j]))>=coplanarDot }
+                    .firstOrNull { (_,j) -> val m=normal(tris[j]); j !in done && n.x*m.x+n.y*m.y+n.z*m.z>=coplanarDot }
                 if(match==null) { faces.add(t);done.add(i) }
                 else { val (k,j)=match;val a=edgeA(k);val b=edgeB(k);faces.add(listOf(t.first{it!=a&&it!=b},a,tris[j].first{it!=a&&it!=b},b));done.add(i);done.add(j) }
             }

@@ -118,6 +118,9 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (targetSdk != null && compileSdk != null && targetSdk > compileSdk) errors += "Target SDK cannot exceed compile SDK."
     decimal("input.sensitivity", 0.01, 10.0)
     decimal("input.deadZone", 0.0, 0.9)
+    decimal("physics.gravityX", -1000.0, 1000.0)
+    decimal("physics.gravityY", -1000.0, 1000.0)
+    decimal("physics.gravityZ", -1000.0, 1000.0)
     decimal("physics.fixedDelta", 0.001, 0.1)
     decimal("audio.master", 0.0, 1.0)
     decimal("audio.music", 0.0, 1.0)
@@ -126,9 +129,17 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     int("graphics.frameLimit", 1, 1000)
     val appId = values.getProperty("build.applicationId", "com.devimpact.generated.game")
     if (!appId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) errors += "Android application ID is not a valid package name."
+    if (!values.getProperty("project.version", "1.0.0").matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) errors += "Project version must look like 1.2.3."
+    if (values.getProperty("project.name", project.name).isBlank()) errors += "Project name cannot be empty."
+    if (values.getProperty("build.outputDirectory", "build/outputs").isBlank()) errors += "Build output directory cannot be empty."
     if (values.getProperty("build.variant", "debug") !in setOf("debug", "release")) errors += "Build variant must be debug or release."
     if (values.getProperty("input.scheme", "touch") !in setOf("touch", "keyboard", "gamepad")) errors += "Input scheme must be touch, keyboard, or gamepad."
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
+    if (values.getProperty("quality.texture", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Texture quality must be low, medium, high, or ultra."
+    if (values.getProperty("quality.shadows", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Shadow quality must be low, medium, high, or ultra."
+    if (values.getProperty("graphics.renderer", "OpenGL ES 3").isBlank()) errors += "Renderer cannot be empty."
+    int("quality.antiAliasing", 0, 8)
+    if (values.getProperty("quality.antiAliasing", "4") !in setOf("0", "2", "4", "8")) errors += "MSAA samples must be 0, 2, 4, or 8."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
     listOf("input.invertY", "graphics.vsync", "graphics.hdr", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
@@ -147,7 +158,8 @@ internal fun ProjectSettingsDialog(
 ) {
     val values = remember(projectDirectory) {
         mutableStateMapOf<String, String>().apply {
-            putAll(readProjectSettings(projectDirectory).stringPropertyNames().associateWith { readProjectSettings(projectDirectory).getProperty(it) })
+            val loaded = readProjectSettings(projectDirectory)
+            putAll(loaded.stringPropertyNames().associateWith { loaded.getProperty(it) })
         }
     }
     var section by remember { mutableStateOf(initialSection.takeIf { it in projectSettingGroups } ?: "Project Settings") }

@@ -531,7 +531,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.TERRAIN, GameObjectType.CHARACTER)) {
+            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.TERRAIN, GameObjectType.CHARACTER, GameObjectType.PARTICLE_SYSTEM)) {
                 // Scene objects with a visible mesh or editor gizmo open the viewport
                 // and frame the newly created object so creation has an immediate result.
                 viewportCommandSequence += 1
@@ -554,6 +554,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         "Created Terrain in the active scene with a generated height-field mesh, Mesh Filter, Mesh Renderer and editable Material. The 3D Viewport is focused on the new terrain. Edit width, depth, resolution, height amplitude, seed, color and Transform in the Inspector; the preview regenerates the terrain from these settings."
                     GameObjectType.CHARACTER ->
                         "Created a controllable Character in the active scene with a capsule mesh, Mesh Renderer, Material and Capsule Collider. The 3D Viewport is focused on the character. Use the Character controls in Inspector to move left/right/forward/back, jump and reset; edit height, radius, speed, jump height and gravity."
+                    GameObjectType.PARTICLE_SYSTEM ->
+                        "Created a live Particle System in the active scene. Its emitter continuously spawns particles in the 3D Viewport using the configured capacity, emission rate, lifetime, start speed and gravity. Select it in the Inspector to tune the simulation; change its Transform to move the emitter."
                     else ->
                         "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
                 }

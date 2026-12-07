@@ -266,7 +266,68 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when {
-                        kind == "Scene Window" || kind == "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        kind == "Scene Window" -> Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Column {
+                                    Text("SCENE EDITOR", style = MaterialTheme.typography.titleMedium)
+                                    Text(activeSceneFile?.name ?: "Unsaved Scene", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Text("${gameObjectScene.objects.size} objects", style = MaterialTheme.typography.labelMedium)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(onClick = { createGameObject(GameObjectType.CUBE) }) { Text("＋ Cube") }
+                                OutlinedButton(onClick = { createGameObject(GameObjectType.SPHERE) }) { Text("＋ Sphere") }
+                                OutlinedButton(onClick = { createGameObject(GameObjectType.LIGHT) }) { Text("＋ Light") }
+                                OutlinedButton(onClick = { undoSceneEdit() }, enabled = sceneUndoIndex > 0) { Text("Undo") }
+                                OutlinedButton(onClick = { redoSceneEdit() }, enabled = sceneUndoIndex < sceneUndoHistory.lastIndex) { Text("Redo") }
+                            }
+                            Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Text("HIERARCHY", style = MaterialTheme.typography.labelLarge)
+                                    if (gameObjectScene.objects.isEmpty()) Text("Scene is empty. Add an object to begin.")
+                                    gameObjectScene.objects.forEach { obj ->
+                                        val isSelected = obj.id == selectedGameObjectId
+                                        OutlinedButton(
+                                            onClick = {
+                                                selectedGameObjectId = obj.id
+                                                viewportCommandSequence += 1
+                                                viewportCommand = Triple("FRAME_SELECTED", obj.id, viewportCommandSequence)
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            colors = if (isSelected) ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ButtonDefaults.outlinedButtonColors()
+                                        ) {
+                                            Column(Modifier.fillMaxWidth()) {
+                                                Text(obj.name, style = MaterialTheme.typography.bodyMedium)
+                                                Text(obj.type.toString() + if (obj.active) " • Active" else " • Inactive", style = MaterialTheme.typography.labelSmall)
+                                            }
+                                        }
+                                    }
+                                }
+                                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("SCENE VIEWPORT", style = MaterialTheme.typography.labelLarge)
+                                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                            OutlinedButton(onClick = { viewportCommandSequence += 1; viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence) }) { Text("Frame All") }
+                                            OutlinedButton(onClick = {
+                                                val id = selectedGameObjectId
+                                                if (id != null) { viewportCommandSequence += 1; viewportCommand = Triple("FRAME_SELECTED", id, viewportCommandSequence) }
+                                            }, enabled = selectedGameObjectId != null) { Text("Frame Selected") }
+                                            OutlinedButton(onClick = { showGameObjectEditor = true }, enabled = selectedGameObjectId != null) { Text("Inspector") }
+                                        }
+                                    }
+                                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                                        EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                                    }
+                                    val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
+                                    Text(if (selected == null) "No object selected" else "${selected.name}  |  Position ${selected.transform.position}  |  Scale ${selected.transform.scale}", style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Scene changes are written through the active scene store when a project is open.", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { showGameObjectEditor = true }) { Text("Open full Inspector") }
+                            }
+                        }
+                        kind == "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(kind, style = MaterialTheme.typography.titleMedium)
                             Box(Modifier.weight(1f).fillMaxWidth()) {
                                 EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)

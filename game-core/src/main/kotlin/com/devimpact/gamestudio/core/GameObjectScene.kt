@@ -473,7 +473,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     companion object {
         fun defaultName(type: GameObjectType): String = when (type) {
-            GameObjectType.EMPTY -> "GameObject"
+            GameObjectType.EMPTY -> "Empty"
             GameObjectType.EMPTY_PARENT -> "Empty Parent"
             GameObjectType.CUBE -> "Cube"
             GameObjectType.SPHERE -> "Sphere"

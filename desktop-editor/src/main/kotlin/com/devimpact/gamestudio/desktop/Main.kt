@@ -57,6 +57,30 @@ private object DevImpactProjectStore {
         return if (result == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
     }
 
+    fun chooseProjectDirectory(initialDirectory: File?): File? {
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Open DevImpact 3D project folder"
+            fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
+            isAcceptAllFileFilterUsed = false
+            isMultiSelectionEnabled = false
+            initialDirectory?.takeIf { it.isDirectory }?.let { currentDirectory = it }
+        }
+        return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+            chooser.selectedFile.canonicalFile
+        } else null
+    }
+
+    fun validateProjectDirectory(directory: File): File {
+        val root = directory.canonicalFile
+        require(root.isDirectory && root.canRead()) { "Select an existing folder that you can read." }
+        val specs = File(root, "specifications")
+        require(specs.isDirectory) { "This folder is not a DevImpact 3D project: the specifications folder is missing." }
+        val hasProjectData = File(root, ".devimpact-game-project").isFile ||
+            File(specs, "working-copy.txt").isFile || File(specs, "original.txt").isFile
+        require(hasProjectData) { "This folder does not contain a recognizable DevImpact 3D project." }
+        return root
+    }
+
     fun createProject(workspace: File, requestedName: String): GameProject {
         require(workspace.isDirectory && workspace.canWrite()) { "Choose a writable workspace folder." }
         val cleanName = requestedName.trim().replace(Regex("[\\\\/:*?\"<>|]+"), "-")
@@ -1192,17 +1216,18 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     fun loadProjectFrom(directory: File) {
         try {
-            val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)
-            val scenesRoot = File(directory, "scenes").canonicalFile
-            val rememberedScene = File(directory, ".active-scene").takeIf { it.isFile }?.readText(Charsets.UTF_8)?.let { File(directory, it).canonicalFile }
+            val validatedDirectory = DevImpactProjectStore.validateProjectDirectory(directory)
+            val (prompt, snapshots) = DevImpactProjectStore.loadProject(validatedDirectory)
+            val scenesRoot = File(validatedDirectory, "scenes").canonicalFile
+            val rememberedScene = File(validatedDirectory, ".active-scene").takeIf { it.isFile }?.readText(Charsets.UTF_8)?.let { File(validatedDirectory, it).canonicalFile }
             activeSceneFile = rememberedScene?.takeIf { it.toPath().startsWith(scenesRoot.toPath()) && it.isFile }
-                ?: File(directory, "scenes/main.scene.json").takeIf { it.isFile }
+                ?: File(validatedDirectory, "scenes/main.scene.json").takeIf { it.isFile }
             gameObjectScene = activeSceneFile?.let { GameObjectSceneStore.readDocument(it) } ?: GameObjectScene().document()
             sceneUndoHistory.clear()
             sceneUndoHistory.add(gameObjectScene)
             sceneUndoIndex = 0
             selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
-            projectDirectory = directory
+            projectDirectory = validatedDirectory
             val physicsProperties = readProjectSettings(directory)
             PhysicsSettingsRuntime.apply(
                 PhysicsSettings(
@@ -1229,13 +1254,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     masterVolume = physicsProperties.getProperty("audio.master", "1.0").toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
                 )
             )
-            workspaceDirectory = directory.parentFile
+            workspaceDirectory = validatedDirectory.parentFile
             gameProjects.clear()
-            gameProjects.addAll(DevImpactProjectStore.listProjects(directory.parentFile))
+            gameProjects.addAll(DevImpactProjectStore.listProjects(validatedDirectory.parentFile))
             savedSpecifications.clear()
             savedSpecifications.addAll(snapshots)
             applyPrompt(prompt)
-            status = "Project loaded with ${snapshots.size} saved specification version(s)."
+            status = "Project loaded from ${validatedDirectory.name} with ${snapshots.size} saved specification version(s)."
         } catch (e: Exception) {
             status = "Could not load project: ${e.message}"
         }
@@ -1395,7 +1420,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command, sceneContext = true)
                 "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About DevImpact 3D Game Studio" -> helpTopic = command
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
-                "Open Project" -> DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)?.let { loadProjectFrom(it) }
+                "Open Project" -> {
+                    try {
+                        val current = projectDirectory
+                        if (current != null) {
+                            DevImpactProjectStore.saveWorkingCopy(current, source)
+                            GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene)
+                        }
+                        val selected = DevImpactProjectStore.chooseProjectDirectory(workspaceDirectory)
+                        if (selected != null) {
+                            val validated = DevImpactProjectStore.validateProjectDirectory(selected)
+                            loadProjectFrom(validated)
+                        } else {
+                            status = "Open Project cancelled. The current project remains open."
+                        }
+                    } catch (e: Exception) {
+                        status = "Could not open project: ${e.message}"
+                    }
+                }
                 "Open Recent" -> {
                     val recent = (0 until 10).mapNotNull { projectPreferences.get("recentProject" + it, null) }.map { File(it) }.filter { it.isDirectory && File(it, "specifications").isDirectory }
                     val labels = recent.map { it.name + " — " + it.absolutePath }.toTypedArray()

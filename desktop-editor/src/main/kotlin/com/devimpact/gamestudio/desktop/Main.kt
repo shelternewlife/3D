@@ -1253,7 +1253,16 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "AAB export cancelled because the project could not be saved: ${e.message}"
                     }
                 }
-                "Build Configuration", "Build Report" -> {
+                "Build Report" -> {
+                    if (projectDirectory == null) {
+                        status = "Open a game project to view its build reports."
+                    } else {
+                        buildManagerInitialAction = "Build Report"
+                        showBuildManager = true
+                        status = "Loading the latest build report for this project."
+                    }
+                }
+                "Build Configuration" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

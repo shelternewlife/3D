@@ -570,13 +570,113 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 Text("Sampling uses live renderer metrics and JVM management beans. Process CPU is shown only when the current JVM exposes it.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        kind == "Asset Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                            Text("PROJECT ASSETS", style = MaterialTheme.typography.titleMedium)
-                            val assetRoot = projectDirectory?.let { File(it, "assets") }
-                            val assets = assetRoot?.takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile }?.toList().orEmpty()
-                            Text("Files: ${assets.size}")
-                            assets.forEach { file -> Text(file.relativeTo(assetRoot!!).invariantSeparatorsPath + " • " + file.length() + " bytes") }
-                            if (projectDirectory == null) Text("Open a project to browse its assets.")
+                        kind == "Asset Window" -> {
+                            var refreshAssets by remember { mutableIntStateOf(0) }
+                            var selectedAssetPath by remember { mutableStateOf<String?>(null) }
+                            var assetFilter by remember { mutableStateOf("") }
+                            var newFolderName by remember { mutableStateOf("") }
+                            var assetMessage by remember { mutableStateOf("Select an asset to inspect, open, reveal or remove it.") }
+                            val project = projectDirectory
+                            val assetRoot = project?.let { File(it, "assets") }
+                            val allAssets = remember(project, refreshAssets) {
+                                assetRoot?.takeIf { it.isDirectory }?.walkTopDown()?.filter { file ->
+                                    file.isFile && !file.name.endsWith(".asset.json") && !file.name.endsWith(".texture.json") && !file.name.endsWith(".audio.json") && !file.name.endsWith(".shader.json")
+                                }?.sortedBy { it.relativeTo(assetRoot).invariantSeparatorsPath.lowercase() }?.toList().orEmpty()
+                            }
+                            val visibleAssets = allAssets.filter { file ->
+                                val relative = runCatching { file.relativeTo(assetRoot!!).invariantSeparatorsPath }.getOrDefault(file.name)
+                                relative.contains(assetFilter, ignoreCase = true)
+                            }
+                            val selectedAsset = allAssets.firstOrNull { it.relativeTo(assetRoot!!).invariantSeparatorsPath == selectedAssetPath }
+                            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Column {
+                                        Text("PROJECT ASSET BROWSER", style = MaterialTheme.typography.titleLarge)
+                                        Text(project?.name ?: "No project opened", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Text("${visibleAssets.size} / ${allAssets.size} files", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(onClick = {
+                                        if (project == null) assetMessage = "Open a project before importing assets."
+                                        else {
+                                            val chooser = JFileChooser().apply { dialogTitle = "Import project assets"; isMultiSelectionEnabled = true; fileSelectionMode = JFileChooser.FILES_ONLY }
+                                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                                val imported = ProjectAssetPipeline.importFiles(project, chooser.selectedFiles.toList())
+                                                refreshAssets++; selectedAssetPath = imported.firstOrNull()?.relativeTo(assetRoot!!)?.invariantSeparatorsPath
+                                                assetMessage = "Imported ${imported.size} asset(s) into assets/imported."
+                                            }.onFailure { assetMessage = "Import failed: ${it.message}" }
+                                        }
+                                    }) { Text("Import Files…") }
+                                    OutlinedButton(onClick = { refreshAssets++ }) { Text("Refresh") }
+                                    OutlinedButton(onClick = {
+                                        if (project == null) assetMessage = "Open a project before reimporting."
+                                        else runCatching { ProjectAssetPipeline.reimportAll(project) }.onSuccess { report ->
+                                            refreshAssets++; assetMessage = "Reimport scan: ${report.scanned} scanned, ${report.refreshed} refreshed, ${report.failed} failed. " + report.details.take(3).joinToString(" | ")
+                                        }.onFailure { assetMessage = "Reimport failed: ${it.message}" }
+                                    }) { Text("Reimport / Validate") }
+                                }
+                                OutlinedTextField(value = assetFilter, onValueChange = { assetFilter = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Filter by file or folder name") })
+                                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Column(Modifier.weight(1.1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        if (project == null) Text("Open a project to browse and manage its assets.")
+                                        else if (visibleAssets.isEmpty()) Text(if (allAssets.isEmpty()) "No assets yet. Use Import Files to add files." else "No assets match this filter.")
+                                        visibleAssets.forEach { file ->
+                                            val relative = file.relativeTo(assetRoot!!).invariantSeparatorsPath
+                                            val isSelected = relative == selectedAssetPath
+                                            OutlinedButton(onClick = { selectedAssetPath = relative }, modifier = Modifier.fillMaxWidth(), colors = if (isSelected) ButtonDefaults.outlinedButtonColors(containerColor = MaterialTheme.colorScheme.secondaryContainer) else ButtonDefaults.outlinedButtonColors()) {
+                                                Column(Modifier.fillMaxWidth()) {
+                                                    Text(file.name, maxLines = 1)
+                                                    Text(relative, style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    VerticalDivider()
+                                    Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                        Text("ASSET DETAILS", style = MaterialTheme.typography.titleMedium)
+                                        if (selectedAsset == null) Text("Choose a file from the asset list.")
+                                        else {
+                                            Text(selectedAsset.name, style = MaterialTheme.typography.titleSmall)
+                                            Text(selectedAsset.relativeTo(assetRoot!!).invariantSeparatorsPath)
+                                            Text("Type: ${selectedAsset.extension.uppercase().ifBlank { "Unknown" }}")
+                                            Text("Size: ${selectedAsset.length()} bytes")
+                                            Text("Modified: ${java.time.Instant.ofEpochMilli(selectedAsset.lastModified())}")
+                                            Text("Readable: ${selectedAsset.canRead()} • Writable: ${selectedAsset.canWrite()}")
+                                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                                Button(onClick = { runCatching { java.awt.Desktop.getDesktop().open(selectedAsset) }.onSuccess { assetMessage = "Opened ${selectedAsset.name} with the system default application." }.onFailure { assetMessage = "Could not open file: ${it.message}" } }) { Text("Open") }
+                                                OutlinedButton(onClick = { runCatching { java.awt.Desktop.getDesktop().open(selectedAsset.parentFile) }.onFailure { assetMessage = "Could not reveal file: ${it.message}" } }) { Text("Reveal") }
+                                                OutlinedButton(onClick = {
+                                                    val confirmed = JOptionPane.showConfirmDialog(null, "Delete ${selectedAsset.name}? This removes the file from the project.", "Delete Asset", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE) == JOptionPane.YES_OPTION
+                                                    if (confirmed) runCatching {
+                                                        val root = assetRoot!!.canonicalFile
+                                                        val target = selectedAsset.canonicalFile
+                                                        require(target.toPath().startsWith(root.toPath()) && target.isFile) { "Selected file is outside the project assets directory." }
+                                                        require(target.delete()) { "Could not delete asset file." }
+                                                        selectedAssetPath = null; refreshAssets++; assetMessage = "Deleted ${selectedAsset.name}."
+                                                    }.onFailure { assetMessage = "Delete failed: ${it.message}" }
+                                                }) { Text("Delete") }
+                                            }
+                                        }
+                                    }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    OutlinedTextField(value = newFolderName, onValueChange = { newFolderName = it }, modifier = Modifier.weight(1f), singleLine = true, label = { Text("New asset folder") })
+                                    OutlinedButton(onClick = {
+                                        if (project == null) assetMessage = "Open a project before creating folders."
+                                        else runCatching {
+                                            val clean = newFolderName.trim().replace(Regex("[\\\\/:*?\"<>|]+"), "-").trim().take(64)
+                                            require(clean.isNotBlank()) { "Enter a folder name." }
+                                            val root = ProjectAssetPipeline.root(project).canonicalFile
+                                            val folder = File(root, clean).canonicalFile
+                                            require(folder.toPath().startsWith(root.toPath())) { "Folder path is outside assets." }
+                                            require(folder.mkdirs()) { "Folder already exists or could not be created." }
+                                            newFolderName = ""; refreshAssets++; assetMessage = "Created assets/${folder.relativeTo(root).invariantSeparatorsPath}."
+                                        }.onFailure { assetMessage = "Folder creation failed: ${it.message}" }
+                                    }) { Text("Create Folder") }
+                                }
+                                Text(assetMessage, style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         else -> Column(Modifier.fillMaxSize().padding(12.dp)) {
                             Text(kind, style = MaterialTheme.typography.titleMedium)

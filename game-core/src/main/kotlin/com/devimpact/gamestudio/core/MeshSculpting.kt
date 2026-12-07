@@ -191,12 +191,10 @@ object MeshSculpting {
         require(distance.isFinite() && distance > 0f && distance <= 100f)
         val offset=triangleIndex*3
         val a=mesh.indices[offset]; val b=mesh.indices[offset+1]; val c=mesh.indices[offset+2]
-        val normal=vertexNormals(mesh)
-        val n=Float3(
-            normal[a].x+normal[b].x+normal[c].x,
-            normal[a].y+normal[b].y+normal[c].y,
-            normal[a].z+normal[b].z+normal[c].z
-        )
+        val pa=mesh.vertices[a]; val pb=mesh.vertices[b]; val pc=mesh.vertices[c]
+        val u=Float3(pb.x-pa.x,pb.y-pa.y,pb.z-pa.z)
+        val v=Float3(pc.x-pa.x,pc.y-pa.y,pc.z-pa.z)
+        val n=Float3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
         val length=sqrt(n.x*n.x+n.y*n.y+n.z*n.z).coerceAtLeast(.000001f)
         val dx=n.x/length*distance; val dy=n.y/length*distance; val dz=n.z/length*distance
         val vertices=mesh.vertices.toMutableList()

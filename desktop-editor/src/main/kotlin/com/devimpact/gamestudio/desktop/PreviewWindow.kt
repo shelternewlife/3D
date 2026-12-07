@@ -44,7 +44,91 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.pow
 
-data class GpuProfileSnapshot(
+data class RenderGlError(val code: Int, val name: String, val count: Long)
+data class RenderDiagnosticsSnapshot(
+    val capturedAt: String,
+    val frameNumber: Long,
+    val frameTimeMillis: Float,
+    val fps: Float,
+    val viewportWidth: Int,
+    val viewportHeight: Int,
+    val depthTestEnabled: Boolean,
+    val lightingEnabled: Boolean,
+    val fogEnabled: Boolean,
+    val blendingEnabled: Boolean,
+    val cullingEnabled: Boolean,
+    val texturingEnabled: Boolean,
+    val sceneObjectCount: Int,
+    val activeObjectCount: Int,
+    val meshRendererCount: Int,
+    val materialCount: Int,
+    val cameraCount: Int,
+    val lightCount: Int,
+    val errorsThisFrame: List<RenderGlError>,
+    val cumulativeErrors: List<RenderGlError>,
+    val framesWithErrors: Long,
+    val totalGlErrors: Long
+)
+
+object RenderDiagnosticsRuntime {
+    @Volatile
+    var latestSnapshot: RenderDiagnosticsSnapshot? = null
+        private set
+    private val totals = linkedMapOf<Int, Long>()
+    private var framesWithErrors = 0L
+    private var totalErrors = 0L
+
+    @Synchronized
+    fun capture(
+        frameNumber: Long, frameTimeMillis: Float, fps: Float, width: Int, height: Int,
+        depthTest: Boolean, lighting: Boolean, fog: Boolean, blending: Boolean,
+        culling: Boolean, texturing: Boolean, scene: GameObjectSceneDocument,
+        errors: List<Int>
+    ) {
+        val names = mapOf(
+            GL_INVALID_ENUM to "GL_INVALID_ENUM",
+            GL_INVALID_VALUE to "GL_INVALID_VALUE",
+            GL_INVALID_OPERATION to "GL_INVALID_OPERATION",
+            GL_STACK_OVERFLOW to "GL_STACK_OVERFLOW",
+            GL_STACK_UNDERFLOW to "GL_STACK_UNDERFLOW",
+            GL_OUT_OF_MEMORY to "GL_OUT_OF_MEMORY",
+            0x0506 to "GL_INVALID_FRAMEBUFFER_OPERATION"
+        )
+        val frameCounts = errors.groupingBy { it }.eachCount()
+        frameCounts.forEach { (code, count) -> totals[code] = (totals[code] ?: 0L) + count }
+        if (errors.isNotEmpty()) framesWithErrors++
+        totalErrors += errors.size
+        fun errorRows(source: Map<Int, Long>) = source.entries.sortedByDescending { it.value }
+            .map { RenderGlError(it.key, names[it.key] ?: "UNKNOWN_GL_ERROR", it.value) }
+        latestSnapshot = RenderDiagnosticsSnapshot(
+            capturedAt = java.time.Instant.now().toString(),
+            frameNumber = frameNumber,
+            frameTimeMillis = frameTimeMillis,
+            fps = fps,
+            viewportWidth = width,
+            viewportHeight = height,
+            depthTestEnabled = depthTest,
+            lightingEnabled = lighting,
+            fogEnabled = fog,
+            blendingEnabled = blending,
+            cullingEnabled = culling,
+            texturingEnabled = texturing,
+            sceneObjectCount = scene.objects.size,
+            activeObjectCount = scene.objects.count { it.active },
+            meshRendererCount = scene.objects.count { it.meshRenderer != null },
+            materialCount = scene.objects.count { it.material != null },
+            cameraCount = scene.objects.count { it.camera != null },
+            lightCount = scene.objects.count { it.light != null },
+            errorsThisFrame = errorRows(frameCounts.mapValues { it.value.toLong() }),
+            cumulativeErrors = errorRows(totals),
+            framesWithErrors = framesWithErrors,
+            totalGlErrors = totalErrors
+        )
+    }
+}
+
+/** GPU capability snapshot populated from the active OpenGL context. */
+
     val capturedAt: String,
     val vendor: String,
     val renderer: String,
@@ -772,6 +856,27 @@ private class EmbeddedGameCanvas(
         glDisable(GL_FOG)
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
         }
+        val glErrors = mutableListOf<Int>()
+        repeat(16) {
+            val error = runCatching { glGetError() }.getOrDefault(GL_NO_ERROR)
+            if (error == GL_NO_ERROR) return@repeat
+            glErrors += error
+        }
+        RenderDiagnosticsRuntime.capture(
+            frameNumber = frameCounter.toLong(),
+            frameTimeMillis = dt * 1000f,
+            fps = smoothedFps,
+            width = width,
+            height = height,
+            depthTest = glIsEnabled(GL_DEPTH_TEST),
+            lighting = glIsEnabled(GL_LIGHTING),
+            fog = glIsEnabled(GL_FOG),
+            blending = glIsEnabled(GL_BLEND),
+            culling = glIsEnabled(GL_CULL_FACE),
+            texturing = glIsEnabled(GL_TEXTURE_2D),
+            scene = objectScene,
+            errors = glErrors
+        )
         swapBuffers()
     }
 

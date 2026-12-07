@@ -1,0 +1,95 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.*
+
+@Serializable
+data class BonePose(val name: String, val parentIndex: Int, val head: Float3, val tail: Float3, val rotationDegrees: Float3 = Float3()) {
+    init {
+        require(name.isNotBlank() && parentIndex >= -1)
+        require(listOf(head.x,head.y,head.z,tail.x,tail.y,tail.z,rotationDegrees.x,rotationDegrees.y,rotationDegrees.z).all { it.isFinite() })
+        require(sqrt((tail.x-head.x).pow(2)+(tail.y-head.y).pow(2)+(tail.z-head.z).pow(2)) > 0.00001f)
+    }
+}
+@Serializable
+data class VertexBoneWeight(val boneIndex: Int, val weight: Float) {
+    init { require(boneIndex >= 0 && weight.isFinite() && weight in 0f..1f) }
+}
+@Serializable
+data class AutoRigComponent(val bones: List<BonePose>, val vertexWeights: List<List<VertexBoneWeight>>, val bindVertexCount: Int) {
+    init {
+        require(bones.size in 5..128 && bones.indices.all { bones[it].parentIndex < it })
+        require(bindVertexCount >= 4 && vertexWeights.size == bindVertexCount)
+        require(vertexWeights.all { w -> w.size in 1..4 && w.all { it.boneIndex in bones.indices } && abs(w.sumOf { it.weight.toDouble() }-1.0)<0.002 })
+    }
+}
+
+/** Builds a biped skeleton, computes normalized skin weights, and performs linear-blend skinning. */
+object AutoRigging {
+    fun generate(mesh: EditableMesh): AutoRigComponent {
+        val minY=mesh.vertices.minOf { it.y }; val maxY=mesh.vertices.maxOf { it.y }
+        val h=(maxY-minY).coerceAtLeast(0.05f)
+        val cx=(mesh.vertices.minOf { it.x }+mesh.vertices.maxOf { it.x })*.5f
+        val cz=(mesh.vertices.minOf { it.z }+mesh.vertices.maxOf { it.z })*.5f
+        val w=((mesh.vertices.maxOf { it.x }-mesh.vertices.minOf { it.x })*.5f).coerceAtLeast(h*.08f)
+        fun y(v:Float)=minY+h*v
+        val s=w*.42f; val hip=w*.20f; val arm=w*1.12f; val leg=w*.22f
+        val bones=listOf(
+            BonePose("Root",-1,Float3(cx,y(.48f),cz),Float3(cx,y(.56f),cz)),
+            BonePose("Pelvis",0,Float3(cx,y(.48f),cz),Float3(cx,y(.60f),cz)),
+            BonePose("Spine",1,Float3(cx,y(.56f),cz),Float3(cx,y(.76f),cz)),
+            BonePose("Chest",2,Float3(cx,y(.74f),cz),Float3(cx,y(.86f),cz)),
+            BonePose("Neck",3,Float3(cx,y(.85f),cz),Float3(cx,y(.92f),cz)),
+            BonePose("Head",4,Float3(cx,y(.91f),cz),Float3(cx,y(1f),cz)),
+            BonePose("Shoulder_L",3,Float3(cx,y(.84f),cz),Float3(cx-s,y(.82f),cz)),
+            BonePose("UpperArm_L",6,Float3(cx-s,y(.82f),cz),Float3(cx-arm*.72f,y(.68f),cz)),
+            BonePose("Forearm_L",7,Float3(cx-arm*.72f,y(.68f),cz),Float3(cx-arm,y(.56f),cz)),
+            BonePose("Hand_L",8,Float3(cx-arm,y(.56f),cz),Float3(cx-arm*1.08f,y(.53f),cz)),
+            BonePose("Shoulder_R",3,Float3(cx,y(.84f),cz),Float3(cx+s,y(.82f),cz)),
+            BonePose("UpperArm_R",10,Float3(cx+s,y(.82f),cz),Float3(cx+arm*.72f,y(.68f),cz)),
+            BonePose("Forearm_R",11,Float3(cx+arm*.72f,y(.68f),cz),Float3(cx+arm,y(.56f),cz)),
+            BonePose("Hand_R",12,Float3(cx+arm,y(.56f),cz),Float3(cx+arm*1.08f,y(.53f),cz)),
+            BonePose("Thigh_L",1,Float3(cx-hip,y(.51f),cz),Float3(cx-leg,y(.27f),cz)),
+            BonePose("Shin_L",14,Float3(cx-leg,y(.27f),cz),Float3(cx-leg,y(.06f),cz)),
+            BonePose("Foot_L",15,Float3(cx-leg,y(.06f),cz),Float3(cx-leg,y(0f),cz-h*.08f)),
+            BonePose("Thigh_R",1,Float3(cx+hip,y(.51f),cz),Float3(cx+leg,y(.27f),cz)),
+            BonePose("Shin_R",17,Float3(cx+leg,y(.27f),cz),Float3(cx+leg,y(.06f),cz)),
+            BonePose("Foot_R",18,Float3(cx+leg,y(.06f),cz),Float3(cx+leg,y(0f),cz-h*.08f))
+        )
+        val weights=mesh.vertices.map { p ->
+            val nearest=bones.indices.map { it to segmentDistanceSquared(p,bones[it].head,bones[it].tail) }.sortedBy { it.second }.take(3)
+            val raw=nearest.map { it.first to (1f/(sqrt(it.second)+h*.035f)) }
+            val total=raw.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(.000001f)
+            raw.map { VertexBoneWeight(it.first,it.second/total) }
+        }
+        return AutoRigComponent(bones,weights,mesh.vertices.size)
+    }
+    fun setBoneRotation(rig:AutoRigComponent,index:Int,rotation:Float3):AutoRigComponent {
+        require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
+        return rig.copy(bones=rig.bones.toMutableList().also { it[index]=it[index].copy(rotationDegrees=rotation) })
+    }
+    fun deform(mesh:EditableMesh,rig:AutoRigComponent):EditableMesh {
+        require(mesh.vertices.size==rig.bindVertexCount) { "Mesh topology changed after rigging. Regenerate automatic weights." }
+        val vertices=mesh.vertices.mapIndexed { i,p ->
+            val delta=rig.vertexWeights[i].fold(Float3()) { sum,influence ->
+                val b=rig.bones[influence.boneIndex]; val q=rotate(Float3(p.x-b.head.x,p.y-b.head.y,p.z-b.head.z),b.rotationDegrees)
+                Float3(sum.x+(q.x+b.head.x-p.x)*influence.weight,sum.y+(q.y+b.head.y-p.y)*influence.weight,sum.z+(q.z+b.head.z-p.z)*influence.weight)
+            }
+            Float3(p.x+delta.x,p.y+delta.y,p.z+delta.z)
+        }
+        return mesh.copy(vertices=vertices)
+    }
+    private fun segmentDistanceSquared(p:Float3,a:Float3,b:Float3):Float {
+        val x=b.x-a.x;val y=b.y-a.y;val z=b.z-a.z;val d=(x*x+y*y+z*z).coerceAtLeast(.000001f)
+        val t=(((p.x-a.x)*x+(p.y-a.y)*y+(p.z-a.z)*z)/d).coerceIn(0f,1f)
+        val dx=p.x-a.x-x*t;val dy=p.y-a.y-y*t;val dz=p.z-a.z-z*t
+        return dx*dx+dy*dy+dz*dz
+    }
+    private fun rotate(p:Float3,r:Float3):Float3 {
+        val x=Math.toRadians(r.x.toDouble());val y=Math.toRadians(r.y.toDouble());val z=Math.toRadians(r.z.toDouble())
+        val cz=cos(z).toFloat();val sz=sin(z).toFloat();val a=Float3(p.x*cz-p.y*sz,p.x*sz+p.y*cz,p.z)
+        val cy=cos(y).toFloat();val sy=sin(y).toFloat();val b=Float3(a.x*cy+a.z*sy,a.y,-a.x*sy+a.z*cy)
+        val cx=cos(x).toFloat();val sx=sin(x).toFloat()
+        return Float3(b.x,b.y*cx-b.z*sx,b.y*sx+b.z*cx)
+    }
+}

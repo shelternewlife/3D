@@ -815,17 +815,21 @@ private class EmbeddedGameCanvas(
     }
 
     private fun sculptAt(x: Int,y: Int) {
-        val hit=raycast(x,y) ?: return
-        val doc=latestGameObjectScene.get()
-        val graph=GameObjectScene(doc)
-        val obj=graph.find(hit.objectId) ?: return
-        val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
-        val updated=if(dynamicTopologyEnabled.get()) MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get()) else MeshSculpting.applyBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get())
-        graph.setEditableMesh(obj.id,updated)
-        latestGameObjectScene.set(graph.document())
-        selectedMeshObjectId=obj.id
-        selectedObjectRef.set(obj.id)
-        pendingEditorSceneChange=true
+        try {
+            val hit=raycast(x,y) ?: return
+            val doc=latestGameObjectScene.get()
+            val graph=GameObjectScene(doc)
+            val obj=graph.find(hit.objectId) ?: return
+            val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
+            val updated=if(dynamicTopologyEnabled.get()) MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get()) else MeshSculpting.applyBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get())
+            graph.setEditableMesh(obj.id,updated)
+            latestGameObjectScene.set(graph.document())
+            selectedMeshObjectId=obj.id
+            selectedObjectRef.set(obj.id)
+            pendingEditorSceneChange=true
+        } catch (failure: Throwable) {
+            ConsoleLogStore.error("Mesh Sculpting", failure.message ?: "The sculpt stroke could not be applied.")
+        }
     }
 
     private fun handleEditorDrag(event: MouseEvent) {

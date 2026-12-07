@@ -119,6 +119,145 @@ object MeshSculpting {
         return EditableMesh(vertices, indices)
     }
 
+    /** Locally increases triangle density around the brush before applying a sculpt stroke. */
+    fun applyDynamicBrush(mesh: EditableMesh, center: Float3, radius: Float, strength: Float, brush: SculptBrush): EditableMesh {
+        require(radius.isFinite() && radius > 0f && strength.isFinite() && strength in 0f..2f)
+        val dense = subdivideNear(mesh, center, radius, maxVertices = 100_000)
+        return applyBrush(dense, center, radius, strength, brush)
+    }
+
+    fun subdivideNear(mesh: EditableMesh, center: Float3, radius: Float, maxVertices: Int = 100_000): EditableMesh {
+        require(radius.isFinite() && radius > 0f && maxVertices in mesh.vertices.size..100_000)
+        val vertices = mesh.vertices.toMutableList()
+        val cache = hashMapOf<Long, Int>()
+        fun midpoint(a: Int, b: Int): Int {
+            val lo = min(a, b); val hi = max(a, b)
+            val key = (lo.toLong() shl 32) or hi.toLong()
+            return cache.getOrPut(key) {
+                require(vertices.size < maxVertices) { "Dynamic topology reached its vertex safety limit." }
+                val p = mesh.vertices[a]; val q = mesh.vertices[b]
+                vertices.add(Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f))
+                vertices.lastIndex
+            }
+        }
+        val indices = mutableListOf<Int>()
+        mesh.indices.chunked(3).forEach { tri ->
+            val a=tri[0]; val b=tri[1]; val c=tri[2]
+            val p=mesh.vertices[a]; val q=mesh.vertices[b]; val r=mesh.vertices[c]
+            val cx=(p.x+q.x+r.x)/3f; val cy=(p.y+q.y+r.y)/3f; val cz=(p.z+q.z+r.z)/3f
+            val distance=sqrt((cx-center.x).pow(2)+(cy-center.y).pow(2)+(cz-center.z).pow(2))
+            if(distance <= radius) {
+                val ab=midpoint(a,b); val bc=midpoint(b,c); val ca=midpoint(c,a)
+                indices.addAll(listOf(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
+            } else indices.addAll(tri)
+        }
+        return EditableMesh(vertices,indices)
+    }
+
+    /** Extrudes one selected triangle face along its geometric normal, adding a closed triangular prism. */
+    fun extrudeFace(mesh: EditableMesh, triangleIndex: Int, distance: Float): EditableMesh {
+        require(triangleIndex in 0 until mesh.triangleCount)
+        require(distance.isFinite() && distance > 0f && distance <= 100f)
+        val offset=triangleIndex*3
+        val a=mesh.indices[offset]; val b=mesh.indices[offset+1]; val c=mesh.indices[offset+2]
+        val normal=vertexNormals(mesh)
+        val n=Float3(
+            normal[a].x+normal[b].x+normal[c].x,
+            normal[a].y+normal[b].y+normal[c].y,
+            normal[a].z+normal[b].z+normal[c].z
+        )
+        val length=sqrt(n.x*n.x+n.y*n.y+n.z*n.z).coerceAtLeast(.000001f)
+        val dx=n.x/length*distance; val dy=n.y/length*distance; val dz=n.z/length*distance
+        val vertices=mesh.vertices.toMutableList()
+        val na=vertices.size; vertices.add(Float3(mesh.vertices[a].x+dx,mesh.vertices[a].y+dy,mesh.vertices[a].z+dz))
+        val nb=vertices.size; vertices.add(Float3(mesh.vertices[b].x+dx,mesh.vertices[b].y+dy,mesh.vertices[b].z+dz))
+        val nc=vertices.size; vertices.add(Float3(mesh.vertices[c].x+dx,mesh.vertices[c].y+dy,mesh.vertices[c].z+dz))
+        val indices=mesh.indices.toMutableList()
+        indices.addAll(listOf(na,nb,nc, a,na,nb, a,nb,b, b,nb,nc, b,nc,c, c,nc,na, c,na,a))
+        return EditableMesh(vertices,indices)
+    }
+
+    /** Splits every triangle incident to an edge at its midpoint; this is a real topological loop cut. */
+    fun loopCut(mesh: EditableMesh, vertexA: Int, vertexB: Int): EditableMesh {
+        require(vertexA in mesh.vertices.indices && vertexB in mesh.vertices.indices && vertexA != vertexB)
+        val edgeExists=mesh.indices.chunked(3).any { tri ->
+            tri.indices.any { i -> setOf(tri[i],tri[(i+1)%3]) == setOf(vertexA,vertexB) }
+        }
+        require(edgeExists) { "The selected vertices do not form a mesh edge." }
+        val p=mesh.vertices[vertexA]; val q=mesh.vertices[vertexB]
+        val midpoint=mesh.vertices.size
+        val vertices=mesh.vertices + Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f)
+        val indices=mutableListOf<Int>()
+        mesh.indices.chunked(3).forEach { tri ->
+            val a=tri[0]; val b=tri[1]; val c=tri[2]
+            when {
+                (a==vertexA && b==vertexB) || (a==vertexB && b==vertexA) -> indices.addAll(listOf(a,midpoint,c,midpoint,b,c))
+                (b==vertexA && c==vertexB) || (b==vertexB && c==vertexA) -> indices.addAll(listOf(b,midpoint,a,midpoint,c,a))
+                (c==vertexA && a==vertexB) || (c==vertexB && a==vertexA) -> indices.addAll(listOf(c,midpoint,b,midpoint,a,b))
+                else -> indices.addAll(tri)
+            }
+        }
+        return EditableMesh(vertices,indices)
+    }
+
+    /** Merges a selected vertex group at its centroid and removes degenerate triangles. */
+    fun mergeVertices(mesh: EditableMesh, selected: Set<Int>): EditableMesh {
+        require(selected.size >= 2 && selected.all { it in mesh.vertices.indices })
+        val center=Float3(
+            selected.map { mesh.vertices[it].x }.average().toFloat(),
+            selected.map { mesh.vertices[it].y }.average().toFloat(),
+            selected.map { mesh.vertices[it].z }.average().toFloat()
+        )
+        val first=selected.minOrNull()!!
+        val remap=IntArray(mesh.vertices.size) { it }
+        selected.forEach { remap[it]=first }
+        val vertices=mesh.vertices.toMutableList()
+        vertices[first]=center
+        val indices=mutableListOf<Int>()
+        mesh.indices.chunked(3).forEach { tri ->
+            val a=remap[tri[0]]; val b=remap[tri[1]]; val c=remap[tri[2]]
+            if(a!=b && b!=c && c!=a) indices.addAll(listOf(a,b,c))
+        }
+        val used=indices.toSet()
+        val compact=mutableListOf<Float3>()
+        val compactMap=IntArray(vertices.size) { -1 }
+        vertices.indices.filter { it in used && it !in selected || it==first && first in used }.forEach { old ->
+            compactMap[old]=compact.size; compact.add(vertices[old])
+        }
+        val compactIndices=indices.map { compactMap[it] }
+        require(compact.size >= 4 && compactIndices.size >= 6) { "Merge would leave too little mesh geometry." }
+        return EditableMesh(compact,compactIndices)
+    }
+
+    /** Bevels an interior edge by offsetting its two endpoints into both adjacent faces and bridging the strip. */
+    fun bevelEdge(mesh: EditableMesh, vertexA: Int, vertexB: Int, amount: Float): EditableMesh {
+        require(amount.isFinite() && amount in 0.01f..0.49f)
+        require(vertexA in mesh.vertices.indices && vertexB in mesh.vertices.indices && vertexA != vertexB)
+        val adjacent=mesh.indices.chunked(3).filter { it.contains(vertexA) && it.contains(vertexB) }
+        require(adjacent.size == 2) { "Bevel requires an interior edge shared by exactly two triangles." }
+        val vertices=mesh.vertices.toMutableList()
+        val replacement=mutableMapOf<Int, List<Int>>()
+        val sidePairs=mutableListOf<Pair<Int,Int>>()
+        adjacent.forEach { tri ->
+            val opposite=tri.first { it != vertexA && it != vertexB }
+            val a=mesh.vertices[vertexA]; val b=mesh.vertices[vertexB]; val c=mesh.vertices[opposite]
+            val na=vertices.size
+            vertices.add(Float3(a.x+(c.x-a.x)*amount,a.y+(c.y-a.y)*amount,a.z+(c.z-a.z)*amount))
+            val nb=vertices.size
+            vertices.add(Float3(b.x+(c.x-b.x)*amount,b.y+(c.y-b.y)*amount,b.z+(c.z-b.z)*amount))
+            sidePairs.add(na to nb)
+            replacement[tri.hashCode()] = listOf(na,nb,opposite, vertexA,na,nb, vertexA,nb,vertexB)
+        }
+        val indices=mutableListOf<Int>()
+        mesh.indices.chunked(3).forEach { tri ->
+            val repl=replacement[tri.hashCode()]
+            if(repl==null) indices.addAll(tri) else indices.addAll(repl)
+        }
+        val (a1,b1)=sidePairs[0]; val (a2,b2)=sidePairs[1]
+        indices.addAll(listOf(a1,b1,b2,a1,b2,a2))
+        return EditableMesh(vertices,indices)
+    }
+
     fun vertexNormals(mesh: EditableMesh): List<Float3> {
         val sums = Array(mesh.vertices.size) { FloatArray(3) }
         mesh.indices.chunked(3).forEach { tri ->

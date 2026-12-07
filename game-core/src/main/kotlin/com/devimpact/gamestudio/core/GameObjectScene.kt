@@ -826,7 +826,6 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     private fun characterFootOffset(obj: GameObject): Float {
         val rig = obj.autoRig ?: return (obj.character?.height ?: 1f)*0.5f
-        val footIndices = listOf("Foot_L","Foot_R").map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }.filter { it >= 0 }
         val footBones = rig.bones.filter { it.name.equals("Foot_L",true) || it.name.equals("Foot_R",true) }\n        val lowest = if (footBones.isNotEmpty()) footBones.minOf { minOf(it.head.y,it.tail.y) }\n            else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
         return (-lowest).coerceAtLeast(0f)
     }
@@ -881,6 +880,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
             var vertical = state.verticalVelocity
             var y = obj.transform.position.y
+            val footOffset = characterFootOffset(obj)
             var grounded = state.grounded
             if (state.jumpRequested && grounded) {
                 vertical = sqrt(2f*settings.gravity*settings.jumpHeight)
@@ -908,9 +908,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             if (!blocked(candidateX,current.z)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=candidateX)) else vx=0f
             if (!blocked(obj.transform.position.x,candidateZ)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(z=candidateZ)) else vz=0f
             val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id,y)
+            val groundRootY = ground+footOffset
             val nextY = y+vertical*dt
-            if (nextY <= ground && vertical <= 0f) {
-                y = ground; vertical = 0f; grounded = true
+            if (nextY <= groundRootY && vertical <= 0f) {
+                y = groundRootY; vertical = 0f; grounded = true
             } else {
                 y = nextY; grounded = false
             }

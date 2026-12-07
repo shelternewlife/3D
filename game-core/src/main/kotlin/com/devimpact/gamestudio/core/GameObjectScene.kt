@@ -295,6 +295,7 @@ data class GameObject(
     var particleSystem: ParticleSystemComponent? = null,
     var meshRenderer: MeshRendererComponent? = null,
     var meshFilter: MeshFilterComponent? = null,
+    var editableMesh: EditableMesh? = null,
     var material: MaterialComponent? = null,
     var collider: ColliderComponent? = null,
     var rigidBody: RigidBodyComponent? = null,
@@ -609,6 +610,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         val collider = obj.collider ?: error("Add a Collider component first.")
         obj.collider = collider.copy(enabled = enabled)
+    }
+
+    /** Stores validated editable triangle geometry on the selected mesh object. */
+    fun setEditableMesh(id: String, geometry: EditableMesh) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Editable geometry requires a mesh component." }
+        obj.editableMesh = geometry
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */

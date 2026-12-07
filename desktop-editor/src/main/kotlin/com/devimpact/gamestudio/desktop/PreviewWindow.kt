@@ -414,7 +414,7 @@ private class EmbeddedGameCanvas(
                     lastMouseX = event.x
                     lastMouseY = event.y
                     requestFocusInWindow()
-                    if (event.button == MouseEvent.BUTTON1 && !event.isAltDown && !event.isShiftDown) {
+                    if (event.button == MouseEvent.BUTTON1 && !event.isAltDown && (!event.isShiftDown || editorTool.get() != "OBJECT")) {
                         handleEditorPress(event)
                     }
                 }
@@ -723,7 +723,7 @@ private class EmbeddedGameCanvas(
             sculptAt(event.x,event.y)
             return
         }
-        selectMeshElement(hit,event.x,event.y,event.isShiftDown)
+        selectMeshElement(hit,event.x,event.y,event.isControlDown)
         if(editorTool.get()=="MOVE" || editorTool.get()=="VERTEX") {
             val mesh=GameObjectScene(latestGameObjectScene.get()).find(hit.objectId)?.editableMesh ?: return
             dragObjectId=hit.objectId
@@ -1241,6 +1241,7 @@ private class EmbeddedGameCanvas(
         glLoadIdentity()
         cameraRig.follow(frame)
         val camera = if (editorCameraControls) editorCamera() else framedCamera ?: primarySceneCamera(objectScene) ?: cameraRig.camera
+        if (editorCameraControls) lastEditorCamera = camera
         val aspect = width.toDouble() / height.toDouble()
         val halfHeight = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)) * camera.nearPlane
         glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, camera.nearPlane.toDouble(), camera.farPlane.toDouble())
@@ -1550,6 +1551,7 @@ private class EmbeddedGameCanvas(
             }
                 if (obj.light != null && obj.type != GameObjectType.LIGHT) drawLightGizmo(obj.light!!)
             }
+            if (editorCameraControls && obj.id == selectedMeshObjectId) drawMeshSelectionOverlay(obj)
             obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)
             children[obj.id].orEmpty().forEach(::drawObject)
             glPopMatrix()

@@ -356,7 +356,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
         }
         if (editorCameraControls) {
             Text(
-                "Click mesh to select • Ctrl+click adds vertices • Bridge: select both boundary loops in order • Knife: select a cutting edge • Alt+drag orbits • Shift+drag pans",
+                "RIG: drag the yellow IK target • Green = actual end • Bend ±Z changes elbow/knee plane • Alt+drag orbits • Shift+drag pans",
                 modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall

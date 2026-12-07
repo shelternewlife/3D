@@ -896,8 +896,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(clipByState.keys.map { it.lowercase() }.toSet() == required.map { it.lowercase() }.toSet()) {
             "Map exactly four clips: Idle, Walk, Run and Jump."
         }
+        val normalizedClips = clipByState.entries.associate { it.key.lowercase() to it.value }
         required.forEach { state ->
-            require(animation.clips.any { it.name.equals(clipByState.getValue(state), true) }) {
+            require(animation.clips.any { it.name.equals(normalizedClips.getValue(state.lowercase()), true) }) {
                 "Missing animation clip for $state."
             }
         }
@@ -912,12 +913,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             AnimationStateTransition("Jump","Idle",listOf(AnimationTransitionCondition("grounded","GTE",1f)),0.12f,100)
         )
         val machine = AnimationStateMachineComponent(
-            states = required.map { AnimationStateDefinition(it, clipByState.getValue(it), loop = it != "Jump") },
+            states = required.map { AnimationStateDefinition(it, normalizedClips.getValue(it.lowercase()), loop = it != "Jump") },
             transitions = transitions,
             parameters = mapOf("speed" to 0f, "jump" to 0f, "grounded" to 1f)
         )
         obj.animationStateMachine = machine
-        playRigAnimation(id, clipByState.getValue("Idle"), 0f, true, 1f)
+        playRigAnimation(id, normalizedClips.getValue("idle"), 0f, true, 1f)
         return machine
     }
 
@@ -925,6 +926,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
         require(name.isNotBlank() && name.length <= 40 && value.isFinite())
+        if (name.equals("speed",true)) require(value >= 0f) { "Speed cannot be negative." }
+        if (name.equals("jump",true) || name.equals("grounded",true)) require(value in 0f..1f) { "$name must be 0 or 1." }
         obj.animationStateMachine = machine.copy(parameters = machine.parameters + (name to value))
     }
 

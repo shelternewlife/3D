@@ -408,6 +408,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         setTransform(id, ObjectTransform())
     }
 
+    /** Enables or disables actual mesh drawing for an object in the 3D viewport. */
+    fun setMeshRendererEnabled(id: String, enabled: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Mesh Renderer requires a mesh." }
+        val renderer = obj.meshRenderer ?: error("Add a Mesh Renderer component first.")
+        obj.meshRenderer = renderer.copy(enabled = enabled)
+    }
+
     fun setParent(id: String, parentId: String?) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }

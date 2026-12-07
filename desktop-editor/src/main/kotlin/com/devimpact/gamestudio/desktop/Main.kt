@@ -2269,9 +2269,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             status = "Export cancelled: save or create a game project first."
                         } else {
                             val sourceRoot = BuildManager.locateSourceRoot()
-                                ?: error("DevImpact 3D platform source was not found. Set DEVIMPACT_3D_SOURCE to the Studio source root.")
                             val chooser = JFileChooser().apply {
-                                dialogTitle = "Choose an empty folder for the exported game project"
+                                dialogTitle = "Choose a destination for the exported game project"
                                 fileSelectionMode = JFileChooser.DIRECTORIES_ONLY
                                 isAcceptAllFileFilterUsed = false
                                 isMultiSelectionEnabled = false
@@ -2282,7 +2281,14 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 val destination = if (selected.name.equals(current.name + "-Export", true)) selected
                                     else File(selected, current.name + "-Export")
                                 val exported = ProjectFileOperations.exportProjectBundle(current, sourceRoot, destination)
-                                status = "Game project exported successfully to: ${destination.absolutePath}. Included: Game-Project, Android-Studio, Windows-Desktop and Linux-Desktop."
+                                val includedPlatforms = exported.filter { it.name in setOf("Android-Studio", "Windows-Desktop", "Linux-Desktop") }
+                                    .joinToString(", ") { it.name }
+                                status = if (includedPlatforms.isBlank()) {
+                                    "Game project data exported successfully to: ${destination.absolutePath}. Included: Game-Project. Studio platform source was unavailable, so only the complete editable game project was exported."
+                                } else {
+                                    "Game project exported successfully to: ${destination.absolutePath}. Included: Game-Project and $includedPlatforms."
+                                }
+                                ConsoleLogStore.info("Project Export", "Exported '${current.name}' to ${destination.absolutePath}; platform source included: ${includedPlatforms.ifBlank { "none" }}.")
                             } else status = "Export cancelled; the game project was saved."
                         }
                     } catch (e: Exception) {

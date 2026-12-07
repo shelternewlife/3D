@@ -109,7 +109,10 @@ internal fun BuildManagerDialog(
                     OutlinedButton(onClick = { runBuild("Export APK") }, enabled = !running) { Text("Build + Export APK") }
                     OutlinedButton(onClick = { runBuild("Export AAB") }, enabled = !running) { Text("Build + Export AAB") }
                 }
-                Text("Build Report", style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Build Report", style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { runBuild("Build Report") }, enabled = !running) { Text("View Latest Report") }
+                }
                 Text(log, style = MaterialTheme.typography.bodySmall)
                 resultFile?.let { Text("Report saved: ${it.absolutePath}", style = MaterialTheme.typography.bodySmall) }
                 if (running) LinearProgressIndicator(Modifier.fillMaxWidth())

@@ -146,6 +146,7 @@ private object DevImpactProjectStore {
 }
 
 fun main() {
+    ConsoleLogCapture.install()
     val previousExceptionHandler = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
         ConsoleLogStore.error("Uncaught", "Thread ${thread.name}: ${throwable.stackTraceToString()}")

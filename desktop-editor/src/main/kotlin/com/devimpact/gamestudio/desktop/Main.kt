@@ -648,6 +648,8 @@ private fun EditorScreen(onExit: () -> Unit) {
             }
         }
 
+        Row(
+            modifier = Modifier.fillMaxWidth().weight(1f),
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(
@@ -691,8 +693,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                     minLines = 10,
                     maxLines = 24
                 )
+            }
 
-
+            Column(
+                modifier = Modifier.weight(0.52f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
@@ -730,8 +734,9 @@ private fun EditorScreen(onExit: () -> Unit) {
                 )
             }
         }
+    }
 
-
+    if (showBuildManager) {
         BuildManagerDialog(
             projectDirectory = projectDirectory,
             onDismiss = { showBuildManager = false },

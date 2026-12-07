@@ -949,7 +949,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
                 "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene); projectDirectory = null; activeSceneFile = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; gameObjectScene = GameObjectSceneDocument(); selectedGameObjectId = null; status = "Project closed after saving its working copy and scene." } catch (e: Exception) { status = "Close failed: " + e.message } }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
-                "Project Information" -> status = "Project: " + (projectDirectory?.absolutePath ?: "Unsaved") + " • Specification characters: " + source.length
+                "Project Information" -> {
+                    if (projectDirectory == null) status = "Open a project before viewing project information."
+                    else projectSettingsSection = "Project Information"
+                }
                 "Create Empty" -> createGameObject(GameObjectType.EMPTY)
                 "Create Empty Parent" -> createGameObject(GameObjectType.EMPTY_PARENT)
                 "Cube" -> createGameObject(GameObjectType.CUBE)

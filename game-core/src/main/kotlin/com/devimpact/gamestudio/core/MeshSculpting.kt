@@ -280,7 +280,21 @@ object MeshSculpting {
                 appendPolygon(clip(tri,false))
             } else indices.addAll(tri)
         }
-        require(indices.size>mesh.indices.size) { "The selected edge did not define a cut through the mesh interior." }
+        if(indices.size<=mesh.indices.size) {
+            val midpoint=vertices.size
+            vertices.add(Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f))
+            val split=mutableListOf<Int>()
+            mesh.indices.chunked(3).forEach { tri ->
+                val a=tri[0]; val b=tri[1]; val c=tri[2]
+                when {
+                    (a==vertexA && b==vertexB)||(a==vertexB && b==vertexA) -> split.addAll(listOf(a,midpoint,c,midpoint,b,c))
+                    (b==vertexA && c==vertexB)||(b==vertexB && c==vertexA) -> split.addAll(listOf(b,midpoint,a,midpoint,c,a))
+                    (c==vertexA && a==vertexB)||(c==vertexB && a==vertexA) -> split.addAll(listOf(c,midpoint,b,midpoint,a,b))
+                    else -> split.addAll(tri)
+                }
+            }
+            return EditableMesh(vertices,split)
+        }
         return EditableMesh(vertices,indices)
     }
 

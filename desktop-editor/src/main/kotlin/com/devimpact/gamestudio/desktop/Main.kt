@@ -1230,7 +1230,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }
     }
 
-    fun saveProjectNow() {
+    fun saveProjectNow(saveAll: Boolean = false) {
         try {
             var directory = projectDirectory
             if (directory == null) {
@@ -1260,6 +1260,29 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             DevImpactProjectStore.saveProject(projectRoot, source)
             GameObjectSceneStore.saveTo(projectRoot, targetScene, gameObjectScene)
             File(projectRoot, ".active-scene").writeText(targetScene.relativeTo(projectRoot.canonicalFile).invariantSeparatorsPath, Charsets.UTF_8)
+
+            var savedSceneCount = 1
+            if (saveAll) {
+                // Flush every scene document in the project, not only the currently open scene.
+                // The active scene is written from the live editor state above; other scene files
+                // are loaded and re-serialized so their persisted document data is validated too.
+                val sceneFiles = scenesRoot.walkTopDown()
+                    .filter { it.isFile && it.extension.equals("json", ignoreCase = true) }
+                    .toList()
+                sceneFiles.forEach { sceneFile ->
+                    val canonicalScene = sceneFile.canonicalFile
+                    require(canonicalScene.toPath().startsWith(scenesRoot.toPath())) {
+                        "A scene file resolves outside the project's scenes folder: ${sceneFile.name}"
+                    }
+                    if (canonicalScene != targetScene) {
+                        val storedDocument = GameObjectSceneStore.readDocument(canonicalScene)
+                        GameObjectSceneStore.saveTo(projectRoot, canonicalScene, storedDocument)
+                    }
+                    savedSceneCount++
+                }
+                projectPreferences.flush()
+            }
+
             DevImpactProjectStore.recordRecentProject(projectRoot)
             activeSceneFile = targetScene
             if (savedSpecifications.none { it.original }) {
@@ -1267,7 +1290,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 savedSpecifications.add(0, SavedSpecification("Original specifications", original, true))
             }
             ConsoleLogStore.info("Project", "Saved project: " + projectRoot.name + ", specifications and active scene: " + targetScene.name)
-            status = "Project saved successfully: " + projectRoot.name + ". Working specifications, active scene and recent-project history are up to date."
+            status = if (saveAll) {
+                "Save All completed: " + projectRoot.name + ". Working specifications, " + savedSceneCount +
+                    " scene file(s), active scene marker, project settings and recent-project history were flushed."
+            } else {
+                "Project saved successfully: " + projectRoot.name + ". Working specifications, active scene and recent-project history are up to date."
+            }
         } catch (e: Exception) {
             ConsoleLogStore.error("Project", "Save failed: " + e.stackTraceToString())
             status = "Could not save project: " + e.message
@@ -1597,7 +1625,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     )
                     showSceneView = true
                 }
-                "Save", "Save All" -> saveProjectNow()
+                "Save" -> saveProjectNow()
+                "Save All" -> saveProjectNow(saveAll = true)
                 "Save As" -> {
                     val current = projectDirectory
                     if (current == null) {

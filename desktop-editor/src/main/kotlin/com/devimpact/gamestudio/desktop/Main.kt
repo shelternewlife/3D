@@ -214,11 +214,26 @@ private fun EditorScreen(onExit: () -> Unit) {
     }
 
     fun updateGameObjectScene(document: GameObjectSceneDocument) {
-        gameObjectScene = document
+        val previous = gameObjectScene.objects.associateBy { it.id }
+        val next = if (document.settings.snapToGrid) {
+            val step = document.settings.gridSize
+            document.copy(objects = document.objects.map { obj ->
+                val old = previous[obj.id]
+                if (old != null && old.transform.position != obj.transform.position) {
+                    val p = obj.transform.position
+                    obj.copy(transform = obj.transform.copy(position = Float3(
+                        kotlin.math.round(p.x / step) * step,
+                        kotlin.math.round(p.y / step) * step,
+                        kotlin.math.round(p.z / step) * step
+                    )))
+                } else obj
+            })
+        } else document
+        gameObjectScene = next
         val directory = projectDirectory
         if (directory != null) runCatching {
             val target = activeSceneFile ?: File(directory, "scenes/main.scene.json")
-            GameObjectSceneStore.saveTo(directory, target, document)
+            GameObjectSceneStore.saveTo(directory, target, next)
             activeSceneFile = target
         }.onFailure { status = "Scene save failed: ${it.message}" }
     }
@@ -351,7 +366,19 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
                 "New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing scenes."
-                    else if (command == "Frame Selected" || command == "Frame All") {
+                    else if (command == "Snap to Grid") {
+                        val step = gameObjectScene.settings.gridSize
+                        val snapped = gameObjectScene.objects.map { obj ->
+                            val p = obj.transform.position
+                            obj.copy(transform = obj.transform.copy(position = Float3(
+                                kotlin.math.round(p.x / step) * step,
+                                kotlin.math.round(p.y / step) * step,
+                                kotlin.math.round(p.z / step) * step
+                            )))
+                        }
+                        updateGameObjectScene(gameObjectScene.copy(settings = gameObjectScene.settings.copy(snapToGrid = true), objects = snapped))
+                        status = "Snapped scene objects to grid spacing $step."
+                    } else if (command == "Frame Selected" || command == "Frame All") {
                         if (command == "Frame Selected" && selectedGameObjectId == null) status = "Select a GameObject before framing it."
                         else {
                             viewportCommandSequence += 1

@@ -656,7 +656,6 @@ private class EmbeddedGameCanvas(
                 val rig = graph.generateAutoRig(id)
                 latestGameObjectScene.set(graph.document())
                 selectedMeshObjectId = id
-                ConsoleLogStore.info("Automatic Rig", "Generated ${rig.bones.size} bones and skin weights for ${rig.bindVertexCount} vertices.")
                 pendingEditorSceneChange = true
                 publishEditorScene()
                 return@runCatching

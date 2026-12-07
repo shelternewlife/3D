@@ -19,6 +19,70 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.swing.JFileChooser
 
+private fun captureMemoryProfile(): String {
+    val runtime = Runtime.getRuntime()
+    val memory = ManagementFactory.getMemoryMXBean()
+    val heap = memory.heapMemoryUsage
+    val nonHeap = memory.nonHeapMemoryUsage
+    val classLoading = ManagementFactory.getClassLoadingMXBean()
+    val pools = ManagementFactory.getMemoryPoolMXBeans()
+    val collectors = ManagementFactory.getGarbageCollectorMXBeans()
+    val buffers = ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean::class.java)
+    fun mib(bytes: Long): String = if (bytes < 0L) "N/A" else "%.2f MiB".format(bytes / 1048576.0)
+    fun percent(used: Long, max: Long): String = if (max <= 0L) "N/A" else "%.1f%%".format(used.toDouble() * 100.0 / max.toDouble())
+    return buildString {
+        appendLine("MEMORY PROFILER SNAPSHOT")
+        appendLine("Captured: ${java.time.Instant.now()}")
+        appendLine()
+        appendLine("JVM HEAP")
+        appendLine("Used: ${mib(heap.used)} (${percent(heap.used, heap.max)})")
+        appendLine("Committed: ${mib(heap.committed)}")
+        appendLine("Maximum: ${mib(heap.max)}")
+        appendLine("Runtime free in committed heap: ${mib(runtime.freeMemory())}")
+        appendLine("Runtime total committed: ${mib(runtime.totalMemory())}")
+        appendLine("Runtime maximum: ${mib(runtime.maxMemory())}")
+        appendLine()
+        appendLine("NON-HEAP MEMORY")
+        appendLine("Used: ${mib(nonHeap.used)}")
+        appendLine("Committed: ${mib(nonHeap.committed)}")
+        appendLine()
+        appendLine("MEMORY POOLS")
+        pools.forEach { pool ->
+            val usage = pool.usage
+            val peak = pool.peakUsage
+            appendLine("${pool.name} [${pool.type}]")
+            appendLine("  Current used: ${usage?.let { mib(it.used) } ?: "N/A"} / ${usage?.let { mib(it.max) } ?: "N/A"}")
+            appendLine("  Peak used: ${peak?.let { mib(it.used) } ?: "N/A"}")
+            appendLine("  Usage threshold supported: ${pool.isUsageThresholdSupported}")
+        }
+        appendLine()
+        appendLine("GARBAGE COLLECTION")
+        var totalCollections = 0L
+        var totalCollectionMillis = 0L
+        collectors.forEach { gc ->
+            appendLine("${gc.name}: count=${gc.collectionCount}, time=${gc.collectionTime} ms")
+            if (gc.collectionCount >= 0L) totalCollections += gc.collectionCount
+            if (gc.collectionTime >= 0L) totalCollectionMillis += gc.collectionTime
+        }
+        appendLine("Total reported collections: $totalCollections")
+        appendLine("Total reported GC time: $totalCollectionMillis ms")
+        appendLine()
+        appendLine("CLASS LOADING")
+        appendLine("Currently loaded classes: ${classLoading.loadedClassCount}")
+        appendLine("Total classes loaded since JVM start: ${classLoading.totalLoadedClassCount}")
+        appendLine("Classes unloaded: ${classLoading.unloadedClassCount}")
+        appendLine()
+        appendLine("DIRECT / MAPPED BUFFER POOLS")
+        buffers.forEach { pool ->
+            appendLine("${pool.name}: count=${pool.count}, memory=${mib(pool.memoryUsed)}, capacity=${mib(pool.totalCapacity)}")
+        }
+        appendLine()
+        appendLine("INTERPRETATION")
+        appendLine("Heap and non-heap values are JVM management-bean snapshots. Buffer pools are reported separately and may overlap native-memory accounting.")
+        appendLine("Native OpenGL/driver allocations, per-object retained sizes and a full heap-object histogram are not exposed by this profiler.")
+    }
+}
+
 private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords: List<Pair<Float, Float>>, val indices: List<Int>, val mode: Int)
 
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
@@ -1048,11 +1112,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nProcessors: " + r.availableProcessors() + "\nHeap used: " + (r.totalMemory()-r.freeMemory())/1048576 +
             " MiB\nHeap max: " + r.maxMemory()/1048576 + " MiB\nSystem load: " + os.systemLoadAverage
         }
-        "Memory Profiler" -> {
-            val r = Runtime.getRuntime()
-            "JVM heap used: " + (r.totalMemory()-r.freeMemory())/1048576 + " MiB\nCommitted: " + r.totalMemory()/1048576 +
-            " MiB\nMaximum: " + r.maxMemory()/1048576 + " MiB\nNative OpenGL allocations are not included."
-        }
+        "Memory Profiler" -> captureMemoryProfile()
         "CPU Profiler" -> {
             val t = ManagementFactory.getThreadMXBean()
             "JVM live threads: " + t.threadCount + "\nPeak threads: " + t.peakThreadCount +
@@ -1497,6 +1557,35 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Memory Profiler") {
+                        Text("JVM MEMORY PROFILER", style=MaterialTheme.typography.titleSmall)
+                        Text("Capture live heap and non-heap usage, memory-pool breakdown, garbage-collector counters, loaded classes and direct/mapped buffer-pool usage.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={
+                                output = runCatching { captureMemoryProfile() }
+                                    .getOrElse { "Memory profiling failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Capture Memory Snapshot") }
+                            OutlinedButton(onClick={
+                                System.gc()
+                                output = runCatching { captureMemoryProfile() }
+                                    .getOrElse { "Memory snapshot failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Request GC + Refresh") }
+                        }
+                        OutlinedButton(onClick={
+                            val chooser = JFileChooser().apply {
+                                dialogTitle = "Export Memory Profile"
+                                selectedFile = File(projectDirectory ?: File("."), "memory-profile.txt")
+                                fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                            }
+                            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                var target = chooser.selectedFile
+                                if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                target.writeText(output, Charsets.UTF_8)
+                                onStatus("Memory profile exported: " + target.absolutePath)
+                            }.onFailure { output += "\\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }, enabled=output.startsWith("MEMORY PROFILER SNAPSHOT")) { Text("Export Memory Report") }
+                        Text("GC is a request, not a guarantee. This tool does not claim native GPU-driver memory, per-object retained sizes or full heap dumps.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Scene Profiler") {
                         Text("SCENE PERFORMANCE PROFILE", style=MaterialTheme.typography.titleSmall)

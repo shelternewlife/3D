@@ -320,6 +320,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var brushSettingsError by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
+    var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -410,9 +411,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         singleLine = true,
                         modifier = Modifier.width(145.dp)
                     )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = surfaceSmoothnessUi,
+                        onValueChange = { surfaceSmoothnessUi = it },
+                        label = { Text("Smoothness (0–1)") },
+                        singleLine = true,
+                        modifier = Modifier.width(125.dp)
+                    )
                     Button(onClick = {
                         runCatching {
                             canvas.setSubdivisionLevel(subdivisionLevelUi.toIntOrNull() ?: error("Enter a subdivision level from 1 to 4."))
+                            canvas.setSubdivisionSmoothness(surfaceSmoothnessUi.toFloatOrNull() ?: error("Enter smoothness from 0 to 1."))
                             canvas.runTopologyOperation("SUBDIVIDE")
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Catmull-Clark") }
@@ -500,6 +509,7 @@ private class EmbeddedGameCanvas(
     private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(true)
     private var subdivisionLevel = 1
     private var creaseWeight = 1f
+    private var subdivisionSmoothness = 1f
 
     init {
         if (editorCameraControls) {
@@ -615,6 +625,7 @@ private class EmbeddedGameCanvas(
     fun isDynamicTopologyEnabled(): Boolean = dynamicTopologyEnabled.get()
     fun setSubdivisionLevel(level: Int) { require(level in 1..4); subdivisionLevel = level }
     fun setCreaseWeight(weight: Float) { require(weight.isFinite() && weight in 0f..10f); creaseWeight = weight }
+    fun setSubdivisionSmoothness(value: Float) { require(value.isFinite() && value in 0f..1f); subdivisionSmoothness = value }
 
     fun runTopologyOperation(operation: String) {
         runCatching {
@@ -631,7 +642,7 @@ private class EmbeddedGameCanvas(
                 return@runCatching
             }
             val updated = when (operation) {
-                "SUBDIVIDE" -> SubdivisionSurface.subdivide(quad, subdivisionLevel, 1f).toEditableMesh()
+                "SUBDIVIDE" -> SubdivisionSurface.subdivide(quad, subdivisionLevel, subdivisionSmoothness).toEditableMesh()
                 "CREASE_SET", "CREASE_CLEAR" -> {
                     val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
                     SubdivisionSurface.setCrease(quad, edge.first, edge.second, if (operation == "CREASE_CLEAR") 0f else creaseWeight).toEditableMesh()

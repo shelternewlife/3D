@@ -14,6 +14,8 @@ import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import com.devimpact.gamestudio.core.MaterialComponent
 import com.devimpact.gamestudio.core.ScriptComponent
+import com.devimpact.gamestudio.core.AnimatorComponent
+import com.devimpact.gamestudio.core.AnimationKeyframeComponent
 import com.devimpact.gamestudio.core.Float3
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -276,21 +278,41 @@ rotate 0 45 0
         return file
     }
 
-    fun createAnimation(project: File, name: String, scene: GameObjectSceneDocument): File {
-        val target = scene.objects.firstOrNull()
-        val frames = target?.animator?.keyframes?.map {
-            AnimationFrameAsset(it.timeSeconds,
+    fun createAnimation(
+        project: File,
+        name: String,
+        scene: GameObjectSceneDocument,
+        targetObjectId: String?
+    ): Pair<File, GameObjectSceneDocument> {
+        val targetId = targetObjectId?.takeIf { id -> scene.objects.any { it.id == id } }
+            ?: error("Select a GameObject in the Hierarchy before creating an animation.")
+        val target = scene.objects.first { it.id == targetId }
+        val start = target.transform
+        val frames = listOf(
+            AnimationKeyframeComponent(0f, start.position, start.rotationDegrees, start.scale),
+            AnimationKeyframeComponent(
+                1f,
+                start.position.copy(y = start.position.y + 1f),
+                start.rotationDegrees.copy(y = start.rotationDegrees.y + 360f),
+                start.scale
+            )
+        )
+        val animator = AnimatorComponent(enabled = true, playing = true, loop = true, speed = 1f, keyframes = frames)
+        val updatedScene = scene.copy(objects = scene.objects.map {
+            if (it.id == targetId) it.copy(animator = animator) else it
+        })
+        val assetFrames = frames.map {
+            AnimationFrameAsset(
+                it.timeSeconds,
                 listOf(it.position.x, it.position.y, it.position.z),
                 listOf(it.rotationDegrees.x, it.rotationDegrees.y, it.rotationDegrees.z),
-                listOf(it.scale.x, it.scale.y, it.scale.z))
-        } ?: listOf(
-            AnimationFrameAsset(0f, listOf(0f,0f,0f), listOf(0f,0f,0f), listOf(1f,1f,1f)),
-            AnimationFrameAsset(1f, listOf(0f,1f,0f), listOf(0f,0f,0f), listOf(1f,1f,1f))
-        )
+                listOf(it.scale.x, it.scale.y, it.scale.z)
+            )
+        }
         val file = unique(File(root(project), "animations"), safeName(name) + ".animation.json")
         file.parentFile.mkdirs()
-        file.writeText(json.encodeToString(AnimationAsset(name, target?.id, frames)))
-        return file
+        file.writeText(json.encodeToString(AnimationAsset(name, targetId, assetFrames)))
+        return file to updatedScene
     }
 
     fun createPrefab(project: File, name: String, scene: GameObjectSceneDocument): File {
@@ -422,6 +444,7 @@ internal fun AssetManagerDialog(
     startWithCreateTexture: Boolean = false,
     startWithCreateShader: Boolean = false,
     startWithCreateScript: Boolean = false,
+    startWithCreateAnimation: Boolean = false,
     selectedObjectId: String? = null,
     onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
@@ -521,7 +544,15 @@ internal fun AssetManagerDialog(
                     }
                     report = scriptValidation
                 }
-                "Create Animation" -> message = "Created: " + ProjectAssetPipeline.createAnimation(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
+                "Create Animation" -> {
+                    val (created, updatedScene) = ProjectAssetPipeline.createAnimation(
+                        projectDirectory, assetName, scene, selectedObjectId
+                    )
+                    val target = updatedScene.objects.first { it.id == selectedObjectId }
+                    onSceneChange(updatedScene)
+                    message = "Created ${created.relativeTo(projectDirectory).invariantSeparatorsPath}, attached an enabled looping Animator to '${target.name}', and added a 1-second animation (rise + 360° rotation). Press Play to preview it; open Animation Timeline to edit its keyframes."
+                    report = "Target: ${target.name} (${target.id})\nKeyframes: 0.00s and 1.00s\nPlayback: enabled • looping • speed 1.0x\nAsset: ${created.name}"
+                }
                 "Create Prefab" -> message = "Created: " + ProjectAssetPipeline.createPrefab(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Reimport All" -> {
                     val result = ProjectAssetPipeline.reimportAll(projectDirectory)
@@ -536,7 +567,7 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript, startWithCreateAnimation) {
         if (startWithImport) runAction("Import Assets")
         else if (startWithCreateMaterial) runAction("Create Material")
         else if (startWithCreateTexture) runAction("Create Texture")
@@ -548,6 +579,11 @@ internal fun AssetManagerDialog(
             scriptSource = ProjectAssetPipeline.defaultScriptSource()
             scriptValidation = ""
             message = "Write a scene script, validate it, then save it. A selected GameObject will receive the script component."
+        }
+        else if (startWithCreateAnimation) {
+            assetName = scene.objects.firstOrNull { it.id == selectedObjectId }?.name
+                ?.let { "$it-Animation" } ?: "NewAnimation"
+            runAction("Create Animation")
         }
     }
 

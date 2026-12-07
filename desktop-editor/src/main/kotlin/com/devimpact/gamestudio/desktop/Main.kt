@@ -209,6 +209,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var assetManagerStartCreateTexture by remember { mutableStateOf(false) }
     var assetManagerStartCreateShader by remember { mutableStateOf(false) }
     var assetManagerStartCreateScript by remember { mutableStateOf(false) }
+    var assetManagerStartCreateAnimation by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
@@ -973,7 +974,19 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         showAssetManager = true
                     }
                 }
-                "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Create Animation" -> {
+                    if (projectDirectory == null) status = "Open or create a project before creating animations."
+                    else {
+                        assetManagerStartImport = false
+                        assetManagerStartCreateMaterial = false
+                        assetManagerStartCreateTexture = false
+                        assetManagerStartCreateShader = false
+                        assetManagerStartCreateScript = false
+                        assetManagerStartCreateAnimation = true
+                        showAssetManager = true
+                    }
+                }
+                "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else {
                         assetManagerStartImport = false
@@ -981,6 +994,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         assetManagerStartCreateTexture = false
                         assetManagerStartCreateShader = false
                         assetManagerStartCreateScript = false
+                        assetManagerStartCreateAnimation = false
                         showAssetManager = true
                     }
                 }
@@ -1462,6 +1476,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 startWithCreateTexture = assetManagerStartCreateTexture,
                 startWithCreateShader = assetManagerStartCreateShader,
                 startWithCreateScript = assetManagerStartCreateScript,
+                startWithCreateAnimation = assetManagerStartCreateAnimation,
                 selectedObjectId = selectedGameObjectId,
                 onSceneChange = { updateGameObjectScene(it) },
                 onDismiss = {
@@ -1471,6 +1486,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     assetManagerStartCreateTexture = false
                     assetManagerStartCreateShader = false
                     assetManagerStartCreateScript = false
+                    assetManagerStartCreateAnimation = false
                 },
                 onStatus = { status = it }
             )

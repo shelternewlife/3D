@@ -39,7 +39,7 @@ internal object WebBuildExporter {
         val safeActiveScene = activeScene.replace("\\", "\\\\").replace("\"", "\\\"").replace("<", "\\u003c").replace("\n", "")
         File(webRoot, "index.html").writeText(html(safeActiveScene), Charsets.UTF_8)
         File(webRoot, "README.txt").writeText(
-            "DevImpact 3D Web Build\n" +
+            "GPlatform Web Build\n" +
                 "Version: $version\n" +
                 "Scenes exported: ${scenes.size}\n" +
                 "Assets copied: $assetCount\n\n" +
@@ -84,7 +84,7 @@ internal object WebBuildExporter {
 <html lang="en">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DevImpact 3D Web Build</title>
+<title>GPlatform Web Build</title>
 <style>
 *{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#101522;color:#e8edf7;font:14px system-ui,sans-serif}
 #view{display:block;width:100%;height:100%;touch-action:none}#bar{position:fixed;left:16px;top:14px;z-index:2;padding:10px 14px;border:1px solid #ffffff22;border-radius:10px;background:#111827dd;backdrop-filter:blur(8px)}
@@ -93,7 +93,7 @@ internal object WebBuildExporter {
 </style></head>
 <body>
 <canvas id="view"></canvas>
-<div id="bar"><strong>DevImpact 3D — Web Runtime</strong><div id="status">Loading scene…</div></div>
+<div id="bar"><strong>GPlatform — Web Runtime</strong><div id="status">Loading scene…</div></div>
 <div id="help">Drag: orbit · Wheel: zoom · R: reset view</div>
 <script>
 (function(){

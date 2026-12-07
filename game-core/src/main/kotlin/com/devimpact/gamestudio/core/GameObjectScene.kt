@@ -552,7 +552,10 @@ object GameObjectSceneStore {
         return canonicalTarget
     }
 
-    fun load(projectDirectory: File): GameObjectScene = loadFrom(File(projectDirectory, "scenes/main.scene.json"))
+    fun load(projectDirectory: File): GameObjectScene {
+        val source = File(projectDirectory, "scenes/main.scene.json")
+        return if (source.isFile) loadFrom(source) else GameObjectScene()
+    }
 
     fun loadFrom(source: File): GameObjectScene {
         require(source.isFile) { "Scene file does not exist." }

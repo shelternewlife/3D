@@ -208,27 +208,86 @@ object MeshSculpting {
         return EditableMesh(vertices,indices)
     }
 
-    /** Splits every triangle incident to an edge at its midpoint; this is a real topological loop cut. */
+    /** Cuts a continuous plane through an interior edge and splits every intersected triangle. */
     fun loopCut(mesh: EditableMesh, vertexA: Int, vertexB: Int): EditableMesh {
         require(vertexA in mesh.vertices.indices && vertexB in mesh.vertices.indices && vertexA != vertexB)
-        val edgeExists=mesh.indices.chunked(3).any { tri ->
-            tri.indices.any { i -> setOf(tri[i],tri[(i+1)%3]) == setOf(vertexA,vertexB) }
-        }
-        require(edgeExists) { "The selected vertices do not form a mesh edge." }
+        val adjacent=mesh.indices.chunked(3).filter { it.contains(vertexA) && it.contains(vertexB) }
+        require(adjacent.size==2) { "Loop Cut requires an interior edge shared by two triangles." }
         val p=mesh.vertices[vertexA]; val q=mesh.vertices[vertexB]
-        val midpoint=mesh.vertices.size
-        val vertices=mesh.vertices + Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f)
-        val indices=mutableListOf<Int>()
-        mesh.indices.chunked(3).forEach { tri ->
-            val a=tri[0]; val b=tri[1]; val c=tri[2]
-            when {
-                (a==vertexA && b==vertexB) || (a==vertexB && b==vertexA) -> indices.addAll(listOf(a,midpoint,c,midpoint,b,c))
-                (b==vertexA && c==vertexB) || (b==vertexB && c==vertexA) -> indices.addAll(listOf(b,midpoint,a,midpoint,c,a))
-                (c==vertexA && a==vertexB) || (c==vertexB && a==vertexA) -> indices.addAll(listOf(c,midpoint,b,midpoint,a,b))
-                else -> indices.addAll(tri)
+        val edgeDirection=normalizeVector(Float3(q.x-p.x,q.y-p.y,q.z-p.z))
+        val surfaceNormals=adjacent.map { tri ->
+            val a=mesh.vertices[tri[0]]; val b=mesh.vertices[tri[1]]; val c=mesh.vertices[tri[2]]
+            val u=Float3(b.x-a.x,b.y-a.y,b.z-a.z)
+            val v=Float3(c.x-a.x,c.y-a.y,c.z-a.z)
+            Float3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
+        }
+        val averageNormal=normalizeVector(Float3(
+            surfaceNormals.sumOf { it.x.toDouble() }.toFloat(),
+            surfaceNormals.sumOf { it.y.toDouble() }.toFloat(),
+            surfaceNormals.sumOf { it.z.toDouble() }.toFloat()
+        ))
+        val planeNormal=normalizeVector(Float3(
+            edgeDirection.y*averageNormal.z-edgeDirection.z*averageNormal.y,
+            edgeDirection.z*averageNormal.x-edgeDirection.x*averageNormal.z,
+            edgeDirection.x*averageNormal.y-edgeDirection.y*averageNormal.x
+        ))
+        val signed=mesh.vertices.map { v ->
+            (v.x-p.x)*planeNormal.x+(v.y-p.y)*planeNormal.y+(v.z-p.z)*planeNormal.z
+        }
+        val vertices=mesh.vertices.toMutableList()
+        val intersectionCache=hashMapOf<Long,Int>()
+        fun edgeKey(a:Int,b:Int):Long {
+            val lo=min(a,b); val hi=max(a,b)
+            return (lo.toLong() shl 32) or hi.toLong()
+        }
+        fun intersection(a:Int,b:Int):Int {
+            val key=edgeKey(a,b)
+            return intersectionCache.getOrPut(key) {
+                val da=signed[a]; val db=signed[b]
+                val t=(da/(da-db)).coerceIn(0f,1f)
+                val va=mesh.vertices[a]; val vb=mesh.vertices[b]
+                vertices.add(Float3(va.x+(vb.x-va.x)*t,va.y+(vb.y-va.y)*t,va.z+(vb.z-va.z)*t))
+                vertices.lastIndex
             }
         }
+        fun clip(tri:List<Int>,positive:Boolean):List<Int> {
+            val polygon=mutableListOf<Int>()
+            tri.indices.forEach { i ->
+                val current=tri[i]; val next=tri[(i+1)%3]
+                val dc=signed[current]; val dn=signed[next]
+                val currentInside=if(positive) dc>=-0.00001f else dc<=0.00001f
+                if(currentInside) polygon.add(current)
+                if((dc>0.00001f && dn< -0.00001f)||(dc< -0.00001f && dn>0.00001f)) {
+                    polygon.add(intersection(current,next))
+                }
+            }
+            return polygon.distinct()
+        }
+        val indices=mutableListOf<Int>()
+        fun appendPolygon(polygon:List<Int>) {
+            if(polygon.size<3) return
+            for(i in 1 until polygon.lastIndex) {
+                val a=polygon[0]; val b=polygon[i]; val c=polygon[i+1]
+                if(a!=b && b!=c && c!=a) indices.addAll(listOf(a,b,c))
+            }
+        }
+        mesh.indices.chunked(3).forEach { tri ->
+            val values=tri.map { signed[it] }
+            val hasPositive=values.any { it>0.00001f }
+            val hasNegative=values.any { it< -0.00001f }
+            if(hasPositive && hasNegative) {
+                appendPolygon(clip(tri,true))
+                appendPolygon(clip(tri,false))
+            } else indices.addAll(tri)
+        }
+        require(indices.size>mesh.indices.size) { "The selected edge did not define a cut through the mesh interior." }
         return EditableMesh(vertices,indices)
+    }
+
+    private fun normalizeVector(value:Float3):Float3 {
+        val length=sqrt(value.x*value.x+value.y*value.y+value.z*value.z)
+        require(length>0.000001f) { "Cannot determine a stable loop-cut direction from this edge." }
+        return Float3(value.x/length,value.y/length,value.z/length)
     }
 
     /** Merges a selected vertex group at its centroid and removes degenerate triangles. */

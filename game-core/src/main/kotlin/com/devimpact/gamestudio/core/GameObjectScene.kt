@@ -203,8 +203,17 @@ data class RigidBodyComponent(
 }
 
 @Serializable
-data class AudioSourceComponent(val filePath: String = "", val volume: Float = 1f, val loop: Boolean = false, val playOnStart: Boolean = false) {
-    init { require(volume.isFinite() && volume in 0f..1f) }
+data class AudioSourceComponent(
+    val filePath: String = "",
+    val volume: Float = 1f,
+    val loop: Boolean = false,
+    val playOnStart: Boolean = false,
+    val enabled: Boolean = true
+) {
+    init {
+        require(volume.isFinite() && volume in 0f..1f)
+        require(filePath.length <= 4096)
+    }
 }
 
 @Serializable
@@ -386,6 +395,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
             else -> error("Unsupported component: $component")
         }
+    }
+
+    /** Updates a configured audio source after validating its settings. */
+    fun setAudioSource(id: String, audioSource: AudioSourceComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.audioSource != null) { "Add an Audio Source component before editing its settings." }
+        obj.audioSource = audioSource
+    }
+
+    /** Changes whether this source is allowed to play in the preview/runtime. */
+    fun setAudioSourceEnabled(id: String, enabled: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val source = obj.audioSource ?: error("Add an Audio Source component first.")
+        obj.audioSource = source.copy(enabled = enabled)
     }
 
     /** Updates a light's color, type, intensity, range and spotlight cone. */

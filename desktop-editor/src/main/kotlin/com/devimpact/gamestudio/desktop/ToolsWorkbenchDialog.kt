@@ -33,6 +33,8 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var materialAlpha by remember { mutableStateOf("1.0") }
     var materialMetallic by remember { mutableStateOf("0.0") }
     var materialRoughness by remember { mutableStateOf("1.0") }
+    var shaderSource by remember { mutableStateOf("") }
+    var shaderStatus by remember { mutableStateOf("No shader loaded.") }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -440,6 +442,46 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return outputFile
     }
 
+
+    fun inspectShaderSource(source: String): String {
+        require(source.isNotBlank()) { "Shader source is empty." }
+        val lines = source.lines()
+        val errors = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        if (!Regex("""#version\\s+\\d+""").containsMatchIn(source)) warnings += "No #version directive found."
+        if (!Regex("""\\bvoid\\s+main\\s*\\(""").containsMatchIn(source)) errors += "Missing void main() entry point."
+        val opens = source.count { it == '{' }; val closes = source.count { it == '}' }
+        if (opens != closes) errors += "Unbalanced braces: $opens opening and $closes closing."
+        val parenOpen = source.count { it == '(' }; val parenClose = source.count { it == ')' }
+        if (parenOpen != parenClose) errors += "Unbalanced parentheses: $parenOpen opening and $parenClose closing."
+        if (Regex("""\\bTODO\\b|\\bFIXME\\b""").containsMatchIn(source)) warnings += "TODO/FIXME markers remain."
+        val deprecated = listOf("texture2D", "gl_FragColor", "attribute", "varying")
+        deprecated.filter { Regex("""\\b$it\\b""").containsMatchIn(source) }.forEach { warnings += "Legacy GLSL token: $it." }
+        return buildString {
+            appendLine("GLSL SHADER SOURCE CHECK")
+            appendLine("Lines: ${lines.size}")
+            appendLine("Characters: ${source.length}")
+            appendLine("Main entry point: ${if (Regex("""\\bvoid\\s+main\\s*\\(""").containsMatchIn(source)) "found" else "missing"}")
+            appendLine("Brace balance: ${opens - closes}")
+            appendLine("Errors: ${errors.size}")
+            errors.forEach { appendLine("ERROR: $it") }
+            appendLine("Warnings: ${warnings.size}")
+            warnings.forEach { appendLine("WARNING: $it") }
+            appendLine()
+            appendLine("This is a source-level validation, not a GPU compiler or runtime shader test.")
+        }
+    }
+
+    fun saveShaderSource(file: File, source: String): File {
+        require(source.isNotBlank()) { "Shader source is empty." }
+        val extension = file.extension.lowercase()
+        require(extension in setOf("vert", "frag", "glsl")) { "Use .vert, .frag or .glsl shader files." }
+        val outputFile = File(file.parentFile, file.nameWithoutExtension + "-edited." + extension)
+        require(outputFile.canonicalFile != file.canonicalFile) { "Output must not overwrite the original shader." }
+        outputFile.writeText(source, Charsets.UTF_8)
+        return outputFile
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -670,9 +712,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             inspectMaterialFile(f)
         }
         "Shader Editor" -> {
-            val f = input ?: chooseFile()?.also { input = it } ?: return "No file selected."
-            require(f.isFile) { "File not found." }
-            f.readText().take(16000)
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No shader file selected."
+            require(f.isFile) { "Shader file not found." }
+            shaderSource = f.readText(Charsets.UTF_8)
+            shaderStatus = "Loaded: " + f.name
+            inspectShaderSource(shaderSource)
         }
         "Batch Asset Converter" -> {
             val d = project()
@@ -753,6 +797,34 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 output = runCatching { ProjectAssetPipeline.optimize(project()) }
                                     .getOrElse { "Optimization failed: " + (it.message ?: it.javaClass.simpleName) }
                             }) { Text("Optimize") }
+                        }
+                    }
+                    if (tool == "Shader Editor") {
+                        Text("GLSL SOURCE EDITOR", style=MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(value=shaderSource, onValueChange={ shaderSource=it; shaderStatus="Unsaved changes" }, label={ Text("Vertex / Fragment Shader Source") }, modifier=Modifier.fillMaxWidth().height(260.dp), minLines=10)
+                        Text(shaderStatus, style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open GLSL Shader"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("GLSL shaders", "vert", "frag", "glsl")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    input = chooser.selectedFile
+                                    shaderSource = input!!.readText(Charsets.UTF_8)
+                                    shaderStatus = "Loaded: " + input!!.name
+                                    output = inspectShaderSource(shaderSource)
+                                }.onFailure { output = "Shader open failed: " + it.message }
+                            }) { Text("Open Shader") }
+                            OutlinedButton(onClick={ output = runCatching { inspectShaderSource(shaderSource) }.getOrElse { "Validation failed: " + it.message } }) { Text("Validate GLSL") }
+                            Button(onClick={
+                                output = runCatching {
+                                    val sourceFile = input ?: error("Open a .vert, .frag or .glsl file first.")
+                                    val saved = saveShaderSource(sourceFile, shaderSource)
+                                    shaderStatus = "Saved: " + saved.name
+                                    "Shader saved to: " + saved.absolutePath
+                                }.getOrElse { "Shader save failed: " + it.message }
+                            }) { Text("Save Edited Shader") }
                         }
                     }
                     if (tool == "Material Editor") {

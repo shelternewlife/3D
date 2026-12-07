@@ -1439,10 +1439,19 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     fun editCommand(command: String, sceneContext: Boolean = false) {
+        val selectionStart = minOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
+        val selectionEnd = maxOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
+        val hasSelectedText = selectionEnd > selectionStart
+        val hasSelectedSceneObject = selectedGameObjectId?.let { id ->
+            GameObjectScene(gameObjectScene).find(id) != null
+        } == true
         val sceneHistoryCanHandleCommand = when (command) {
             "Undo" -> sceneUndoIndex > 0
             "Redo" -> sceneUndoIndex < sceneUndoHistory.lastIndex
-            else -> command in setOf("Cut", "Copy", "Paste", "Duplicate", "Delete", "Replace")
+            // Cut must act on the focused text selection when one exists. Otherwise it
+            // cuts the selected hierarchy subtree only when a real scene object is selected.
+            "Cut" -> !hasSelectedText && hasSelectedSceneObject
+            else -> command in setOf("Copy", "Paste", "Duplicate", "Delete", "Replace")
         }
         val textHistoryCanHandleCommand = when (command) {
             "Undo" -> undoIndex > 0

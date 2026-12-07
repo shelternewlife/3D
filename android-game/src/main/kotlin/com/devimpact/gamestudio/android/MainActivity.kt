@@ -169,10 +169,10 @@ class MainActivity : Activity() {
         if (inputScheme != "keyboard" && inputScheme != "gamepad") return super.onKeyDown(keyCode, event)
         if (event.repeatCount > 0) return true
         val action = when (keyCode) {
-            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT -> -1
-            KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT -> 1
-            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP -> -2
-            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN -> 2
+            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> -1
+            KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> 1
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BUTTON_A -> -2
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BUTTON_B -> 2
             else -> return super.onKeyDown(keyCode, event)
         }
         submitGameAction(action)
@@ -181,8 +181,10 @@ class MainActivity : Activity() {
 
     private fun handleGamepadMotion(event: MotionEvent): Boolean {
         val threshold = (gamepadDeadZone / inputSensitivity).coerceIn(0.05f, 0.95f)
-        val horizontalAxis = event.getAxisValue(MotionEvent.AXIS_X).coerceIn(-1f, 1f)
-        val rawVerticalAxis = event.getAxisValue(MotionEvent.AXIS_Y).coerceIn(-1f, 1f)
+        val stickX = event.getAxisValue(MotionEvent.AXIS_X)
+        val stickY = event.getAxisValue(MotionEvent.AXIS_Y)
+        val horizontalAxis = (if (abs(stickX) > 0.05f) stickX else event.getAxisValue(MotionEvent.AXIS_HAT_X)).coerceIn(-1f, 1f)
+        val rawVerticalAxis = (if (abs(stickY) > 0.05f) stickY else event.getAxisValue(MotionEvent.AXIS_HAT_Y)).coerceIn(-1f, 1f)
         val verticalAxis = if (invertInputY) -rawVerticalAxis else rawVerticalAxis
         val horizontal = when {
             horizontalAxis <= -threshold -> -1

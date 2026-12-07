@@ -67,13 +67,26 @@ object BuildManager {
         val root = locateSourceRoot()
             ?: return report(projectDirectory, action, false,
                 "Build source not found. Set DEVIMPACT_3D_SOURCE to the repository root or launch the editor from the repository checkout.")
-        if (configuration.target == BuildTarget.WEB && action != "Clean Build") {
+        val target = when (action) {
+            "Build for Windows" -> BuildTarget.WINDOWS
+            "Build for Android", "Export APK", "Export AAB" -> BuildTarget.ANDROID
+            "Build for Linux" -> BuildTarget.LINUX
+            "Build for Web" -> BuildTarget.WEB
+            else -> configuration.target
+        }
+        if (action == "Build Report") {
+            val latest = File(projectDirectory ?: root, "build-reports").listFiles()
+                ?.filter { it.isFile && it.name.startsWith("build-report-") }
+                ?.maxByOrNull { it.lastModified() }
+            return BuildResult(latest != null, latest?.readText(Charsets.UTF_8) ?: "No build report exists yet.", "", latest)
+        }
+        if (target == BuildTarget.WEB && action != "Clean Build") {
             return report(projectDirectory, action, false,
                 "Web export is not implemented: this project currently uses Compose Desktop and Android Gradle plugins, with no Kotlin/JS or WebAssembly runtime target. No fake HTML/ZIP was generated.")
         }
         val tasks = when (action) {
             "Clean Build" -> listOf("clean")
-            "Rebuild Project" -> listOf("clean") + tasksFor(configuration.target)
+            "Rebuild Project" -> listOf("clean") + tasksFor(target)
             "Build for Windows" -> tasksFor(BuildTarget.WINDOWS)
             "Build for Android", "Export APK", "Export AAB" -> tasksFor(BuildTarget.ANDROID)
             "Build for Linux" -> tasksFor(BuildTarget.LINUX)
@@ -90,7 +103,9 @@ object BuildManager {
             } else if (File(root, "gradlew").isFile) File(root, "gradlew").absolutePath else "gradle"
             val log = StringBuilder()
             for (task in tasks) {
-                val command = listOf(executable) + listOf("-PdevimpactVersion=${configuration.version}") + listOf(task)
+                val command = (if (System.getProperty("os.name").startsWith("Windows", true) && executable.endsWith(".bat", true))
+                listOf("cmd.exe", "/c", executable) else listOf(executable)) +
+                listOf("-PdevimpactVersion=${configuration.version}", task)
                 onOutput("> " + command.joinToString(" "))
                 val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
                 process.inputStream.bufferedReader().useLines { lines ->
@@ -100,8 +115,13 @@ object BuildManager {
                 if (exit != 0) return report(projectDirectory, action, false,
                     "Gradle task '$task' failed with exit code $exit.", log.toString())
             }
-            val artifacts = collectArtifacts(root, configuration.target)
+            val artifacts = collectArtifacts(root, target)
             val staged = if (action == "Clean Build" || artifacts.isEmpty()) emptyList() else stageArtifacts(root, projectDirectory, configuration, artifacts)
+            val exported = when (action) {
+                "Export APK" -> exportAndroidArtifact(projectDirectory, configuration, "APK")
+                "Export AAB" -> exportAndroidArtifact(projectDirectory, configuration, "AAB")
+                else -> null
+            }
             if (action != "Clean Build" && artifacts.isEmpty()) {
                 report(projectDirectory, action, false, "Gradle tasks completed, but no expected distributable artifact was found.", log.toString())
             } else {

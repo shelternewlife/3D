@@ -10,6 +10,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import java.io.File
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 import java.lang.management.ManagementFactory
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -35,6 +38,9 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var materialRoughness by remember { mutableStateOf("1.0") }
     var shaderSource by remember { mutableStateOf("") }
     var shaderStatus by remember { mutableStateOf("No shader loaded.") }
+    var textureWidth by remember { mutableStateOf("512") }
+    var textureHeight by remember { mutableStateOf("512") }
+    var textureStatus by remember { mutableStateOf("No image texture loaded.") }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -482,6 +488,67 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return outputFile
     }
 
+
+    fun readRasterTexture(file: File): BufferedImage {
+        require(file.isFile && file.canRead()) { "Texture file is not readable." }
+        val image = ImageIO.read(file) ?: error("Unsupported raster image. Supported formats depend on installed ImageIO codecs (PNG/JPEG/BMP/GIF are commonly available).")
+        require(image.width > 0 && image.height > 0) { "Invalid image dimensions." }
+        return image
+    }
+
+    fun inspectRasterTexture(file: File): String {
+        val image = readRasterTexture(file)
+        val alpha = image.colorModel.hasAlpha()
+        val sample = image.getRGB(0, 0)
+        val format = file.extension.lowercase()
+        return buildString {
+            appendLine("RASTER TEXTURE REPORT")
+            appendLine("File: ${file.name}")
+            appendLine("Format extension: ${format.ifBlank { "unknown" }}")
+            appendLine("Dimensions: ${image.width} x ${image.height}")
+            appendLine("Pixels: ${image.width.toLong() * image.height}")
+            appendLine("Color model: ${image.colorModel}")
+            appendLine("Color components: ${image.colorModel.numColorComponents}")
+            appendLine("Alpha channel: ${if (alpha) "yes" else "no"}")
+            appendLine("Transparency: ${image.colorModel.transparency}")
+            appendLine("File size: ${file.length()} bytes")
+            appendLine("SHA-256: ${digest(file.readBytes())}")
+            appendLine("Top-left pixel ARGB: 0x" + sample.toUInt().toString(16).uppercase())
+        }
+    }
+
+    fun saveGrayscaleTexture(source: File): File {
+        val image = readRasterTexture(source)
+        val result = BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until image.height) for (x in 0 until image.width) {
+            val argb = image.getRGB(x, y)
+            val a = (argb ushr 24) and 255
+            val r = (argb ushr 16) and 255
+            val g = (argb ushr 8) and 255
+            val b = argb and 255
+            val gray = (0.2126 * r + 0.7152 * g + 0.0722 * b).toInt().coerceIn(0, 255)
+            result.setRGB(x, y, (a shl 24) or (gray shl 16) or (gray shl 8) or gray)
+        }
+        val out = File(source.parentFile, source.nameWithoutExtension + "-grayscale.png")
+        require(ImageIO.write(result, "png", out)) { "PNG writer is unavailable." }
+        return out
+    }
+
+    fun resizeRasterTexture(source: File, width: Int, height: Int): File {
+        require(width in 1..8192 && height in 1..8192) { "Dimensions must be between 1 and 8192 pixels." }
+        val image = readRasterTexture(source)
+        val result = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
+        val graphics = result.createGraphics()
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC)
+            graphics.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY)
+            graphics.drawImage(image, 0, 0, width, height, null)
+        } finally { graphics.dispose() }
+        val out = File(source.parentFile, source.nameWithoutExtension + "-resized.png")
+        require(ImageIO.write(result, "png", out)) { "PNG writer is unavailable." }
+        return out
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -692,7 +759,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
-        "KTX2/BasisU Inspector", "Texture Tools", "Texture Compression" -> {
+        "KTX2/BasisU Inspector", "Texture Compression" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."
             val b = f.readBytes()
             if (f.extension.equals("ktx2", true)) {
@@ -706,6 +773,10 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 "\nFaces: " + faces + "\nMip levels: " + levels + "\nVkFormat: " + vk + "\nType size: " + type +
                 "\nSupercompression: " + scheme + "\nBytes: " + b.size
             } else "Texture: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
+        }
+        "Texture Tools" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."
+            inspectRasterTexture(f)
         }
         "Material Editor" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No material file selected."
@@ -826,6 +897,50 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 }.getOrElse { "Shader save failed: " + it.message }
                             }) { Text("Save Edited Shader") }
                         }
+                    }
+                    if (tool == "Texture Tools") {
+                        Text("RASTER TEXTURE WORKSPACE", style=MaterialTheme.typography.titleSmall)
+                        Text(textureStatus, style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open Raster Texture"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Raster images", "png", "jpg", "jpeg", "bmp", "gif")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    input = chooser.selectedFile
+                                    textureStatus = "Loaded: " + input!!.name
+                                    output = inspectRasterTexture(input!!)
+                                }.onFailure { output = "Texture open failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Open Texture") }
+                            OutlinedButton(onClick={
+                                output = runCatching { inspectRasterTexture(input ?: error("Open a raster texture first.")) }
+                                    .getOrElse { "Texture inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Inspect") }
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(value=textureWidth, onValueChange={ textureWidth=it }, label={ Text("Width") }, singleLine=true, modifier=Modifier.weight(1f))
+                            OutlinedTextField(value=textureHeight, onValueChange={ textureHeight=it }, label={ Text("Height") }, singleLine=true, modifier=Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={
+                                output = runCatching {
+                                    val source = input ?: error("Open a raster texture first.")
+                                    val saved = saveGrayscaleTexture(source)
+                                    textureStatus = "Created: " + saved.name
+                                    "Grayscale texture created: " + saved.absolutePath + "\\nOriginal preserved: " + source.absolutePath
+                                }.getOrElse { "Grayscale conversion failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Create Grayscale") }
+                            Button(onClick={
+                                output = runCatching {
+                                    val source = input ?: error("Open a raster texture first.")
+                                    val saved = resizeRasterTexture(source, textureWidth.toInt(), textureHeight.toInt())
+                                    textureStatus = "Created: " + saved.name
+                                    "Resized texture created: " + saved.absolutePath + "\\nOriginal preserved: " + source.absolutePath
+                                }.getOrElse { "Resize failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Resize and Export PNG") }
+                        }
+                        Text("Supported: PNG, JPEG, BMP and GIF when an ImageIO reader is available. KTX2 remains available in KTX2/BasisU Inspector; this workspace does not encode GPU texture formats.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Material Editor") {
                         Text("glTF PBR MATERIAL PROPERTIES", style=MaterialTheme.typography.titleSmall)

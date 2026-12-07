@@ -35,7 +35,7 @@ internal fun BuildManagerDialog(
         BuildTarget.WEB -> false
     }
 
-    fun saveConfiguration(): Boolean {
+    fun saveConfiguration(targetOverride: BuildTarget? = null): Boolean {
         val compile = compileSdkText.toIntOrNull()
         val min = minSdkText.toIntOrNull()
         val target = targetSdkText.toIntOrNull()
@@ -43,9 +43,15 @@ internal fun BuildManagerDialog(
             onStatus("Compile SDK, Minimum SDK and Target SDK must be valid integers.")
             return false
         }
-        configuration = configuration.copy(compileSdk = compile, minSdk = min, targetSdk = target)
+        val updatedConfiguration = configuration.copy(
+            compileSdk = compile,
+            minSdk = min,
+            targetSdk = target,
+            target = targetOverride ?: configuration.target
+        )
+        configuration = updatedConfiguration
         return try {
-            BuildManager.saveConfiguration(projectDirectory, configuration)
+            BuildManager.saveConfiguration(projectDirectory, updatedConfiguration)
             onStatus("Build settings saved to .devimpact/settings.properties and .devimpact-build.properties.")
             true
         } catch (e: Exception) {
@@ -56,8 +62,9 @@ internal fun BuildManagerDialog(
 
     fun runBuild(action: String) {
         if (running || projectDirectory == null) return
-        if (!saveConfiguration()) return
-        val selectedConfiguration = configuration
+        val requestedTarget = if (action == "Build for Windows") BuildTarget.WINDOWS else null
+        if (!saveConfiguration(requestedTarget)) return
+        val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
         running = true
         log = "Starting $action…\n"
         thread(name = "devimpact-build-$action", isDaemon = true) {

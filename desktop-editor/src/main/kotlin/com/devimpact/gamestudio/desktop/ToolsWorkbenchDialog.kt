@@ -219,6 +219,171 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return report
     }
 
+    fun runUvEditor(file: File): String {
+        require(file.isFile && file.canRead()) { "Select a readable glTF/GLB model." }
+        val fileBytes = file.readBytes()
+        var glbBin: ByteArray? = null
+        val jsonText = if (file.extension.equals("glb", true)) {
+            require(fileBytes.size >= 20) { "Truncated GLB file." }
+            val h = ByteBuffer.wrap(fileBytes).order(ByteOrder.LITTLE_ENDIAN)
+            require(h.int == 0x46546C67 && h.int == 2) { "Invalid or unsupported GLB; expected version 2." }
+            require(h.int == fileBytes.size) { "GLB length mismatch." }
+            var offset = 12
+            var json: String? = null
+            while (offset + 8 <= fileBytes.size) {
+                val chunk = ByteBuffer.wrap(fileBytes, offset, 8).order(ByteOrder.LITTLE_ENDIAN)
+                val length = chunk.int
+                val type = chunk.int
+                require(length >= 0 && offset.toLong() + 8L + length <= fileBytes.size) { "Invalid GLB chunk bounds." }
+                if (type == 0x4E4F534A && json == null) json = String(fileBytes, offset + 8, length, Charsets.UTF_8).trimEnd()
+                if (type == 0x004E4942 && glbBin == null) glbBin = fileBytes.copyOfRange(offset + 8, offset + 8 + length)
+                offset += 8 + length
+            }
+            require(offset == fileBytes.size) { "Incomplete GLB chunk." }
+            requireNotNull(json) { "GLB JSON chunk missing." }
+        } else {
+            require(file.extension.equals("gltf", true)) { "UV Editor supports glTF 2.0 and GLB 2.0." }
+            fileBytes.toString(Charsets.UTF_8)
+        }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(jsonText) as? kotlinx.serialization.json.JsonObject ?: error("Invalid glTF JSON.")
+        fun arr(e: kotlinx.serialization.json.JsonElement?) = e as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        fun obj(e: kotlinx.serialization.json.JsonElement?) = e as? kotlinx.serialization.json.JsonObject
+        fun num(e: kotlinx.serialization.json.JsonElement?, default: Int = 0) = (e as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() ?: default
+        fun str(e: kotlinx.serialization.json.JsonElement?) = (e as? kotlinx.serialization.json.JsonPrimitive)?.content ?: ""
+        val buffers = arr(root["buffers"])
+        val views = arr(root["bufferViews"])
+        val accessors = arr(root["accessors"])
+        val meshes = arr(root["meshes"])
+        val loadedBuffers = buffers.mapIndexed { index, element ->
+            val uri = str(obj(element)?.get("uri"))
+            when {
+                uri.isBlank() && index == 0 && glbBin != null -> glbBin!!
+                uri.startsWith("data:", true) -> {
+                    val comma = uri.indexOf(',')
+                    require(comma >= 0 && uri.substring(0, comma).contains(";base64")) { "Only base64 data-URI buffers are supported." }
+                    java.util.Base64.getDecoder().decode(uri.substring(comma + 1))
+                }
+                uri.isNotBlank() -> {
+                    val target = File(file.canonicalFile.parentFile, java.net.URI(uri).path ?: uri).canonicalFile
+                    require(target.toPath().startsWith(file.canonicalFile.parentFile.toPath()) && target.isFile) { "Missing or unsafe buffer URI: $uri" }
+                    target.readBytes()
+                }
+                else -> error("Buffer[$index] has no URI and no GLB BIN chunk.")
+            }
+        }
+        fun readAccessor(index: Int): List<Pair<Float, Float>> {
+            val a = obj(accessors.getOrNull(index)) ?: error("UV accessor $index does not exist.")
+            require(str(a["type"]) == "VEC2" && num(a["componentType"]) == 5126) { "UV accessor $index must be FLOAT VEC2." }
+            require(a["sparse"] == null) { "Sparse UV accessors are not supported yet (accessor $index)." }
+            val viewIndex = num(a["bufferView"], -1)
+            val view = obj(views.getOrNull(viewIndex)) ?: error("UV accessor $index has no valid bufferView.")
+            val bufferIndex = num(view["buffer"], -1)
+            val data = loadedBuffers.getOrNull(bufferIndex) ?: error("UV accessor $index references missing buffer.")
+            val count = num(a["count"], -1)
+            require(count in 1..2_000_000) { "UV accessor $index has invalid or excessive count: $count." }
+            val stride = num(view["byteStride"], 8)
+            require(stride >= 8) { "Invalid UV byteStride in accessor $index." }
+            val start = num(view["byteOffset"]) + num(a["byteOffset"])
+            require(start >= 0 && start.toLong() + (count - 1L) * stride + 8L <= data.size) { "UV accessor $index exceeds its buffer." }
+            val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+            return List(count) { i ->
+                val offset = start + i * stride
+                b.position(offset)
+                b.float to b.float
+            }
+        }
+        fun readIndices(accessorIndex: Int, vertexCount: Int): List<Int> {
+            val a = obj(accessors.getOrNull(accessorIndex)) ?: error("Index accessor $accessorIndex missing.")
+            require(str(a["type"]) == "SCALAR") { "Index accessor must be SCALAR." }
+            val component = num(a["componentType"])
+            require(component in setOf(5121, 5123, 5125)) { "Unsupported index component type: $component." }
+            val view = obj(views.getOrNull(num(a["bufferView"], -1))) ?: error("Index bufferView missing.")
+            val data = loadedBuffers.getOrNull(num(view["buffer"], -1)) ?: error("Index buffer missing.")
+            val count = num(a["count"], -1)
+            require(count in 1..6_000_000) { "Invalid index count." }
+            val bytesPer = when (component) { 5121 -> 1; 5123 -> 2; else -> 4 }
+            val start = num(view["byteOffset"]) + num(a["byteOffset"])
+            require(start >= 0 && start.toLong() + count.toLong() * bytesPer <= data.size) { "Index accessor exceeds its buffer." }
+            val b = ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN)
+            return List(count) { i ->
+                val off = start + i * bytesPer
+                when (component) { 5121 -> data[off].toInt() and 255; 5123 -> b.getShort(off).toInt() and 65535; else -> b.getInt(off) }
+            }.also { values -> require(values.all { it in 0 until vertexCount }) { "Index accessor contains out-of-range vertex references." } }
+        }
+        data class UvPrimitive(val mesh: Int, val primitive: Int, val coords: List<Pair<Float, Float>>, val indices: List<Int>, val mode: Int)
+        val primitives = mutableListOf<UvPrimitive>()
+        val report = StringBuilder()
+        var minU = Float.POSITIVE_INFINITY; var minV = Float.POSITIVE_INFINITY
+        var maxU = Float.NEGATIVE_INFINITY; var maxV = Float.NEGATIVE_INFINITY
+        var outside = 0
+        meshes.forEachIndexed { mi, meshElement ->
+            val mesh = obj(meshElement)
+            arr(mesh?.get("primitives")).forEachIndexed { pi, primitiveElement ->
+                val primitive = obj(primitiveElement)
+                val attributes = obj(primitive?.get("attributes"))
+                val uvAccessor = num(attributes?.get("TEXCOORD_0"), -1)
+                if (uvAccessor >= 0) {
+                    val coords = readAccessor(uvAccessor)
+                    val indexAccessor = num(primitive?.get("indices"), -1)
+                    val indices = if (indexAccessor >= 0) readIndices(indexAccessor, coords.size) else coords.indices.toList()
+                    val mode = num(primitive?.get("mode"), 4)
+                    primitives += UvPrimitive(mi, pi, coords, indices, mode)
+                    coords.forEach { (u, v) ->
+                        minU = minOf(minU, u); minV = minOf(minV, v); maxU = maxOf(maxU, u); maxV = maxOf(maxV, v)
+                        if (u < 0f || u > 1f || v < 0f || v > 1f) outside++
+                    }
+                    report.appendLine("Mesh[$mi] primitive[$pi]: accessor=$uvAccessor, UV vertices=${coords.size}, topology=$mode")
+                }
+            }
+        }
+        require(primitives.isNotEmpty()) { "No FLOAT VEC2 TEXCOORD_0 UV sets were found in this model." }
+        val allCount = primitives.sumOf { it.coords.size }
+        val svg = buildString {
+            appendLine("""<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">""")
+            appendLine("""<rect width="1024" height="1024" fill="#17191f"/>""")
+            for (i in 0..10) {
+                val p = 80 + i * 86
+                appendLine("""<path d="M $p 80 V 940 M 80 $p H 940" stroke="#343943" stroke-width="1"/>""")
+            }
+            appendLine("""<rect x="80" y="80" width="860" height="860" fill="none" stroke="#d9dde7" stroke-width="2"/>""")
+            primitives.forEach { primitive ->
+                if (primitive.mode == 4) {
+                    primitive.indices.chunked(3).filter { it.size == 3 }.forEach { tri ->
+                        val pts = tri.joinToString(" ") { index ->
+                            val (u, v) = primitive.coords[index]
+                            "${80 + u * 860f},${940 - v * 860f}"
+                        }
+                        appendLine("""<polygon points="$pts" fill="#4b9bd8" fill-opacity="0.10" stroke="#67c5ff" stroke-width="1"/>""")
+                    }
+                }
+                primitive.coords.forEach { (u, v) ->
+                    val x = 80 + u * 860f; val y = 940 - v * 860f
+                    appendLine("""<circle cx="$x" cy="$y" r="2.5" fill="#ffcc66"/>""")
+                }
+            }
+            appendLine("""<text x="80" y="48" fill="#ffffff" font-size="22">UV Layout — TEXCOORD_0</text>""")
+            appendLine("</svg>")
+        }
+        val svgFile = File(file.parentFile, file.nameWithoutExtension + "-uv-layout.svg")
+        svgFile.writeText(svg, Charsets.UTF_8)
+        return buildString {
+            appendLine("UV EDITOR — UV LAYOUT ANALYSIS")
+            appendLine("Source: ${file.name}")
+            appendLine("UV sets: TEXCOORD_0")
+            appendLine("Primitives with UV data: ${primitives.size}")
+            appendLine("Total UV coordinates: $allCount")
+            appendLine("U range: $minU .. $maxU")
+            appendLine("V range: $minV .. $maxV")
+            appendLine("Coordinates outside 0..1: $outside")
+            appendLine()
+            append(report)
+            appendLine()
+            appendLine("UV layout exported: ${svgFile.absolutePath}")
+            appendLine("The SVG contains the UV triangle layout and coordinate points. The source model was not modified.")
+            appendLine("Supported UV data: FLOAT VEC2, non-sparse accessors. Additional UV channels and compressed/sparse accessor decoding are not included.")
+        }
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -421,7 +586,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectMeshTools(f)
         }
-        "UV Editor", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
+        "UV Editor" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
+            runUvEditor(f)
+        }
+        "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
@@ -532,7 +701,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             val chooser = JFileChooser().apply {
                                 dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"
                                 isMultiSelectionEnabled = false
-                                if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector" || tool == "Mesh Tools") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF / GLB models", "gltf", "glb")
+                                if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector" || tool == "Mesh Tools" || tool == "UV Editor") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF / GLB models", "gltf", "glb")
                             }
                             input = if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
                             output = input?.absolutePath ?: "No file selected."

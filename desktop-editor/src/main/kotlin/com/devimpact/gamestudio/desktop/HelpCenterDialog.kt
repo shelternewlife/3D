@@ -364,8 +364,8 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         }) { Text("Open online reference") }
                     }
                     "Report a Bug" -> {
-                        val environment = "${System.getProperty("os.name")} ${System.getProperty("os.version")}".replaceAll("$","$");
-                        val reportBody = "## Environment\nOS/version: $environment\nGPlatform version: $STUDIO_VERSION\n\n## Steps to reproduce\n$bugSteps\n\n## Expected result\n${bugExpected.ifBlank { "Not specified" }}\n\n## Actual result\n$bugActual\n\n## Logs / additional details\n${bugLogs.ifBlank { "Not provided" }}\n".replaceAll("$","$");
+                        val environment = "${System.getProperty("os.name")} ${System.getProperty("os.version")}";
+                        val reportBody = "## Environment\nOS/version: $environment\nGPlatform version: $STUDIO_VERSION\n\n## Steps to reproduce\n$bugSteps\n\n## Expected result\n${bugExpected.ifBlank { "Not specified" }}\n\n## Actual result\n$bugActual\n\n## Logs / additional details\n${bugLogs.ifBlank { "Not provided" }}\n";
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 enabled = bugTitle.isNotBlank() && bugSteps.isNotBlank() && bugActual.isNotBlank(),

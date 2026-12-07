@@ -29,6 +29,7 @@ class CharacterControllerAnimationIntegrationTest {
         val character=scene.find(id)!!
         assertTrue(character.transform.position.x > 0.5f)
         assertTrue((character.animationStateMachine!!.parameters["speed"] ?: 0f) > 0.1f)
+        assertEquals(0.5f,character.animationStateMachine!!.parameters["directionX"]!!,0.05f)
         assertEquals("Walk",character.animationStateMachine!!.currentState)
     }
 
@@ -85,13 +86,21 @@ class CharacterControllerAnimationIntegrationTest {
         val (scene,id)=riggedCharacter()
         scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f))
         scene.setCharacterMoveInput(id,1f,0f)
-        repeat(12) {
+        repeat(4) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        val firstAnchor=scene.find(id)!!.footPlantState!!.leftAnchorWorld
+            ?: scene.find(id)!!.footPlantState!!.rightAnchorWorld
+            ?: error("Foot IK did not create a stance anchor.")
+        repeat(2) {
             scene.advanceCharacterControllers(0.05f)
             scene.advanceRigAnimations(0.05f)
         }
         val character=scene.find(id)!!
+        val retainedAnchor=character.footPlantState!!.leftAnchorWorld ?: character.footPlantState!!.rightAnchorWorld
+        assertEquals(firstAnchor,retainedAnchor)
         assertTrue(character.footIkSettings!!.enabled)
-        assertTrue(character.footPlantState!!.leftAnchorWorld != null || character.footPlantState!!.rightAnchorWorld != null)
         val encoded=kotlinx.serialization.json.Json.encodeToString(GameObjectSceneDocument.serializer(),scene.document())
         val decoded=kotlinx.serialization.json.Json.decodeFromString(GameObjectSceneDocument.serializer(),encoded)
         val restored=decoded.objects.single { it.id==id }

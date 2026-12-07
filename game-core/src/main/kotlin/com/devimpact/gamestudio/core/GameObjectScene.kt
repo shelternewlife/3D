@@ -223,10 +223,21 @@ data class AnimationKeyframeComponent(val timeSeconds: Float, val position: Floa
 
 @Serializable
 data class AnimatorComponent(
-    val enabled: Boolean = true, val loop: Boolean = true, val speed: Float = 1f,
-    val keyframes: List<AnimationKeyframeComponent> = listOf(AnimationKeyframeComponent(0f), AnimationKeyframeComponent(1f, position = Float3(0f,1f,0f)))
+    val enabled: Boolean = true,
+    val playing: Boolean = true,
+    val loop: Boolean = true,
+    val speed: Float = 1f,
+    val keyframes: List<AnimationKeyframeComponent> = listOf(
+        AnimationKeyframeComponent(0f),
+        AnimationKeyframeComponent(1f, position = Float3(0f,1f,0f))
+    )
 ) {
-    init { require(speed.isFinite() && speed >= 0f && keyframes.isNotEmpty() && keyframes.zipWithNext().all { it.first.timeSeconds < it.second.timeSeconds }) }
+    init {
+        require(speed.isFinite() && speed in 0f..20f)
+        require(keyframes.isNotEmpty() && keyframes.size <= 256)
+        require(keyframes.first().timeSeconds == 0f) { "The first animation keyframe must start at 0 seconds." }
+        require(keyframes.zipWithNext().all { it.first.timeSeconds < it.second.timeSeconds })
+    }
 }
 
 @Serializable
@@ -395,6 +406,41 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
             else -> error("Unsupported component: $component")
         }
+    }
+
+    /** Updates animator playback settings and its ordered transform keyframes. */
+    fun setAnimator(id: String, animator: AnimatorComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.animator != null) { "Add an Animator component before editing animation settings." }
+        obj.animator = animator
+    }
+
+    /** Appends a transform keyframe while keeping the timeline strictly ordered. */
+    fun addAnimatorKeyframe(id: String, keyframe: AnimationKeyframeComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val animator = obj.animator ?: error("Add an Animator component first.")
+        require(animator.keyframes.size < 256) { "An Animator supports up to 256 keyframes." }
+        require(keyframe.timeSeconds > animator.keyframes.last().timeSeconds) { "A new keyframe must be later than the last keyframe." }
+        obj.animator = animator.copy(keyframes = animator.keyframes + keyframe)
+    }
+
+    /** Replaces one keyframe without allowing duplicate or unordered timestamps. */
+    fun updateAnimatorKeyframe(id: String, index: Int, keyframe: AnimationKeyframeComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val animator = obj.animator ?: error("Add an Animator component first.")
+        require(index in animator.keyframes.indices) { "Animation keyframe index is out of range." }
+        val updated = animator.keyframes.toMutableList().also { it[index] = keyframe }
+        require(updated.first().timeSeconds == 0f) { "The first animation keyframe must start at 0 seconds." }
+        require(updated.zipWithNext().all { it.first.timeSeconds < it.second.timeSeconds }) { "Keyframe times must be strictly increasing." }
+        obj.animator = animator.copy(keyframes = updated)
+    }
+
+    /** Removes the last keyframe; at least the initial keyframe must remain. */
+    fun removeLastAnimatorKeyframe(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val animator = obj.animator ?: error("Add an Animator component first.")
+        require(animator.keyframes.size > 1) { "An Animator must retain its initial keyframe." }
+        obj.animator = animator.copy(keyframes = animator.keyframes.dropLast(1))
     }
 
     /** Updates a configured audio source after validating its settings. */
@@ -769,7 +815,7 @@ class GameObjectRuntime3D {
                 transform = transform.copy(position = position)
                 velocities[obj.id] = velocity
             }
-            obj.animator?.takeIf { it.enabled && it.keyframes.isNotEmpty() }?.let { animator ->
+            obj.animator?.takeIf { it.enabled && it.playing && it.keyframes.isNotEmpty() }?.let { animator ->
                 val duration = animator.keyframes.last().timeSeconds
                 val clock = (clocks[obj.id] ?: 0f) + dt * animator.speed
                 val time = if (animator.loop && duration > 0f) clock % duration else clock.coerceAtMost(duration)

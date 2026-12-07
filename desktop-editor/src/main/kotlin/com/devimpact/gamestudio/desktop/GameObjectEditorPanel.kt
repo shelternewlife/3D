@@ -444,6 +444,46 @@ internal fun GameObjectEditorPanel(
                             }
                         }
                         componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
+                        selected.camera?.let { camera ->
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Camera Component • Scene View Camera", style = MaterialTheme.typography.titleSmall)
+                                Text(if (camera.primary) "ACTIVE PRIMARY CAMERA • drives the scene viewport projection" else "Secondary camera • select it as primary to drive the scene viewport", style = MaterialTheme.typography.bodySmall)
+                                var fov by remember(selected.id, camera.fieldOfViewDegrees) { mutableStateOf(camera.fieldOfViewDegrees.toString()) }
+                                OutlinedTextField(fov, { value ->
+                                    fov = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it in 25f..110f }?.let { v ->
+                                        runCatching { mutate { it.setCamera(selected.id, camera.copy(fieldOfViewDegrees = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Field of View (25°–110°)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                var near by remember(selected.id, camera.nearPlane) { mutableStateOf(camera.nearPlane.toString()) }
+                                OutlinedTextField(near, { value ->
+                                    near = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f && it < camera.farPlane }?.let { v ->
+                                        runCatching { mutate { it.setCamera(selected.id, camera.copy(nearPlane = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Near Clipping Plane") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                var far by remember(selected.id, camera.farPlane) { mutableStateOf(camera.farPlane.toString()) }
+                                OutlinedTextField(far, { value ->
+                                    far = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it > camera.nearPlane }?.let { v ->
+                                        runCatching { mutate { it.setCamera(selected.id, camera.copy(farPlane = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Far Clipping Plane") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(onClick = {
+                                        runCatching { mutate { it.setPrimaryCamera(selected.id) } }
+                                            .onSuccess { componentError = null; componentNotice = "${selected.name} is now the primary scene camera. Its FOV and clipping planes control the viewport." }
+                                            .onFailure { componentError = it.message }
+                                    }, enabled = selected.active && !camera.primary) { Text(if (camera.primary) "Primary Camera" else "Set Active Camera") }
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.setCamera(selected.id, CameraComponent()) } }
+                                            .onSuccess { componentError = null; componentNotice = "Camera optics reset to 60° FOV and 0.1–1000 clipping range." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Reset Camera") }
+                                }
+                                Text("The primary camera controls the scene viewport perspective. FOV changes the visible angle; near/far planes clip geometry outside the camera depth range. Rotate and move this GameObject with Transform to aim the camera.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)
                         componentRow("Light Component", "LIGHT", selected.light != null && selected.type != GameObjectType.LIGHT)
                         componentRow("Audio Source", "AUDIO_SOURCE", selected.audioSource != null)

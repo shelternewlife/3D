@@ -484,6 +484,85 @@ internal fun GameObjectEditorPanel(
                                 Text("The primary camera controls the scene viewport perspective. FOV changes the visible angle; near/far planes clip geometry outside the camera depth range. Rotate and move this GameObject with Transform to aim the camera.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        selected.light?.let { light ->
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Light Component • Real-time Scene Lighting", style = MaterialTheme.typography.titleSmall)
+                                        Text(if (light.enabled && selected.active) "ON • contributes to rendered scene surfaces" else "OFF • excluded from scene lighting", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { mutate { it.removeComponent(selected.id, "LIGHT") } }
+                                            .onSuccess { componentError = null; componentNotice = "Light Component removed." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Remove") }
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(light.enabled, { value ->
+                                        runCatching { mutate { it.setLightEnabled(selected.id, value) } }
+                                            .onSuccess { componentError = null; componentNotice = if (value) "Light enabled in the scene renderer." else "Light disabled; its contribution is removed from scene lighting." }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Enable Light")
+                                }
+                                Text("Light Type", style = MaterialTheme.typography.bodyMedium)
+                                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    listOf("DIRECTIONAL", "POINT", "SPOT").forEach { kind ->
+                                        if (light.kind == kind) Button(onClick = {}, enabled = false) { Text(kind) }
+                                        else OutlinedButton(onClick = {
+                                            runCatching { mutate { it.setLight(selected.id, light.copy(kind = kind)) } }
+                                                .onSuccess { componentError = null; componentNotice = "$kind light selected. Its position and rotation now control its lighting." }
+                                                .onFailure { componentError = it.message }
+                                        }) { Text(kind) }
+                                    }
+                                }
+                                VectorEditor("Light Color (RGB 0–1)", light.color.x, light.color.y, light.color.z) { r, g, b ->
+                                    if (listOf(r, g, b).all { it.isFinite() && it in 0f..1f }) {
+                                        runCatching { mutate { it.setLight(selected.id, light.copy(color = Float3(r, g, b))) } }
+                                            .onFailure { componentError = it.message }
+                                    }
+                                }
+                                var intensity by remember(selected.id, light.intensity) { mutableStateOf(light.intensity.toString()) }
+                                OutlinedTextField(intensity, { value ->
+                                    intensity = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..16f }?.let { v ->
+                                        runCatching { mutate { it.setLight(selected.id, light.copy(intensity = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Intensity (0–16)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                var range by remember(selected.id, light.range) { mutableStateOf(light.range.toString()) }
+                                OutlinedTextField(range, { value ->
+                                    range = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.1f..1000f }?.let { v ->
+                                        runCatching { mutate { it.setLight(selected.id, light.copy(range = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Range (0.1–1000 units)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                if (light.kind == "SPOT") {
+                                    var angle by remember(selected.id, light.spotAngleDegrees) { mutableStateOf(light.spotAngleDegrees.toString()) }
+                                    OutlinedTextField(angle, { value ->
+                                        angle = value
+                                        value.toFloatOrNull()?.takeIf { it.isFinite() && it in 1f..90f }?.let { v ->
+                                            runCatching { mutate { it.setLight(selected.id, light.copy(spotAngleDegrees = v)) } }.onFailure { componentError = it.message }
+                                        }
+                                    }, label = { Text("Spot Cone Angle (1°–90°)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.setLight(selected.id, LightComponent()) } }
+                                            .onSuccess { componentError = null; componentNotice = "Light reset to a warm directional light with default intensity and range." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Reset Light") }
+                                }
+                                Text(
+                                    when (light.kind) {
+                                        "DIRECTIONAL" -> "Directional light illuminates the scene from its Transform rotation; position does not affect its direction."
+                                        "POINT" -> "Point light emits in all directions from its Transform position. Range controls attenuation; rotate it to no effect."
+                                        else -> "Spot light emits a cone from its Transform position along its forward (-Z) direction. Rotation aims the cone; angle and range control its spread and falloff."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text("The renderer uses the available OpenGL hardware light slots. Additional lights beyond the device limit cannot contribute until a slot becomes available.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)
                         componentRow("Light Component", "LIGHT", selected.light != null && selected.type != GameObjectType.LIGHT)
                         componentRow("Audio Source", "AUDIO_SOURCE", selected.audioSource != null)

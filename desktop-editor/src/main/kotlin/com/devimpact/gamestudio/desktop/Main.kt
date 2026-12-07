@@ -444,6 +444,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         status = "Game started in Game View. Use Pause, Stop or Restart to control the runtime."
     }
 
+    fun pauseGame() {
+        showGameViewDialog = true
+        sendRunCommand("PAUSE")
+        status = "Pause command sent. Game View will confirm PAUSED when the runtime processes it."
+    }
+
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
         source = value
@@ -1283,7 +1289,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Cascade Windows" -> cascadeAuxiliaryWindows()
                 "Restore Default Windows" -> restoreDefaultWindows()
                 "Play" -> playGame()
-                "Pause" -> sendRunCommand("PAUSE")
+                "Pause" -> pauseGame()
                 "Stop" -> sendRunCommand("STOP")
                 "Restart" -> sendRunCommand("RESTART")
                 "Open 3D Preview" -> showRunPreviewDialog = true
@@ -1576,7 +1582,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Button(onClick = { playGame() }) { Text("Play") }
-                    OutlinedButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                    OutlinedButton(onClick = { pauseGame() }) { Text("Pause") }
                     OutlinedButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
                     OutlinedButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
                     OutlinedButton(onClick = { showRunPreviewDialog = true }) { Text("Open 3D Preview") }
@@ -1748,7 +1754,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         Text("Live game output", style = MaterialTheme.typography.bodySmall)
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
-                        TextButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                        TextButton(onClick = { pauseGame() }) { Text("Pause") }
                         TextButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
                         TextButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
                         TextButton(onClick = { showGameViewDialog = false }) { Text("Close") }
@@ -1788,7 +1794,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         Text("3D Game Preview", style = MaterialTheme.typography.titleLarge)
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
-                        TextButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                        TextButton(onClick = { pauseGame() }) { Text("Pause") }
                         TextButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
                         TextButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
                         TextButton(onClick = { showRunPreviewDialog = false }) { Text("Close") }

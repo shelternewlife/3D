@@ -883,8 +883,15 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val dx=kotlin.math.abs(a.obj.transform.position.x-b.obj.transform.position.x)
             val dz=kotlin.math.abs(a.obj.transform.position.z-b.obj.transform.position.z)
             val dy=kotlin.math.abs(a.obj.transform.position.y-b.obj.transform.position.y)
-            val ay=a.obj.collider!!.let { if(it.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) it.radius*a.obj.transform.scale.y else it.height*.5f*a.obj.transform.scale.y }
-            val by=b.obj.collider!!.let { if(it.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) it.radius*b.obj.transform.scale.y else it.height*.5f*b.obj.transform.scale.y }
+            fun halfY(obj: com.devimpact.gamestudio.core.GameObject): Float {
+                val c=obj.collider!!
+                return when(c.shape) {
+                    com.devimpact.gamestudio.core.ColliderShape.BOX -> .5f*obj.transform.scale.y
+                    com.devimpact.gamestudio.core.ColliderShape.SPHERE -> c.radius*obj.transform.scale.y
+                    com.devimpact.gamestudio.core.ColliderShape.CAPSULE -> c.height*.5f*obj.transform.scale.y
+                }
+            }
+            val ay=halfY(a.obj); val by=halfY(b.obj)
             if(dx<a.hx+b.hx && dz<a.hz+b.hz && dy<ay+by) overlaps += listOf(a.obj.id,b.obj.id).sorted().joinToString("|")
         }
         val minX=shapes.minOf { it.obj.transform.position.x-it.hx }; val maxX=shapes.maxOf { it.obj.transform.position.x+it.hx }
@@ -915,8 +922,16 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     val dx=kotlin.math.abs(o.transform.position.x-other.obj.transform.position.x)
                     val dz=kotlin.math.abs(o.transform.position.z-other.obj.transform.position.z)
                     val dy=kotlin.math.abs(o.transform.position.y-other.obj.transform.position.y)
-                    val oy=other.obj.collider!!.let { if(it.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) it.radius*other.obj.transform.scale.y else it.height*.5f*other.obj.transform.scale.y }
-                    val thisY=if(c.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) c.radius*o.transform.scale.y else c.height*.5f*o.transform.scale.y
+                    fun halfY(obj: com.devimpact.gamestudio.core.GameObject): Float {
+                        val component=obj.collider!!
+                        return when(component.shape) {
+                            com.devimpact.gamestudio.core.ColliderShape.BOX -> .5f*obj.transform.scale.y
+                            com.devimpact.gamestudio.core.ColliderShape.SPHERE -> component.radius*obj.transform.scale.y
+                            com.devimpact.gamestudio.core.ColliderShape.CAPSULE -> component.height*.5f*obj.transform.scale.y
+                        }
+                    }
+                    val oy=halfY(other.obj)
+                    val thisY=halfY(o)
                     dx<shape.hx+other.hx && dz<shape.hz+other.hz && dy<thisY+oy
                 }
                 g.color=when { key -> java.awt.Color(210,55,55,65); c.isTrigger -> java.awt.Color(35,130,210,45); else -> java.awt.Color(35,155,95,45) }

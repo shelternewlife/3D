@@ -44,6 +44,7 @@ import java.nio.FloatBuffer
 import javax.swing.JPanel
 import javax.swing.Timer
 import javax.swing.SwingUtilities
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.Clip
@@ -515,7 +516,7 @@ private class EmbeddedGameCanvas(
     private var subdivisionLevel = 1
     private var creaseWeight = 1f
     private var subdivisionSmoothness = 1f
-    private val subdivisionPreviewCache = mutableMapOf<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
+    private val subdivisionPreviewCache = ConcurrentHashMap<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
 
     init {
         if (editorCameraControls) {

@@ -926,6 +926,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         })
     }
 
+    fun recordAnimatedIkTargetKeyframe(id: String, bindingIndex: Int, keyframe: IkTargetKeyframe) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        require(bindingIndex in machine.ikBindings.indices)
+        val binding = machine.ikBindings[bindingIndex]
+        val frames = (binding.keyframes.filterNot { kotlin.math.abs(it.timeSeconds-keyframe.timeSeconds) < 0.0001f } +
+            keyframe).sortedBy { it.timeSeconds }
+        require(frames.size <= 2048)
+        obj.animationStateMachine = machine.copy(ikBindings = machine.ikBindings.toMutableList().also {
+            it[bindingIndex] = binding.copy(keyframes = frames)
+        })
+    }
+
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */
     fun setMeshRendererEnabled(id: String, enabled: Boolean) {
         val obj = entries[id] ?: error("GameObject does not exist.")

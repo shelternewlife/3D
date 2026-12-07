@@ -136,7 +136,7 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
     if (listOf("platform.android", "platform.windows", "platform.linux", "platform.web").none { values.getProperty(it, if (it == "platform.web") "true" else "false").toBoolean() }) errors += "Enable at least one supported build platform."
-     listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
+    listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
     }
     if (!project.isDirectory || !project.canWrite()) errors += "Project directory is missing or not writable."

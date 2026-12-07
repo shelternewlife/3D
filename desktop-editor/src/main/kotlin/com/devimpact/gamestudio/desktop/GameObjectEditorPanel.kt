@@ -26,6 +26,7 @@ internal fun GameObjectEditorPanel(
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
     var componentError by remember { mutableStateOf<String?>(null) }
+    var componentNotice by remember { mutableStateOf<String?>(null) }
     var sceneClipboard by remember { mutableStateOf<List<GameObject>?>(null) }
     var replaceMenuExpanded by remember { mutableStateOf(false) }
     var createMenuExpanded by remember { mutableStateOf(false) }
@@ -199,20 +200,69 @@ internal fun GameObjectEditorPanel(
                             Text("Active")
                         }
 
+                        val componentOptions = listOf(
+                            Triple("Mesh Renderer", "MESH_RENDERER", selected.mesh != null && selected.meshRenderer == null),
+                            Triple("Mesh Filter", "MESH_FILTER", selected.mesh != null && selected.meshFilter == null),
+                            Triple("Material", "MATERIAL", selected.mesh != null && selected.material == null),
+                            Triple("Collider", "COLLIDER", selected.collider == null),
+                            Triple("RigidBody", "RIGIDBODY", selected.collider != null && selected.rigidBody == null),
+                            Triple("Camera Component", "CAMERA", selected.camera == null && selected.type != GameObjectType.CAMERA),
+                            Triple("Light Component", "LIGHT", selected.light == null && selected.type != GameObjectType.LIGHT),
+                            Triple("Audio Source", "AUDIO_SOURCE", selected.audioSource == null),
+                            Triple("Animator", "ANIMATOR", selected.animator == null),
+                            Triple("Script Component", "SCRIPT", selected.script == null)
+                        ).filter { it.third }
                         var addMenuExpanded by remember(selected.id) { mutableStateOf(false) }
                         Box {
                             Button(onClick = { addMenuExpanded = true }) { Text("Add Component") }
                             DropdownMenu(expanded = addMenuExpanded, onDismissRequest = { addMenuExpanded = false }) {
-                                listOf("Mesh Renderer", "Mesh Filter", "Material", "Collider", "RigidBody", "Camera Component", "Light Component", "Audio Source", "Animator", "Script Component").forEach { label ->
-                                    DropdownMenuItem(text = { Text(label) }, onClick = {
-                                        val key = label.uppercase().replace(' ', '_').replace("COMPONENT", "").trimEnd('_')
-                                        componentError = runCatching { mutate { it.addComponent(selected.id, key) }; null }.exceptionOrNull()?.message
-                                        addMenuExpanded = false
-                                    })
+                                if (componentOptions.isEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("All compatible components are already added") },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                } else {
+                                    componentOptions.forEach { (label, key, _) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(label)
+                                                    Text(
+                                                        when (key) {
+                                                            "MESH_RENDERER" -> "Controls whether the object's mesh is rendered"
+                                                            "MESH_FILTER" -> "Selects the mesh primitive used by the renderer"
+                                                            "MATERIAL" -> "Edits base color, metallic, roughness and emission"
+                                                            "COLLIDER" -> "Adds a collision shape and trigger setting"
+                                                            "RIGIDBODY" -> "Enables mass, gravity and physics response"
+                                                            "CAMERA" -> "Adds an editable camera with clipping and field of view"
+                                                            "LIGHT" -> "Adds an editable directional, point or spot light"
+                                                            "AUDIO_SOURCE" -> "Configures a WAV source, volume and playback"
+                                                            "ANIMATOR" -> "Adds editable keyframes and animation playback"
+                                                            else -> "Adds per-frame movement, rotation and active-state commands"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                val result = runCatching { mutate { it.addComponent(selected.id, key) } }
+                                                if (result.isSuccess) {
+                                                    componentError = null
+                                                    componentNotice = "$label added to ${selected.name}. Its settings are now available below."
+                                                } else {
+                                                    componentNotice = null
+                                                    componentError = result.exceptionOrNull()?.message ?: "Could not add $label."
+                                                }
+                                                addMenuExpanded = false
+                                            }
+                                        )
+                                    }
                                 }
                             }
                         }
                         Text("Components", style = MaterialTheme.typography.titleSmall)
+                        componentNotice?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
                         componentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         @Composable fun componentRow(label: String, key: String, present: Boolean) {
                             if (present) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

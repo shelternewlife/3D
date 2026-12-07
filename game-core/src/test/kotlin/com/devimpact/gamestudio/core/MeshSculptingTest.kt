@@ -65,7 +65,12 @@ class MeshSculptingTest {
         val edge = source.indices.chunked(3).flatMap { tri ->
             listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0])
         }.groupingBy { (a,b) -> if (a < b) "$a:$b" else "$b:$a" }.eachCount()
-            .entries.first { it.value == 2 }.key.split(":").map { it.toInt() }
+            .entries.filter { it.value == 2 }.minBy { entry ->
+                val ids = entry.key.split(":").map { it.toInt() }
+                val a = source.vertices[ids[0]]
+                val b = source.vertices[ids[1]]
+                (a.x-b.x)*(a.x-b.x) + (a.z-b.z)*(a.z-b.z)
+            }.key.split(":").map { it.toInt() }
         val cut = MeshSculpting.loopCut(source, edge[0], edge[1])
         assertTrue(cut.triangleCount > source.triangleCount)
         assertTrue(cut.indices.all { it in cut.vertices.indices })

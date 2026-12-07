@@ -305,13 +305,79 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
         buffers.forEachIndexed { i, item -> value(obj(item)?.get("uri"), "").takeIf { it.isNotBlank() }?.let { checkUri(it, "Buffer #$i") } }
         images.forEachIndexed { i, item -> value(obj(item)?.get("uri"), "").takeIf { it.isNotBlank() }?.let { checkUri(it, "Image #$i") } }
+        fun indexOf(element: kotlinx.serialization.json.JsonElement?): Int? =
+            (element as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        fun validateRef(index: Int?, size: Int, label: String) {
+            if (index == null || index !in 0 until size) warnings += "Invalid reference: $label = $index (valid range: 0..\${size - 1})."
+        }
+        val cameras = arr("cameras")
+        val samplers = arr("samplers)
+        val bufferViews = arr("bufferViews")
+        nodes.forEachIndexed { i, item ->
+            val n = obj(item)
+            indexOf(n?.get("mesh"))?.let { validateRef(it, meshes.size, "nodes[$i].mesh") }
+            indexOf(n?.get("skin"))?.let { validateRef(it, skins.size, "nodes[$i].skin") }
+            indexOf(n?.get("camera"))?.let { validateRef(it, cameras.size, "nodes[$i].camera") }
+            (n?.get("children") as? kotlinx.serialization.json.JsonArray)?.forEach { validateRef(indexOf(it), nodes.size, "nodes[$i].children") }
+        }
+        meshes.forEachIndexed { mi, item ->
+            (obj(item)?.get("primitives") as? kotlinx.serialization.json.JsonArray).orEmpty().forEachIndexed { pi, primitiveElement ->
+                val primitive = obj(primitiveElement)
+                obj(primitive?.get("attributes"))?.forEach { (semantic, accessor) -> validateRef(indexOf(accessor), accessors.size, "meshes[$mi].primitives[$pi].attributes.$semantic") }
+                primitive?.get("indices")?.let { validateRef(indexOf(it), accessors.size, "meshes[$mi].primitives[$pi].indices") }
+                primitive?.get("material")?.let { validateRef(indexOf(it), materials.size, "meshes[$mi].primitives[$pi].material") }
+                (primitive?.get("targets") as? kotlinx.serialization.json.JsonArray)?.forEachIndexed { ti, target ->
+                    obj(target)?.forEach { (semantic, accessor) -> validateRef(indexOf(accessor), accessors.size, "meshes[$mi].primitives[$pi].targets[$ti].$semantic") }
+                }
+            }
+        }
+        accessors.forEachIndexed { i, item -> indexOf(obj(item)?.get("bufferView"))?.let { validateRef(it, bufferViews.size, "accessors[$i].bufferView") } }
+        bufferViews.forEachIndexed { i, item -> validateRef(indexOf(obj(item)?.get("buffer")), buffers.size, "bufferViews[$i].buffer") }
+        root["scene"]?.let { validateRef(indexOf(it), scenes.size, "scene") }
+        scenes.forEachIndexed { i, item -> (obj(item)?.get("nodes") as? kotlinx.serialization.json.JsonArray)?.forEach { validateRef(indexOf(it), nodes.size, "scenes[$i].nodes") } }
+        (root["textures"] as? kotlinx.serialization.json.JsonArray)?.forEachIndexed { i, item ->
+            val texture = obj(item)
+            indexOf(texture?.get("source"))?.let { validateRef(it, images.size, "textures[$i].source") }
+            indexOf(texture?.get("sampler"))?.let { validateRef(it, samplers.size, "textures[$i].sampler") }
+        }
+        images.forEachIndexed { i, item -> indexOf(obj(item)?.get("bufferView"))?.let { validateRef(it, bufferViews.size, "images[$i].bufferView") } }
+        skins.forEachIndexed { i, item ->
+            val skin = obj(item)
+            (skin?.get("joints") as? kotlinx.serialization.json.JsonArray)?.forEach { validateRef(indexOf(it), nodes.size, "skins[$i].joints") }
+            indexOf(skin?.get("skeleton"))?.let { validateRef(it, nodes.size, "skins[$i].skeleton") }
+            indexOf(skin?.get("inverseBindMatrices"))?.let { validateRef(it, accessors.size, "skins[$i].inverseBindMatrices") }
+        }
+        animations.forEachIndexed { i, item ->
+            val animation = obj(item)
+            val animationSamplers = animation?.get("samplers") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+            val channels = animation?.get("channels") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+            channels.forEachIndexed { ci, channel ->
+                val ch = obj(channel)
+                validateRef(indexOf(ch?.get("sampler")), animationSamplers.size, "animations[$i].channels[$ci].sampler")
+                indexOf(obj(ch?.get("target"))?.get("node"))?.let { validateRef(it, nodes.size, "animations[$i].channels[$ci].target.node") }
+            }
+            animationSamplers.forEachIndexed { si, sampler ->
+                validateRef(indexOf(obj(sampler)?.get("input")), accessors.size, "animations[$i].samplers[$si].input")
+                validateRef(indexOf(obj(sampler)?.get("output")), accessors.size, "animations[$i].samplers[$si].output")
+            }
+        }
+        val requiredExtensions = arr("extensionsRequired").map { value(it, "") }
+        val usedExtensions = arr("extensionsUsed").map { value(it, "") }
+        val unlistedRequired = requiredExtensions.filterNot { it in usedExtensions }
+        if (unlistedRequired.isNotEmpty()) warnings += "extensionsRequired entries missing from extensionsUsed: \${unlistedRequired.joinToString()}."
+        val glbBinaryNote = if (file.extension.equals("glb", true) && buffers.any { obj(it)?.get("uri") == null }) {
+            "GLB embedded buffer declarations: " + buffers.mapIndexed { i, b -> "[$i]=\${value(obj(b)?.get("byteLength"))}" }.joinToString()
+        } else "Buffers with URI declarations: " + buffers.count { obj(it)?.get("uri") != null }
         return buildString {
-            appendLine("3D MODEL INSPECTION")
+            appendLine("3D MODEL INSPECTION & STRUCTURAL VALIDATION")
             appendLine("File: ${file.name} | ${bytes.size} bytes | SHA-256: ${digest(bytes)}")
             appendLine("glTF version: ${value(obj(root["asset"])?.get("version"))}; generator: ${value(obj(root["asset"])?.get("generator"))}")
             appendLine("Meshes: ${meshes.size} | primitives: $primitiveCount | nodes: ${nodes.size} | scenes: ${scenes.size}")
             appendLine("Accessors: ${accessors.size} | materials: ${materials.size} | textures: ${textures.size} | images: ${images.size}")
-            appendLine("Buffers: ${buffers.size} | skins: ${skins.size} | animations: ${animations.size}")
+            appendLine("Buffers: ${buffers.size} | bufferViews: ${bufferViews.size} | skins: ${skins.size} | animations: ${animations.size}")
+            appendLine("Cameras: ${cameras.size} | samplers: ${samplers.size}")
+            appendLine("Extensions used: ${usedExtensions.size} | required: ${requiredExtensions.size}")
+            appendLine(glbBinaryNote)
             appendLine("MESHES")
             meshes.forEachIndexed { i, item -> val m = obj(item); appendLine("[$i] ${value(m?.get("name"), "Mesh #$i")} — primitives: ${(m?.get("primitives") as? kotlinx.serialization.json.JsonArray)?.size ?: 0}") }
             appendLine("NODES")
@@ -321,9 +387,12 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             appendLine("MATERIALS / ANIMATIONS")
             materials.forEachIndexed { i, item -> appendLine("Material [$i]: ${value(obj(item)?.get("name"), "Material #$i")}") }
             animations.forEachIndexed { i, item -> appendLine("Animation [$i]: ${value(obj(item)?.get("name"), "Animation #$i")}") }
-            appendLine("EXTERNAL RESOURCE CHECK")
-            if (warnings.isEmpty()) appendLine("No missing or out-of-folder external buffer/image resources found.") else warnings.distinct().forEach { appendLine("WARNING: $it") }
-            appendLine("Structural inspection only; this tool does not render the model or decode every payload.")
+            appendLine("STRUCTURAL VALIDATION / RESOURCE CHECK")
+            val uniqueWarnings = warnings.distinct()
+            appendLine("Issues found: ${uniqueWarnings.size}")
+            if (uniqueWarnings.isEmpty()) appendLine("No missing/out-of-folder external resources or invalid checked references found.")
+            else uniqueWarnings.forEach { appendLine("WARNING: $it") }
+            appendLine("Validation scope: JSON structure and checked index references, GLB container framing, and external buffer/image file presence. This does not decode all binary accessor data, validate every extension schema, or render the asset.")
         }
     }
 
@@ -1806,6 +1875,41 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 .getOrElse { "Physics debugger failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Run Physics Analysis") }
                         Text("Runs against an isolated scene copy; the editor scene is not modified. Limitations: axis-aligned solver only, no rotated SAT, no continuous collision detection, and no live viewport contact overlay.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "GLTF/GLB Inspector") {
+                        Text("GLTF / GLB STRUCTURAL INSPECTOR", style=MaterialTheme.typography.titleSmall)
+                        Text("Open a glTF 2.0 JSON or GLB 2.0 file, inspect its inventory, validate references between nodes, meshes, accessors, buffers, textures, skins and animation channels, and check external resource paths.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open glTF / GLB Asset"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF 2.0 / GLB 2.0", "gltf", "glb")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                    input = chooser.selectedFile
+                                    output = runCatching { inspectGltfModel(chooser.selectedFile) }
+                                        .getOrElse { "GLTF/GLB inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                                }
+                            }) { Text("Open & Inspect") }
+                            OutlinedButton(onClick={
+                                output = runCatching { inspectGltfModel(input ?: error("Open a .gltf or .glb file first.")) }
+                                    .getOrElse { "GLTF/GLB inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=input != null) { Text("Re-inspect") }
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Export glTF / GLB Inspection Report"
+                                    selectedFile = File(projectDirectory ?: File("."), "gltf-glb-inspection.txt")
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                                }
+                                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    var target = chooser.selectedFile
+                                    if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                    target.writeText(output, Charsets.UTF_8)
+                                    onStatus("glTF/GLB inspection report exported: " + target.absolutePath)
+                                }.onFailure { output = "Report export failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("3D MODEL INSPECTION")) { Text("Export Report") }
+                        }
+                        Text("Supports .gltf and .glb, glTF 2.0. Reports structure and selected reference/resource issues; it is not a complete Khronos conformance validator, binary accessor decoder, or model renderer.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Skeletal Skinning Inspector") {
                         Text("SKELETAL SKINNING VALIDATION WORKSPACE", style=MaterialTheme.typography.titleSmall)

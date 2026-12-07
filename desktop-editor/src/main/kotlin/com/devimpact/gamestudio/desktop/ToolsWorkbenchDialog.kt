@@ -490,6 +490,28 @@ private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords
 
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
 
+private fun editorCacheDirectory(projectRoot: File): File = File(projectRoot.canonicalFile, ".devimpact-cache")
+private fun inspectEditorCache(projectRoot: File): String {
+    val root = projectRoot.canonicalFile; val cache = editorCacheDirectory(root)
+    if (!cache.exists()) return "EDITOR CACHE INSPECTION\nProject: " + root.absolutePath + "\nCache: " + cache.absolutePath + "\nStatus: No project editor cache exists.\nNothing needs to be reset."
+    require(cache.canonicalFile.parentFile == root && cache.name == ".devimpact-cache") { "Cache path resolves outside the project root; refusing to inspect it." }
+    require(cache.isDirectory) { "The editor cache path exists but is not a directory." }
+    val files = cache.walkTopDown().filter { it.isFile }.toList()
+    val unreadable = files.count { !it.canRead() }; val total = files.sumOf { runCatching { it.length() }.getOrDefault(0L) }
+    return buildString { appendLine("EDITOR CACHE INSPECTION"); appendLine("Project: " + root.absolutePath); appendLine("Cache: " + cache.absolutePath); appendLine("Files: " + files.size); appendLine("Directories: " + cache.walkTopDown().count { it.isDirectory }); appendLine("Total size: " + total + " bytes"); appendLine("Unreadable files: " + unreadable); appendLine(); appendLine("Largest files:"); files.sortedByDescending { it.length() }.take(10).forEach { appendLine(it.relativeTo(cache).invariantSeparatorsPath + " — " + it.length() + " bytes") }; appendLine(); appendLine("Only this dedicated .devimpact-cache directory is eligible for reset. Project assets, source files, logs, plugins, Gradle caches and build outputs are not touched.") }
+}
+private fun resetEditorCache(projectRoot: File): String {
+    val root = projectRoot.canonicalFile; val cache = editorCacheDirectory(root)
+    if (!cache.exists()) return "EDITOR CACHE RESET\nNo .devimpact-cache directory exists. No files were changed."
+    require(cache.canonicalFile.parentFile == root && cache.name == ".devimpact-cache") { "Cache path resolves outside the project root; refusing to delete it." }
+    require(cache.isDirectory) { "Cache path is not a directory; refusing to remove it." }
+    val filesBefore = cache.walkTopDown().filter { it.isFile }.toList(); val bytesBefore = filesBefore.sumOf { it.length() }
+    require(cache.deleteRecursively()) { "Could not completely remove the editor cache." }
+    require(!cache.exists()) { "Cache directory still exists after deletion." }
+    require(cache.mkdirs() && cache.isDirectory) { "Cache was removed, but its empty directory could not be recreated." }
+    return "EDITOR CACHE RESET COMPLETE\nRemoved files: " + filesBefore.size + "\nReclaimed bytes: " + bytesBefore + "\nCache directory recreated: " + cache.absolutePath + "\nProject assets, source files, logs, plugins and build outputs were preserved."
+}
+
 private data class ManagedPlugin(val id: String, val name: String, val version: String, val description: String, val enabled: Boolean, val directory: File)
 private fun pluginRoot(projectRoot: File) = File(projectRoot, "plugins").canonicalFile
 private fun readManagedPlugin(directory: File): ManagedPlugin {
@@ -2086,15 +2108,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             }
         }
         "Plugin Manager" -> managedPluginReport(project(), listManagedPlugins(project()))
-        "Reset Editor Cache" -> {
-            val cache = File(project(), ".devimpact-cache")
-            if (!cache.exists()) "No .devimpact-cache directory exists in this project."
-            else {
-                val removed = cache.deleteRecursively()
-                require(removed) { "Could not remove the project editor cache." }
-                "Project editor cache cleared: " + cache.absolutePath
-            }
-        }
+        "Reset Editor Cache" -> inspectEditorCache(project())
         "Log Viewer" -> {
             val file = EditorLogCapture.install(project())
             logFilePath = file
@@ -2769,6 +2783,21 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }, enabled=output.startsWith("DEVIMPACT CRASH ANALYSIS REPORT")) { Text("Export Crash Report") }
                         }
                         Text("Read-only analysis. Source logs are never modified. Binary minidumps are not decoded.", style=MaterialTheme.typography.labelSmall)
+                    }
+                    if (tool == "Reset Editor Cache") {
+                        Text("EDITOR CACHE MAINTENANCE", style=MaterialTheme.typography.titleSmall)
+                        Text("Inspect the dedicated project cache before clearing it. Reset requires explicit confirmation and recreates an empty cache directory afterward.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={ output = runCatching { inspectEditorCache(project()) }.getOrElse { "Cache inspection failed: " + (it.message ?: it.javaClass.simpleName) } }) { Text("Inspect Cache") }
+                            OutlinedButton(onClick={
+                                val cache = editorCacheDirectory(project())
+                                if (!cache.exists()) output = "No editor cache exists. Nothing to reset."
+                                else if (javax.swing.JOptionPane.showConfirmDialog(null, "Permanently delete the contents of the project .devimpact-cache directory? Project assets, source files, logs, plugins and build outputs will be preserved.", "Confirm Editor Cache Reset", javax.swing.JOptionPane.YES_NO_OPTION, javax.swing.JOptionPane.WARNING_MESSAGE) == javax.swing.JOptionPane.YES_OPTION) {
+                                    output = runCatching { resetEditorCache(project()).also { onStatus("Editor cache reset completed.") } }.getOrElse { "Cache reset failed: " + (it.message ?: it.javaClass.simpleName) }
+                                }
+                            }) { Text("Reset Cache…") }
+                        }
+                        Text("Safety scope: project/.devimpact-cache only. This operation does not clear Gradle, operating-system caches, application logs, plugin packages or source assets.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Plugin Manager") {
                         Text("PROJECT PLUGIN PACKAGE MANAGER", style=MaterialTheme.typography.titleSmall)

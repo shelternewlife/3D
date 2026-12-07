@@ -976,14 +976,25 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 require(target.name.endsWith(".scene.json", ignoreCase = true)) {
                                     "Scene filename must end with .scene.json."
                                 }
-                                GameObjectScene(gameObjectScene)
-                                GameObjectSceneStore.saveTo(directory, target, gameObjectScene)
-                                activeSceneFile = target
-                                File(directory, ".active-scene").writeText(
-                                    target.relativeTo(directory.canonicalFile).invariantSeparatorsPath,
-                                    Charsets.UTF_8
-                                )
-                                status = "Scene saved successfully: ${target.name} (${gameObjectScene.objects.size} GameObject(s))."
+                                val mayOverwrite = !target.exists() || JOptionPane.showConfirmDialog(
+                                    null,
+                                    "The scene file '${target.name}' already exists. Replace it?",
+                                    "Confirm Scene Overwrite",
+                                    JOptionPane.YES_NO_OPTION,
+                                    JOptionPane.WARNING_MESSAGE
+                                ) == JOptionPane.YES_OPTION
+                                if (!mayOverwrite) {
+                                    status = "Save Scene As cancelled; the existing file was preserved."
+                                } else {
+                                    GameObjectScene(gameObjectScene)
+                                    GameObjectSceneStore.saveTo(directory, target, gameObjectScene)
+                                    activeSceneFile = target
+                                    File(directory, ".active-scene").writeText(
+                                        target.relativeTo(directory.canonicalFile).invariantSeparatorsPath,
+                                        Charsets.UTF_8
+                                    )
+                                    status = "Scene saved successfully: ${target.name} (${gameObjectScene.objects.size} GameObject(s))."
+                                }
                             }
                         } catch (e: Exception) {
                             status = "Save Scene failed: ${e.message}"

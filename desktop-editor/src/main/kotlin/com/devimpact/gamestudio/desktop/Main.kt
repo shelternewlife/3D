@@ -348,6 +348,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     var sceneUndoAction by remember { mutableStateOf<() -> Unit>({}) }
     var sceneRedoAction by remember { mutableStateOf<() -> Unit>({}) }
+    var createGameObjectAction by remember { mutableStateOf<(GameObjectType) -> Unit>({}) }
     var playAction by remember { mutableStateOf<() -> Unit>({}) }
     var pauseAction by remember { mutableStateOf<() -> Unit>({}) }
     var stopAction by remember { mutableStateOf<() -> Unit>({}) }
@@ -381,9 +382,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 Text("${gameObjectScene.objects.size} objects", style = MaterialTheme.typography.labelMedium)
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(onClick = { createGameObject(GameObjectType.CUBE) }) { Text("＋ Cube") }
-                                OutlinedButton(onClick = { createGameObject(GameObjectType.SPHERE) }) { Text("＋ Sphere") }
-                                OutlinedButton(onClick = { createGameObject(GameObjectType.LIGHT) }) { Text("＋ Light") }
+                                Button(onClick = { createGameObjectAction(GameObjectType.CUBE) }) { Text("＋ Cube") }
+                                OutlinedButton(onClick = { createGameObjectAction(GameObjectType.SPHERE) }) { Text("＋ Sphere") }
+                                OutlinedButton(onClick = { createGameObjectAction(GameObjectType.LIGHT) }) { Text("＋ Light") }
                                 OutlinedButton(onClick = { sceneUndoAction() }, enabled = sceneUndoIndex > 0) { Text("Undo") }
                                 OutlinedButton(onClick = { sceneRedoAction() }, enabled = sceneUndoIndex < sceneUndoHistory.lastIndex) { Text("Redo") }
                             }
@@ -531,8 +532,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             onSceneChange = { sceneUpdateAction(it) },
                             canUndoScene = sceneUndoIndex > 0,
                             canRedoScene = sceneUndoIndex < sceneUndoHistory.lastIndex,
-                            onUndoScene = ::undoSceneEdit,
-                            onRedoScene = ::redoSceneEdit,
+                            onUndoScene = { sceneUndoAction() },
+                            onRedoScene = { sceneRedoAction() },
                             onCharacterCommand = { id, command ->
                                 characterCommandSequence += 1
                                 characterPreviewCommand = Triple(id, command, characterCommandSequence)
@@ -1251,6 +1252,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     sceneUndoAction = { undoSceneEdit() }
     sceneRedoAction = { redoSceneEdit() }
+    createGameObjectAction = { createGameObject(it) }
     playAction = { playGame() }
     pauseAction = { pauseGame() }
     stopAction = { stopGame() }

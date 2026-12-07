@@ -412,7 +412,27 @@ private fun EditorScreen(onExit: () -> Unit) {
                         }
                     } else showSceneManager = true
                 }
-                "Build Game", "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {\n                    if (projectDirectory == null) status = "Open or create a game project before building."\n                    else showBuildManager = true\n                }\n                "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Build Game", "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
+                    if (projectDirectory == null) status = "Open or create a game project before building."
+                    else showBuildManager = true
+                }
+                "Play" -> sendRunCommand("PLAY")
+                "Pause" -> sendRunCommand("PAUSE")
+                "Stop" -> sendRunCommand("STOP")
+                "Restart" -> sendRunCommand("RESTART")
+                "Open 3D Preview" -> showRunPreviewDialog = true
+                "Game Simulation" -> {
+                    simulationEnabled = !simulationEnabled
+                    sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
+                }
+                "Debug Mode" -> {
+                    debugModeEnabled = !debugModeEnabled
+                    sendRunCommand(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF")
+                }
+                "Performance Monitor" -> performanceMonitorEnabled = !performanceMonitorEnabled
+                "Frame Rate Monitor" -> frameRateMonitorEnabled = !frameRateMonitorEnabled
+                "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
+                "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else showAssetManager = true
                 }

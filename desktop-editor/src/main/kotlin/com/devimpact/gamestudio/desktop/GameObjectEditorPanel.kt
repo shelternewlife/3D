@@ -196,6 +196,8 @@ internal fun GameObjectEditorPanel(
                 Column(Modifier.weight(0.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
                     if (selected == null) {
+                        Text("Select a GameObject to inspect and edit its components.")
+                    } else {
                         // Split component editors into separate composable methods to keep JVM methods below the 64 KB bytecode limit.
                         @Composable fun MeshRendererSection() {
                         selected.meshRenderer?.let { renderer ->
@@ -979,8 +981,6 @@ internal fun GameObjectEditorPanel(
                             
                         }
                         }
-                        Text("Select a GameObject to inspect and edit its components.")
-                    } else {
                         var name by remember(selected.id, selected.name) { mutableStateOf(selected.name) }
                         OutlinedTextField(name, { name = it; mutate { graph -> graph.find(selected.id)?.name = it } }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

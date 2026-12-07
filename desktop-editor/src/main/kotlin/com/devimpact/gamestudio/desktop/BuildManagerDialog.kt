@@ -26,6 +26,12 @@ internal fun BuildManagerDialog(
     var targetSdkText by remember(projectDirectory) { mutableStateOf(configuration.targetSdk.toString()) }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
+    fun targetEnabled(target: BuildTarget): Boolean = when (target) {
+        BuildTarget.ANDROID -> configuration.androidEnabled
+        BuildTarget.WINDOWS -> configuration.windowsEnabled
+        BuildTarget.LINUX -> configuration.linuxEnabled
+        BuildTarget.WEB -> false
+    }
 
     fun saveConfiguration(): Boolean {
         val compile = compileSdkText.toIntOrNull()
@@ -79,7 +85,7 @@ internal fun BuildManagerDialog(
                         RadioButton(
                             selected = configuration.target == target,
                             onClick = { configuration = configuration.copy(target = target) },
-                            enabled = !running
+                            enabled = !running && targetEnabled(target)
                         )
                         Column(Modifier.padding(top = 5.dp)) {
                             Text(target.name)
@@ -95,6 +101,10 @@ internal fun BuildManagerDialog(
                         }
                     }
                 }
+                Text(
+                    "Platform availability is controlled in Project Settings → Platform Settings. Disabled targets cannot be selected or built.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Divider()
                 Text("Android build configuration", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
@@ -165,10 +175,10 @@ internal fun BuildManagerDialog(
                     OutlinedButton(onClick = { runBuild("Clean Build") }, enabled = canBuild) { Text("Clean") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { runBuild("Build for Windows") }, enabled = canBuild) { Text("Windows") }
-                    OutlinedButton(onClick = { runBuild("Build for Android") }, enabled = canBuild) { Text("Android") }
-                    OutlinedButton(onClick = { runBuild("Build for Linux") }, enabled = canBuild) { Text("Linux") }
-                    OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = canBuild) { Text("Web") }
+                    OutlinedButton(onClick = { runBuild("Build for Windows") }, enabled = canBuild && targetEnabled(BuildTarget.WINDOWS)) { Text("Windows") }
+                    OutlinedButton(onClick = { runBuild("Build for Android") }, enabled = canBuild && targetEnabled(BuildTarget.ANDROID)) { Text("Android") }
+                    OutlinedButton(onClick = { runBuild("Build for Linux") }, enabled = canBuild && targetEnabled(BuildTarget.LINUX)) { Text("Linux") }
+                    OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = false) { Text("Web unavailable") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { runBuild("Export APK") }, enabled = canBuild) { Text("Build + Export APK") }

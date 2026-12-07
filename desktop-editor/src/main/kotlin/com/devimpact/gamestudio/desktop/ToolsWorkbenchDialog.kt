@@ -41,6 +41,9 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var textureWidth by remember { mutableStateOf("512") }
     var textureHeight by remember { mutableStateOf("512") }
     var textureStatus by remember { mutableStateOf("No image texture loaded.") }
+    var animationIndex by remember { mutableStateOf("0") }
+    var animationName by remember { mutableStateOf("") }
+    var animationStatus by remember { mutableStateOf("No glTF animation file loaded.") }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -449,6 +452,75 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     }
 
 
+    fun parseAnimationDocument(file: File): kotlinx.serialization.json.JsonObject {
+        require(file.isFile && file.canRead()) { "Select a readable .gltf JSON file." }
+        require(file.extension.equals("gltf", true)) { "Animation editing currently supports glTF 2.0 JSON (.gltf); GLB binary rewriting is not enabled." }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(file.readText(Charsets.UTF_8)) as? kotlinx.serialization.json.JsonObject
+            ?: error("Invalid glTF JSON root.")
+        val asset = root["asset"] as? kotlinx.serialization.json.JsonObject
+        require((asset?.get("version") as? kotlinx.serialization.json.JsonPrimitive)?.content == "2.0") { "Expected glTF 2.0 asset." }
+        return root
+    }
+
+    fun inspectGltfAnimations(file: File): String {
+        val root = parseAnimationDocument(file)
+        val animations = root["animations"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val accessors = root["accessors"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val nodes = root["nodes"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val issues = mutableListOf<String>()
+        return buildString {
+            appendLine("GLTF ANIMATION ANALYSIS")
+            appendLine("File: ${file.name}")
+            appendLine("Animation clips: ${animations.size}")
+            appendLine("Nodes: ${nodes.size} | Accessors: ${accessors.size}")
+            animations.forEachIndexed { index, element ->
+                val clip = element as? kotlinx.serialization.json.JsonObject
+                val name = (clip?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Animation #$index"
+                val samplers = clip?.get("samplers") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val channels = clip?.get("channels") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                appendLine()
+                appendLine("[$index] $name | samplers=${samplers.size} | channels=${channels.size}")
+                channels.forEachIndexed { channelIndex, channelElement ->
+                    val channel = channelElement as? kotlinx.serialization.json.JsonObject
+                    val sampler = (channel?.get("sampler") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    val target = channel?.get("target") as? kotlinx.serialization.json.JsonObject
+                    val node = (target?.get("node") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    val path = (target?.get("path") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "unknown"
+                    if (sampler == null || sampler !in samplers.indices) issues += "Animation[$index] channel[$channelIndex] has invalid sampler reference."
+                    if (node != null && node !in nodes.indices) issues += "Animation[$index] channel[$channelIndex] targets missing node $node."
+                    val samplerObject = sampler?.let { samplers.getOrNull(it) as? kotlinx.serialization.json.JsonObject }
+                    val inputAccessor = (samplerObject?.get("input") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    val outputAccessor = (samplerObject?.get("output") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    if (inputAccessor == null || inputAccessor !in accessors.indices) issues += "Animation[$index] channel[$channelIndex] has invalid input accessor."
+                    if (outputAccessor == null || outputAccessor !in accessors.indices) issues += "Animation[$index] channel[$channelIndex] has invalid output accessor."
+                    val interpolation = (samplerObject?.get("interpolation") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "LINEAR"
+                    val nodeName = node?.let { n -> ((nodes[n] as? kotlinx.serialization.json.JsonObject)?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "node $node"
+                    appendLine("  Channel[$channelIndex]: target=$nodeName ($node), path=$path, sampler=$sampler, interpolation=$interpolation")
+                }
+            }
+            appendLine()
+            appendLine("Validation: ${issues.size} issue(s)")
+            if (issues.isEmpty()) appendLine("No invalid animation channel, sampler, node or accessor references detected.")
+            else issues.forEach { appendLine("ERROR: $it") }
+            appendLine("This is glTF animation metadata validation; keyframe payloads are not decoded or played back.")
+        }
+    }
+
+    fun renameGltfAnimation(file: File, index: Int, newName: String): File {
+        require(newName.isNotBlank()) { "Animation name cannot be empty." }
+        val root = parseAnimationDocument(file)
+        val animations = root["animations"] as? kotlinx.serialization.json.JsonArray ?: error("The glTF file contains no animations array.")
+        require(index in animations.indices) { "Animation index $index is out of range (0..${animations.lastIndex})." }
+        val clip = animations[index] as? kotlinx.serialization.json.JsonObject ?: error("Selected animation entry is invalid.")
+        val renamed = kotlinx.serialization.json.JsonObject(clip.toMutableMap().apply { put("name", kotlinx.serialization.json.JsonPrimitive(newName.trim())) })
+        val updated = kotlinx.serialization.json.JsonArray(animations.mapIndexed { i, item -> if (i == index) renamed else item })
+        val result = kotlinx.serialization.json.JsonObject(root.toMutableMap().apply { put("animations", updated) })
+        val out = File(file.parentFile, file.nameWithoutExtension + "-animations-edited.gltf")
+        require(out.canonicalFile != file.canonicalFile) { "Output must not overwrite the source file." }
+        out.writeText(result.toString(), Charsets.UTF_8)
+        return out
+    }
+
     fun inspectShaderSource(source: String): String {
         require(source.isNotBlank()) { "Shader source is empty." }
         val lines = source.lines()
@@ -755,6 +827,10 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             runUvEditor(f)
         }
+        "Animation Tools" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No glTF animation file selected."
+            inspectGltfAnimations(f)
+        }
         "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
@@ -941,6 +1017,38 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }) { Text("Resize and Export PNG") }
                         }
                         Text("Supported: PNG, JPEG, BMP and GIF when an ImageIO reader is available. KTX2 remains available in KTX2/BasisU Inspector; this workspace does not encode GPU texture formats.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Animation Tools") {
+                        Text("GLTF ANIMATION CLIP WORKSPACE", style=MaterialTheme.typography.titleSmall)
+                        Text(animationStatus, style=MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value=animationIndex, onValueChange={ animationIndex=it }, label={ Text("Animation clip index") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value=animationName, onValueChange={ animationName=it }, label={ Text("New animation clip name") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open glTF Animation Document"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF 2.0 JSON", "gltf")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    input = chooser.selectedFile
+                                    animationStatus = "Loaded: " + input!!.name
+                                    output = inspectGltfAnimations(input!!)
+                                }.onFailure { output = "Animation file open failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Open Animation File") }
+                            OutlinedButton(onClick={
+                                output = runCatching { inspectGltfAnimations(input ?: error("Open a .gltf file first.")) }
+                                    .getOrElse { "Animation inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Inspect Clips") }
+                        }
+                        Button(onClick={
+                            output = runCatching {
+                                val source = input ?: error("Open a .gltf file first.")
+                                val saved = renameGltfAnimation(source, animationIndex.toInt(), animationName)
+                                animationStatus = "Saved edited document: " + saved.name
+                                "ANIMATION CLIP RENAME SAVED\\nFile: ${saved.absolutePath}\\nOriginal preserved: ${source.absolutePath}\\n" + inspectGltfAnimations(saved)
+                            }.getOrElse { "Animation rename failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }) { Text("Rename Clip and Export") }
+                        Text("Supported: glTF 2.0 .gltf. This workspace validates animation channel references and renames clip metadata without altering keyframe data. GLB rewriting, keyframe editing and playback are not included.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Material Editor") {
                         Text("glTF PBR MATERIAL PROPERTIES", style=MaterialTheme.typography.titleSmall)

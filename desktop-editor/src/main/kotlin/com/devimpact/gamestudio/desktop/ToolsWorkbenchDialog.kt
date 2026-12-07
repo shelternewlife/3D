@@ -24,6 +24,7 @@ import java.util.Date
 import java.util.logging.Handler
 import java.util.logging.LogRecord
 import java.util.logging.Logger
+import java.util.zip.ZipInputStream
 
 
 
@@ -489,6 +490,72 @@ private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords
 
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
 
+private data class ManagedPlugin(val id: String, val name: String, val version: String, val description: String, val enabled: Boolean, val directory: File)
+private fun pluginRoot(projectRoot: File) = File(projectRoot, "plugins").canonicalFile
+private fun readManagedPlugin(directory: File): ManagedPlugin {
+    val manifest = File(directory, "plugin.properties")
+    require(manifest.isFile) { "Missing plugin.properties manifest." }
+    val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
+    val id = p.getProperty("id", "").trim()
+    require(Regex("[A-Za-z0-9][A-Za-z0-9._-]{1,79}").matches(id)) { "Invalid plugin id." }
+    require(directory.name == id) { "Plugin directory must match manifest id." }
+    val name = p.getProperty("name", "").trim(); val version = p.getProperty("version", "").trim()
+    require(name.isNotBlank() && version.isNotBlank()) { "Plugin name and version are required." }
+    return ManagedPlugin(id, name, version, p.getProperty("description", ""), p.getProperty("enabled", "false").toBoolean(), directory.canonicalFile)
+}
+private fun listManagedPlugins(projectRoot: File): List<ManagedPlugin> {
+    val root = pluginRoot(projectRoot); if (!root.exists()) return emptyList()
+    require(root.isDirectory) { "Project plugins path is not a directory." }
+    return root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { runCatching { readManagedPlugin(it) }.getOrNull() }.sortedBy { it.name.lowercase() }
+}
+private fun installManagedPlugin(projectRoot: File, archive: File): ManagedPlugin {
+    require(archive.isFile && archive.canRead() && archive.extension.equals("zip", true)) { "Select a readable plugin ZIP file." }
+    val root = pluginRoot(projectRoot); require(root.exists() || root.mkdirs()) { "Cannot create plugins directory." }
+    val staging = File(root, ".install-" + java.util.UUID.randomUUID()).canonicalFile
+    var total = 0L; var count = 0
+    try {
+        require(staging.mkdirs()) { "Cannot create staging directory." }
+        java.util.zip.ZipInputStream(archive.inputStream().buffered()).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break; count++; require(count <= 2000) { "ZIP exceeds 2,000 entries." }
+                val name = entry.name.replace('\\', '/')
+                require(name.isNotBlank() && !name.startsWith("/") && !Regex("^[A-Za-z]:").containsMatchIn(name) && name.split('/').none { it == ".." || it == "." }) { "Unsafe ZIP entry path: " + entry.name }
+                val target = File(staging, name).canonicalFile
+                require(target == staging || target.path.startsWith(staging.path + File.separator)) { "ZIP entry escapes staging directory." }
+                if (entry.isDirectory) { require(target.mkdirs() || target.isDirectory) { "Cannot create ZIP directory." } }
+                else { require(target.parentFile.mkdirs() || target.parentFile.isDirectory) { "Cannot create ZIP subdirectory." }; target.outputStream().buffered().use { out ->
+                    val buffer = ByteArray(8192); while (true) { val n = zip.read(buffer); if (n < 0) break; total += n; require(total <= 100L * 1024L * 1024L) { "Extracted plugin exceeds 100 MiB." }; out.write(buffer, 0, n) }
+                } }
+                zip.closeEntry()
+            }
+        }
+        val manifest = File(staging, "plugin.properties"); require(manifest.isFile) { "ZIP root must contain plugin.properties." }
+        val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
+        val pluginId = p.getProperty("id", "").trim(); require(Regex("[A-Za-z0-9][A-Za-z0-9._-]{1,79}").matches(pluginId)) { "Invalid manifest id." }
+        require(p.getProperty("name", "").isNotBlank() && p.getProperty("version", "").isNotBlank()) { "Manifest requires name and version." }
+        p.setProperty("enabled", "false"); manifest.outputStream().use { p.store(it, "DevImpact managed plugin") }
+        val destination = File(root, pluginId).canonicalFile; require(destination.parentFile == root && !destination.exists()) { "Plugin already installed or invalid destination." }
+        require(staging.renameTo(destination)) { "Could not finalize plugin installation." }; return readManagedPlugin(destination)
+    } catch (e: Throwable) { staging.deleteRecursively(); throw e }
+}
+private fun setManagedPluginEnabled(plugin: ManagedPlugin, enabled: Boolean): ManagedPlugin {
+    val manifest = File(plugin.directory, "plugin.properties"); val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
+    p.setProperty("enabled", enabled.toString()); manifest.outputStream().use { p.store(it, "DevImpact managed plugin") }; return readManagedPlugin(plugin.directory)
+}
+private fun uninstallManagedPlugin(projectRoot: File, plugin: ManagedPlugin) {
+    val root = pluginRoot(projectRoot); val target = plugin.directory.canonicalFile
+    require(target.parentFile == root && target.name == plugin.id && target.isDirectory) { "Refusing to remove a path outside the plugins directory." }
+    require(target.deleteRecursively()) { "Could not completely remove plugin directory." }
+}
+private fun managedPluginReport(projectRoot: File, plugins: List<ManagedPlugin>) = buildString {
+    appendLine("DEVIMPACT PLUGIN MANAGER"); appendLine("Directory: " + pluginRoot(projectRoot).absolutePath)
+    appendLine("Installed: " + plugins.size + " | Enabled in registry: " + plugins.count { it.enabled } + " | Disabled: " + plugins.count { !it.enabled })
+    plugins.forEach { appendLine(); appendLine(it.name + " (" + it.id + ")"); appendLine("Version: " + it.version); appendLine("State: " + if (it.enabled) "Enabled" else "Disabled"); appendLine("Description: " + it.description) }
+    appendLine(); appendLine("ZIP format: plugin.properties at archive root; required id, name, version; optional description.")
+    appendLine("Security: rejects ZIP traversal paths; limits extraction to 2,000 entries and 100 MiB.")
+    appendLine("Runtime limitation: package install and registry state are implemented; third-party code is not loaded or executed because this engine build has no plugin runtime API.")
+}
+
 private fun batchConvertRasterFiles(sources: List<File>, outputDirectory: File, format: String, jpegQuality: Float): String {
     require(sources.isNotEmpty()) { "Select one or more raster files first." }
     require(format in setOf("png", "jpg", "bmp")) { "Output format must be PNG, JPEG or BMP." }
@@ -662,12 +729,16 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var logLevel by remember { mutableStateOf("ALL") }
     var logContent by remember { mutableStateOf("") }
     var logFilePath by remember { mutableStateOf<File?>(null) }
+    var managedPlugins by remember { mutableStateOf<List<ManagedPlugin>>(emptyList()) }
+    var selectedPluginId by remember { mutableStateOf<String?>(null) }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
         return if (c.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
     }
     fun project(): File = requireNotNull(projectDirectory) { "Open a project first." }
+    fun refreshManagedPlugins() { runCatching { listManagedPlugins(project()) }.onSuccess { managedPlugins = it; if (selectedPluginId !in it.map { p -> p.id }) selectedPluginId = it.firstOrNull()?.id }.onFailure { output = "Plugin scan failed: " + (it.message ?: it.javaClass.simpleName) } }
+    LaunchedEffect(tool) { if (tool == "Plugin Manager") refreshManagedPlugins() }
     fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     fun inspectModel(f: File): String {
         val b = f.readBytes()
@@ -2014,12 +2085,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 appendLine("Limitations: dynamic/code-generated references, arbitrary plugin conventions and binary formats may be missed. Unreferenced classification is heuristic. No files are modified.")
             }
         }
-        "Plugin Manager" -> {
-            val dir = File(project(), "plugins").apply { mkdirs() }
-            val files = dir.listFiles().orEmpty()
-            "Plugin folder: " + dir.absolutePath + "\nEntries: " + files.size + "\n" +
-            files.joinToString("\n") { it.name } + "\nPlugin discovery only; dynamic plugin loading is not implemented."
-        }
+        "Plugin Manager" -> managedPluginReport(project(), listManagedPlugins(project()))
         "Reset Editor Cache" -> {
             val cache = File(project(), ".devimpact-cache")
             if (!cache.exists()) "No .devimpact-cache directory exists in this project."
@@ -2703,6 +2769,23 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }, enabled=output.startsWith("DEVIMPACT CRASH ANALYSIS REPORT")) { Text("Export Crash Report") }
                         }
                         Text("Read-only analysis. Source logs are never modified. Binary minidumps are not decoded.", style=MaterialTheme.typography.labelSmall)
+                    }
+                    if (tool == "Plugin Manager") {
+                        Text("PROJECT PLUGIN PACKAGE MANAGER", style=MaterialTheme.typography.titleSmall)
+                        Text("Install validated ZIP packages, inspect manifests, enable or disable their managed registry state, and uninstall packages. This build does not execute third-party plugin code.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Button(onClick={ runCatching {
+                                val chooser = JFileChooser().apply { dialogTitle = "Install DevImpact Plugin ZIP"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Plugin ZIP", "zip") }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) { val p = installManagedPlugin(project(), chooser.selectedFile); refreshManagedPlugins(); selectedPluginId = p.id; output = "PLUGIN INSTALLED\n" + p.name + "\nID: " + p.id + "\nVersion: " + p.version + "\n" + p.directory.absolutePath; onStatus("Plugin package installed: " + p.name) }
+                            }.onFailure { output = "Plugin installation failed: " + (it.message ?: it.javaClass.simpleName) }) { Text("Install ZIP") }
+                            OutlinedButton(onClick={ refreshManagedPlugins(); output = managedPluginReport(project(), managedPlugins) }) { Text("Refresh List") }
+                            OutlinedButton(onClick={ val p = managedPlugins.firstOrNull { it.id == selectedPluginId }; if (p == null) output = "Select a plugin first." else runCatching { val changed = setManagedPluginEnabled(p, !p.enabled); refreshManagedPlugins(); selectedPluginId = changed.id; output = "PLUGIN REGISTRY STATE UPDATED\n" + changed.name + "\nEnabled: " + changed.enabled; onStatus("Plugin registry state updated: " + changed.name) }.onFailure { output = "State update failed: " + (it.message ?: it.javaClass.simpleName) } }, enabled=managedPlugins.any { it.id == selectedPluginId }) { Text(if (managedPlugins.firstOrNull { it.id == selectedPluginId }?.enabled == true) "Disable Selected" else "Enable Selected") }
+                            OutlinedButton(onClick={ val p = managedPlugins.firstOrNull { it.id == selectedPluginId }; if (p == null) output = "Select a plugin first." else if (javax.swing.JOptionPane.showConfirmDialog(null, "Uninstall " + p.name + " and delete its plugin folder?", "Confirm Uninstall", javax.swing.JOptionPane.YES_NO_OPTION) == javax.swing.JOptionPane.YES_OPTION) runCatching { uninstallManagedPlugin(project(), p); selectedPluginId = null; refreshManagedPlugins(); output = "PLUGIN UNINSTALLED\n" + p.name; onStatus("Plugin uninstalled: " + p.name) }.onFailure { output = "Uninstall failed: " + (it.message ?: it.javaClass.simpleName) } }, enabled=managedPlugins.any { it.id == selectedPluginId }) { Text("Uninstall") }
+                        }
+                        Text("Installed packages (" + managedPlugins.size + ")", style=MaterialTheme.typography.titleSmall)
+                        if (managedPlugins.isEmpty()) Text("No valid plugins installed. Use Install ZIP to add a package.", style=MaterialTheme.typography.bodySmall)
+                        else Column(modifier=Modifier.weight(0.7f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement=Arrangement.spacedBy(4.dp)) { managedPlugins.forEach { p -> OutlinedButton(onClick={ selectedPluginId = p.id; output = managedPluginReport(project(), managedPlugins) }, modifier=Modifier.fillMaxWidth()) { Text((if (selectedPluginId == p.id) "▶ " else "") + p.name + " v" + p.version + " [" + (if (p.enabled) "ENABLED" else "DISABLED") + "]") } } }
+                        Text("ZIP manifest example: plugin.properties at ZIP root with id=sample.tools, name=Sample Tools, version=1.0.0 and optional description=Summary.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Log Viewer") {
                         Text("LIVE EDITOR LOG", style=MaterialTheme.typography.titleSmall)

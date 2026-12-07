@@ -43,11 +43,50 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.pow
 
+/** Real desktop renderer options applied to the AWT OpenGL preview. */
+data class DesktopGraphicsSettings(
+    val frameLimit: Int = 60,
+    val softwareVsync: Boolean = true,
+    val msaaSamples: Int = 4
+) {
+    init {
+        require(frameLimit in 1..1000)
+        require(msaaSamples in setOf(0, 2, 4, 8))
+    }
+}
+
+object GraphicsSettingsRuntime {
+    @Volatile
+    var current: DesktopGraphicsSettings = DesktopGraphicsSettings()
+        private set
+
+    fun apply(settings: DesktopGraphicsSettings) {
+        current = settings
+    }
+}
+
+private fun frameIntervalMillis(settings: DesktopGraphicsSettings): Int {
+    val effectiveLimit = if (settings.softwareVsync) minOf(settings.frameLimit, 60) else settings.frameLimit
+    return (1000f / effectiveLimit.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+}
+
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
 fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false) {
-    val canvas = remember(sceneOnly, editorCameraControls) { EmbeddedGameCanvas(sceneOnly, editorCameraControls) }
-    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand); canvas.updateViewportCommand(viewportCommand); canvas.updateRunCommand(runCommand); canvas.updateMetricsListener(onRuntimeMetrics) }
+    val graphicsSettings = GraphicsSettingsRuntime.current
+    val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {
+        EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
+    }
+    SideEffect {
+        if (spec != null) canvas.update(spec)
+        canvas.updateScene(gameObjectScene)
+        canvas.updateCharacterCommand(characterCommand)
+        canvas.updateAudioCommand(audioCommand)
+        canvas.updateViewportCommand(viewportCommand)
+        canvas.updateRunCommand(runCommand)
+        canvas.updateMetricsListener(onRuntimeMetrics)
+        canvas.updateGraphicsSettings(graphicsSettings)
+    }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
         SwingPanel(
@@ -75,8 +114,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
 
 private class EmbeddedGameCanvas(
     private val sceneOnly: Boolean,
-    private val editorCameraControls: Boolean
-) : AWTGLCanvas(createGlData()) {
+    private val editorCameraControls: Boolean,
+    initialGraphicsSettings: DesktopGraphicsSettings
+) : AWTGLCanvas(createGlData(initialGraphicsSettings.msaaSamples)) {
+    private var activeGraphicsSettings = initialGraphicsSettings
     private var editorTarget = Vec3(0f, 0f, 0f)
     private var editorYaw = 0f
     private var editorPitch = 24f
@@ -180,7 +221,7 @@ private class EmbeddedGameCanvas(
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
     private var lastCoinCount = 0
-    private val repaintTimer = Timer(16) { render() }.apply { isRepeats = true }
+    private val repaintTimer = Timer(frameIntervalMillis(initialGraphicsSettings)) { render() }.apply { isRepeats = true }
 
     override fun addNotify() {
         super.addNotify()
@@ -199,6 +240,14 @@ private class EmbeddedGameCanvas(
     fun updateViewportCommand(command: Triple<String, String?, Long>?) { latestViewportCommand.set(command) }
     fun updateRunCommand(command: Triple<String, String?, Long>?) { latestRunCommand.set(command) }
     fun updateMetricsListener(listener: (RuntimeMetrics) -> Unit) { metricsListener.set(listener) }
+    fun updateGraphicsSettings(settings: DesktopGraphicsSettings) {
+        activeGraphicsSettings = settings
+        val interval = frameIntervalMillis(settings)
+        if (repaintTimer.delay != interval) {
+            repaintTimer.delay = interval
+            repaintTimer.initialDelay = interval
+        }
+    }
 
     private fun resetRuntime(resume: Boolean) {
         engine = createEngine(latestSpec.get())
@@ -274,6 +323,8 @@ private class EmbeddedGameCanvas(
     override fun initGL() {
         GL.createCapabilities()
         glEnable(GL_DEPTH_TEST)
+        if (activeGraphicsSettings.msaaSamples > 0) glEnable(org.lwjgl.opengl.GL13.GL_MULTISAMPLE)
+        else glDisable(org.lwjgl.opengl.GL13.GL_MULTISAMPLE)
         glEnable(GL_CULL_FACE)
         glCullFace(GL_BACK)
         glEnable(GL_NORMALIZE)
@@ -773,7 +824,13 @@ private class EmbeddedGameCanvas(
     }
 
     companion object {
-        private fun createGlData() = GLData().apply { majorVersion = 2; minorVersion = 1; doubleBuffer = true; depthSize = 24 }
+        private fun createGlData(samples: Int) = GLData().apply {
+            majorVersion = 2
+            minorVersion = 1
+            doubleBuffer = true
+            depthSize = 24
+            this.samples = samples
+        }
         private fun floatBuffer(values: FloatArray): FloatBuffer =
             ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
     }

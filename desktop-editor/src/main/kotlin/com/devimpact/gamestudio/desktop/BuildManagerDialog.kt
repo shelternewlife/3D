@@ -8,6 +8,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
+import javax.swing.SwingUtilities
 import kotlin.concurrent.thread
 
 @Composable
@@ -18,112 +19,163 @@ internal fun BuildManagerDialog(
 ) {
     var configuration by remember(projectDirectory) { mutableStateOf(BuildManager.loadConfiguration(projectDirectory)) }
     var running by remember { mutableStateOf(false) }
-    var log by remember { mutableStateOf("Choose a target and start a build. Build reports are saved under build-reports/ in the current game project.") }
+    var log by remember { mutableStateOf("Configure the target and Android settings, save them, then run a real Gradle build.") }
     var resultFile by remember { mutableStateOf<File?>(null) }
     val targets = BuildTarget.values()
+    val canBuild = !running && projectDirectory != null
+
+    fun saveConfiguration(): Boolean = try {
+        BuildManager.saveConfiguration(projectDirectory, configuration)
+        onStatus("Build settings saved to .devimpact/settings.properties and .devimpact-build.properties.")
+        true
+    } catch (e: Exception) {
+        onStatus("Could not save Build Settings: ${e.message}")
+        false
+    }
 
     fun runBuild(action: String) {
-        if (running) return
+        if (running || projectDirectory == null) return
+        if (!saveConfiguration()) return
         running = true
         log = "Starting $action…\n"
         thread(name = "devimpact-build-$action", isDaemon = true) {
             val result = BuildManager.execute(projectDirectory, configuration, action) { line ->
-                log += line + "\n"
+                SwingUtilities.invokeLater { log += line + "\n" }
             }
-            log += "\n${if (result.success) "SUCCESS" else "FAILED"}: ${result.message}\n"
-            resultFile = result.reportFile
-            running = false
-            onStatus(result.message + (result.reportFile?.let { " Report: ${it.absolutePath}" } ?: ""))
+            SwingUtilities.invokeLater {
+                log += "\n${if (result.success) "SUCCESS" else "FAILED"}: ${result.message}\n"
+                resultFile = result.reportFile
+                running = false
+                onStatus(result.message + (result.reportFile?.let { " Report: ${it.absolutePath}" } ?: ""))
+            }
         }
     }
 
     AlertDialog(
         onDismissRequest = { if (!running) onDismiss() },
-        title = { Text("Build Manager") },
+        title = { Text("Build Settings & Build Manager") },
         text = {
             Column(
-                modifier = Modifier.fillMaxWidth().heightIn(max = 620.dp).verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(max = 650.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Text("Build target")
+                Text("Project build target", style = MaterialTheme.typography.titleSmall)
                 targets.forEach { target ->
-                    Row {
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         RadioButton(
                             selected = configuration.target == target,
                             onClick = { configuration = configuration.copy(target = target) },
                             enabled = !running
                         )
-                        Column(Modifier.padding(top = 10.dp)) {
+                        Column(Modifier.padding(top = 5.dp)) {
                             Text(target.name)
                             Text(
                                 when (target) {
-                                    BuildTarget.WINDOWS -> "Windows EXE / MSI desktop installers"
-                                    BuildTarget.ANDROID -> "Debug APK and release AAB (unsigned unless signing is configured)"
-                                    BuildTarget.LINUX -> "Linux DEB / RPM packages (requires Linux build host)"
-                                    BuildTarget.WEB -> "Not available: no Web runtime target is configured"
+                                    BuildTarget.WINDOWS -> "Build Windows EXE / MSI desktop packages"
+                                    BuildTarget.ANDROID -> "Build Android APK / AAB using the configured variant"
+                                    BuildTarget.LINUX -> "Build Linux DEB / RPM packages (requires Linux host)"
+                                    BuildTarget.WEB -> "Unavailable: this project has no browser runtime target"
                                 },
                                 style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
                 }
+                Divider()
+                Text("Android build configuration", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = configuration.applicationId,
+                    onValueChange = { configuration = configuration.copy(applicationId = it) },
+                    label = { Text("Application ID") },
+                    supportingText = { Text("Used as the Android applicationId in the Gradle module") },
+                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = configuration.compileSdk.toString(),
+                        onValueChange = { it.toIntOrNull()?.let { value -> configuration = configuration.copy(compileSdk = value) } },
+                        label = { Text("Compile SDK") }, singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = configuration.minSdk.toString(),
+                        onValueChange = { it.toIntOrNull()?.let { value -> configuration = configuration.copy(minSdk = value) } },
+                        label = { Text("Minimum SDK") }, singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = configuration.targetSdk.toString(),
+                        onValueChange = { it.toIntOrNull()?.let { value -> configuration = configuration.copy(targetSdk = value) } },
+                        label = { Text("Target SDK") }, singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = configuration.variant,
+                        onValueChange = { configuration = configuration.copy(variant = it.trim().lowercase()) },
+                        label = { Text("Build variant") },
+                        supportingText = { Text("debug or release") },
+                        singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = configuration.orientation,
+                        onValueChange = { configuration = configuration.copy(orientation = it.trim().lowercase()) },
+                        label = { Text("Orientation") },
+                        supportingText = { Text("portrait or landscape") },
+                        singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                }
                 OutlinedTextField(
                     value = configuration.version,
                     onValueChange = { configuration = configuration.copy(version = it) },
-                    label = { Text("Build version") },
-                    singleLine = true,
-                    enabled = !running
+                    label = { Text("Project / build version") },
+                    supportingText = { Text("Applied to Android versionName and desktop package version") },
+                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
                     value = configuration.outputDirectory,
                     onValueChange = { configuration = configuration.copy(outputDirectory = it) },
-                    label = { Text("Output folder name") },
-                    singleLine = true,
-                    enabled = !running
+                    label = { Text("Output directory (inside this game project)") },
+                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth()
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = {
-                        try {
-                            BuildManager.saveConfiguration(projectDirectory, configuration)
-                            onStatus("Build configuration saved to .devimpact-build.properties.")
-                        } catch (e: Exception) { onStatus("Could not save Build Configuration: ${e.message}") }
-                    }, enabled = !running && projectDirectory != null) { Text("Save Configuration") }
+                    Button(onClick = { saveConfiguration() }, enabled = !running && projectDirectory != null) { Text("Save Build Settings") }
                     OutlinedButton(onClick = {
                         val root = BuildManager.locateSourceRoot()
-                        onStatus(root?.let { "Build source: ${it.absolutePath}" } ?: "Build source not found. Set DEVIMPACT_3D_SOURCE.")
+                        onStatus(root?.let { "Build source located: ${it.absolutePath}" } ?: "Build source not found. Set DEVIMPACT_3D_SOURCE.")
                     }, enabled = !running) { Text("Locate Source") }
                 }
+                Divider()
                 Text("Build operations", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { runBuild("Build Game") }, enabled = !running) { Text("Build Game") }
-                    OutlinedButton(onClick = { runBuild("Rebuild Project") }, enabled = !running) { Text("Rebuild") }
-                    OutlinedButton(onClick = { runBuild("Clean Build") }, enabled = !running) { Text("Clean") }
+                    Button(onClick = { runBuild("Build Game") }, enabled = canBuild) { Text("Build Game") }
+                    OutlinedButton(onClick = { runBuild("Rebuild Project") }, enabled = canBuild) { Text("Rebuild") }
+                    OutlinedButton(onClick = { runBuild("Clean Build") }, enabled = canBuild) { Text("Clean") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { runBuild("Build for Windows") }, enabled = !running) { Text("Windows") }
-                    OutlinedButton(onClick = { runBuild("Build for Android") }, enabled = !running) { Text("Android") }
-                    OutlinedButton(onClick = { runBuild("Build for Linux") }, enabled = !running) { Text("Linux") }
-                    OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = !running) { Text("Web") }
+                    OutlinedButton(onClick = { runBuild("Build for Windows") }, enabled = canBuild) { Text("Windows") }
+                    OutlinedButton(onClick = { runBuild("Build for Android") }, enabled = canBuild) { Text("Android") }
+                    OutlinedButton(onClick = { runBuild("Build for Linux") }, enabled = canBuild) { Text("Linux") }
+                    OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = canBuild) { Text("Web") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { runBuild("Export APK") }, enabled = !running) { Text("Build + Export APK") }
-                    OutlinedButton(onClick = { runBuild("Export AAB") }, enabled = !running) { Text("Build + Export AAB") }
+                    OutlinedButton(onClick = { runBuild("Export APK") }, enabled = canBuild) { Text("Build + Export APK") }
+                    OutlinedButton(onClick = { runBuild("Export AAB") }, enabled = canBuild) { Text("Build + Export AAB") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Build Report", style = MaterialTheme.typography.titleSmall)
-                    TextButton(onClick = { runBuild("Build Report") }, enabled = !running) { Text("View Latest Report") }
+                    Text("Build report", style = MaterialTheme.typography.titleSmall)
+                    TextButton(onClick = { runBuild("Build Report") }, enabled = canBuild) { Text("View Latest Report") }
                 }
                 Text(log, style = MaterialTheme.typography.bodySmall)
                 resultFile?.let { Text("Report saved: ${it.absolutePath}", style = MaterialTheme.typography.bodySmall) }
                 if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
+                if (projectDirectory == null) {
+                    Text("Open a game project before saving settings or running a build.", color = MaterialTheme.colorScheme.error)
+                }
                 Text(
-                    "Web builds are explicitly blocked until a real Kotlin/JS or WebAssembly runtime and browser renderer are added. Linux packages must be built on Linux. APK debug and AAB release are produced by the Android Gradle module.",
+                    "Android build settings are passed to Gradle: application ID, compile/min/target SDK, version, build variant and orientation. Web builds are blocked because no browser runtime exists. Linux packages require a Linux build host.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         },
-        confirmButton = {
-            TextButton(onClick = onDismiss, enabled = !running) { Text("Close") }
-        }
+        confirmButton = { TextButton(onClick = onDismiss, enabled = !running) { Text("Close") } }
     )
 }

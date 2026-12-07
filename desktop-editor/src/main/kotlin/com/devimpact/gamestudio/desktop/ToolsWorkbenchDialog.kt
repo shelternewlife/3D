@@ -494,7 +494,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     if (inputAccessor == null || inputAccessor !in accessors.indices) issues += "Animation[$index] channel[$channelIndex] has invalid input accessor."
                     if (outputAccessor == null || outputAccessor !in accessors.indices) issues += "Animation[$index] channel[$channelIndex] has invalid output accessor."
                     val interpolation = (samplerObject?.get("interpolation") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "LINEAR"
-                    val nodeName = node?.let { n -> ((nodes[n] as? kotlinx.serialization.json.JsonObject)?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "node $node"
+                    val nodeName = node?.let { n -> ((nodes.getOrNull(n) as? kotlinx.serialization.json.JsonObject)?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content } ?: "node $node"
                     appendLine("  Channel[$channelIndex]: target=$nodeName ($node), path=$path, sampler=$sampler, interpolation=$interpolation")
                 }
             }

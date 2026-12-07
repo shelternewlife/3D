@@ -29,13 +29,15 @@ enum class SculptBrush { INFLATE, DEFLATE, SMOOTH, FLATTEN, PINCH }
 object MeshSculpting {
     fun createFromPrimitive(type: GameObjectType, resolution: Int = 12): EditableMesh {
         val n = resolution.coerceIn(4, 32)
-        return when (type) {
+        val generated = when (type) {
             GameObjectType.PLANE -> gridPlane(n)
             GameObjectType.SPHERE -> uvSphere(n, n * 2)
             GameObjectType.CAPSULE, GameObjectType.CHARACTER -> capsule(n, n * 2)
             GameObjectType.CYLINDER -> cylinder(n)
             else -> cube(n)
         }
+        // Establish polygon boundaries at creation time; render triangles are derived from these faces.
+        return QuadMesh.fromEditableMesh(generated).toEditableMesh()
     }
 
     fun applyBrush(

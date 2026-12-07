@@ -188,9 +188,13 @@ data class ColliderComponent(val shape: ColliderShape = ColliderShape.BOX, val i
 @Serializable
 data class RigidBodyComponent(
     val mass: Float = 1f, val useGravity: Boolean = true, val isKinematic: Boolean = false,
-    val linearDamping: Float = 0.05f, val restitution: Float = 0.1f
+    val linearDamping: Float = 0.05f, val restitution: Float = 0.1f,
+    val linearVelocity: Float3 = Float3()
 ) {
-    init { require(mass.isFinite() && mass > 0f && linearDamping.isFinite() && linearDamping >= 0f && restitution.isFinite() && restitution in 0f..1f) }
+    init {
+        require(mass.isFinite() && mass > 0f && linearDamping.isFinite() && linearDamping >= 0f && restitution.isFinite() && restitution in 0f..1f)
+        require(listOf(linearVelocity.x, linearVelocity.y, linearVelocity.z).all { it.isFinite() })
+    }
 }
 
 @Serializable
@@ -377,6 +381,33 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
             else -> error("Unsupported component: $component")
         }
+    }
+
+    /** Replaces Rigidbody settings after validating the required collider and all physical values. */
+    fun setRigidBody(id: String, body: RigidBodyComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.collider != null) { "A Rigidbody requires a Collider." }
+        obj.rigidBody = body
+    }
+
+    /** Applies an instantaneous impulse. The resulting velocity change is impulse / mass. */
+    fun applyRigidBodyImpulse(id: String, impulse: Float3) {
+        require(listOf(impulse.x, impulse.y, impulse.z).all { it.isFinite() }) { "Impulse values must be finite." }
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val body = obj.rigidBody ?: error("Add a Rigidbody component first.")
+        require(!body.isKinematic) { "A kinematic Rigidbody cannot receive impulses." }
+        obj.rigidBody = body.copy(linearVelocity = Float3(
+            body.linearVelocity.x + impulse.x / body.mass,
+            body.linearVelocity.y + impulse.y / body.mass,
+            body.linearVelocity.z + impulse.z / body.mass
+        ))
+    }
+
+    /** Clears the configured launch velocity for the next simulation start/update. */
+    fun resetRigidBodyVelocity(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val body = obj.rigidBody ?: error("Add a Rigidbody component first.")
+        obj.rigidBody = body.copy(linearVelocity = Float3())
     }
 
     fun removeComponent(id: String, component: String) {
@@ -620,6 +651,7 @@ class GameObjectRuntime3D {
     private val inputTransforms = mutableMapOf<String, ObjectTransform>()
     private val runtimeActive = mutableMapOf<String, Boolean>()
     private val inputActive = mutableMapOf<String, Boolean>()
+    private val inputRigidBodies = mutableMapOf<String, RigidBodyComponent>()
 
     /**
      * Advances the complete elapsed time in stable substeps. The public frame delta may
@@ -647,6 +679,7 @@ class GameObjectRuntime3D {
         val liveIds = objects.map { it.id }.toSet()
         runtimeTransforms.keys.retainAll(liveIds); inputTransforms.keys.retainAll(liveIds)
         runtimeActive.keys.retainAll(liveIds); inputActive.keys.retainAll(liveIds)
+        inputRigidBodies.keys.retainAll(liveIds)
         velocities.keys.retainAll(liveIds); clocks.keys.retainAll(liveIds)
         objects.indices.forEach { index ->
             val obj = objects[index]
@@ -657,8 +690,12 @@ class GameObjectRuntime3D {
             obj.active = runtimeActive[obj.id] ?: obj.active
             if (!obj.active) return@forEach
             var transform = runtimeTransforms[obj.id] ?: obj.transform
-            obj.rigidBody?.takeUnless { it.isKinematic }?.let { body ->
-                var velocity = velocities[obj.id] ?: Float3()
+            val currentBody = obj.rigidBody
+            val previousBodyInput = inputRigidBodies.put(obj.id, currentBody)
+            if (currentBody == null) velocities.remove(obj.id)
+            else if (previousBodyInput != currentBody) velocities[obj.id] = currentBody.linearVelocity
+            currentBody?.takeUnless { it.isKinematic }?.let { body ->
+                var velocity = velocities[obj.id] ?: body.linearVelocity
                 if (body.useGravity) velocity = Float3(velocity.x + physics.gravityX * dt, velocity.y + physics.gravityY * dt, velocity.z + physics.gravityZ * dt)
                 val damping = (1f - body.linearDamping * dt).coerceAtLeast(0f)
                 velocity = Float3(velocity.x*damping, velocity.y*damping, velocity.z*damping)
@@ -747,7 +784,7 @@ class GameObjectRuntime3D {
         return GameObjectSceneDocument(document.formatVersion, objects, document.settings)
     }
 
-    fun reset() { velocities.clear(); clocks.clear(); runtimeTransforms.clear(); inputTransforms.clear(); runtimeActive.clear(); inputActive.clear() }
+    fun reset() { velocities.clear(); clocks.clear(); runtimeTransforms.clear(); inputTransforms.clear(); runtimeActive.clear(); inputActive.clear(); inputRigidBodies.clear() }
 
     private companion object { }
 }

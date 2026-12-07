@@ -124,9 +124,9 @@ internal object ProjectFileOperations {
         val common = listOf("settings.gradle.kts", "build.gradle.kts", "gradle.properties", "gradle")
         val wrapper = listOf("gradlew", "gradlew.bat", "gradle/wrapper")
         val android = File(target, "Android-Studio")
-        copyEntries(android, common + wrapper + listOf("android-game", "game-core"))
+        copyEntries(android, common + wrapper + listOf("android-game", "desktop-editor", "game-core"))
         val windows = File(target, "Windows-Desktop")
-        copyEntries(windows, common + wrapper + listOf("desktop-editor", "game-core"))
+        copyEntries(windows, common + wrapper + listOf("android-game", "desktop-editor", "game-core"))
         val linux = File(target, "Linux-Desktop")
         copyEntries(linux, common + wrapper + listOf("desktop-editor", "game-core"))
 

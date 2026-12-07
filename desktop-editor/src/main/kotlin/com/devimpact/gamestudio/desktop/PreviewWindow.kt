@@ -440,6 +440,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { canvas.runTopologyOperation("CREASE_CLEAR") }) { Text("Clear Crease") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { canvas.runTopologyOperation("AUTO_RIG") }) { Text("Generate Auto Skeleton") }
+                    Button(onClick = { canvas.runTopologyOperation("AUTO_RIG_REMOVE") }) { Text("Remove Skeleton") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
                     Button(onClick = { canvas.runTopologyOperation("BEVEL") }) { Text("Bevel Edge") }
                     Button(onClick = { canvas.runTopologyOperation("LOOP_CUT") }) { Text("Loop Cut") }
@@ -646,6 +650,22 @@ private class EmbeddedGameCanvas(
                 val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
                 selectedEdgeLoop.clear()
                 selectedEdgeLoop.addAll(QuadTopology.selectEdgeLoop(quad, edge.first, edge.second))
+                return@runCatching
+            }
+            if (operation == "AUTO_RIG") {
+                val rig = graph.generateAutoRig(id)
+                latestGameObjectScene.set(graph.document())
+                selectedMeshObjectId = id
+                ConsoleLogStore.info("Automatic Rig", "Generated ${rig.bones.size} bones and skin weights for ${rig.bindVertexCount} vertices.")
+                pendingEditorSceneChange = true
+                publishEditorScene()
+                return@runCatching
+            }
+            if (operation == "AUTO_RIG_REMOVE") {
+                graph.removeAutoRig(id)
+                latestGameObjectScene.set(graph.document())
+                pendingEditorSceneChange = true
+                publishEditorScene()
                 return@runCatching
             }
             if (operation in setOf("MODIFIER_ADD", "MODIFIER_UPDATE", "MODIFIER_REMOVE", "MODIFIER_APPLY")) {
@@ -1739,7 +1759,11 @@ private class EmbeddedGameCanvas(
                 obj.type in setOf(GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM) || obj.light != null) {
                 when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
-                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); if (!drawSubdivisionPreview(obj)) obj.editableMesh?.let(::drawEditableMesh) ?: drawPrimitive(filter?.primitive ?: m.primitive) }
+                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); if (!drawSubdivisionPreview(obj)) {
+                        val source = obj.editableMesh
+                        if (source != null) drawEditableMesh(obj.autoRig?.let { runCatching { AutoRigging.deform(source, it) }.getOrNull() } ?: source)
+                        else drawPrimitive(filter?.primitive ?: m.primitive)
+                    } }
                 }
                 GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
@@ -1753,7 +1777,8 @@ private class EmbeddedGameCanvas(
                         if (drawSubdivisionPreview(obj)) {
                             Unit
                         } else if (obj.editableMesh != null) {
-                            drawEditableMesh(obj.editableMesh!!)
+                            val source = obj.editableMesh!!
+                            drawEditableMesh(obj.autoRig?.let { runCatching { AutoRigging.deform(source, it) }.getOrNull() } ?: source)
                         } else {
                             val radius = settings.radius
                             val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
@@ -1789,6 +1814,7 @@ private class EmbeddedGameCanvas(
             }
                 if (obj.light != null && obj.type != GameObjectType.LIGHT) drawLightGizmo(obj.light!!)
             }
+            if (editorCameraControls && obj.id == selectedMeshObjectId) obj.autoRig?.let(::drawSkeletonGizmo)
             if (editorCameraControls && obj.id == selectedMeshObjectId) drawMeshSelectionOverlay(obj)
             obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)
             children[obj.id].orEmpty().forEach(::drawObject)
@@ -1911,6 +1937,25 @@ private class EmbeddedGameCanvas(
     }
 
     /** Draws the evaluated modifier result while preserving the original control mesh. */
+    /** Displays the actual generated bone segments in the selected mesh's local space. */
+    private fun drawSkeletonGizmo(rig: AutoRigComponent) {
+        glDisable(GL_LIGHTING)
+        glLineWidth(3f)
+        glColor3f(1f, 0.72f, 0.12f)
+        glBegin(GL_LINES)
+        rig.bones.forEach { bone ->
+            glVertex3f(bone.head.x, bone.head.y, bone.head.z)
+            glVertex3f(bone.tail.x, bone.tail.y, bone.tail.z)
+        }
+        glEnd()
+        glPointSize(6f)
+        glBegin(GL_POINTS)
+        rig.bones.forEach { bone -> glVertex3f(bone.head.x, bone.head.y, bone.head.z) }
+        glEnd()
+        glLineWidth(1f)
+        glEnable(GL_LIGHTING)
+    }
+
     private fun drawSubdivisionPreview(obj: GameObject): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false

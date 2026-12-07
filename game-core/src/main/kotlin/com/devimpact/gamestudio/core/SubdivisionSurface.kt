@@ -79,7 +79,8 @@ object SubdivisionSurface {
                     (vertices[a].z + vertices[b].z + f0.z + f1.z) * .25f)
             } else midpoint
             val crease = if (adjacent.size == 1) 1f else ((mesh.creaseWeights[edge] ?: 0f) / 1f).coerceIn(0f, 1f)
-            edgePoints[edge] = blend(smoothPoint, midpoint, crease * smoothness)
+            val creaseAdjusted = blend(smoothPoint, midpoint, crease)
+            edgePoints[edge] = blend(midpoint, creaseAdjusted, smoothness)
         }
 
         val updatedVertices = ArrayList<Float3>(vertices.size + edgeFaces.size + faces.size)
@@ -117,7 +118,7 @@ object SubdivisionSurface {
                 if (sharpEdges.size >= 3) {
                     target = blend(target, p, sharpEdges[2].second.coerceIn(0f, 1f) * smoothness)
                 }
-                updatedVertices.add(target)
+                updatedVertices.add(blend(p, target, smoothness))
             }
         }
         val edgeVertexIndex = linkedMapOf<Long, Int>()

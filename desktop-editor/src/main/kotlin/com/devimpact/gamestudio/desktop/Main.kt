@@ -1234,22 +1234,45 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         try {
             var directory = projectDirectory
             if (directory == null) {
-                directory = DevImpactProjectStore.chooseDirectory("Choose a folder for your DevImpact 3D project")
-                    ?: return
+                val workspace = DevImpactProjectStore.chooseDirectory("Choose the workspace folder for your new project", existingOnly = true)
+                    ?: run { status = "Save cancelled. Choose a workspace to create a project."; return }
+                val enteredName = JOptionPane.showInputDialog(null, "Enter a name for the new DevImpact 3D project:", "Save New Project", JOptionPane.PLAIN_MESSAGE)?.trim()
+                if (enteredName.isNullOrBlank()) { status = "Save cancelled. A project name is required."; return }
+                val created = DevImpactProjectStore.createProject(workspace, enteredName)
+                directory = created.directory
                 projectDirectory = directory
+                workspaceDirectory = workspace
+                gameProjects.clear()
+                gameProjects.addAll(DevImpactProjectStore.listProjects(workspace))
+                activeSceneFile = File(directory, "scenes/main.scene.json")
+                gameObjectScene = GameObjectSceneStore.readDocument(activeSceneFile!!)
+                sceneUndoHistory.clear()
+                sceneUndoHistory.add(gameObjectScene)
+                sceneUndoIndex = 0
+                selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             }
-            DevImpactProjectStore.saveProject(directory, source)
-            GameObjectSceneStore.saveTo(directory, activeSceneFile ?: File(directory, "scenes/main.scene.json"), gameObjectScene)
+            val projectRoot = DevImpactProjectStore.validateProjectDirectory(directory)
+            require(projectRoot.canWrite()) { "The selected project folder is not writable." }
+            val scenesRoot = File(projectRoot, "scenes").canonicalFile
+            val targetScene = (activeSceneFile ?: File(scenesRoot, "main.scene.json")).canonicalFile
+            require(targetScene.toPath().startsWith(scenesRoot.toPath())) { "The active scene must be saved inside this project's scenes folder." }
+            require(targetScene.parentFile.exists() || targetScene.parentFile.mkdirs()) { "Could not create the active scene folder." }
+            DevImpactProjectStore.saveProject(projectRoot, source)
+            GameObjectSceneStore.saveTo(projectRoot, targetScene, gameObjectScene)
+            File(projectRoot, ".active-scene").writeText(targetScene.relativeTo(projectRoot.canonicalFile).invariantSeparatorsPath, Charsets.UTF_8)
+            DevImpactProjectStore.recordRecentProject(projectRoot)
+            activeSceneFile = targetScene
             if (savedSpecifications.none { it.original }) {
-                val original = File(directory, "specifications/original.txt")
+                val original = File(projectRoot, "specifications/original.txt")
                 savedSpecifications.add(0, SavedSpecification("Original specifications", original, true))
             }
-            status = "Project saved. The original specification is preserved; the working copy is saved separately."
+            ConsoleLogStore.info("Project", "Saved project: " + projectRoot.name + ", specifications and active scene: " + targetScene.name)
+            status = "Project saved successfully: " + projectRoot.name + ". Working specifications, active scene and recent-project history are up to date."
         } catch (e: Exception) {
-            status = "Could not save project: ${e.message}"
+            ConsoleLogStore.error("Project", "Save failed: " + e.stackTraceToString())
+            status = "Could not save project: " + e.message
         }
     }
-
     fun loadProjectFrom(directory: File) {
         try {
             val validatedDirectory = DevImpactProjectStore.validateProjectDirectory(directory)

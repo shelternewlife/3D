@@ -1064,17 +1064,30 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "Grid settings opened for the active scene."
                     }
                     else if (command == "Snap to Grid") {
-                        val step = gameObjectScene.settings.gridSize
-                        val snapped = gameObjectScene.objects.map { obj ->
-                            val p = obj.transform.position
-                            obj.copy(transform = obj.transform.copy(position = Float3(
-                                kotlin.math.round(p.x / step) * step,
-                                kotlin.math.round(p.y / step) * step,
-                                kotlin.math.round(p.z / step) * step
-                            )))
+                        val currentSettings = gameObjectScene.settings
+                        val step = currentSettings.gridSize
+                        if (!step.isFinite() || step <= 0f) {
+                            status = "Cannot enable grid snapping: grid cell size must be greater than zero."
+                        } else if (currentSettings.snapToGrid) {
+                            updateGameObjectScene(gameObjectScene.copy(
+                                settings = currentSettings.copy(snapToGrid = false)
+                            ))
+                            status = "Snap to Grid disabled. Object transforms will no longer be rounded automatically."
+                        } else {
+                            val snapped = gameObjectScene.objects.map { obj ->
+                                val p = obj.transform.position
+                                obj.copy(transform = obj.transform.copy(position = Float3(
+                                    kotlin.math.round(p.x / step) * step,
+                                    kotlin.math.round(p.y / step) * step,
+                                    kotlin.math.round(p.z / step) * step
+                                )))
+                            }
+                            updateGameObjectScene(gameObjectScene.copy(
+                                settings = currentSettings.copy(snapToGrid = true),
+                                objects = snapped
+                            ))
+                            status = "Snap to Grid enabled. Snapped ${snapped.size} scene objects to ${step}-unit increments; future position edits will also snap."
                         }
-                        updateGameObjectScene(gameObjectScene.copy(settings = gameObjectScene.settings.copy(snapToGrid = true), objects = snapped))
-                        status = "Snapped scene objects to grid spacing $step."
                     } else if (command == "Frame Selected" || command == "Frame All") {
                         if (command == "Frame Selected" && selectedGameObjectId == null) status = "Select a GameObject before framing it."
                         else {

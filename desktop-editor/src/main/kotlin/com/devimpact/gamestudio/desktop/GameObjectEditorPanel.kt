@@ -555,14 +555,73 @@ internal fun GameObjectEditorPanel(
                             }
                         }
                         selected.rigidBody?.let { body ->
-                            var mass by remember(selected.id, body.mass) { mutableStateOf(body.mass.toString()) }
-                            OutlinedTextField(mass, { mass=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(mass=v) } } }, label={Text("Mass")})
-                            Row { Checkbox(body.useGravity, { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(useGravity=v) } }); Text("Use gravity") }
-                            Row { Checkbox(body.isKinematic, { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(isKinematic=v) } }); Text("Kinematic") }
-                            var damping by remember(selected.id, body.linearDamping) { mutableStateOf(body.linearDamping.toString()) }
-                            OutlinedTextField(damping, { damping=it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(linearDamping=v) } } }, label={Text("Linear damping")})
-                            var bounce by remember(selected.id, body.restitution) { mutableStateOf(body.restitution.toString()) }
-                            OutlinedTextField(bounce, { bounce=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.rigidBody=body.copy(restitution=v) } } }, label={Text("Restitution 0–1")})
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("RigidBody • Dynamic Physics", style = MaterialTheme.typography.bodyLarge)
+                                        Text(if (body.isKinematic) "Kinematic • moved by transforms, not forces" else "Dynamic • gravity, impulses and collider response enabled", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { mutate { it.removeComponent(selected.id, "RIGIDBODY") } }
+                                            .onSuccess { componentError = null; componentNotice = "RigidBody removed; Collider remains attached." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Remove") }
+                                }
+                                var mass by remember(selected.id, body.mass) { mutableStateOf(body.mass.toString()) }
+                                OutlinedTextField(mass, { value ->
+                                    mass = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.001f..100000f }?.let { v ->
+                                        runCatching { mutate { it.setRigidBody(selected.id, body.copy(mass = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Mass (kg)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(body.useGravity, { value ->
+                                        runCatching { mutate { it.setRigidBody(selected.id, body.copy(useGravity = value)) } }.onFailure { componentError = it.message }
+                                    })
+                                    Text("Use scene gravity")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(body.isKinematic, { value ->
+                                        runCatching { mutate { it.setRigidBody(selected.id, body.copy(isKinematic = value)) } }
+                                            .onSuccess { componentError = null; componentNotice = if (value) "Kinematic mode enabled: forces and gravity are ignored." else "Dynamic mode enabled: forces and gravity affect this body." }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Is Kinematic")
+                                }
+                                var damping by remember(selected.id, body.linearDamping) { mutableStateOf(body.linearDamping.toString()) }
+                                OutlinedTextField(damping, { value ->
+                                    damping = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..100f }?.let { v ->
+                                        runCatching { mutate { it.setRigidBody(selected.id, body.copy(linearDamping = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Linear damping (0–100)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                var bounce by remember(selected.id, body.restitution) { mutableStateOf(body.restitution.toString()) }
+                                OutlinedTextField(bounce, { value ->
+                                    bounce = value
+                                    value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f }?.let { v ->
+                                        runCatching { mutate { it.setRigidBody(selected.id, body.copy(restitution = v)) } }.onFailure { componentError = it.message }
+                                    }
+                                }, label = { Text("Restitution (0–1)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Text("Configured launch velocity (m/s): X ${body.linearVelocity.x} • Y ${body.linearVelocity.y} • Z ${body.linearVelocity.z}", style = MaterialTheme.typography.bodySmall)
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.applyRigidBodyImpulse(selected.id, Float3(0f, 5f, 0f)) } }
+                                            .onSuccess { componentError = null; componentNotice = "Upward impulse applied. The resulting velocity depends on Rigidbody mass." }
+                                            .onFailure { componentError = it.message }
+                                    }, enabled = !body.isKinematic) { Text("Impulse Up") }
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.applyRigidBodyImpulse(selected.id, Float3(5f, 0f, 0f)) } }
+                                            .onSuccess { componentError = null; componentNotice = "Horizontal impulse applied using impulse ÷ mass." }
+                                            .onFailure { componentError = it.message }
+                                    }, enabled = !body.isKinematic) { Text("Impulse +X") }
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.resetRigidBodyVelocity(selected.id) } }
+                                            .onSuccess { componentError = null; componentNotice = "Configured launch velocity reset to zero." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Reset Velocity") }
+                                }
+                                Text("Impulse changes velocity by Δv = impulse / mass. Dynamic bodies are integrated by the scene's fixed-step physics runtime and collide through their enabled Collider. Kinematic bodies ignore gravity and impulses.", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         selected.audioSource?.let { audio ->
                             var file by remember(selected.id, audio.filePath) { mutableStateOf(audio.filePath) }

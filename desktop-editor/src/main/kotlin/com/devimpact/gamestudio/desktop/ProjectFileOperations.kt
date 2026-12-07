@@ -121,8 +121,8 @@ internal object ProjectFileOperations {
             exported += platformFolder
         }
 
-        val common = listOf("settings.gradle.kts", "build.gradle.kts", "gradle.properties", "gradle")
-        val wrapper = listOf("gradlew", "gradlew.bat", "gradle/wrapper")
+        val common = listOf("settings.gradle.kts", "build.gradle.kts", "gradle.properties")
+        val wrapper = listOf("gradlew", "gradlew.bat", "gradle/wrapper").filter { File(sourceRoot, it).exists() }
         val android = File(target, "Android-Studio")
         copyEntries(android, common + wrapper + listOf("android-game", "desktop-editor", "game-core"))
         val windows = File(target, "Windows-Desktop")

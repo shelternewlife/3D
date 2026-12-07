@@ -502,6 +502,7 @@ private class EmbeddedGameCanvas(
     }
     private val cameraRig = CameraRig()
     private val importedModel = AtomicReference<GltfModel?>(null)
+    private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
@@ -692,6 +693,7 @@ private class EmbeddedGameCanvas(
         val spec = latestSpec.get()
         if (activeSpec != spec) {
             activeSpec = spec
+            generatedCharacterModel.set(ProceduralCharacterGenerator.create(spec.characterStyle, spec.characterClothing, spec.characterSkinTone))
             engine = createEngine(spec)
             scene.clear()
             populateScene(scene, spec)
@@ -892,20 +894,16 @@ private class EmbeddedGameCanvas(
         val player = frame.player
         val playerX = player.position.x
         val playerY = player.position.y + animated.position.y
-        glPushMatrix()
-        glTranslatef(playerX, playerY + if (player.isSliding) 0.28f else 0.88f, 0f)
-        glRotatef(animated.rotationDegrees.z, 0f, 0f, 1f)
-        setMaterial(Material3D("runner suit", Vec3(0.08f, 0.72f, 0.88f), metallic = 0.25f, roughness = 0.32f))
-        if (player.isSliding) drawBoxAt(0f, 0f, 0f, 0.72f, 0.27f, 0.36f)
-        else {
-            drawBoxAt(0f, 0f, 0f, 0.32f, 0.58f, 0.25f)
-            setMaterial(Material3D("runner visor", Vec3(0.035f, 0.08f, 0.14f), metallic = 0.65f, roughness = 0.12f))
-            drawBoxAt(0f, 0.42f, -0.015f, 0.23f, 0.17f, 0.23f)
-            setMaterial(Material3D("runner gloves", Vec3(0.92f, 0.34f, 0.16f), roughness = 0.42f))
-            drawBoxAt(-0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
-            drawBoxAt(0.39f, -0.12f, 0f, 0.09f, 0.28f, 0.1f)
+        generatedCharacterModel.get()?.let { character ->
+            glPushMatrix()
+            glTranslatef(playerX, playerY + if (player.isSliding) 0.22f else 0f, 0f)
+            glRotatef(animated.rotationDegrees.z, 0f, 0f, 1f)
+            if (player.isSliding) glScalef(1.0f, 0.62f, 1.0f)
+            glEnable(GL_LIGHTING)
+            glEnable(GL_LIGHT0)
+            gltfRenderer.draw(character, elapsedSeconds)
+            glPopMatrix()
         }
-        glPopMatrix()
 
         frame.entities.forEach { entity ->
             val x = (entity.lane - (spec.laneCount - 1) / 2f) * 2.5f

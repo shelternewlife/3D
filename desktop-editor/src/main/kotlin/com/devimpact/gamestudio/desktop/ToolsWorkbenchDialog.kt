@@ -206,7 +206,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
 }
 
 private fun countFields(json: String): String {
-    fun count(key: String) = Regex("\\"" + key + "\\"\\s*:").findAll(json).count()
+    fun count(key: String) = Regex("\"" + key + "\\"\\s*:").findAll(json).count()
     return "Meshes: " + count("meshes") + "\nNodes: " + count("nodes") + "\nSkins: " + count("skins") +
         "\nAnimations: " + count("animations") + "\nImages: " + count("images") + "\nBuffers: " + count("buffers")
 }

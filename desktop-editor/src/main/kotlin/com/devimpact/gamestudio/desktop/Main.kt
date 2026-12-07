@@ -2742,7 +2742,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(specificationFocusRequester).onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) false else when (event.key) {
-                            Key.Z -> { editCommand("Undo"); true }
+                            Key.Z -> { editCommand(if (event.isShiftPressed) "Redo" else "Undo"); true }
                             Key.Y -> { editCommand("Redo"); true }
                             Key.X -> { editCommand("Cut"); true }
                             Key.C -> { editCommand("Copy"); true }
@@ -3261,10 +3261,56 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         )
     }
     if (showShortcutsDialog) {
-        AlertDialog(onDismissRequest = { showShortcutsDialog = false }, title = { Text("Keyboard Shortcuts") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf("Ctrl+Z — Undo", "Ctrl+Y — Redo", "Ctrl+X — Cut", "Ctrl+C — Copy", "Ctrl+V — Paste", "Ctrl+A — Select All", "Ctrl+F — Find", "Ctrl+H — Replace", "Ctrl+D — Duplicate").forEach { Text(it) }
-            } }, confirmButton = { TextButton(onClick = { showShortcutsDialog = false }) { Text("Close") } })
+        val shortcutEntries = listOf(
+            "Ctrl+Z" to "Undo the last specification edit",
+            "Ctrl+Shift+Z" to "Redo the last specification edit",
+            "Ctrl+Y" to "Redo the last specification edit",
+            "Ctrl+X" to "Cut selected specification text",
+            "Ctrl+C" to "Copy selected specification text",
+            "Ctrl+V" to "Paste text at the cursor or replace the selection",
+            "Ctrl+A" to "Select the entire game specification",
+            "Ctrl+F" to "Find the next occurrence in the specification",
+            "Ctrl+H" to "Replace all matching text after confirmation",
+            "Ctrl+D" to "Duplicate the selected specification text"
+        )
+        AlertDialog(
+            onDismissRequest = { showShortcutsDialog = false },
+            title = { Text("Keyboard Shortcuts") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("These shortcuts work while the Game Specification editor has keyboard focus.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    shortcutEntries.forEach { (keys, description) ->
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
+                                Text(keys, modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp), style = MaterialTheme.typography.labelMedium)
+                            }
+                            Text(description, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    try {
+                        val shortcutText = shortcutEntries.joinToString("\n") { (keys, description) -> "$keys — $description" }
+                        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(shortcutText), null)
+                        status = "Keyboard shortcut reference copied to the system clipboard."
+                    } catch (e: Exception) {
+                        status = "Could not copy keyboard shortcuts: ${e.message}"
+                    }
+                }) { Text("Copy Shortcuts") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = {
+                        showShortcutsDialog = false
+                        specificationFocusRequester.requestFocus()
+                        status = "Specification editor focused. Keyboard shortcuts are ready to use."
+                    }) { Text("Focus Editor") }
+                    TextButton(onClick = { showShortcutsDialog = false }) { Text("Close") }
+                }
+            }
+        )
     }
     if (showNewProjectDialog) {
         AlertDialog(

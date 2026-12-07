@@ -106,6 +106,65 @@ object AutoRigging {
         }
         return mesh.copy(vertices=vertices)
     }
+    fun addBone(rig: AutoRigComponent, name: String, parentIndex: Int, head: Float3, tail: Float3): AutoRigComponent {
+        require(name.isNotBlank() && name.length <= 64)
+        require(rig.bones.size < 128)
+        require(parentIndex in rig.bones.indices)
+        val bone = BonePose(name.trim(), parentIndex, head, tail)
+        return rig.copy(bones = rig.bones + bone)
+    }
+
+    fun removeBone(rig: AutoRigComponent, index: Int): AutoRigComponent {
+        require(index in rig.bones.indices && index != 0) { "The root bone cannot be removed." }
+        require(rig.bones.size > 5) { "A rig must retain at least five bones." }
+        val removedParent = rig.bones[index].parentIndex
+        val kept = rig.bones.filterIndexed { i, _ -> i != index }.mapIndexed { newIndex, bone ->
+            val oldIndex = if (newIndex < index) newIndex else newIndex + 1
+            val parent = when {
+                bone.parentIndex == index -> removedParent
+                bone.parentIndex > index -> bone.parentIndex - 1
+                else -> bone.parentIndex
+            }
+            bone.copy(parentIndex = if (parent >= oldIndex) 0 else parent)
+        }
+        val weights = rig.vertexWeights.map { influences ->
+            val remapped = influences.mapNotNull { influence ->
+                when {
+                    influence.boneIndex == index -> null
+                    else -> VertexBoneWeight(if (influence.boneIndex > index) influence.boneIndex - 1 else influence.boneIndex, influence.weight)
+                }
+            }
+            if (remapped.isEmpty()) listOf(VertexBoneWeight(0, 1f))
+            else {
+                val total = remapped.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.000001f)
+                remapped.map { it.copy(weight = it.weight / total) }
+            }
+        }
+        return AutoRigComponent(kept, weights, rig.bindVertexCount)
+    }
+
+    fun reparentBone(rig: AutoRigComponent, index: Int, newParentIndex: Int): AutoRigComponent {
+        require(index in rig.bones.indices && index != 0)
+        require(newParentIndex in rig.bones.indices && newParentIndex != index)
+        var cursor = newParentIndex
+        while (cursor >= 0) {
+            require(cursor != index) { "A bone cannot be parented to itself or one of its descendants." }
+            cursor = rig.bones[cursor].parentIndex
+        }
+        require(newParentIndex < index) { "Parent must precede the child in the serialized bone order." }
+        return rig.copy(bones = rig.bones.toMutableList().also { it[index] = it[index].copy(parentIndex = newParentIndex) })
+    }
+
+    fun translateBone(rig: AutoRigComponent, index: Int, delta: Float3): AutoRigComponent {
+        require(index in rig.bones.indices)
+        require(listOf(delta.x, delta.y, delta.z).all { it.isFinite() })
+        val bone = rig.bones[index]
+        return rig.copy(bones = rig.bones.toMutableList().also {
+            it[index] = bone.copy(head = add(bone.head, delta), tail = add(bone.tail, delta))
+        })
+    }
+
+    private fun add(a: Float3, b: Float3) = Float3(a.x+b.x, a.y+b.y, a.z+b.z)
     private fun segmentDistanceSquared(p:Float3,a:Float3,b:Float3):Float {
         val x=b.x-a.x;val y=b.y-a.y;val z=b.z-a.z;val d=(x*x+y*y+z*z).coerceAtLeast(.000001f)
         val t=(((p.x-a.x)*x+(p.y-a.y)*y+(p.z-a.z)*z)/d).coerceIn(0f,1f)

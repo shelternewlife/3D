@@ -679,7 +679,15 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    if (showBuildManager) {\n        BuildManagerDialog(\n            projectDirectory = projectDirectory,\n            onDismiss = { showBuildManager = false },\n            onStatus = { status = it }\n        )\n    }\n\n    if (showRunPreviewDialog) {
+    if (showBuildManager) {
+        BuildManagerDialog(
+            projectDirectory = projectDirectory,
+            onDismiss = { showBuildManager = false },
+            onStatus = { status = it }
+        )
+    }
+
+    if (showRunPreviewDialog) {
         Dialog(onDismissRequest = { showRunPreviewDialog = false }) {
             Surface(Modifier.fillMaxWidth().fillMaxHeight(0.92f), color = MaterialTheme.colorScheme.surface) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

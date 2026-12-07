@@ -12,6 +12,9 @@ import com.devimpact.gamestudio.core.PromptParser
 import com.devimpact.gamestudio.core.PhysicsSettings
 import com.devimpact.gamestudio.core.PhysicsSettingsRuntime
 import java.io.File
+import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.util.Properties
 
 private data class ProjectSettingField(val key: String, val label: String, val defaultValue: String, val help: String = "")
@@ -158,6 +161,7 @@ internal fun ProjectSettingsDialog(
     var section by remember { mutableStateOf(initialSection.takeIf { it in projectSettingGroups } ?: "Project Settings") }
     var validation by remember { mutableStateOf<List<String>?>(if (initialSection == "Project Validation") validateProjectConfiguration(projectDirectory, prompt, settingsToProperties(values)) else null) }
     var info by remember { mutableStateOf(initialSection == "Project Information") }
+    var informationRefresh by remember { mutableIntStateOf(0) }
     fun resetDefaults() {
         values.clear()
         values.putAll(defaultProjectSettingValues(projectDirectory))
@@ -180,17 +184,75 @@ internal fun ProjectSettingsDialog(
         text = {
             Column(Modifier.fillMaxWidth().heightIn(max = 560.dp)) {
                 if (info) {
-                    val files = projectDirectory.walkTopDown().filter { it.isFile }.toList()
-                    val bytes = files.sumOf { it.length() }
-                    Text("Name: ${values["project.name"] ?: projectDirectory.name}")
-                    Text("Location: ${projectDirectory.absolutePath}")
-                    Text("Files: ${files.size}")
-                    Text("Total size: ${"%.2f".format(bytes / 1024.0 / 1024.0)} MiB")
-                    Text("Specification characters: ${prompt.length}")
-                    Text("Assets: ${File(projectDirectory, "assets").walkTopDown().count { it.isFile }}")
-                    Text("Configuration: .devimpact/settings.properties")
-                    Text("Original specification: ${File(projectDirectory, "specifications/original.txt").exists()}")
-                    Text("Working copy: ${File(projectDirectory, "specifications/working-copy.txt").exists()}")
+                    key(informationRefresh) {
+                        val files = runCatching { projectDirectory.walkTopDown().filter { it.isFile && it.canRead() }.toList() }.getOrDefault(emptyList())
+                        val totalBytes = files.sumOf { runCatching { it.length() }.getOrDefault(0L) }
+                        val assetsRoot = File(projectDirectory, "assets")
+                        val scenesRoot = File(projectDirectory, "scenes")
+                        val assets = runCatching { assetsRoot.walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
+                        val scenes = runCatching { scenesRoot.walkTopDown().filter { it.isFile && it.extension.equals("json", true) }.toList() }.getOrDefault(emptyList())
+                        val settingsFile = File(projectDirectory, ".devimpact/settings.properties")
+                        val originalFile = File(projectDirectory, "specifications/original.txt")
+                        val workingFile = File(projectDirectory, "specifications/working-copy.txt")
+                        val projectSettings = runCatching { readProjectSettings(projectDirectory) }.getOrDefault(Properties())
+                        val projectName = projectSettings.getProperty("project.name", projectDirectory.name)
+                        val projectVersion = projectSettings.getProperty("project.version", "1.0.0")
+                        val company = projectSettings.getProperty("project.company", "DevImpact")
+                        val description = projectSettings.getProperty("project.description", "").ifBlank { "No description set" }
+                        val modified = runCatching {
+                            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss").format(java.util.Date(projectDirectory.lastModified()))
+                        }.getOrDefault("Unknown")
+                        Column(
+                            Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(9.dp)
+                        ) {
+                            Text("PROJECT OVERVIEW", style = MaterialTheme.typography.titleSmall)
+                            Text(projectName, style = MaterialTheme.typography.titleLarge)
+                            Text(description)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = {
+                                    runCatching {
+                                        require(Desktop.isDesktopSupported()) { "Desktop folder opening is unavailable." }
+                                        Desktop.getDesktop().open(projectDirectory)
+                                    }.onFailure { onStatus("Could not open project folder: ${it.message}") }
+                                }) { Text("Open project folder") }
+                                OutlinedButton(onClick = {
+                                    runCatching {
+                                        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(projectDirectory.absolutePath), null)
+                                        onStatus("Project path copied to clipboard.")
+                                    }.onFailure { onStatus("Could not copy project path: ${it.message}") }
+                                }) { Text("Copy path") }
+                                TextButton(onClick = { informationRefresh++ }) { Text("Refresh") }
+                            }
+                            Divider()
+                            Text("IDENTITY", style = MaterialTheme.typography.titleSmall)
+                            Text("Version: $projectVersion")
+                            Text("Company / developer: $company")
+                            Text("Folder name: ${projectDirectory.name}")
+                            Text("Last folder modification: $modified")
+                            Text("Absolute path: ${projectDirectory.absolutePath}")
+                            Divider()
+                            Text("PROJECT CONTENTS", style = MaterialTheme.typography.titleSmall)
+                            Text("Readable files: ${files.size}")
+                            Text("Total size: ${"%.2f".format(totalBytes / 1024.0 / 1024.0)} MiB")
+                            Text("Assets: ${assets.size} files • ${"%.2f".format(assets.sumOf { it.length() } / 1024.0 / 1024.0)} MiB")
+                            Text("Scene JSON files: ${scenes.size}")
+                            Text("Project root exists: ${projectDirectory.isDirectory}")
+                            Text("Project writable: ${projectDirectory.canWrite()}")
+                            Divider()
+                            Text("SPECIFICATIONS & CONFIGURATION", style = MaterialTheme.typography.titleSmall)
+                            Text("Current editor specification: ${prompt.length} characters")
+                            Text("Original specification: ${if (originalFile.isFile) "Available • ${originalFile.length()} bytes" else "Not found"}")
+                            Text("Working copy: ${if (workingFile.isFile) "Available • ${workingFile.length()} bytes" else "Not found"}")
+                            Text("Project settings file: ${if (settingsFile.isFile) "Available • ${settingsFile.length()} bytes" else "Using defaults (file not created)"}")
+                            Text("Android application ID: ${projectSettings.getProperty("build.applicationId", "com.devimpact.generated.game")}")
+                            Text("Build variant: ${projectSettings.getProperty("build.variant", "debug")}")
+                            Text("Enabled targets: " + listOf("Android" to "platform.android", "Windows" to "platform.windows", "Linux" to "platform.linux")
+                                .filter { projectSettings.getProperty(it.second, if (it.first == "Linux") "false" else "true").toBoolean() }
+                                .joinToString { it.first }.ifBlank { "None" })
+                            Text("Information is read from the currently opened project on this computer. Refresh rescans its files and settings.", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 } else {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                         projectSettingGroups.keys.forEach { name ->

@@ -141,6 +141,12 @@ private object DevImpactProjectStore {
 }
 
 fun main() {
+    val previousExceptionHandler = Thread.getDefaultUncaughtExceptionHandler()
+    Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
+        ConsoleLogStore.error("Uncaught", "Thread ${thread.name}: ${throwable.stackTraceToString()}")
+        previousExceptionHandler?.uncaughtException(thread, throwable)
+    }
+    ConsoleLogStore.info("Startup", "DevImpact 3D Game Studio process started.")
     // Enable Compose/Swing interop blending before creating the Compose window.
     // The embedded LWJGL AWTGLCanvas is a heavyweight Swing surface; without
     // blending it is painted above Compose dialogs and blocks their controls.
@@ -261,12 +267,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                             }
                             Text("Scene objects: ${gameObjectScene.objects.size}")
                         }
-                        kind == "Console Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
-                            Text("EDITOR CONSOLE", style = MaterialTheme.typography.titleMedium)
-                            Text(status)
-                            Text("Project: ${projectDirectory?.absolutePath ?: "No project open"}")
-                            Text("Scene: ${activeSceneFile?.name ?: "Unsaved scene"}")
-                        }
+                        kind == "Console Window" -> ConsoleDialog()
                         kind == "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleMedium)
                             Text("State: ${runtimeMetrics.state}")
@@ -632,7 +633,15 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-        LaunchedEffect(Unit) {
+        LaunchedEffect(status) {
+        ConsoleLogStore.info("Editor", status)
+    }
+    LaunchedEffect(runtimeMetrics.state, runtimeMetrics.diagnostics) {
+        if (runtimeMetrics.state.isNotBlank()) ConsoleLogStore.info("Runtime", "State: ${runtimeMetrics.state}")
+        if (runtimeMetrics.diagnostics.isNotBlank()) ConsoleLogStore.debug("Runtime Diagnostics", runtimeMetrics.diagnostics)
+    }
+
+    LaunchedEffect(Unit) {
         val workspacePath = projectPreferences.get("lastWorkspaceDirectory", null)
         if (workspacePath != null) {
             val workspace = File(workspacePath)
@@ -678,6 +687,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                         showProjectBrowser = true
                         status = "Project Browser opened for ${current.name}."
                     }
+                }
+                "Console" -> {
+                    openAuxiliaryWindow("Console Window")
+                    status = "Console opened. Live editor and runtime events are being recorded."
                 }
                 "Inspector", "Inspector Window" -> {
                     // Open the live scene inspector, not the old read-only snapshot window.

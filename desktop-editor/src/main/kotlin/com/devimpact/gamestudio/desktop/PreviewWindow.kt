@@ -454,6 +454,38 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { canvas.setRigTransformMode("ROTATE") }) { Text("Rotate Gizmo") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("UpperArm_L", "Forearm_L", "Thigh_L", "Shin_L").forEach { joint ->
+                        Button(onClick = {
+                            runCatching { canvas.selectRigBoneByName(joint); brushSettingsError = null }
+                                .onFailure { brushSettingsError = it.message }
+                        }) { Text(joint.replace("_L", " L")) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("UpperArm_R", "Forearm_R", "Thigh_R", "Shin_R").forEach { joint ->
+                        Button(onClick = {
+                            runCatching { canvas.selectRigBoneByName(joint); brushSettingsError = null }
+                                .onFailure { brushSettingsError = it.message }
+                        }) { Text(joint.replace("_R", " R")) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("X", "Y", "Z").forEach { axis ->
+                        Button(onClick = {
+                            runCatching { canvas.adjustSelectedRigJoint(axis, -5f); brushSettingsError = null }
+                                .onFailure { brushSettingsError = it.message }
+                        }) { Text("$axis −5°") }
+                        Button(onClick = {
+                            runCatching { canvas.adjustSelectedRigJoint(axis, 5f); brushSettingsError = null }
+                                .onFailure { brushSettingsError = it.message }
+                        }) { Text("$axis +5°") }
+                    }
+                    Button(onClick = {
+                        runCatching { canvas.resetSelectedRigJoint(); brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Reset Joint") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigNewBoneNameUi, onValueChange = { rigNewBoneNameUi = it }, label = { Text("New bone name") }, singleLine = true, modifier = Modifier.width(130.dp))
                     Button(onClick = { runCatching { canvas.addRigBone(rigNewBoneNameUi); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Add Child Bone") }
                     Button(onClick = { runCatching { canvas.removeSelectedRigBone(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Delete Bone") }
@@ -711,6 +743,45 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select the rigged mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.setBoneRotation(id, index, Float3(x, y, z))
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    /** Selects a real rig joint by its semantic bone name, not by a numeric index. */
+    fun selectRigBoneByName(name: String) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val rig = GameObjectScene(latestGameObjectScene.get()).find(id)?.autoRig
+            ?: error("Generate an automatic skeleton first.")
+        val index = rig.bones.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+        require(index >= 0) { "This joint is not present in the current skeleton: $name" }
+        selectBone(index)
+    }
+
+    /** Applies a constrained angular change to exactly one local joint axis. */
+    fun adjustSelectedRigJoint(axis: String, deltaDegrees: Float) {
+        require(axis in setOf("X", "Y", "Z") && deltaDegrees.isFinite())
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val index = selectedBoneIndex ?: error("Select a bone in the viewport or choose a limb.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val rig = graph.find(id)?.autoRig ?: error("Generate an automatic skeleton first.")
+        val current = rig.bones[index].rotationDegrees
+        val next = when (axis) {
+            "X" -> current.copy(x = (current.x + deltaDegrees).coerceIn(-180f, 180f))
+            "Y" -> current.copy(y = (current.y + deltaDegrees).coerceIn(-180f, 180f))
+            else -> current.copy(z = (current.z + deltaDegrees).coerceIn(-180f, 180f))
+        }
+        graph.setBoneRotation(id, index, next)
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun resetSelectedRigJoint() {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val index = selectedBoneIndex ?: error("Select a bone in the viewport or choose a limb.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.setBoneRotation(id, index, Float3())
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()

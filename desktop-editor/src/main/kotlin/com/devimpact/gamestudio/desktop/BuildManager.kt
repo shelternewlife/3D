@@ -62,6 +62,17 @@ object BuildManager {
 
     fun saveConfiguration(projectDirectory: File?, configuration: BuildConfiguration) {
         requireNotNull(projectDirectory) { "Save/open a game project before saving Build Configuration." }
+        require(configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) { "Build version must use a numeric version format such as 1.2.3." }
+        require(configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "Android application ID is invalid." }
+        require(configuration.compileSdk >= 26 && configuration.minSdk >= 21 && configuration.targetSdk >= configuration.minSdk && configuration.compileSdk >= configuration.targetSdk) {
+            "SDK values are invalid: require minSdk >= 21, minSdk <= targetSdk <= compileSdk."
+        }
+        require(configuration.variant in setOf("debug", "release")) { "Build variant must be debug or release." }
+        require(configuration.orientation in setOf("portrait", "landscape")) { "Android orientation must be portrait or landscape." }
+        require(configuration.outputDirectory.isNotBlank()) { "Build output directory cannot be blank." }
+        val projectRoot = projectDirectory.canonicalFile.toPath()
+        val outputPath = File(projectDirectory, configuration.outputDirectory).canonicalFile.toPath()
+        require(outputPath != projectRoot && outputPath.startsWith(projectRoot)) { "Build output directory must be a subfolder inside the selected project." }
         val file = File(projectDirectory, ".devimpact-build.properties")
         Properties().apply {
             setProperty("target", configuration.target.name)

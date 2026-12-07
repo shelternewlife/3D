@@ -415,9 +415,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching {
                             canvas.setSubdivisionLevel(subdivisionLevelUi.toIntOrNull() ?: error("Enter a subdivision level from 1 to 4."))
                             canvas.setSubdivisionSmoothness(surfaceSmoothnessUi.toFloatOrNull() ?: error("Enter smoothness from 0 to 1."))
-                            canvas.runTopologyOperation("SUBDIVIDE")
+                            canvas.runTopologyOperation("MODIFIER_ADD")
+                            brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
-                    }) { Text("Catmull-Clark") }
+                    }) { Text("Add / Update Modifier") }
+                    Button(onClick = { canvas.runTopologyOperation("MODIFIER_APPLY") }) { Text("Apply") }
+                    Button(onClick = { canvas.runTopologyOperation("MODIFIER_REMOVE") }) { Text("Remove") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(
@@ -512,6 +515,7 @@ private class EmbeddedGameCanvas(
     private var subdivisionLevel = 1
     private var creaseWeight = 1f
     private var subdivisionSmoothness = 1f
+    private val subdivisionPreviewCache = mutableMapOf<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
 
     init {
         if (editorCameraControls) {
@@ -641,6 +645,32 @@ private class EmbeddedGameCanvas(
                 val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
                 selectedEdgeLoop.clear()
                 selectedEdgeLoop.addAll(QuadTopology.selectEdgeLoop(quad, edge.first, edge.second))
+                return@runCatching
+            }
+            if (operation in setOf("MODIFIER_ADD", "MODIFIER_UPDATE", "MODIFIER_REMOVE", "MODIFIER_APPLY")) {
+                when (operation) {
+                    "MODIFIER_ADD", "MODIFIER_UPDATE" -> {
+                        if (obj.editableMesh == null) graph.setEditableMesh(id, mesh)
+                        graph.setSubdivisionModifier(id, SubdivisionModifierComponent(true, subdivisionLevel, subdivisionSmoothness))
+                    }
+                    "MODIFIER_REMOVE" -> graph.clearSubdivisionModifier(id)
+                    "MODIFIER_APPLY" -> {
+                        val modifier = obj.subdivisionModifier ?: error("This object has no Subdivision modifier.")
+                        require(modifier.enabled) { "Enable the Subdivision modifier before applying it." }
+                        val base = obj.editableMesh ?: mesh
+                        val baked = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(base), modifier.levels, modifier.smoothness).toEditableMesh()
+                        graph.setEditableMesh(id, baked)
+                        graph.clearSubdivisionModifier(id)
+                    }
+                }
+                latestGameObjectScene.set(graph.document())
+                subdivisionPreviewCache.remove(id)
+                selectedVertexIndices.clear()
+                selectedEdge = null
+                selectedEdgeLoop.clear()
+                selectedFaceTriangle = null
+                pendingEditorSceneChange = true
+                publishEditorScene()
                 return@runCatching
             }
             val updated = when (operation) {
@@ -1708,7 +1738,7 @@ private class EmbeddedGameCanvas(
                 obj.type in setOf(GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM) || obj.light != null) {
                 when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
-                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawPrimitive(filter?.primitive ?: m.primitive) }
+                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); if (!drawSubdivisionPreview(obj)) obj.editableMesh?.let(::drawEditableMesh) ?: drawPrimitive(filter?.primitive ?: m.primitive) }
                 }
                 GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
@@ -1719,7 +1749,9 @@ private class EmbeddedGameCanvas(
                         val motion = controller.update(deltaSeconds)
                         glTranslatef(motion.position.x, motion.position.y, motion.position.z)
                         setMaterial(Material3D(obj.name, Vec3(obj.material?.color?.x ?: m.color.x,obj.material?.color?.y ?: m.color.y,obj.material?.color?.z ?: m.color.z), metallic=obj.material?.metallic ?: 0f, roughness=obj.material?.roughness ?: .65f))
-                        if (obj.editableMesh != null) {
+                        if (drawSubdivisionPreview(obj)) {
+                            Unit
+                        } else if (obj.editableMesh != null) {
                             drawEditableMesh(obj.editableMesh!!)
                         } else {
                             val radius = settings.radius
@@ -1875,6 +1907,20 @@ private class EmbeddedGameCanvas(
         }
         glLineWidth(1f)
         glEnable(GL_LIGHTING)
+    }
+
+    /** Draws the evaluated modifier result while preserving the original control mesh. */
+    private fun drawSubdivisionPreview(obj: GameObject): Boolean {
+        val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
+        val base = obj.editableMesh ?: return false
+        val cached = subdivisionPreviewCache[obj.id]
+        val evaluated = if (cached != null && cached.first == base && cached.second == modifier) cached.third else {
+            val result = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(base), modifier.levels, modifier.smoothness).toEditableMesh()
+            subdivisionPreviewCache[obj.id] = Triple(base, modifier, result)
+            result
+        }
+        drawEditableMesh(evaluated)
+        return true
     }
 
     /** Draws the selected object's persisted editable triangle mesh using its live vertex positions. */

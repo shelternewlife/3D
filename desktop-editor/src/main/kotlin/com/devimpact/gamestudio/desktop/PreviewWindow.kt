@@ -807,7 +807,17 @@ private class EmbeddedGameCanvas(
                 selectedEdge=null; selectedFaceTriangle=null
             }
             "EDGE" -> {
-                val pairs=listOf(triangle[0] to triangle[1],triangle[1] to triangle[2],triangle[2] to triangle[0])
+                // Select only authoritative polygon boundary edges; never expose renderer triangulation diagonals.
+                val polygon = if (mesh.quadFaces.isEmpty()) triangle else {
+                    var cursor = 0
+                    val faceIndex = mesh.quadFaces.indexOfFirst { face ->
+                        val triangleRange = cursor until (cursor + face.size - 2)
+                        cursor += face.size - 2
+                        hit.triangleIndex in triangleRange
+                    }
+                    mesh.quadFaces.getOrNull(faceIndex) ?: triangle
+                }
+                val pairs=polygon.indices.map { i -> polygon[i] to polygon[(i+1)%polygon.size] }
                 selectedEdge=pairs.mapNotNull { edge ->
                     val a=projectToScreen(worldPoint(obj.id,mesh.vertices[edge.first],objects))
                     val b=projectToScreen(worldPoint(obj.id,mesh.vertices[edge.second],objects))

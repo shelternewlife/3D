@@ -21,6 +21,7 @@ internal fun BuildManagerDialog(
 ) {
     var configuration by remember(projectDirectory) { mutableStateOf(BuildManager.loadConfiguration(projectDirectory)) }
     var running by remember { mutableStateOf(false) }
+    var confirmClean by remember { mutableStateOf(false) }
     var log by remember { mutableStateOf("Choose a build target, save its settings, then run the corresponding platform export.") }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var compileSdkText by remember(projectDirectory) { mutableStateOf(configuration.compileSdk.toString()) }
@@ -104,6 +105,20 @@ internal fun BuildManagerDialog(
             onInitialActionConsumed()
             runBuild(action)
         }
+    }
+
+    if (confirmClean) {
+        AlertDialog(
+            onDismissRequest = { if (!running) confirmClean = false },
+            title = { Text("Confirm Clean Build") },
+            text = {
+                Text("This removes Gradle module build directories and recognized generated exports (Web output, APK, AAB, EXE, MSI, DEB and RPM) from this project's configured output folder. Scenes, assets, source files, project settings and build reports are preserved. Continue?")
+            },
+            confirmButton = {
+                Button(onClick = { confirmClean = false; runBuild("Clean Build") }, enabled = canBuild) { Text("Clean generated files") }
+            },
+            dismissButton = { TextButton(onClick = { confirmClean = false }) { Text("Cancel") } }
+        )
     }
 
     AlertDialog(
@@ -266,7 +281,7 @@ internal fun BuildManagerDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { runBuild("Build Game") }, enabled = canBuild && targetEnabled(configuration.target)) { Text("Build Game") }
                     OutlinedButton(onClick = { runBuild("Rebuild Project") }, enabled = canBuild && targetEnabled(configuration.target)) { Text("Rebuild") }
-                    OutlinedButton(onClick = { runBuild("Clean Build") }, enabled = canBuild) { Text("Clean") }
+                    OutlinedButton(onClick = { confirmClean = true }, enabled = canBuild) { Text("Clean Build") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = { runBuild("Build for Windows") }, enabled = canBuild && targetEnabled(BuildTarget.WINDOWS)) { Text("Windows") }

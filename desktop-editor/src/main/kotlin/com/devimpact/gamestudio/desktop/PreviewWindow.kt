@@ -322,6 +322,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
+    var rigBoneIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("7") }
+    var rigRotationXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
+    var rigRotationYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
+    var rigRotationZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("35") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -442,6 +446,23 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("AUTO_RIG") }) { Text("Generate Auto Skeleton") }
                     Button(onClick = { canvas.runTopologyOperation("AUTO_RIG_REMOVE") }) { Text("Remove Skeleton") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = rigBoneIndexUi, onValueChange = { rigBoneIndexUi = it }, label = { Text("Bone #") }, singleLine = true, modifier = Modifier.width(72.dp))
+                    androidx.compose.material3.OutlinedTextField(value = rigRotationXUi, onValueChange = { rigRotationXUi = it }, label = { Text("Pose X°") }, singleLine = true, modifier = Modifier.width(78.dp))
+                    androidx.compose.material3.OutlinedTextField(value = rigRotationYUi, onValueChange = { rigRotationYUi = it }, label = { Text("Pose Y°") }, singleLine = true, modifier = Modifier.width(78.dp))
+                    androidx.compose.material3.OutlinedTextField(value = rigRotationZUi, onValueChange = { rigRotationZUi = it }, label = { Text("Pose Z°") }, singleLine = true, modifier = Modifier.width(78.dp))
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setBonePose(
+                                rigBoneIndexUi.toIntOrNull() ?: error("Enter a valid bone index."),
+                                rigRotationXUi.toFloatOrNull() ?: error("Invalid X rotation."),
+                                rigRotationYUi.toFloatOrNull() ?: error("Invalid Y rotation."),
+                                rigRotationZUi.toFloatOrNull() ?: error("Invalid Z rotation.")
+                            )
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Bone Pose") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
@@ -637,6 +658,14 @@ private class EmbeddedGameCanvas(
     fun setSubdivisionLevel(level: Int) { require(level in 1..4); subdivisionLevel = level }
     fun setCreaseWeight(weight: Float) { require(weight.isFinite() && weight in 0f..10f); creaseWeight = weight }
     fun setSubdivisionSmoothness(value: Float) { require(value.isFinite() && value in 0f..1f); subdivisionSmoothness = value }
+    fun setBonePose(index: Int, x: Float, y: Float, z: Float) {
+        val id = selectedMeshObjectId ?: error("Select the rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.setBoneRotation(id, index, Float3(x, y, z))
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
 
     fun runTopologyOperation(operation: String) {
         runCatching {

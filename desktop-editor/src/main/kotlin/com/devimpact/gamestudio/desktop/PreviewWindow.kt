@@ -556,6 +556,9 @@ private class EmbeddedGameCanvas(
             }
             graph.setEditableMesh(id, updated)
             latestGameObjectScene.set(graph.document())
+            selectedVertexIndices.clear()
+            selectedEdge = null
+            selectedFaceTriangle = null
             pendingEditorSceneChange = true
             publishEditorScene()
         }.onFailure { ConsoleLogStore.error("Mesh Editing", it.message ?: "Mesh operation failed.") }
@@ -710,8 +713,12 @@ private class EmbeddedGameCanvas(
                     val p=projectToScreen(worldPoint(obj.id,mesh.vertices[index],objects)) ?: Pair(Float.MAX_VALUE,Float.MAX_VALUE)
                     (p.first-x).pow(2)+(p.second-y).pow(2)
                 } ?: return
-                if(!shift) selectedVertexIndices.clear()
-                if(!selectedVertexIndices.add(chosen) && shift) selectedVertexIndices.remove(chosen)
+                if(shift) {
+                    if(!selectedVertexIndices.add(chosen)) selectedVertexIndices.remove(chosen)
+                } else if(chosen !in selectedVertexIndices) {
+                    selectedVertexIndices.clear()
+                    selectedVertexIndices.add(chosen)
+                }
                 selectedEdge=null; selectedFaceTriangle=null
             }
             "EDGE" -> {
@@ -748,6 +755,11 @@ private class EmbeddedGameCanvas(
             latestGameObjectScene.set(graph.document())
             pendingEditorSceneChange=true
             publishEditorScene()
+        }
+        if(selectedMeshObjectId!=hit.objectId) {
+            selectedVertexIndices.clear()
+            selectedEdge=null
+            selectedFaceTriangle=null
         }
         selectedMeshObjectId=hit.objectId
         selectedObjectRef.set(hit.objectId)

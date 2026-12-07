@@ -499,13 +499,61 @@ internal fun GameObjectEditorPanel(
                             Row { Checkbox(filter.visible, { v -> mutate { it.find(selected.id)?.meshFilter=filter.copy(visible=v) } }); Text("Mesh visible") }
                         }
                         selected.collider?.let { collider ->
-                            var shape by remember(selected.id, collider.shape) { mutableStateOf(collider.shape.name) }
-                            OutlinedTextField(shape, { value -> shape=value; runCatching { ColliderShape.valueOf(value.uppercase()) }.getOrNull()?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(shape=v) } } }, label={Text("Collider shape: BOX / SPHERE / CAPSULE")})
-                            Row { Checkbox(collider.isTrigger, { v -> mutate { it.find(selected.id)?.collider=collider.copy(isTrigger=v) } }); Text("Trigger (no physical response)") }
-                            var radius by remember(selected.id, collider.radius) { mutableStateOf(collider.radius.toString()) }
-                            OutlinedTextField(radius, { radius=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(radius=v) } } }, label={Text("Collider radius")})
-                            var height by remember(selected.id, collider.height) { mutableStateOf(collider.height.toString()) }
-                            OutlinedTextField(height, { height=it; it.toFloatOrNull()?.takeIf { v -> v > 0f }?.let { v -> mutate { it.find(selected.id)?.collider=collider.copy(height=v) } } }, label={Text("Collider height")})
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Collider", style = MaterialTheme.typography.bodyLarge)
+                                        Text(if (collider.enabled) "Active • participates in scene collision solving" else "Disabled • ignored by physics", style = MaterialTheme.typography.bodySmall, color = if (collider.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { mutate { it.removeComponent(selected.id, "COLLIDER") } }
+                                            .onSuccess { componentError = null; componentNotice = "Collider removed. Rigidbody was also removed because it requires a Collider." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Remove") }
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(collider.enabled, { value ->
+                                        runCatching { mutate { it.setColliderEnabled(selected.id, value) } }
+                                            .onSuccess { componentError = null; componentNotice = if (value) "Collider enabled: it now participates in physics." else "Collider disabled: collision response is suspended." }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Enable collision")
+                                }
+                                var shapeMenu by remember(selected.id, collider.shape) { mutableStateOf(false) }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("Collision shape", style = MaterialTheme.typography.labelMedium)
+                                    Box {
+                                        TextButton(onClick = { shapeMenu = true }) { Text(collider.shape.name + "  ▾") }
+                                        DropdownMenu(expanded = shapeMenu, onDismissRequest = { shapeMenu = false }) {
+                                            ColliderShape.values().forEach { shape ->
+                                                DropdownMenuItem(text = { Text(shape.name) }, onClick = {
+                                                    runCatching { mutate { it.setCollider(selected.id, collider.copy(shape = shape)) } }
+                                                        .onSuccess { componentError = null; componentNotice = "Collider shape changed to $shape." }
+                                                        .onFailure { componentError = it.message }
+                                                    shapeMenu = false
+                                                })
+                                            }
+                                        }
+                                    }
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(collider.isTrigger, { value ->
+                                        runCatching { mutate { it.setCollider(selected.id, collider.copy(isTrigger = value)) } }
+                                            .onSuccess { componentError = null; componentNotice = if (value) "Trigger enabled: overlaps do not push rigid bodies." else "Trigger disabled: solid collision response is enabled." }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Is Trigger")
+                                }
+                                var radius by remember(selected.id, collider.radius) { mutableStateOf(collider.radius.toString()) }
+                                OutlinedTextField(radius, { value -> radius = value; value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.01f..1000f }?.let { v -> runCatching { mutate { it.setCollider(selected.id, collider.copy(radius = v)) } }.onFailure { componentError = it.message } } }, label = { Text("Radius (Sphere / Capsule)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                var height by remember(selected.id, collider.height) { mutableStateOf(collider.height.toString()) }
+                                OutlinedTextField(height, { value -> height = value; value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.01f..1000f }?.let { v -> runCatching { mutate { it.setCollider(selected.id, collider.copy(height = v)) } }.onFailure { componentError = it.message } } }, label = { Text("Height (Capsule / floor contact)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(collider.showGizmo, { value -> runCatching { mutate { it.setCollider(selected.id, collider.copy(showGizmo = value)) } }.onFailure { componentError = it.message } })
+                                    Text("Show collider gizmo in 3D viewport")
+                                }
+                                Text("BOX uses scaled axis-aligned bounds; SPHERE uses radius; CAPSULE uses radius and height. Trigger overlaps do not physically push bodies. Rotated collider SAT and trigger event callbacks are not implemented yet.", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         selected.rigidBody?.let { body ->
                             var mass by remember(selected.id, body.mass) { mutableStateOf(body.mass.toString()) }

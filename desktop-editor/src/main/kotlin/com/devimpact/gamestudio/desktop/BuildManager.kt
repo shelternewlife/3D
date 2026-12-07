@@ -252,7 +252,7 @@ object BuildManager {
             chooser.selectedFile = File(projectDirectory ?: root, "${root.name}-${configuration.version}.${type.lowercase()}")
             if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) selectedFile = chooser.selectedFile
         }
-        if (SwingUtilities.isEventDispatchThread()) showChooser() else SwingUtilities.invokeAndWait(showChooser)
+        if (SwingUtilities.isEventDispatchThread()) showChooser() else SwingUtilities.invokeAndWait { showChooser() }
         val target = selectedFile ?: error("Export cancelled.")
         source.copyTo(target, overwrite = true)
         return target.absolutePath

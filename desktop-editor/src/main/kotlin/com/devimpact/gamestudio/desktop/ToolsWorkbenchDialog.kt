@@ -26,6 +26,13 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var output by remember { mutableStateOf("Select a tool and press Run / Inspect.") }
     var input by remember { mutableStateOf<File?>(null) }
     var toolSearch by remember { mutableStateOf("") }
+    var materialIndex by remember { mutableStateOf("0") }
+    var materialRed by remember { mutableStateOf("1.0") }
+    var materialGreen by remember { mutableStateOf("1.0") }
+    var materialBlue by remember { mutableStateOf("1.0") }
+    var materialAlpha by remember { mutableStateOf("1.0") }
+    var materialMetallic by remember { mutableStateOf("0.0") }
+    var materialRoughness by remember { mutableStateOf("1.0") }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -385,6 +392,54 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
     }
 
+    fun inspectMaterialFile(file: File): String {
+        require(file.isFile && file.canRead() && file.extension.equals("gltf", true)) { "Material Editor currently supports editable glTF 2.0 JSON (.gltf) files." }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(file.readText()) as? kotlinx.serialization.json.JsonObject ?: error("Invalid glTF JSON.")
+        val materials = root["materials"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        require(materials.isNotEmpty()) { "This glTF file has no materials to edit." }
+        return buildString {
+            appendLine("MATERIAL EDITOR — glTF PBR MATERIALS")
+            appendLine("File: ${file.name}")
+            appendLine("Materials found: ${materials.size}")
+            materials.forEachIndexed { index, element ->
+                val material = element as? kotlinx.serialization.json.JsonObject
+                val pbr = material?.get("pbrMetallicRoughness") as? kotlinx.serialization.json.JsonObject
+                appendLine()
+                appendLine("[$index] ${(material?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Material $index"}")
+                appendLine("  baseColorFactor: ${pbr?.get("baseColorFactor") ?: "[1, 1, 1, 1]"}")
+                appendLine("  metallicFactor: ${pbr?.get("metallicFactor") ?: "1.0"}")
+                appendLine("  roughnessFactor: ${pbr?.get("roughnessFactor") ?: "1.0"}")
+                appendLine("  emissiveFactor: ${material?.get("emissiveFactor") ?: "[0, 0, 0]"}")
+                appendLine("  alphaMode: ${material?.get("alphaMode") ?: "\"OPAQUE\""}")
+            }
+            appendLine()
+            appendLine("Edit the material index and PBR values in the controls, then choose Apply Material Changes to write a new glTF file.")
+        }
+    }
+
+    fun applyGltfMaterial(file: File, index: Int, red: Float, green: Float, blue: Float, alpha: Float, metallic: Float, roughness: Float): File {
+        require(file.isFile && file.canRead() && file.extension.equals("gltf", true)) { "Select an editable .gltf file." }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(file.readText()) as? kotlinx.serialization.json.JsonObject ?: error("Invalid glTF JSON.")
+        val materials = root["materials"] as? kotlinx.serialization.json.JsonArray ?: error("No materials array exists.")
+        require(index in materials.indices) { "Material index $index is out of range (0..${materials.lastIndex})." }
+        val values = listOf(red, green, blue, alpha, metallic, roughness)
+        require(values.all { it.isFinite() && it in 0f..1f }) { "RGBA, metallic and roughness values must all be between 0 and 1." }
+        val originalMaterial = materials[index] as? kotlinx.serialization.json.JsonObject ?: error("Material[$index] is not an object.")
+        val originalPbr = originalMaterial["pbrMetallicRoughness"] as? kotlinx.serialization.json.JsonObject ?: kotlinx.serialization.json.JsonObject(emptyMap())
+        val updatedPbr = kotlinx.serialization.json.JsonObject(originalPbr.toMutableMap().apply {
+            put("baseColorFactor", kotlinx.serialization.json.JsonArray(listOf(red, green, blue, alpha).map { kotlinx.serialization.json.JsonPrimitive(it.toDouble()) }))
+            put("metallicFactor", kotlinx.serialization.json.JsonPrimitive(metallic.toDouble()))
+            put("roughnessFactor", kotlinx.serialization.json.JsonPrimitive(roughness.toDouble()))
+        })
+        val updatedMaterial = kotlinx.serialization.json.JsonObject(originalMaterial.toMutableMap().apply { put("pbrMetallicRoughness", updatedPbr) })
+        val updatedMaterials = kotlinx.serialization.json.JsonArray(materials.mapIndexed { i, item -> if (i == index) updatedMaterial else item })
+        val updatedRoot = kotlinx.serialization.json.JsonObject(root.toMutableMap().apply { put("materials", updatedMaterials) })
+        val outputFile = File(file.parentFile, file.nameWithoutExtension + "-materials-edited.gltf")
+        require(outputFile.canonicalFile != file.canonicalFile) { "Output must not overwrite the source file." }
+        outputFile.writeText(updatedRoot.toString(), Charsets.UTF_8)
+        return outputFile
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -610,7 +665,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 "\nSupercompression: " + scheme + "\nBytes: " + b.size
             } else "Texture: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
         }
-        "Material Editor", "Shader Editor" -> {
+        "Material Editor" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No material file selected."
+            inspectMaterialFile(f)
+        }
+        "Shader Editor" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No file selected."
             require(f.isFile) { "File not found." }
             f.readText().take(16000)
@@ -696,6 +755,27 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }) { Text("Optimize") }
                         }
                     }
+                    if (tool == "Material Editor") {
+                        Text("glTF PBR MATERIAL PROPERTIES", style=MaterialTheme.typography.titleSmall)
+                        OutlinedTextField(value=materialIndex, onValueChange={ materialIndex=it }, label={ Text("Material index") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(value=materialRed, onValueChange={ materialRed=it }, label={ Text("Red") }, singleLine=true, modifier=Modifier.weight(1f))
+                            OutlinedTextField(value=materialGreen, onValueChange={ materialGreen=it }, label={ Text("Green") }, singleLine=true, modifier=Modifier.weight(1f))
+                            OutlinedTextField(value=materialBlue, onValueChange={ materialBlue=it }, label={ Text("Blue") }, singleLine=true, modifier=Modifier.weight(1f))
+                            OutlinedTextField(value=materialAlpha, onValueChange={ materialAlpha=it }, label={ Text("Alpha") }, singleLine=true, modifier=Modifier.weight(1f))
+                        }
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            OutlinedTextField(value=materialMetallic, onValueChange={ materialMetallic=it }, label={ Text("Metallic (0–1)") }, singleLine=true, modifier=Modifier.weight(1f))
+                            OutlinedTextField(value=materialRoughness, onValueChange={ materialRoughness=it }, label={ Text("Roughness (0–1)") }, singleLine=true, modifier=Modifier.weight(1f))
+                        }
+                        Button(onClick={
+                            output = runCatching {
+                                val source = input ?: error("Select a .gltf file first.")
+                                val saved = applyGltfMaterial(source, materialIndex.toInt(), materialRed.toFloat(), materialGreen.toFloat(), materialBlue.toFloat(), materialAlpha.toFloat(), materialMetallic.toFloat(), materialRoughness.toFloat())
+                                "MATERIAL UPDATE SAVED\\nFile: ${saved.absolutePath}\\nSource preserved: ${source.absolutePath}\\n" + inspectMaterialFile(saved)
+                            }.getOrElse { "Material update failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }) { Text("Apply Material Changes") }
+                    }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(if (tool == "Asset Pipeline") "Scan Assets" else "Run / Inspect") }
                         OutlinedButton(onClick={
@@ -703,6 +783,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"
                                 isMultiSelectionEnabled = false
                                 if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector" || tool == "Mesh Tools" || tool == "UV Editor") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF / GLB models", "gltf", "glb")
+                                if (tool == "Material Editor") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF JSON materials", "gltf")
                             }
                             input = if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
                             output = input?.absolutePath ?: "No file selected."

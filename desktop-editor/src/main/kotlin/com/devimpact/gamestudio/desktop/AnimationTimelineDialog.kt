@@ -41,7 +41,7 @@ internal fun AnimationTimelineDialog(
         onSceneChange(scene.copy(objects = scene.objects.map { if (it.id == selected.id) it.copy(transform = pose) else it }))
     }
 
-    Dialog(onDismissRequest = onDismiss, title = "Animation Timeline") {
+    Dialog(onCloseRequest = onDismiss, title = "Animation Timeline") {
         Surface {
             Column(Modifier.widthIn(min = 760.dp, max = 1080.dp).heightIn(min = 520.dp, max = 760.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

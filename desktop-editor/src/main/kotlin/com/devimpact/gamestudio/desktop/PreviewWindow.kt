@@ -71,8 +71,6 @@ private fun frameIntervalMillis(settings: DesktopGraphicsSettings): Int {
     return kotlin.math.ceil(1000.0 / effectiveLimit.coerceAtLeast(1)).toInt().coerceAtLeast(1)
 }
 
-/** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
-@Composable
 data class DesktopAudioSettings(val enabled: Boolean = true, val masterVolume: Float = 1f) {
     init { require(masterVolume.isFinite() && masterVolume in 0f..1f) }
 }
@@ -84,6 +82,8 @@ object AudioSettingsRuntime {
     fun apply(settings: DesktopAudioSettings) { current = settings }
 }
 
+/** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
+@Composable
 fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false) {
     val graphicsSettings = GraphicsSettingsRuntime.current
     val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {

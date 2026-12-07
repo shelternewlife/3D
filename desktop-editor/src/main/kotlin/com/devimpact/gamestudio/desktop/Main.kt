@@ -321,6 +321,41 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             Text("Scene objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
                             Text("Measurement updates are received directly from the active OpenGL preview.")
                         }
+                        kind == "Runtime Diagnostics Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            val memory = Runtime.getRuntime()
+                            val usedHeapMb = (memory.totalMemory() - memory.freeMemory()) / 1048576
+                            val committedHeapMb = memory.totalMemory() / 1048576
+                            val maxHeapMb = memory.maxMemory() / 1048576
+                            Text("RUNTIME DIAGNOSTICS", style = MaterialTheme.typography.titleLarge)
+                            Text("Runtime state: ${runtimeMetrics.state}", style = MaterialTheme.typography.titleMedium)
+                            Text("Renderer: ${runtimeMetrics.renderer}")
+                            Text("Graphics diagnostics: ${runtimeMetrics.diagnostics}")
+                            Divider()
+                            Text("FRAME TIMING", style = MaterialTheme.typography.titleMedium)
+                            Text("FPS: %.1f".format(runtimeMetrics.fps))
+                            Text("Frame time: %.3f ms".format(runtimeMetrics.frameTimeMs))
+                            Text("Elapsed simulation time: %.2f s".format(runtimeMetrics.elapsedSeconds))
+                            Divider()
+                            Text("SCENE", style = MaterialTheme.typography.titleMedium)
+                            Text("Active objects: ${runtimeMetrics.activeObjectCount}")
+                            Text("Total objects: ${runtimeMetrics.objectCount}")
+                            Divider()
+                            Text("JVM MEMORY", style = MaterialTheme.typography.titleMedium)
+                            Text("Used heap: $usedHeapMb MiB")
+                            Text("Committed heap: $committedHeapMb MiB")
+                            Text("Maximum heap: $maxHeapMb MiB")
+                            Text("Available processors: ${Runtime.getRuntime().availableProcessors()}")
+                            Divider()
+                            Text("DIAGNOSTIC STATUS", style = MaterialTheme.typography.titleMedium)
+                            Text(when {
+                                runtimeMetrics.state == "STOPPED" -> "Game runtime is stopped. Start playback to collect live frame measurements."
+                                runtimeMetrics.state == "PAUSED" -> "Game runtime is paused. Rendering diagnostics remain available; simulation time is frozen."
+                                runtimeMetrics.fps <= 0f -> "Waiting for valid frame measurements from the OpenGL preview."
+                                runtimeMetrics.fps < 30f -> "Warning: frame rate is below 30 FPS."
+                                runtimeMetrics.fps < 55f -> "Notice: frame rate is below the 60 FPS target."
+                                else -> "No frame-rate threshold warning detected."
+                            })
+                        }
                         kind == "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleMedium)
                             Text("State: ${runtimeMetrics.state}")
@@ -520,6 +555,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         showRunPreviewDialog = true
         openAuxiliaryWindow("Frame Rate Monitor Window")
         status = "Frame Rate Monitor opened. Live FPS, frame time, 60 FPS frame budget and runtime state are shown using measurements from the active OpenGL preview."
+    }
+
+    fun openRuntimeDiagnostics() {
+        runtimeDiagnosticsEnabled = true
+        showRunPreviewDialog = true
+        openAuxiliaryWindow("Runtime Diagnostics Window")
+        status = "Runtime Diagnostics opened. Live renderer data, frame timing, scene counts, JVM memory and diagnostic warnings are displayed."
     }
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
@@ -1369,7 +1411,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Debug Mode" -> toggleDebugMode()
                 "Performance Monitor" -> openPerformanceMonitor()
                 "Frame Rate Monitor" -> openFrameRateMonitor()
-                "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
+                "Runtime Diagnostics" -> openRuntimeDiagnostics()
                 "Animation Timeline" -> {
                     if (projectDirectory == null) status = "Open or create a project before editing animation timelines."
                     else showAnimationTimeline = true
@@ -1658,7 +1700,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     TextButton(onClick = { toggleDebugMode() }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
                     TextButton(onClick = { performanceMonitorEnabled = !performanceMonitorEnabled }) { Text("Performance") }
                     TextButton(onClick = { openFrameRateMonitor() }) { Text("FPS Monitor") }
-                    TextButton(onClick = { runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled }) { Text("Diagnostics") }
+                    TextButton(onClick = { openRuntimeDiagnostics() }) { Text("Diagnostics") }
                 }
                 if (performanceMonitorEnabled || frameRateMonitorEnabled || runtimeDiagnosticsEnabled) {
                     Text(buildString {

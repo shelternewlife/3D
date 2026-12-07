@@ -92,10 +92,32 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nLight components: " + scene.objects.count { it.light != null } +
             "\nOpenGL vendor/renderer details are available while the preview context is running."
         "Asset Pipeline" -> {
-            val root = File(project(), "assets").apply { mkdirs() }
-            val fs = root.walkTopDown().filter { it.isFile }.toList()
-            "Asset root: " + root.absolutePath + "\nFiles: " + fs.size + "\nBytes: " + fs.sumOf { it.length() } +
-            "\nExtensions: " + fs.groupingBy { it.extension.lowercase() }.eachCount().toSortedMap()
+            val d = project().canonicalFile
+            val root = ProjectAssetPipeline.root(d).canonicalFile
+            val files = root.walkTopDown().filter { it.isFile && it.canRead() }.filter {
+                !it.name.endsWith(".asset.json") && !it.name.endsWith(".texture.json") && !it.name.endsWith(".audio.json")
+            }.toList()
+            val manifests = files.count { File(it.parentFile, it.name + ".asset.json").isFile }
+            val empty = files.filter { it.length() == 0L }
+            val large = files.filter { it.length() >= 10L * 1024 * 1024 }
+            buildString {
+                appendLine("ASSET PIPELINE SCAN")
+                appendLine("Project: " + d.name)
+                appendLine("Asset root: " + root.absolutePath)
+                appendLine("Assets: " + files.size)
+                appendLine("Total size: " + files.sumOf { it.length() } + " bytes")
+                appendLine("Manifest coverage: $manifests / " + files.size)
+                appendLine("Empty files: " + empty.size)
+                empty.forEach { appendLine("EMPTY: " + it.relativeTo(d).invariantSeparatorsPath) }
+                appendLine("Large files (>= 10 MiB): " + large.size)
+                large.forEach { appendLine("LARGE: " + it.relativeTo(d).invariantSeparatorsPath + " (" + it.length() + " bytes)") }
+                appendLine()
+                appendLine("BY TYPE")
+                files.groupBy { it.extension.lowercase().ifBlank { "[no extension]" } }.toSortedMap()
+                    .forEach { (ext, group) -> appendLine("$ext: " + group.size + " files, " + group.sumOf { it.length() } + " bytes") }
+                appendLine()
+                appendLine("Available actions: Import Assets, Reimport All, Dependencies, Optimize.")
+            }
         }
         "Project Validator" -> {
             val d = project().canonicalFile
@@ -298,8 +320,38 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     } else {
                     Text(tool, style=MaterialTheme.typography.titleLarge)
                     Text(projectDirectory?.absolutePath ?: "No project open", style=MaterialTheme.typography.bodySmall)
+                    if (tool == "Asset Pipeline") {
+                        Text("Import, refresh metadata, inspect references and create optimized image copies. Original assets remain untouched.", style = MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(onClick = {
+                                runCatching {
+                                    val chooser = JFileChooser().apply { dialogTitle = "Import project assets"; isMultiSelectionEnabled = true }
+                                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        val imported = ProjectAssetPipeline.importFiles(project(), chooser.selectedFiles.toList())
+                                        output = "ASSET IMPORT REPORT\\nImported: ${imported.size}\\n" + imported.joinToString("\\n") { it.relativeTo(project()).invariantSeparatorsPath }
+                                        onStatus("Asset Pipeline imported ${imported.size} file(s).")
+                                    } else output = "Import cancelled."
+                                }.onFailure { output = "Import failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Import Assets") }
+                            OutlinedButton(onClick = {
+                                output = runCatching {
+                                    val report = ProjectAssetPipeline.reimportAll(project())
+                                    report.details.joinToString("\\n")
+                                }.getOrElse { "Reimport failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Reimport All") }
+                            OutlinedButton(onClick = {
+                                output = runCatching {
+                                    ProjectAssetPipeline.dependencies(project()).joinToString("\\n").ifBlank { "No asset dependencies found." }
+                                }.getOrElse { "Dependency scan failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Dependencies") }
+                            OutlinedButton(onClick = {
+                                output = runCatching { ProjectAssetPipeline.optimize(project()) }
+                                    .getOrElse { "Optimization failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Optimize") }
+                        }
+                    }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text("Run / Inspect") }
+                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(if (tool == "Asset Pipeline") "Scan Assets" else "Run / Inspect") }
                         OutlinedButton(onClick={ input=chooseFile(); output=input?.absolutePath ?: "No file selected." }) { Text("Select File") }
                         OutlinedButton(onClick={ output="" }) { Text("Clear") }
                         OutlinedButton(

@@ -1295,6 +1295,51 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
     }
 
+    fun inspectKtx2(file: File): String {
+        require(file.isFile && file.canRead()) { "Select a readable KTX2 file." }
+        require(file.extension.equals("ktx2", true)) { "KTX2 Inspector accepts .ktx2 files only." }
+        val bytes = file.readBytes()
+        require(bytes.size >= 80) { "KTX2 file is shorter than the 80-byte header." }
+        val id = byteArrayOf(0xAB.toByte(), 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB.toByte(), 0x0D, 0x0A, 0x1A, 0x0A)
+        require(id.indices.all { bytes[it] == id[it] }) { "Invalid KTX2 file identifier." }
+        val b = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+        fun u32(offset: Int): Long = b.getInt(offset).toLong() and 0xffffffffL
+        fun range(offset: Long, length: Long, label: String) { require(offset >= 0 && length >= 0 && offset <= bytes.size.toLong() && length <= bytes.size.toLong() - offset) { "$label range exceeds file bounds." } }
+        val vk = u32(12); val type = u32(16); val w = u32(20); val h = u32(24); val d = u32(28)
+        val layers = u32(32); val faces = u32(36); val levels = u32(40); val scheme = u32(44)
+        val dfdOffset = u32(48); val dfdLength = u32(52); val kvdOffset = u32(56); val kvdLength = u32(60)
+        val sgdOffset = b.getLong(64); val sgdLength = b.getLong(72)
+        require(w > 0 && faces in setOf(1L, 6L) && levels in 1L..32L) { "Invalid KTX2 dimensions, face count or mip count." }
+        require(type in setOf(1L, 2L, 4L) && scheme in 0L..3L) { "Invalid typeSize or unknown supercompression scheme." }
+        require(80L + levels * 24L <= bytes.size.toLong()) { "Truncated KTX2 level index." }
+        range(dfdOffset, dfdLength, "DFD"); if (kvdLength > 0) range(kvdOffset, kvdLength, "KVD"); if (sgdLength > 0) range(sgdOffset, sgdLength, "SGD")
+        require(dfdLength >= 16) { "KTX2 Data Format Descriptor is missing or too short." }
+        val dfdTotal = u32(dfdOffset.toInt()); require(dfdTotal in 16L..dfdLength) { "DFD totalSize is inconsistent." }
+        val colorModel = bytes[dfdOffset.toInt() + 12].toInt() and 255
+        val model = when (colorModel) { 163 -> "Basis Universal ETC1S"; 166 -> "Basis Universal UASTC"; else -> "DFD model $colorModel" }
+        val schemeName = when (scheme) { 0L -> "None"; 1L -> "BasisLZ"; 2L -> "Zstandard"; 3L -> "ZLIB"; else -> "Unknown" }
+        val warnings = mutableListOf<String>()
+        if (vk == 0L && scheme == 0L) warnings += "Undefined VkFormat without supercompression."
+        if (scheme == 1L && sgdLength == 0L) warnings += "BasisLZ stream has no declared SGD."
+        val levelLines = mutableListOf<String>(); var total = 0L; var rawTotal = 0L
+        for (i in 0 until levels.toInt()) {
+            val pos = 80 + i * 24; val off = b.getLong(pos); val len = b.getLong(pos + 8); val raw = b.getLong(pos + 16)
+            range(off, len, "Mip level $i"); require(len > 0 && raw >= 0) { "Invalid mip level lengths at index $i." }
+            total += len; rawTotal += raw; levelLines += "Level $i: offset=$off, bytes=$len, uncompressed=$raw"
+        }
+        return buildString {
+            appendLine("KTX2 / BASIS UNIVERSAL INSPECTION")
+            appendLine("File: ${file.name} | Bytes: ${bytes.size} | SHA-256: ${digest(bytes)}")
+            appendLine("Dimensions: ${w} x ${h} x ${d} | layers=$layers | faces=$faces | mip levels=$levels")
+            appendLine("VkFormat: $vk | typeSize=$type | supercompression=$schemeName ($scheme)")
+            appendLine("DFD: offset=$dfdOffset length=$dfdLength totalSize=$dfdTotal | color model=$model")
+            appendLine("KVD: offset=$kvdOffset length=$kvdLength | SGD: offset=$sgdOffset length=$sgdLength")
+            appendLine("Mip payload bytes=$total | declared uncompressed bytes=$rawTotal")
+            levelLines.forEach { appendLine(it) }
+            appendLine("Issues: ${warnings.size}"); warnings.forEach { appendLine("WARNING: $it") }
+            appendLine("Scope: validates KTX2 identifier, header, DFD and declared metadata/mip ranges. It does not decode/transcode Basis payloads or fully validate KVD/SGD internals.")
+        }
+    }
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -1494,20 +1539,14 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
-        "KTX2/BasisU Inspector", "Texture Compression" -> {
+        "KTX2/BasisU Inspector" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No KTX2 file selected."
+            inspectKtx2(f)
+        }
+        "Texture Compression" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."
             val b = f.readBytes()
-            if (f.extension.equals("ktx2", true)) {
-                require(b.size >= 80) { "Truncated KTX2 header." }
-                val id = byteArrayOf(0xAB.toByte(),0x4B,0x54,0x58,0x20,0x32,0x30,0xBB.toByte(),0x0D,0x0A,0x1A,0x0A)
-                require(id.indices.all { b[it] == id[it] }) { "Invalid KTX2 identifier." }
-                val h = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).apply { position(12) }
-                val vk=h.int; val type=h.int; val w=h.int; val height=h.int; val depth=h.int
-                val layers=h.int; val faces=h.int; val levels=h.int; val scheme=h.int
-                "KTX2 metadata\nDimensions: " + w + "x" + height + "x" + depth + "\nLayers: " + layers +
-                "\nFaces: " + faces + "\nMip levels: " + levels + "\nVkFormat: " + vk + "\nType size: " + type +
-                "\nSupercompression: " + scheme + "\nBytes: " + b.size
-            } else "Texture: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
+            "Texture Compression input: ${f.name}\nBytes: ${b.size}\nSHA-256: ${digest(b)}\nCompression/transcoding is not implemented in this workspace."
         }
         "Texture Tools" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."

@@ -1971,9 +1971,10 @@ private class EmbeddedGameCanvas(
         glLineWidth(3f)
         glColor3f(1f, 0.72f, 0.12f)
         glBegin(GL_LINES)
-        rig.bones.forEach { bone ->
-            glVertex3f(bone.head.x, bone.head.y, bone.head.z)
-            val tail = AutoRigging.posedTail(bone)
+        rig.bones.forEachIndexed { index, bone ->
+            val head = AutoRigging.posedHead(rig, index)
+            val tail = AutoRigging.posedTail(rig, index)
+            glVertex3f(head.x, head.y, head.z)
             glVertex3f(tail.x, tail.y, tail.z)
         }
         glEnd()

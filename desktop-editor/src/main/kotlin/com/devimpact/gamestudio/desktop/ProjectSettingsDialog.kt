@@ -45,10 +45,9 @@ private val projectSettingGroups = linkedMapOf(
         ProjectSettingField("physics.solverIterations", "Solver iterations", "8")
     ),
     "Graphics Settings" to listOf(
-        ProjectSettingField("graphics.renderer", "Renderer", "OpenGL ES 3"),
-        ProjectSettingField("graphics.vsync", "Vertical sync", "true", "true or false"),
+        ProjectSettingField("graphics.vsync", "Software frame pacing", "true", "true or false; applies a 60 FPS ceiling"),
         ProjectSettingField("graphics.frameLimit", "Frame-rate limit", "60"),
-        ProjectSettingField("graphics.hdr", "HDR", "false", "true or false")
+        ProjectSettingField("graphics.msaaSamples", "MSAA samples", "4", "0, 2, 4, or 8")
     ),
     "Audio Settings" to listOf(
         ProjectSettingField("audio.enabled", "Enable audio", "true", "true or false"),
@@ -129,6 +128,8 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     decimal("audio.effects", 0.0, 1.0)
     int("physics.solverIterations", 1, 128)
     int("graphics.frameLimit", 1, 1000)
+    int("graphics.msaaSamples", 0, 8)
+    if (values.getProperty("graphics.msaaSamples", "4") !in setOf("0", "2", "4", "8")) errors += "Graphics MSAA samples must be 0, 2, 4, or 8."
     val appId = values.getProperty("build.applicationId", "com.devimpact.generated.game")
     if (!appId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) errors += "Android application ID is not a valid package name."
     if (!values.getProperty("project.version", "1.0.0").matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) errors += "Project version must look like 1.2.3."
@@ -139,11 +140,10 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("quality.texture", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Texture quality must be low, medium, high, or ultra."
     if (values.getProperty("quality.shadows", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Shadow quality must be low, medium, high, or ultra."
-    if (values.getProperty("graphics.renderer", "OpenGL ES 3").isBlank()) errors += "Renderer cannot be empty."
     int("quality.antiAliasing", 0, 8)
     if (values.getProperty("quality.antiAliasing", "4") !in setOf("0", "2", "4", "8")) errors += "MSAA samples must be 0, 2, 4, or 8."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
-    listOf("input.invertY", "graphics.vsync", "graphics.hdr", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
+    listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
     }
     if (!project.isDirectory || !project.canWrite()) errors += "Project directory is missing or not writable."
@@ -243,6 +243,41 @@ internal fun ProjectSettingsDialog(
                                 valueRange = 0f..0.9f
                             )
                             Text("The selected input settings are embedded into Android builds and read by the game at runtime.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Graphics Settings") {
+                            val frameLimit = (values["graphics.frameLimit"] ?: "60").toIntOrNull()?.coerceIn(1, 1000) ?: 60
+                            Text("Frame-rate limit: $frameLimit FPS")
+                            Slider(
+                                value = frameLimit.toFloat(),
+                                onValueChange = { values["graphics.frameLimit"] = it.toInt().coerceIn(1, 1000).toString(); validation = null },
+                                valueRange = 1f..240f,
+                                steps = 238
+                            )
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Software frame pacing (60 FPS ceiling)")
+                                    Text("Limits preview repaint frequency to 60 FPS or the selected frame limit, whichever is lower. This is a software cap, not hardware VSync.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = (values["graphics.vsync"] ?: "true").toBoolean(),
+                                    onCheckedChange = { values["graphics.vsync"] = it.toString(); validation = null }
+                                )
+                            }
+                            val samples = (values["graphics.msaaSamples"] ?: "4").toIntOrNull()?.takeIf { it in setOf(0, 2, 4, 8) } ?: 4
+                            Text("Multisample anti-aliasing (MSAA): $samples samples")
+                            listOf(0, 2, 4, 8).forEach { option ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = samples == option,
+                                        onClick = { values["graphics.msaaSamples"] = option.toString(); validation = null }
+                                    )
+                                    Text(if (option == 0) "Off" else "$option× MSAA")
+                                }
+                            }
+                            Text("MSAA is applied when the OpenGL preview context is created. Changing it recreates the preview canvas so the new framebuffer sample count takes effect.", style = MaterialTheme.typography.bodySmall)
+                            Divider()
+                            Text("Renderer: OpenGL 2.1 compatibility (LWJGL AWTGLCanvas)")
+                            Text("Renderer selection is fixed by the current desktop backend; switching to OpenGL ES or Vulkan is not supported.", style = MaterialTheme.typography.bodySmall)
+                            Text("HDR: Not supported by the current fixed-function renderer. The setting is intentionally unavailable rather than pretending to enable HDR.", style = MaterialTheme.typography.bodySmall)
                         } else if (section == "Physics Settings") {
                             fun physicsValue(key: String, fallback: String): Float =
                                 (values[key] ?: fallback).toFloatOrNull()?.takeIf { it.isFinite() } ?: fallback.toFloat()
@@ -312,7 +347,14 @@ internal fun ProjectSettingsDialog(
                                         solverIterations = values.getValue("physics.solverIterations").toInt()
                                     )
                                 )
-                                onStatus("Project settings saved. Physics gravity, fixed timestep and collision solver iterations are now active in the desktop scene simulation.")
+                                GraphicsSettingsRuntime.apply(
+                                    DesktopGraphicsSettings(
+                                        frameLimit = values.getValue("graphics.frameLimit").toInt(),
+                                        softwareVsync = values.getValue("graphics.vsync").toBoolean(),
+                                        msaaSamples = values.getValue("graphics.msaaSamples").toInt()
+                                    )
+                                )
+                                onStatus("Project settings saved. Graphics frame pacing and MSAA are applied to the desktop OpenGL preview.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
                         } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")

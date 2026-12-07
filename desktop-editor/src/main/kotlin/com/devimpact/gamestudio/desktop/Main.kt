@@ -600,11 +600,32 @@ private fun EditorScreen(onExit: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Button(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
+                    OutlinedButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                    OutlinedButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                    OutlinedButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
+                    OutlinedButton(onClick = { showRunPreviewDialog = true }) { Text("Open 3D Preview") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { simulationEnabled = !simulationEnabled; sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF") }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
+                    TextButton(onClick = { debugModeEnabled = !debugModeEnabled; sendRunCommand(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF") }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
+                    TextButton(onClick = { performanceMonitorEnabled = !performanceMonitorEnabled }) { Text("Performance") }
+                    TextButton(onClick = { frameRateMonitorEnabled = !frameRateMonitorEnabled }) { Text("FPS") }
+                    TextButton(onClick = { runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled }) { Text("Diagnostics") }
+                }
+                if (performanceMonitorEnabled || frameRateMonitorEnabled || runtimeDiagnosticsEnabled) {
+                    Text(buildString {
+                        if (frameRateMonitorEnabled) append("FPS: ").append("%.1f".format(runtimeMetrics.fps)).append("  ")
+                        if (performanceMonitorEnabled) append("Frame: ").append("%.2f".format(runtimeMetrics.frameTimeMs)).append(" ms  Time: ").append("%.2f".format(runtimeMetrics.elapsedSeconds)).append(" s  ")
+                        if (runtimeDiagnosticsEnabled) append(runtimeMetrics.diagnostics).append("  Objects: ").append(runtimeMetrics.activeObjectCount).append("/").append(runtimeMetrics.objectCount)
+                    }, style = MaterialTheme.typography.bodySmall)
+                }
                 Box(
                     modifier = Modifier.fillMaxWidth().weight(1f)
                         .background(MaterialTheme.colorScheme.surfaceVariant)
                 ) {
-                    EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand)
+                    EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
                 }
                 Text(
                     "The scene refreshes when the current specification parses successfully.",

@@ -333,7 +333,7 @@ rotate 0 45 0
         var changed = true
         while (changed) {
             changed = false
-            scene.objects.filter { it.parentId in includedIds }.forEach { child ->
+            scene.objects.filter { it.parentId != null && it.parentId in includedIds }.forEach { child ->
                 if (includedIds.add(child.id)) changed = true
             }
         }

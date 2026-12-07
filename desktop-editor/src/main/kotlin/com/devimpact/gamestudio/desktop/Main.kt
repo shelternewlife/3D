@@ -830,6 +830,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
+                "Hierarchy" -> { showGameObjectEditor = true; status = "Hierarchy opened: select, create, parent, duplicate and edit scene GameObjects." }
                 "Game View" -> { showGameViewDialog = true; sendRunCommand("PLAY") }
                 "Open 3D Preview" -> showRunPreviewDialog = true
                 "3D Viewport" -> {

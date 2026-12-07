@@ -405,6 +405,8 @@ private class EmbeddedGameCanvas(
     private var pendingEditorSceneChange = false
     private val editorBrushRadius = 0.42f
     private val editorBrushStrength = 0.28f
+    private val editorBrush = AtomicReference(SculptBrush.INFLATE)
+    private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(true)
 
     init {
         if (editorCameraControls) {
@@ -507,6 +509,10 @@ private class EmbeddedGameCanvas(
         selectedFaceTriangle = null
     }
 
+    fun setSculptBrush(brush: SculptBrush) { editorBrush.set(brush) }
+    fun toggleDynamicTopology() { dynamicTopologyEnabled.set(!dynamicTopologyEnabled.get()) }
+    fun isDynamicTopologyEnabled(): Boolean = dynamicTopologyEnabled.get()
+
     fun runTopologyOperation(operation: String) {
         runCatching {
             val id = selectedMeshObjectId ?: error("Select a mesh object first.")
@@ -595,9 +601,9 @@ private class EmbeddedGameCanvas(
     }
     private fun worldVectorToLocal(id: String, vector: Float3, objects: Map<String,GameObject>): Float3 {
         val obj=objects[id] ?: return vector
-        val parentVector=obj.parentId?.let { worldVectorToLocal(it,vector,objects) } ?: vector
-        val unrotated=inverseRotate(parentVector,obj.transform.rotationDegrees)
-        return Float3(unrotated.x/obj.transform.scale.x,unrotated.y/obj.transform.scale.y,unrotated.z/obj.transform.scale.z)
+        val unrotated=inverseRotate(vector,obj.transform.rotationDegrees)
+        val objectLocal=Float3(unrotated.x/obj.transform.scale.x,unrotated.y/obj.transform.scale.y,unrotated.z/obj.transform.scale.z)
+        return obj.parentId?.let { worldVectorToLocal(it,objectLocal,objects) } ?: objectLocal
     }
 
     private fun screenRay(x: Int, y: Int): EditorRay? {
@@ -739,7 +745,7 @@ private class EmbeddedGameCanvas(
         val graph=GameObjectScene(doc)
         val obj=graph.find(hit.objectId) ?: return
         val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh!!.primitive)
-        val updated=MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,SculptBrush.INFLATE)
+        val updated=if(dynamicTopologyEnabled.get()) MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get()) else MeshSculpting.applyBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get())
         graph.setEditableMesh(obj.id,updated)
         latestGameObjectScene.set(graph.document())
         selectedMeshObjectId=obj.id

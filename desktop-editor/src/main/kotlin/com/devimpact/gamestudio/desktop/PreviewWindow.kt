@@ -150,9 +150,24 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         if (command.third == lastRunCommandSequence) return
         when (command.first) {
             "PLAY" -> { paused = false; simulationEnabled = true }
-            "PAUSE" -> paused = true
-            "STOP" -> resetRuntime(false)
-            "RESTART" -> resetRuntime(true)
+            "PAUSE" -> {
+                paused = true
+                audioClips.values.forEach { runCatching { it.stop() } }
+            }
+            "STOP" -> {
+                audioClips.values.forEach { runCatching { it.stop(); it.close() } }
+                audioClips.clear()
+                startedAudioSources.clear()
+                suppressedAudioSources.clear()
+                resetRuntime(false)
+            }
+            "RESTART" -> {
+                audioClips.values.forEach { runCatching { it.stop(); it.close() } }
+                audioClips.clear()
+                startedAudioSources.clear()
+                suppressedAudioSources.clear()
+                resetRuntime(true)
+            }
             "SIMULATION_ON" -> simulationEnabled = true
             "SIMULATION_OFF" -> simulationEnabled = false
             "DEBUG_ON" -> debugMode = true
@@ -236,7 +251,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             val renderer = runCatching { glGetString(GL_RENDERER) ?: "Unknown GPU" }.getOrDefault("Unknown GPU")
             val version = runCatching { glGetString(GL_VERSION) ?: "Unknown OpenGL" }.getOrDefault("Unknown OpenGL")
             val active = objectScene.objects.count { it.active }
-            val diag = "GL=" + version + " | GPU=" + renderer + " | context=READY | frame=" + (dt * 1000f) + "ms"
+            val diag = (if (debugMode) "DEBUG | " else "") + "GL=" + version + " | GPU=" + renderer + " | context=READY | frame=" + (dt * 1000f) + "ms"
             metricsListener.get().invoke(RuntimeMetrics(smoothedFps, dt * 1000f, elapsedSeconds, objectScene.objects.size, active, if (paused) "PAUSED" else if (!simulationEnabled) "SIMULATION DISABLED" else "PLAYING", renderer, diag))
         }
         val frameCommand = latestViewportCommand.get()

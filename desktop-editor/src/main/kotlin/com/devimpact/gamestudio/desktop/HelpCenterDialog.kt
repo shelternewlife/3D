@@ -42,6 +42,24 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
     var feedbackProblem by remember(topic) { mutableStateOf("") }
     var feedbackProposal by remember(topic) { mutableStateOf("") }
     var feedbackImpact by remember(topic) { mutableStateOf("") }
+    val aboutDiagnostics = remember(topic) {
+        val runtime = Runtime.getRuntime()
+        val mb = 1024L * 1024L
+        buildString {
+            appendLine("GPlatform — About / System Information")
+            appendLine("Product: GPlatform (formerly DevImpact 3D Game Studio)")
+            appendLine("Version: $STUDIO_VERSION")
+            appendLine("Repository: $HELP_REPOSITORY")
+            appendLine("Operating system: ${System.getProperty("os.name")} ${System.getProperty("os.version")}")
+            appendLine("Architecture: ${System.getProperty("os.arch")}")
+            appendLine("Java runtime: ${System.getProperty("java.runtime.version", System.getProperty("java.version"))}")
+            appendLine("Java VM: ${System.getProperty("java.vm.name")}")
+            appendLine("Available processors: ${runtime.availableProcessors()}")
+            appendLine("JVM memory used: ${(runtime.totalMemory() - runtime.freeMemory()) / mb} MB")
+            appendLine("JVM memory allocated: ${runtime.totalMemory() / mb} MB")
+            appendLine("JVM memory limit: ${runtime.maxMemory() / mb} MB")
+        }
+    }
     val documentationSections = listOf(
         "Overview" to """GPlatform is a desktop game editor backed by a shared Kotlin game-core module. The repository is organized into :game-core (shared simulation and scene systems), :desktop-editor (desktop editor and preview), and :android-game (Android application and OpenGL ES renderer).
 
@@ -321,11 +339,26 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         }
                     }
                     "About GPlatform" -> {
-                        Text("GPlatform")
-                        Text("Version $STUDIO_VERSION")
-                        Text("A Kotlin-based desktop game editor with a shared game-core module, desktop OpenGL preview and Android renderer.")
-                        Text("Project repository: $HELP_REPOSITORY")
-                        Text("This version string is the current desktop package version configured in desktop-editor/build.gradle.kts.")
+                        Text("GPlatform", style = MaterialTheme.typography.headlineMedium)
+                        Text("3D Game Development Platform", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                        Text("Former product name: DevImpact 3D Game Studio", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("Installed version: $STUDIO_VERSION", style = MaterialTheme.typography.titleSmall)
+                                Text("Desktop editor • Kotlin/JVM 17 • Shared game-core • OpenGL preview • Android renderer", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Text("What is included", style = MaterialTheme.typography.titleSmall)
+                        Text("Project and scene editing, game-object hierarchy, asset import, game specification tools, runtime preview, diagnostics, and build configuration.")
+                        Text("Engine architecture", style = MaterialTheme.typography.titleSmall)
+                        Text("The shared game-core module contains scene, gameplay, animation, particle, material and glTF/GLB asset systems. The desktop editor provides the authoring environment and preview; the Android application uses the shared engine through its renderer.")
+                        Text("Runtime environment", style = MaterialTheme.typography.titleSmall)
+                        Text("Operating system: ${System.getProperty("os.name")} ${System.getProperty("os.version")} (${System.getProperty("os.arch")})")
+                        Text("Java runtime: ${System.getProperty("java.runtime.version", System.getProperty("java.version"))}")
+                        Text("Available processors: ${Runtime.getRuntime().availableProcessors()}")
+                        Text("JVM memory: ${(Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024L * 1024L)} MB used / ${Runtime.getRuntime().maxMemory() / (1024L * 1024L)} MB maximum")
+                        Text("Official repository: $HELP_REPOSITORY", style = MaterialTheme.typography.bodySmall)
+                        Text("Version information reflects the desktop package configuration. Memory figures describe the Java virtual machine, not total system RAM.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     else -> paragraphs.forEach { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 }
@@ -381,8 +414,25 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             onStatus(if (openHelpUrl("$HELP_REPOSITORY/blob/main/README.md")) "Opened the GPlatform repository documentation." else "Could not open a browser on this computer.")
                         }) { Text("Open repository docs") }
                     }
-                    "Getting Started", "User Manual", "About GPlatform" -> {
-                        val onlineUrl = if (topic == "API Reference") "$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin" else "$HELP_REPOSITORY/blob/main/README.md"
+                    "About GPlatform" -> {
+                        OutlinedButton(onClick = {
+                            runCatching {
+                                Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(aboutDiagnostics), null)
+                                onStatus("GPlatform version and runtime diagnostics copied to the system clipboard.")
+                            }.onFailure { onStatus("Could not copy system information: ${it.message}") }
+                        }) { Text("Copy system information") }
+                        OutlinedButton(onClick = {
+                            onStatus(if (openHelpUrl(HELP_REPOSITORY)) "Opened the official GPlatform source repository." else "Could not open a browser on this computer.")
+                        }) { Text("Open repository") }
+                        OutlinedButton(onClick = {
+                            onStatus(if (openHelpUrl("$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin")) "Opened the shared game-core source code." else "Could not open a browser on this computer.")
+                        }) { Text("Engine source") }
+                        OutlinedButton(onClick = {
+                            onStatus(if (openHelpUrl("$HELP_REPOSITORY/releases")) "Opened published GPlatform releases." else "Could not open a browser on this computer.")
+                        }) { Text("Releases") }
+                    }
+                    "Getting Started", "User Manual" -> {
+                        val onlineUrl = "$HELP_REPOSITORY/blob/main/README.md"
                         OutlinedButton(onClick = {
                             onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")
                         }) { Text("Open online reference") }

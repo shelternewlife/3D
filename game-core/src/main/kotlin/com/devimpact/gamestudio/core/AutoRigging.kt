@@ -122,10 +122,9 @@ object AutoRigging {
     fun jointLimit(rig: AutoRigComponent, boneIndex: Int): BoneJointLimit? =
         rig.jointLimits.firstOrNull { it.boneIndex == boneIndex }
 
-    fun setJointLimit(rig: AutoRigComponent, limit: BoneJointLimit?): AutoRigComponent {
-        require(limit == null || limit.boneIndex in rig.bones.indices)
-        val index = limit?.boneIndex
-        val updated = rig.jointLimits.filterNot { it.boneIndex == index }
+    fun setJointLimit(rig: AutoRigComponent, boneIndex: Int, limit: BoneJointLimit?): AutoRigComponent {
+        require(boneIndex in rig.bones.indices && (limit == null || limit.boneIndex == boneIndex))
+        val updated = rig.jointLimits.filterNot { it.boneIndex == boneIndex }
         return rig.copy(jointLimits = if (limit == null) updated else updated + limit)
     }
 
@@ -325,7 +324,11 @@ object AutoRigging {
                 remapped.map { it.copy(weight = it.weight / total) }
             }
         }
-        return AutoRigComponent(kept, weights, rig.bindVertexCount)
+        val remappedLimits = rig.jointLimits.mapNotNull { limit ->
+            if (limit.boneIndex == index) null
+            else limit.copy(boneIndex = if (limit.boneIndex > index) limit.boneIndex - 1 else limit.boneIndex)
+        }
+        return AutoRigComponent(kept, weights, rig.bindVertexCount, remappedLimits)
     }
 
     fun reparentBone(rig: AutoRigComponent, index: Int, newParentIndex: Int): AutoRigComponent {

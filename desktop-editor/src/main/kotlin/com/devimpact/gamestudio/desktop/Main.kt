@@ -192,6 +192,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
+    var showAssetBrowser by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
@@ -778,6 +779,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                 "Performance Monitor" -> performanceMonitorEnabled = !performanceMonitorEnabled
                 "Frame Rate Monitor" -> frameRateMonitorEnabled = !frameRateMonitorEnabled
                 "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
+                "Asset Browser", "Browse Assets" -> {
+                    if (projectDirectory == null) status = "Open or create a project before browsing assets."
+                    else showAssetBrowser = true
+                }
                 "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else showAssetManager = true
@@ -1219,6 +1224,17 @@ private fun EditorScreen(onExit: () -> Unit) {
                 onStatus = { status = it }
             )
         } else showProjectBrowser = false
+    }
+
+    if (showAssetBrowser) {
+        val currentProject = projectDirectory
+        if (currentProject != null) {
+            AssetBrowserDialog(
+                projectDirectory = currentProject,
+                onDismiss = { showAssetBrowser = false },
+                onStatus = { status = it }
+            )
+        } else showAssetBrowser = false
     }
 
     if (showAssetManager) {

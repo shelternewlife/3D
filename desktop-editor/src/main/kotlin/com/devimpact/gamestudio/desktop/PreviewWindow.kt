@@ -327,6 +327,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var rigParentIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
     var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
+    var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -496,6 +497,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         value = ikTargetYUi, onValueChange = { ikTargetYUi = it },
                         label = { Text("IK Target Y") }, singleLine = true, modifier = Modifier.width(105.dp)
                     )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = ikTargetZUi, onValueChange = { ikTargetZUi = it },
+                        label = { Text("IK Target Z") }, singleLine = true, modifier = Modifier.width(105.dp)
+                    )
+                    Button(onClick = { runCatching { canvas.setIkPoleSide(-1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Bend −Z") }
+                    Button(onClick = { runCatching { canvas.setIkPoleSide(1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Bend +Z") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     listOf(
@@ -508,7 +515,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             runCatching {
                                 canvas.solveRigLimbIk(chain.first.second, chain.first.third, endName,
                                     ikTargetXUi.toFloatOrNull() ?: error("Enter a valid IK target X."),
-                                    ikTargetYUi.toFloatOrNull() ?: error("Enter a valid IK target Y."))
+                                    ikTargetYUi.toFloatOrNull() ?: error("Enter a valid IK target Y."),
+                                    ikTargetZUi.toFloatOrNull() ?: error("Enter a valid IK target Z."))
                                 brushSettingsError = null
                             }.onFailure { brushSettingsError = it.message }
                         }) { Text(chain.first.first) }
@@ -604,6 +612,10 @@ private class EmbeddedGameCanvas(
     private var creaseWeight = 1f
     private var subdivisionSmoothness = 1f
     private val subdivisionPreviewCache = ConcurrentHashMap<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
+    private var activeIkChain: Triple<String, String, String>? = null
+    private var ikTargetLocal: Float3? = null
+    private var ikPoleSide = 1f
+    private var draggingIkTarget = false
 
     init {
         if (editorCameraControls) {
@@ -619,6 +631,7 @@ private class EmbeddedGameCanvas(
                 }
                 override fun mouseReleased(event: MouseEvent) {
                     if (pendingEditorSceneChange) publishEditorScene()
+                    draggingIkTarget = false
                     dragButton = 0
                     dragStartMesh = null
                     dragObjectId = null
@@ -698,6 +711,9 @@ private class EmbeddedGameCanvas(
             selectedEdge = null
             selectedEdgeLoop.clear()
             selectedFaceTriangle = null
+            activeIkChain = null
+            ikTargetLocal = null
+            draggingIkTarget = false
             selectBone(null)
         }
     }
@@ -816,18 +832,65 @@ private class EmbeddedGameCanvas(
         publishEditorScene()
     }
 
-    /** Runs the real two-joint IK solver and commits the resulting pose to the scene. */
-    fun solveRigLimbIk(rootName: String, middleName: String, endName: String, targetX: Float, targetY: Float) {
-        require(targetX.isFinite() && targetY.isFinite())
-        val id = selectedMeshObjectId ?: error("Select the rigged character first.")
+    private fun poleTargetFor(rig: AutoRigComponent, chain: Triple<String, String, String>): Float3 {
+        val rootIndex = rig.bones.indexOfFirst { it.name.equals(chain.first, ignoreCase = true) }
+        val endIndex = rig.bones.indexOfFirst { it.name.equals(chain.third, ignoreCase = true) }
+        require(rootIndex >= 0 && endIndex >= 0) { "The active IK chain is not present in this skeleton." }
+        val root = AutoRigging.posedHead(rig, rootIndex)
+        val end = AutoRigging.posedTail(rig, endIndex)
+        val length = sqrt((end.x-root.x).pow(2) + (end.y-root.y).pow(2) + (end.z-root.z).pow(2)).coerceAtLeast(0.2f)
+        return Float3((root.x+end.x)*0.5f, (root.y+end.y)*0.5f, (root.z+end.z)*0.5f + ikPoleSide*length*0.8f)
+    }
+
+    private fun applyActiveIkTarget(target: Float3) {
+        val id = selectedMeshObjectId ?: return
+        val chain = activeIkChain ?: return
         val graph = GameObjectScene(latestGameObjectScene.get())
-        graph.solveTwoBoneIk(id, rootName, middleName, endName, Float3(targetX, targetY, 0f))
+        val rig = graph.find(id)?.autoRig ?: error("Generate an automatic skeleton first.")
+        graph.solveTwoBoneIk(id, chain.first, chain.second, chain.third, target, poleTargetFor(rig, chain))
         latestGameObjectScene.set(graph.document())
-        val rig = graph.find(id)?.autoRig ?: error("The IK solver did not return a rig.")
-        val endIndex = rig.bones.indexOfFirst { it.name.equals(endName, ignoreCase = true) }
+        ikTargetLocal = target
+        val updatedRig = graph.find(id)?.autoRig ?: return
+        val endIndex = updatedRig.bones.indexOfFirst { it.name.equals(chain.third, ignoreCase = true) }
         if (endIndex >= 0) selectBone(endIndex)
         pendingEditorSceneChange = true
+    }
+
+    /** Activates a real 3D IK chain; its target becomes a draggable viewport control. */
+    fun solveRigLimbIk(rootName: String, middleName: String, endName: String, targetX: Float, targetY: Float, targetZ: Float) {
+        require(listOf(targetX, targetY, targetZ).all { it.isFinite() })
+        val id = selectedMeshObjectId ?: error("Select the rigged character first.")
+        activeIkChain = Triple(rootName, middleName, endName)
+        draggingIkTarget = false
+        applyActiveIkTarget(Float3(targetX, targetY, targetZ))
         publishEditorScene()
+    }
+
+    fun setIkPoleSide(side: Float) {
+        require(side == -1f || side == 1f)
+        ikPoleSide = side
+        val target = ikTargetLocal
+        if (target != null && activeIkChain != null) {
+            applyActiveIkTarget(target)
+            publishEditorScene()
+        }
+    }
+
+    private fun dragIkTargetTo(x: Int, y: Int) {
+        val id = selectedMeshObjectId ?: return
+        val target = ikTargetLocal ?: return
+        val camera = lastEditorCamera ?: return
+        val ray = screenRay(x, y) ?: return
+        val objects = latestGameObjectScene.get().objects.associateBy { it.id }
+        val worldTarget = worldPoint(id, target, objects)
+        val planeNormal = normalize(sub(Float3(camera.target.x,camera.target.y,camera.target.z), Float3(camera.position.x,camera.position.y,camera.position.z)))
+        val denominator = dot(ray.direction, planeNormal)
+        if (kotlin.math.abs(denominator) < 0.00001f) return
+        val distance = dot(sub(worldTarget, ray.origin), planeNormal) / denominator
+        if (distance <= 0f || !distance.isFinite()) return
+        val worldPointOnPlane = add(ray.origin, mul(ray.direction, distance))
+        val localTarget = localPoint(id, worldPointOnPlane, objects)
+        applyActiveIkTarget(localTarget)
     }
 
     fun runTopologyOperation(operation: String) {
@@ -1133,6 +1196,14 @@ private class EmbeddedGameCanvas(
             val obj = GameObjectScene(doc).find(id) ?: return
             val rig = obj.autoRig ?: return
             val objects = doc.objects.associateBy { it.id }
+            val target = ikTargetLocal
+            if (activeIkChain != null && target != null) {
+                val screen = projectToScreen(worldPoint(id, target, objects))
+                if (screen != null && sqrt((screen.first-event.x).pow(2) + (screen.second-event.y).pow(2)) <= 18f) {
+                    draggingIkTarget = true
+                    return
+                }
+            }
             var bestIndex: Int? = null
             var bestDistance = 15f
             rig.bones.forEachIndexed { index, _ ->
@@ -1206,6 +1277,10 @@ private class EmbeddedGameCanvas(
     }
 
     private fun handleEditorDrag(event: MouseEvent) {
+        if (draggingIkTarget) {
+            dragIkTargetTo(event.x, event.y)
+            return
+        }
         when(editorTool.get()) {
             "RIG" -> {
                 val id = selectedMeshObjectId ?: return
@@ -2186,6 +2261,46 @@ private class EmbeddedGameCanvas(
             glVertex3f(tail.x, tail.y, tail.z)
         }
         glEnd()
+        val activeChain = activeIkChain
+        val target = ikTargetLocal
+        if (activeChain != null && target != null && selectedMeshObjectId != null) {
+            val endIndex = rig.bones.indexOfFirst { it.name.equals(activeChain.third, ignoreCase = true) }
+            if (endIndex >= 0) {
+                val actual = AutoRigging.posedTail(rig, endIndex)
+                glLineWidth(2f)
+                glColor3f(1f, 0.78f, 0.12f)
+                glBegin(GL_LINES)
+                glVertex3f(actual.x, actual.y, actual.z)
+                glVertex3f(target.x, target.y, target.z)
+                glEnd()
+                glColor3f(0.25f, 1f, 0.45f)
+                glPointSize(12f)
+                glBegin(GL_POINTS)
+                glVertex3f(actual.x, actual.y, actual.z)
+                glEnd()
+                glPushMatrix()
+                glTranslatef(target.x, target.y, target.z)
+                glColor3f(1f, 0.72f, 0.08f)
+                drawSphere(0.095f)
+                glLineWidth(2f)
+                for (plane in 0..2) {
+                    glBegin(GL_LINE_LOOP)
+                    for (step in 0 until 40) {
+                        val angle = step * Math.PI * 2.0 / 40.0
+                        val a = kotlin.math.cos(angle).toFloat() * 0.15f
+                        val b = kotlin.math.sin(angle).toFloat() * 0.15f
+                        when (plane) {
+                            0 -> glVertex3f(a,b,0f)
+                            1 -> glVertex3f(a,0f,b)
+                            else -> glVertex3f(0f,a,b)
+                        }
+                    }
+                    glEnd()
+                }
+                glPopMatrix()
+                glPointSize(1f)
+            }
+        }
         glPointSize(6f)
         glBegin(GL_POINTS)
         rig.bones.forEachIndexed { index, bone ->

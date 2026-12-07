@@ -2224,9 +2224,34 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
                 "Import File" -> {
                     val current = projectDirectory
-                    if (current == null) status = "Open or create a project before importing files." else {
-                        val chooser = JFileChooser().apply { dialogTitle = "Import project files"; isMultiSelectionEnabled = true }
-                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) try { val added = ProjectFileOperations.importFiles(current, chooser.selectedFiles.toList()); status = "Imported " + added.size + " file(s) into assets/imported." } catch (e: Exception) { status = "Import failed: " + e.message }
+                    if (current == null) {
+                        status = "Open or create a project before importing files."
+                    } else {
+                        val chooser = JFileChooser().apply {
+                            dialogTitle = "Import files into the current DevImpact 3D project"
+                            fileSelectionMode = JFileChooser.FILES_ONLY
+                            isMultiSelectionEnabled = true
+                            isAcceptAllFileFilterUsed = true
+                            currentDirectory = File(current, "assets").takeIf { it.isDirectory } ?: current
+                        }
+                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                            try {
+                                val selected = chooser.selectedFiles.toList()
+                                val added = ProjectFileOperations.importFiles(current, selected)
+                                val names = added.take(5).joinToString { it.name }
+                                val extra = if (added.size > 5) " and ${added.size - 5} more" else ""
+                                ConsoleLogStore.info(
+                                    "Assets",
+                                    "Imported ${added.size} file(s) into assets/imported: ${added.joinToString { it.name }}"
+                                )
+                                status = "Import successful: ${added.size} file(s) copied and verified in assets/imported: ${names}${extra}."
+                            } catch (e: Exception) {
+                                ConsoleLogStore.error("Assets", "File import failed: ${e.stackTraceToString()}")
+                                status = "Import failed; no partial batch was kept: ${e.message}"
+                            }
+                        } else {
+                            status = "Import cancelled. No project files were changed."
+                        }
                     }
                 }
                 "Export Project" -> {

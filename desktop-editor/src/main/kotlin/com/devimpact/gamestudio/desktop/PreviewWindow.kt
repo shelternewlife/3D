@@ -283,7 +283,7 @@ private class EmbeddedGameCanvas(
         val command = latestRunCommand.get() ?: return
         if (command.third == lastRunCommandSequence) return
         when (command.first) {
-            "PLAY" -> { paused = false; simulationEnabled = true; audioClips.values.forEach { runCatching { it.start() } } }
+            "PLAY" -> { paused = false; simulationEnabled = true; if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } } }
             "PAUSE" -> {
                 paused = true
                 audioClips.values.forEach { runCatching { it.stop() } }
@@ -303,7 +303,7 @@ private class EmbeddedGameCanvas(
                 suppressedAudioSources.clear()
                 resetRuntime(true)
             }
-            "SIMULATION_ON" -> { simulationEnabled = true; if (!paused) audioClips.values.forEach { runCatching { it.start() } } }
+            "SIMULATION_ON" -> { simulationEnabled = true; if (!paused && AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } } }
             "SIMULATION_OFF" -> { simulationEnabled = false; audioClips.values.forEach { runCatching { it.stop() } } }
             "DEBUG_ON" -> debugMode = true
             "DEBUG_OFF" -> debugMode = false

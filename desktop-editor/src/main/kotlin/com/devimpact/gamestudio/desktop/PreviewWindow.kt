@@ -214,7 +214,7 @@ private class EmbeddedGameCanvas(
     private val latestRunCommand = AtomicReference<Triple<String, String?, Long>?>(null)
     private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
     private var lastRunCommandSequence = -1L
-    private var paused = sceneOnly
+    private var paused = true
     private var simulationEnabled = !sceneOnly
     private var debugMode = false
     private var frameCounter = 0

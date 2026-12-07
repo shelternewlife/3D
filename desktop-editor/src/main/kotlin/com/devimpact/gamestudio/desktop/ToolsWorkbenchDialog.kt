@@ -117,6 +117,108 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
     }
 
+    fun inspectMeshTools(file: File): String {
+        require(file.isFile && file.canRead()) { "Select a readable glTF/GLB model." }
+        val bytes = file.readBytes()
+        val json = if (file.extension.equals("glb", true)) {
+            require(bytes.size >= 20) { "Truncated GLB file." }
+            val h = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            require(h.int == 0x46546C67) { "Invalid GLB signature." }
+            require(h.int == 2) { "Only GLB 2.0 is supported." }
+            require(h.int == bytes.size) { "GLB length mismatch." }
+            var offset = 12
+            var jsonChunk: String? = null
+            while (offset + 8 <= bytes.size) {
+                val chunk = ByteBuffer.wrap(bytes, offset, 8).order(ByteOrder.LITTLE_ENDIAN)
+                val length = chunk.int
+                val type = chunk.int
+                require(length >= 0 && offset.toLong() + 8L + length <= bytes.size) { "Invalid GLB chunk bounds." }
+                if (type == 0x4E4F534A && jsonChunk == null) jsonChunk = String(bytes, offset + 8, length, Charsets.UTF_8).trimEnd()
+                offset += 8 + length
+            }
+            require(offset == bytes.size) { "Incomplete GLB chunk." }
+            requireNotNull(jsonChunk) { "GLB JSON chunk missing." }
+        } else {
+            require(file.extension.equals("gltf", true)) { "Mesh Tools supports glTF 2.0 and GLB 2.0." }
+            bytes.toString(Charsets.UTF_8)
+        }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(json) as? kotlinx.serialization.json.JsonObject ?: error("Invalid glTF JSON.")
+        fun arr(key: String) = root[key] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        fun obj(e: kotlinx.serialization.json.JsonElement?) = e as? kotlinx.serialization.json.JsonObject
+        fun int(e: kotlinx.serialization.json.JsonElement?): Int? = (e as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+        fun str(e: kotlinx.serialization.json.JsonElement?, fallback: String = "n/a") = (e as? kotlinx.serialization.json.JsonPrimitive)?.content ?: fallback
+        val meshes = arr("meshes")
+        val accessors = arr("accessors")
+        val materials = arr("materials")
+        val nodes = arr("nodes")
+        val issues = mutableListOf<String>()
+        var primitiveCount = 0
+        var vertexCountTotal = 0L
+        var triangleCountTotal = 0L
+        fun checkRef(index: Int?, size: Int, label: String, mesh: Int, primitive: Int) {
+            if (index == null || index !in 0 until size) issues += "ERROR Mesh[$mesh] primitive[$primitive]: $label reference $index is out of range (count=$size)."
+        }
+        val report = buildString {
+            appendLine("MESH TOOLS — GEOMETRY ANALYSIS & VALIDATION")
+            appendLine("File: ${file.name} | ${bytes.size} bytes | SHA-256: ${digest(bytes)}")
+            appendLine("Meshes: ${meshes.size} | Accessors: ${accessors.size} | Materials: ${materials.size}")
+            meshes.forEachIndexed { mi, meshElement ->
+                val mesh = obj(meshElement)
+                val primitives = mesh?.get("primitives") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                appendLine()
+                appendLine("MESH [$mi] ${str(mesh?.get("name"), "Mesh #$mi")} — ${primitives.size} primitive(s)")
+                if (primitives.isEmpty()) issues += "WARNING Mesh[$mi] has no primitives."
+                primitives.forEachIndexed { pi, primitiveElement ->
+                    primitiveCount++
+                    val primitive = obj(primitiveElement)
+                    val attributes = obj(primitive?.get("attributes"))
+                    val position = int(attributes?.get("POSITION"))
+                    val normal = int(attributes?.get("NORMAL"))
+                    val uv = int(attributes?.get("TEXCOORD_0"))
+                    val indices = int(primitive?.get("indices"))
+                    val material = int(primitive?.get("material"))
+                    checkRef(position, accessors.size, "POSITION accessor", mi, pi)
+                    if (normal != null) checkRef(normal, accessors.size, "NORMAL accessor", mi, pi)
+                    if (uv != null) checkRef(uv, accessors.size, "TEXCOORD_0 accessor", mi, pi)
+                    if (indices != null) checkRef(indices, accessors.size, "indices accessor", mi, pi)
+                    if (material != null) checkRef(material, materials.size, "material", mi, pi)
+                    val posAccessor = position?.let { accessors.getOrNull(it) }?.let { obj(it) }
+                    val vertices = int(posAccessor?.get("count")) ?: 0
+                    val indexAccessor = indices?.let { accessors.getOrNull(it) }?.let { obj(it) }
+                    val elements = int(indexAccessor?.get("count")) ?: vertices
+                    val mode = int(primitive?.get("mode")) ?: 4
+                    val triangles = when (mode) { 4 -> elements / 3; 5, 6 -> maxOf(0, elements - 2); else -> 0 }
+                    vertexCountTotal += vertices
+                    triangleCountTotal += triangles
+                    if (position == null) issues += "ERROR Mesh[$mi] primitive[$pi] has no POSITION attribute."
+                    if (vertices == 0) issues += "WARNING Mesh[$mi] primitive[$pi] has no usable vertex count."
+                    val topology = when (mode) { 0 -> "POINTS"; 1 -> "LINES"; 2 -> "LINE_LOOP"; 3 -> "LINE_STRIP"; 4 -> "TRIANGLES"; 5 -> "TRIANGLE_STRIP"; 6 -> "TRIANGLE_FAN"; else -> "UNKNOWN($mode)" }
+                    appendLine("  Primitive [$pi]: $topology | vertices=$vertices | elements=$elements | estimated triangles=$triangles")
+                    appendLine("    POSITION=$position NORMAL=${normal ?: "none"} UV0=${uv ?: "none"} INDICES=${indices ?: "non-indexed"} MATERIAL=${material ?: "default"}")
+                    if (posAccessor != null) appendLine("    Bounds: min=${posAccessor["min"] ?: "not stored"} max=${posAccessor["max"] ?: "not stored"}")
+                }
+            }
+            appendLine()
+            appendLine("NODE → MESH REFERENCES")
+            nodes.forEachIndexed { ni, nodeElement ->
+                val node = obj(nodeElement)
+                val meshRef = int(node?.get("mesh"))
+                if (meshRef != null) {
+                    if (meshRef !in meshes.indices) issues += "ERROR Node[$ni] references missing mesh $meshRef."
+                    appendLine("Node[$ni] ${str(node?.get("name"), "Node #$ni")} → mesh $meshRef")
+                }
+            }
+            appendLine()
+            appendLine("TOTALS: primitives=$primitiveCount | summed vertices=$vertexCountTotal | estimated triangles=$triangleCountTotal")
+            appendLine("VALIDATION: ${issues.count { it.startsWith("ERROR") }} error(s), ${issues.count { it.startsWith("WARNING") }} warning(s)")
+            if (issues.isEmpty()) appendLine("No mesh/accessor/material/node reference issues detected.")
+            else issues.distinct().forEach { appendLine(it) }
+            appendLine()
+            appendLine("Triangle and vertex totals are estimates from accessor counts; shared accessors can be counted more than once. Mesh payload data is not modified.")
+        }
+        return report
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -315,7 +417,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectGltfModel(f)
         }
-        "Mesh Tools", "UV Editor", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
+        "Mesh Tools" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
+            inspectMeshTools(f)
+        }
+        "UV Editor", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
@@ -426,12 +532,19 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             val chooser = JFileChooser().apply {
                                 dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"
                                 isMultiSelectionEnabled = false
-                                if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF / GLB models", "gltf", "glb")
+                                if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector" || tool == "Mesh Tools") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF / GLB models", "gltf", "glb")
                             }
                             input = if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
                             output = input?.absolutePath ?: "No file selected."
                         }) { Text("Select File") }
                         OutlinedButton(onClick={ output="" }) { Text("Clear") }
+                        OutlinedButton(onClick={
+                            val chooser = JFileChooser().apply { dialogTitle = "Export Mesh Analysis Report"; selectedFile = File("mesh-analysis-report.txt") }
+                            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                chooser.selectedFile.writeText(output, Charsets.UTF_8)
+                                onStatus("Mesh report exported: " + chooser.selectedFile.absolutePath)
+                            }.onFailure { output += "\nExport failed: " + it.message }
+                        }, enabled = tool == "Mesh Tools" && output.startsWith("MESH TOOLS")) { Text("Export Report") }
                         OutlinedButton(
                             onClick = {
                                 val chooser = JFileChooser().apply {

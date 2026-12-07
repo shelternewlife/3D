@@ -23,6 +23,8 @@ import java.awt.datatransfer.StringSelection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
+import androidx.compose.ui.window.rememberWindowState
 import androidx.compose.ui.window.application
 import com.devimpact.gamestudio.core.*
 import java.awt.FileDialog
@@ -152,15 +154,25 @@ fun main() {
     // blending it is painted above Compose dialogs and blocks their controls.
     System.setProperty("compose.interop.blending", "true")
     application {
-    Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio") {
-        MaterialTheme(colorScheme = darkColorScheme()) {
-            EditorScreen(onExit = ::exitApplication)
+        var fullScreen by remember { mutableStateOf(false) }
+        val windowState = rememberWindowState()
+        Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio", state = windowState, undecorated = fullScreen) {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                EditorScreen(
+                    onExit = ::exitApplication,
+                    isFullScreen = fullScreen,
+                    onToggleFullScreen = {
+                        fullScreen = !fullScreen
+                        windowState.placement = if (fullScreen) WindowPlacement.Maximized else WindowPlacement.Floating
+                    }
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun EditorScreen(onExit: () -> Unit) {
+private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFullScreen: () -> Unit) {
     val initialPrompt = "Create a futuristic endless runner in a neon city with three lanes. " +
         "The player can jump, slide, and move left or right. Add trains and barriers, " +
         "glowing coins, buildings, and a starting speed of 9.5."
@@ -193,6 +205,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
+    var showAnimationTimeline by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
@@ -779,6 +792,14 @@ private fun EditorScreen(onExit: () -> Unit) {
                 "Performance Monitor" -> performanceMonitorEnabled = !performanceMonitorEnabled
                 "Frame Rate Monitor" -> frameRateMonitorEnabled = !frameRateMonitorEnabled
                 "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
+                "Animation Timeline" -> {
+                    if (projectDirectory == null) status = "Open or create a project before editing animation timelines."
+                    else showAnimationTimeline = true
+                }
+                "Full Screen" -> {
+                    onToggleFullScreen()
+                    status = if (isFullScreen) "Exited full screen mode." else "Entered full screen mode. Use the menu command again to restore the window."
+                }
                 "Asset Browser", "Browse Assets", "Asset Window" -> {
                     if (projectDirectory == null) status = "Open or create a project before browsing assets."
                     else showAssetBrowser = true
@@ -1224,6 +1245,18 @@ private fun EditorScreen(onExit: () -> Unit) {
                 onStatus = { status = it }
             )
         } else showProjectBrowser = false
+    }
+
+    if (showAnimationTimeline) {
+        if (projectDirectory != null) {
+            AnimationTimelineDialog(
+                scene = gameObjectScene,
+                selectedId = selectedGameObjectId,
+                onSelect = { selectedGameObjectId = it },
+                onSceneChange = { updateGameObjectScene(it) },
+                onDismiss = { showAnimationTimeline = false }
+            )
+        } else showAnimationTimeline = false
     }
 
     if (showAssetBrowser) {

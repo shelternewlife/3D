@@ -572,6 +572,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 .let { if (it in setOf(0, 2, 4, 8)) it else 4 }
             val softwareVsync = physicsProperties.getProperty("graphics.vsync", "true").toBooleanStrictOrNull() ?: true
             GraphicsSettingsRuntime.apply(DesktopGraphicsSettings(frameLimit, softwareVsync, msaaSamples))
+            QualitySettingsRuntime.apply(
+                DesktopQualitySettings(
+                    preset = physicsProperties.getProperty("quality.preset", "high").takeIf { it in setOf("low", "medium", "high", "ultra") } ?: "high"
+                )
+            )
             AudioSettingsRuntime.apply(
                 DesktopAudioSettings(
                     enabled = physicsProperties.getProperty("audio.enabled", "true").toBooleanStrictOrNull() ?: true,
@@ -1400,6 +1405,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         gameProjects.add(game)
                         projectDirectory = game.directory
                         GraphicsSettingsRuntime.apply(DesktopGraphicsSettings())
+                        QualitySettingsRuntime.apply(DesktopQualitySettings())
                         AudioSettingsRuntime.apply(DesktopAudioSettings())
                         projectPreferences.put("recentProject0", game.directory.absolutePath)
                         projectPreferences.put("lastProjectDirectory", game.directory.absolutePath)

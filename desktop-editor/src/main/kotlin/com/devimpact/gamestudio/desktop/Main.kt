@@ -6,6 +6,17 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.MonitorHeart
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
@@ -2818,19 +2829,65 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Button(onClick = { playGame() }) { Text("Play") }
-                    OutlinedButton(onClick = { pauseGame() }) { Text("Pause") }
-                    OutlinedButton(onClick = { stopGame() }) { Text("Stop") }
-                    OutlinedButton(onClick = { restartGame() }) { Text("Restart") }
-                    OutlinedButton(onClick = { open3DPreview() }) { Text("Open 3D Preview") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledIconButton(onClick = { playGame() }, modifier = Modifier.size(42.dp)) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play game", modifier = Modifier.size(25.dp))
+                    }
+                    OutlinedIconButton(onClick = { pauseGame() }, modifier = Modifier.size(42.dp)) {
+                        Icon(Icons.Filled.Pause, contentDescription = "Pause game", modifier = Modifier.size(24.dp))
+                    }
+                    OutlinedIconButton(onClick = { stopGame() }, modifier = Modifier.size(42.dp)) {
+                        Icon(Icons.Filled.Stop, contentDescription = "Stop game", modifier = Modifier.size(24.dp))
+                    }
+                    OutlinedIconButton(onClick = { restartGame() }, modifier = Modifier.size(42.dp)) {
+                        Icon(Icons.Filled.Refresh, contentDescription = "Restart game", modifier = Modifier.size(24.dp))
+                    }
+                    OutlinedIconButton(onClick = { open3DPreview() }, modifier = Modifier.size(42.dp)) {
+                        Icon(Icons.Filled.Fullscreen, contentDescription = "Open 3D preview", modifier = Modifier.size(24.dp))
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { toggleGameSimulation() }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
-                    TextButton(onClick = { toggleDebugMode() }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
-                    TextButton(onClick = { performanceMonitorEnabled = !performanceMonitorEnabled }) { Text("Performance") }
-                    TextButton(onClick = { openFrameRateMonitor() }) { Text("FPS Monitor") }
-                    TextButton(onClick = { openRuntimeDiagnostics() }) { Text("Diagnostics") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedIconButton(
+                        onClick = { toggleGameSimulation() },
+                        modifier = Modifier.size(40.dp),
+                        colors = IconButtonDefaults.outlinedIconButtonColors(
+                            contentColor = if (simulationEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(Icons.Filled.Tune, contentDescription = if (simulationEnabled) "Simulation enabled" else "Simulation disabled", modifier = Modifier.size(23.dp))
+                    }
+                    OutlinedIconButton(
+                        onClick = { toggleDebugMode() },
+                        modifier = Modifier.size(40.dp),
+                        colors = IconButtonDefaults.outlinedIconButtonColors(
+                            contentColor = if (debugModeEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(Icons.Filled.BugReport, contentDescription = if (debugModeEnabled) "Debug enabled" else "Debug disabled", modifier = Modifier.size(23.dp))
+                    }
+                    OutlinedIconButton(
+                        onClick = { performanceMonitorEnabled = !performanceMonitorEnabled },
+                        modifier = Modifier.size(40.dp),
+                        colors = IconButtonDefaults.outlinedIconButtonColors(
+                            contentColor = if (performanceMonitorEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    ) {
+                        Icon(Icons.Filled.Speed, contentDescription = "Toggle performance monitor", modifier = Modifier.size(23.dp))
+                    }
+                    OutlinedIconButton(onClick = { openFrameRateMonitor() }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.MonitorHeart, contentDescription = "Open FPS monitor", modifier = Modifier.size(23.dp))
+                    }
+                    OutlinedIconButton(onClick = { openRuntimeDiagnostics() }, modifier = Modifier.size(40.dp)) {
+                        Icon(Icons.Filled.BugReport, contentDescription = "Open runtime diagnostics", modifier = Modifier.size(23.dp))
+                    }
                 }
                 if (performanceMonitorEnabled || frameRateMonitorEnabled || runtimeDiagnosticsEnabled) {
                     Text(buildString {

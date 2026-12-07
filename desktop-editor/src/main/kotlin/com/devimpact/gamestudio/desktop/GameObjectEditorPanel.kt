@@ -1073,7 +1073,7 @@ internal fun GameObjectEditorPanel(
                         MeshFilterSection()
                         if (selected.mesh != null) {
                             Text("SCULPT & MESH EDITING", style = MaterialTheme.typography.titleSmall)
-                            var brushRadius by remember(selected.id) { mutableStateOf("0.55") }
+                            var brushRadius by remember(selected.id) { mutableStateOf("1.0") }
                             var brushStrength by remember(selected.id) { mutableStateOf("0.35") }
                             var brushCenter by remember(selected.id) { mutableStateOf(Float3()) }
                             val editable = selected.editableMesh

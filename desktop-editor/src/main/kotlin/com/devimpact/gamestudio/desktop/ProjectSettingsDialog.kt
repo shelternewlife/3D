@@ -69,7 +69,13 @@ private val projectSettingGroups = linkedMapOf(
     )
 )
 
+private fun defaultProjectSettingValues(project: File): Map<String, String> =
+    projectSettingGroups.values.flatten().associate { field ->
+        field.key to if (field.key == "project.name") project.name else field.defaultValue
+    }
+
 internal fun readProjectSettings(project: File): Properties = Properties().apply {
+    defaultProjectSettingValues(project).forEach { (key, value) -> setProperty(key, value) }
     val file = File(project, ".devimpact/settings.properties")
     if (file.isFile) file.inputStream().use(::load)
 }
@@ -78,6 +84,10 @@ private fun writeProjectSettings(project: File, values: Properties) {
     val file = File(project, ".devimpact/settings.properties")
     require(file.parentFile.exists() || file.parentFile.mkdirs()) { "Cannot create .devimpact settings folder." }
     file.outputStream().use { values.store(it, "DevImpact 3D project configuration") }
+}
+
+private fun settingsToProperties(values: Map<String, String>) = Properties().apply {
+    values.forEach { (key, value) -> setProperty(key, value) }
 }
 
 private fun validateProjectConfiguration(project: File, prompt: String, values: Properties): List<String> {
@@ -135,10 +145,19 @@ internal fun ProjectSettingsDialog(
     onDismiss: () -> Unit,
     onStatus: (String) -> Unit
 ) {
-    val values = remember(projectDirectory) { readProjectSettings(projectDirectory) }
+    val values = remember(projectDirectory) {
+        mutableStateMapOf<String, String>().apply {
+            putAll(readProjectSettings(projectDirectory).stringPropertyNames().associateWith { readProjectSettings(projectDirectory).getProperty(it) })
+        }
+    }
     var section by remember { mutableStateOf(initialSection.takeIf { it in projectSettingGroups } ?: "Project Settings") }
-    var validation by remember { mutableStateOf<List<String>?>(if (initialSection == "Project Validation") validateProjectConfiguration(projectDirectory, prompt, values) else null) }
+    var validation by remember { mutableStateOf<List<String>?>(if (initialSection == "Project Validation") validateProjectConfiguration(projectDirectory, prompt, settingsToProperties(values)) else null) }
     var info by remember { mutableStateOf(initialSection == "Project Information") }
+    fun resetDefaults() {
+        values.clear()
+        values.putAll(defaultProjectSettingValues(projectDirectory))
+        validation = null
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -148,7 +167,7 @@ internal fun ProjectSettingsDialog(
                 if (info) {
                     val files = projectDirectory.walkTopDown().filter { it.isFile }.toList()
                     val bytes = files.sumOf { it.length() }
-                    Text("Name: ${values.getProperty("project.name", projectDirectory.name)}")
+                    Text("Name: ${values["project.name"] ?: projectDirectory.name}")
                     Text("Location: ${projectDirectory.absolutePath}")
                     Text("Files: ${files.size}")
                     Text("Total size: ${"%.2f".format(bytes / 1024.0 / 1024.0)} MiB")
@@ -166,8 +185,8 @@ internal fun ProjectSettingsDialog(
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         projectSettingGroups[section].orEmpty().forEach { field ->
                             OutlinedTextField(
-                                value = values.getProperty(field.key, field.defaultValue),
-                                onValueChange = { values.setProperty(field.key, it); validation = null },
+                                value = values[field.key] ?: field.defaultValue,
+                                onValueChange = { values[field.key] = it; validation = null },
                                 label = { Text(field.label) },
                                 supportingText = { if (field.help.isNotBlank()) Text(field.help) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -185,17 +204,22 @@ internal fun ProjectSettingsDialog(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (!info) {
                     TextButton(onClick = {
-                        val errors = validateProjectConfiguration(projectDirectory, prompt, values)
+                        val errors = validateProjectConfiguration(projectDirectory, prompt, settingsToProperties(values))
                         validation = errors
                         onStatus(if (errors.isEmpty()) "Project validation passed." else "Project validation found ${errors.size} issue(s).")
                     }) { Text("Validate") }
                     Button(onClick = {
-                        try {
-                            writeProjectSettings(projectDirectory, values)
-                            onStatus("Project settings saved to .devimpact/settings.properties.")
-                            onDismiss()
-                        } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
+                        val errors = validateProjectConfiguration(projectDirectory, prompt, settingsToProperties(values))
+                        validation = errors
+                        if (errors.isEmpty()) {
+                            try {
+                                writeProjectSettings(projectDirectory, settingsToProperties(values))
+                                onStatus("Project settings saved. Build version and output folder are now shared with Build Manager.")
+                                onDismiss()
+                            } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
+                        } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")
                     }) { Text("Save settings") }
+                    OutlinedButton(onClick = { resetDefaults(); onStatus("Unsaved settings restored to defaults.") }) { Text("Reset defaults") }
                 } else TextButton(onClick = onDismiss) { Text("Close") }
             }
         },

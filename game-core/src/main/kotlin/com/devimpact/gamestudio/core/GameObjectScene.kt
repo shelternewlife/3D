@@ -827,8 +827,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private fun characterFootOffset(obj: GameObject): Float {
         val rig = obj.autoRig ?: return (obj.character?.height ?: 1f)*0.5f
         val footIndices = listOf("Foot_L","Foot_R").map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }.filter { it >= 0 }
-        val lowest = if (footIndices.isNotEmpty()) footIndices.minOf { AutoRigging.posedTail(rig,it).y }
-            else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
+        val footBones = rig.bones.filter { it.name.equals("Foot_L",true) || it.name.equals("Foot_R",true) }\n        val lowest = if (footBones.isNotEmpty()) footBones.minOf { minOf(it.head.y,it.tail.y) }\n            else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
         return (-lowest).coerceAtLeast(0f)
     }
 

@@ -73,6 +73,7 @@ class MeshSculptingTest {
             }.key.split(":").map { it.toInt() }
         val cut = MeshSculpting.loopCut(source, edge[0], edge[1])
         assertTrue(cut.triangleCount > source.triangleCount)
+        assertTrue(cut.vertices.size > source.vertices.size + 1)
         assertTrue(cut.indices.all { it in cut.vertices.indices })
     }
 

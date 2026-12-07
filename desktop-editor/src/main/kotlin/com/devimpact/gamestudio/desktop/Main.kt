@@ -156,7 +156,7 @@ fun main() {
     application {
         var fullScreen by remember { mutableStateOf(false) }
         val windowState = rememberWindowState()
-        Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio", state = windowState, undecorated = fullScreen) {
+        Window(onCloseRequest = ::exitApplication, title = "DevImpact 3D Game Studio", state = windowState) {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 EditorScreen(
                     onExit = ::exitApplication,

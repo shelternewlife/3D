@@ -398,35 +398,43 @@ object MeshSculpting {
     }
 
     private fun capsule(hemisphereSteps: Int, sectors: Int): EditableMesh {
-        val radius = 0.35f
-        val halfCylinder = 0.5f
-        val rings = mutableListOf<Pair<Float, Float>>()
-        for (step in 0..hemisphereSteps) {
-            val angle = (PI.toFloat() * 0.5f) * step / hemisphereSteps
-            rings += (halfCylinder + radius * cos(angle)) to (radius * sin(angle))
+        val radius=.35f
+        val halfCylinder=.5f
+        val rings=mutableListOf<Pair<Float,Float>>()
+        for(step in 0..hemisphereSteps) {
+            val angle=PI.toFloat()*.5f*step/hemisphereSteps
+            rings+=(halfCylinder+radius*cos(angle)) to (radius*sin(angle))
         }
-        for (step in 1..hemisphereSteps) {
-            val amount = step.toFloat() / hemisphereSteps
-            rings += (halfCylinder - 2f * halfCylinder * amount) to radius
+        for(step in 1..hemisphereSteps) {
+            val amount=step.toFloat()/hemisphereSteps
+            rings+=(halfCylinder-2f*halfCylinder*amount) to radius
         }
-        for (step in 1..hemisphereSteps) {
-            val angle = (PI.toFloat() * 0.5f) + (PI.toFloat() * 0.5f) * step / hemisphereSteps
-            rings += (-halfCylinder + radius * cos(angle)) to (radius * sin(angle))
+        for(step in 1..hemisphereSteps) {
+            val angle=PI.toFloat()*.5f+PI.toFloat()*.5f*step/hemisphereSteps
+            rings+=(-halfCylinder+radius*cos(angle)) to (radius*sin(angle))
         }
-        val vertices = mutableListOf<Float3>()
-        rings.forEach { (y, ringRadius) ->
-            for (sector in 0..sectors) {
-                val angle = 2f * PI.toFloat() * sector / sectors
-                vertices += Float3(ringRadius * cos(angle), y, ringRadius * sin(angle))
+        val vertices=mutableListOf<Float3>()
+        val shared=hashMapOf<Triple<Int,Int,Int>,Int>()
+        fun vertex(point:Float3):Int {
+            val key=Triple((point.x*1_000_000f).roundToInt(),(point.y*1_000_000f).roundToInt(),(point.z*1_000_000f).roundToInt())
+            return shared.getOrPut(key) { vertices.add(point); vertices.lastIndex }
+        }
+        val grid=Array(rings.size) { IntArray(sectors+1) }
+        rings.forEachIndexed { ring,pair ->
+            val (y,ringRadius)=pair
+            for(sector in 0..sectors) {
+                val angle=2f*PI.toFloat()*sector/sectors
+                grid[ring][sector]=vertex(Float3(ringRadius*cos(angle),y,ringRadius*sin(angle)))
             }
         }
-        val indices = mutableListOf<Int>()
-        for (ring in 0 until rings.lastIndex) for (sector in 0 until sectors) {
-            val a = ring * (sectors + 1) + sector
-            val b = a + sectors + 1
-            indices.addAll(listOf(a, b, a + 1, a + 1, b, b + 1))
+        val indices=mutableListOf<Int>()
+        for(ring in 0 until rings.lastIndex) for(sector in 0 until sectors) {
+            val a=grid[ring][sector]; val b=grid[ring+1][sector]
+            val nextA=grid[ring][sector+1]; val nextB=grid[ring+1][sector+1]
+            if(a!=b && b!=nextA && nextA!=a) indices.addAll(listOf(a,b,nextA))
+            if(nextA!=b && b!=nextB && nextB!=nextA) indices.addAll(listOf(nextA,b,nextB))
         }
-        return EditableMesh(vertices, indices)
+        return EditableMesh(vertices,indices)
     }
 
     private fun gridPlane(n: Int): EditableMesh {

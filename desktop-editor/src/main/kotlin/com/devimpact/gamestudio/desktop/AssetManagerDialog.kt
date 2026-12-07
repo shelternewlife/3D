@@ -171,7 +171,7 @@ move 0 0 0
     }
 
     fun reimportAll(project: File): Pair<Int, List<String>> {
-        val assets = root(project).walkTopDown().filter { it.isFile && !it.name.endsWith(".asset.json") && !it.name.endsWith(".texture.json") }.toList()
+        val assets = root(project).walkTopDown().filter { it.isFile && !it.name.endsWith(".asset.json") && !it.name.endsWith(".texture.json") && !it.name.endsWith(".audio.json") }.toList()
         var updated = 0
         val warnings = mutableListOf<String>()
         assets.forEach { file ->
@@ -186,7 +186,7 @@ move 0 0 0
         val known = files.map { it.relativeTo(project).invariantSeparatorsPath }.toSet()
         val refs = mutableListOf<String>()
         val patterns = listOf(
-            Regex("""(?:texture|shader|audio|model|prefab|script)\s*[:=]\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
+            Regex("""(?:texture|shader|audio|model|prefab|script|uri)\s*[:=]\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE),
             Regex("""#include\s+["']([^"']+)["']""")
         )
         files.filter { it.extension.lowercase() in setOf("json","glsl","frag","vert","d3script","material","txt") }.forEach { file ->

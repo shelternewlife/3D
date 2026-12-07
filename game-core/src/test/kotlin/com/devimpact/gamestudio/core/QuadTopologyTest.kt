@@ -1,0 +1,73 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class QuadTopologyTest {
+    @Test fun coplanarTrianglesReconstructAsQuads() {
+        val source=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4)
+        val quads=QuadMesh.fromEditableMesh(source)
+        assertTrue(quads.faces.any { it.size==4 })
+        assertTrue(quads.toEditableMesh().indices.all { it in quads.vertices.indices })
+    }
+
+    @Test fun edgeLoopTraversesOppositeEdgesAcrossQuadFaces() {
+        val mesh=QuadMesh.fromEditableMesh(MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4))
+        val face=mesh.faces.first { it.size==4 }
+        val loop=QuadTopology.selectEdgeLoop(mesh,face[0],face[1])
+        assertTrue(loop.isNotEmpty())
+        assertTrue(loop.any { (a,b)->QuadMesh.edgeKey(a,b)==QuadMesh.edgeKey(face[0],face[1]) })
+    }
+
+    @Test fun dissolveRemovesSharedEdgeAndJoinsFaces() {
+        val mesh=QuadMesh.fromEditableMesh(MeshSculpting.createFromPrimitive(GameObjectType.PLANE,3))
+        val shared=mesh.edgeUseCounts().entries.first { it.value==2 }.key
+        val result=QuadTopology.dissolveEdge(mesh,QuadMesh.edgeA(shared),QuadMesh.edgeB(shared))
+        assertEquals(mesh.faces.size-1,result.faces.size)
+        assertTrue(result.faces.any { it.size>=4 })
+    }
+
+    @Test fun insetCreatesInnerFaceAndQuadRing() {
+        val mesh=QuadMesh.fromEditableMesh(MeshSculpting.createFromPrimitive(GameObjectType.PLANE,3))
+        val index=mesh.faces.indexOfFirst { it.size==4 }
+        val result=QuadTopology.insetFace(mesh,index,0.2f)
+        assertEquals(mesh.faces.size+mesh.faces[index].size,result.faces.size)
+        assertTrue(result.faces.count { it.size==4 }>=4)
+    }
+
+    @Test fun bridgeConnectsTwoBoundaryLoops() {
+        val mesh=QuadMesh(
+            listOf(
+                Float3(-1f,0f,-1f),Float3(1f,0f,-1f),Float3(1f,0f,1f),Float3(-1f,0f,1f),
+                Float3(-1f,2f,-1f),Float3(1f,2f,-1f),Float3(1f,2f,1f),Float3(-1f,2f,1f)
+            ),
+            listOf(listOf(0,1,2,3),listOf(4,5,6,7))
+        )
+        val result=QuadTopology.bridgeLoops(mesh,listOf(0,1,2,3),listOf(4,5,6,7))
+        assertEquals(6,result.faces.size)
+        assertEquals(4,result.faces.last().size)
+    }
+
+    @Test fun knifeSplitsCrossedPolygonAndWeldsCutVertices() {
+        val mesh=QuadMesh(
+            listOf(Float3(-1f,0f,-1f),Float3(1f,0f,-1f),Float3(1f,0f,1f),Float3(-1f,0f,1f)),
+            listOf(listOf(0,1,2,3))
+        )
+        val result=QuadTopology.knifeCut(mesh,Float3(),Float3(1f,0f,0f))
+        assertEquals(2,result.faces.size)
+        assertEquals(6,result.vertices.size)
+        assertTrue(result.faces.all { it.size==4 })
+    }
+
+    @Test fun remeshSplitsLongEdgesAndKeepsValidPolygonIndices() {
+        val mesh=QuadMesh(
+            listOf(Float3(-1f,0f,-1f),Float3(1f,0f,-1f),Float3(1f,0f,1f),Float3(-1f,0f,1f)),
+            listOf(listOf(0,1,2,3))
+        )
+        val result=QuadTopology.remesh(mesh,1f,1)
+        assertTrue(result.vertices.size>mesh.vertices.size)
+        assertTrue(result.faces.flatten().all { it in result.vertices.indices })
+        assertTrue(result.faces.all { it.size>=3 })
+    }
+}

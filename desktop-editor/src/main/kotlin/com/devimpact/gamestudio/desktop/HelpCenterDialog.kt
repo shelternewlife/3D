@@ -20,11 +20,12 @@ private const val HELP_REPOSITORY = "https://github.com/shelternewlife/3D"
 private const val STUDIO_VERSION = "0.1.0"
 
 @Composable
-internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
+internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (String) -> Unit, onAction: (String) -> Unit = {}) {
     var updateState by remember(topic) { mutableStateOf("Not checked yet.") }
     var checking by remember(topic) { mutableStateOf(false) }
     var documentationQuery by remember(topic) { mutableStateOf("") }
     var selectedDocumentationSection by remember(topic) { mutableStateOf("Overview") }
+    var gettingStartedStep by remember(topic) { mutableIntStateOf(0) }
     val documentationSections = listOf(
         "Overview" to """GPlatform is a desktop game editor backed by a shared Kotlin game-core module. The repository is organized into :game-core (shared simulation and scene systems), :desktop-editor (desktop editor and preview), and :android-game (Android application and OpenGL ES renderer).
 
@@ -127,6 +128,43 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         Text("Installed editor version: $STUDIO_VERSION")
                         Text(updateState)
                     }
+                    "Getting Started" -> {
+                        val steps = listOf(
+                            Triple("Create your first project", "Choose a workspace and give your game a name. GPlatform creates the project marker, specification files, default scene and asset folders.", "CREATE_PROJECT" to "Create Project"),
+                            Triple("Write the game specification", "Describe the game in the main specification editor. Valid parsed changes refresh the preview. Save your work with File > Save Project.", "FOCUS_SPECIFICATION" to "Open Specification Editor"),
+                            Triple("Add an object to the scene", "Create a real scene object and inspect it in the hierarchy and Inspector. The starter action adds a cube to the active scene.", "ADD_CUBE" to "Add Cube to Scene"),
+                            Triple("Import an asset", "Import supported files into the open project's Assets directory. Import is unavailable until a project is open.", "IMPORT_ASSETS" to "Import Assets"),
+                            Triple("Run the game preview", "Start the desktop Game View. Use its runtime controls to pause, stop or restart the simulation.", "PLAY_GAME" to "Play Game"),
+                            Triple("Open the build manager", "Review the available build targets and configuration. Building or packaging is a separate operation and must be validated on its target platform.", "OPEN_BUILD_MANAGER" to "Open Build Manager")
+                        )
+                        val step = steps[gettingStartedStep.coerceIn(0, steps.lastIndex)]
+                        Text("A hands-on onboarding path. Each action below opens or performs the corresponding editor operation; it is not just a link to external documentation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("STEP \${gettingStartedStep + 1} OF \${steps.size}", style = MaterialTheme.typography.labelLarge)
+                            Text("\${((gettingStartedStep + 1) * 100 / steps.size)}% guide", style = MaterialTheme.typography.labelSmall)
+                        }
+                        LinearProgressIndicator(
+                            progress = { (gettingStartedStep + 1).toFloat() / steps.size.toFloat() },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Text(step.first, style = MaterialTheme.typography.titleMedium)
+                        Text(step.second, style = MaterialTheme.typography.bodyMedium)
+                        Button(
+                            onClick = { onAction(step.third.first) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(step.third.second) }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            TextButton(
+                                enabled = gettingStartedStep > 0,
+                                onClick = { gettingStartedStep = (gettingStartedStep - 1).coerceAtLeast(0) }
+                            ) { Text("Previous") }
+                            TextButton(
+                                enabled = gettingStartedStep < steps.lastIndex,
+                                onClick = { gettingStartedStep = (gettingStartedStep + 1).coerceAtMost(steps.lastIndex) }
+                            ) { Text("Next Step") }
+                        }
+                        Text("You can revisit this guide at any time from Help > Getting Started.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     "Documentation" -> {
                         Text("Search the built-in GPlatform manual, select a topic, and read its instructions below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         OutlinedTextField(
@@ -170,6 +208,9 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (topic) {
+                    "Getting Started" -> {
+                        OutlinedButton(onClick = { gettingStartedStep = 0 }) { Text("Restart Guide") }
+                    }
                     "Documentation" -> {
                         OutlinedButton(onClick = {
                             try {

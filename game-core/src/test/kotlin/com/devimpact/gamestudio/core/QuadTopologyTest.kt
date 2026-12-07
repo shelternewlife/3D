@@ -28,6 +28,35 @@ class QuadTopologyTest {
         assertTrue(loop.any { (a,b)->QuadMesh.edgeKey(a,b)==QuadMesh.edgeKey(face[0],face[1]) })
     }
 
+    @Test fun primitiveCreationStoresPolygonBoundariesImmediately() {
+        val plane=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4)
+        assertTrue(plane.quadFaces.isNotEmpty())
+        assertTrue(plane.quadFaces.all { it.size==4 })
+        val cube=MeshSculpting.createFromPrimitive(GameObjectType.CUBE,4)
+        assertTrue(cube.quadFaces.isNotEmpty())
+        assertTrue(cube.quadFaces.any { it.size==4 })
+    }
+
+    @Test fun quadLoopCutSplitsCrossedFacesIntoQuads() {
+        val mesh=QuadMesh.fromEditableMesh(MeshSculpting.createFromPrimitive(GameObjectType.PLANE,5))
+        val interior=mesh.edgeUseCounts().entries.first { it.value==2 }.key
+        val result=QuadTopology.cutEdgeLoop(mesh,QuadMesh.edgeA(interior),QuadMesh.edgeB(interior))
+        assertTrue(result.faces.size>mesh.faces.size)
+        assertTrue(result.faces.all { it.size==4 })
+        assertTrue(result.vertices.size>mesh.vertices.size)
+    }
+
+    @Test fun remeshKeepsBoundaryEdgesAndProducesConformingQuadSplits() {
+        val mesh=QuadMesh(
+            listOf(Float3(-1f,0f,-1f),Float3(1f,0f,-1f),Float3(1f,0f,1f),Float3(-1f,0f,1f)),
+            listOf(listOf(0,1,2,3))
+        )
+        val result=QuadTopology.remesh(mesh,0.8f,1)
+        assertTrue(result.faces.all { it.size==4 })
+        assertTrue(result.vertices.size>mesh.vertices.size)
+        assertTrue(result.edgeUseCounts().values.all { it==1 || it==2 })
+    }
+
     @Test fun dissolveRemovesSharedEdgeAndJoinsFaces() {
         val mesh=QuadMesh.fromEditableMesh(MeshSculpting.createFromPrimitive(GameObjectType.PLANE,3))
         val shared=mesh.edgeUseCounts().entries.first { it.value==2 }.key

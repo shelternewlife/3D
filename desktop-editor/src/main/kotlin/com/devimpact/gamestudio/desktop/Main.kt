@@ -207,6 +207,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var assetManagerStartImport by remember { mutableStateOf(false) }
     var assetManagerStartCreateMaterial by remember { mutableStateOf(false) }
     var assetManagerStartCreateTexture by remember { mutableStateOf(false) }
+    var assetManagerStartCreateShader by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
@@ -395,6 +396,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         assetManagerStartImport = false
         assetManagerStartCreateMaterial = false
         assetManagerStartCreateTexture = false
+        assetManagerStartCreateShader = false
         showAssetBrowser = false
         showAnimationTimeline = false
         showProjectBrowser = false
@@ -949,12 +951,23 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         showAssetManager = true
                     }
                 }
-                "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Create Shader" -> {
+                    if (projectDirectory == null) status = "Open or create a project before creating shaders."
+                    else {
+                        assetManagerStartImport = false
+                        assetManagerStartCreateMaterial = false
+                        assetManagerStartCreateTexture = false
+                        assetManagerStartCreateShader = true
+                        showAssetManager = true
+                    }
+                }
+                "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else {
                         assetManagerStartImport = false
                         assetManagerStartCreateMaterial = false
                         assetManagerStartCreateTexture = false
+                        assetManagerStartCreateShader = false
                         showAssetManager = true
                     }
                 }
@@ -1434,6 +1447,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 startWithImport = assetManagerStartImport,
                 startWithCreateMaterial = assetManagerStartCreateMaterial,
                 startWithCreateTexture = assetManagerStartCreateTexture,
+                startWithCreateShader = assetManagerStartCreateShader,
                 selectedObjectId = selectedGameObjectId,
                 onSceneChange = { updateGameObjectScene(it) },
                 onDismiss = {
@@ -1441,6 +1455,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     assetManagerStartImport = false
                     assetManagerStartCreateMaterial = false
                     assetManagerStartCreateTexture = false
+                    assetManagerStartCreateShader = false
                 },
                 onStatus = { status = it }
             )

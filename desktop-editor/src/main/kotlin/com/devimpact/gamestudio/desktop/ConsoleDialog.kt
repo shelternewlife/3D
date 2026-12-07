@@ -100,12 +100,7 @@ internal object ConsoleLogCapture {
                 level = Level.ALL
                 addHandler(handler)
             }
-            val previous = Thread.getDefaultUncaughtExceptionHandler()
-            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-                ConsoleLogStore.error("UncaughtException", "Thread '${'$'}{thread.name}': ${'$'}{error.stackTraceToString()}")
-                previous?.uncaughtException(thread, error)
-            }
-            ConsoleLogStore.info("Console", "Console capture attached to the JVM root logger and uncaught-exception handler.")
+            ConsoleLogStore.info("Console", "JVM root logger capture is active. Uncaught exceptions are captured by the application startup handler.")
         }.onFailure {
             installed.set(false)
             ConsoleLogStore.error("Console", "Could not install log capture: ${'$'}{it.message}")

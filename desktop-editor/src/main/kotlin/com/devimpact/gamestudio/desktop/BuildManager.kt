@@ -154,7 +154,7 @@ object BuildManager {
         if (action !in setOf("Clean Build", "Build Report") && !platformEnabled) {
             return report(projectDirectory, action, false, "${target.name} builds are disabled in Platform Settings. Enable this platform before building.")
         }
-        if (action == "Build for Linux" && !System.getProperty("os.name").startsWith("Linux", true)) {
+        if (target == BuildTarget.LINUX && action !in setOf("Clean Build", "Build Report") && !System.getProperty("os.name").startsWith("Linux", true)) {
             return report(
                 projectDirectory,
                 action,

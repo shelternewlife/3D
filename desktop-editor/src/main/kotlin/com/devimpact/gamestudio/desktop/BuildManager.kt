@@ -1,0 +1,164 @@
+package com.devimpact.gamestudio.desktop
+
+import java.io.File
+import java.time.Instant
+import java.util.Properties
+import javax.swing.JFileChooser
+
+enum class BuildTarget { WINDOWS, ANDROID, LINUX, WEB }
+
+data class BuildConfiguration(
+    val target: BuildTarget = BuildTarget.ANDROID,
+    val version: String = "0.1.0",
+    val outputDirectory: String = "release-artifacts"
+)
+
+data class BuildResult(
+    val success: Boolean,
+    val message: String,
+    val log: String,
+    val reportFile: File?
+)
+
+object BuildManager {
+    fun locateSourceRoot(): File? {
+        val candidates = buildList {
+            System.getenv("DEVIMPACT_3D_SOURCE")?.let { add(File(it)) }
+            var current: File? = File(System.getProperty("user.dir")).absoluteFile
+            repeat(8) {
+                current?.let { add(it) }
+                current = current?.parentFile
+            }
+        }
+        return candidates.firstOrNull {
+            File(it, "settings.gradle.kts").isFile &&
+                File(it, "desktop-editor/build.gradle.kts").isFile &&
+                File(it, "android-game/build.gradle.kts").isFile
+        }?.canonicalFile
+    }
+
+    fun loadConfiguration(projectDirectory: File?): BuildConfiguration {
+        val file = projectDirectory?.let { File(it, ".devimpact-build.properties") }
+        if (file == null || !file.isFile) return BuildConfiguration()
+        val p = Properties().apply { file.inputStream().use(::load) }
+        return BuildConfiguration(
+            target = runCatching { BuildTarget.valueOf(p.getProperty("target", "ANDROID")) }.getOrDefault(BuildTarget.ANDROID),
+            version = p.getProperty("version", "0.1.0"),
+            outputDirectory = p.getProperty("outputDirectory", "release-artifacts")
+        )
+    }
+
+    fun saveConfiguration(projectDirectory: File?, configuration: BuildConfiguration) {
+        requireNotNull(projectDirectory) { "Save/open a game project before saving Build Configuration." }
+        val file = File(projectDirectory, ".devimpact-build.properties")
+        Properties().apply {
+            setProperty("target", configuration.target.name)
+            setProperty("version", configuration.version)
+            setProperty("outputDirectory", configuration.outputDirectory)
+        }.store(file.outputStream(), "DevImpact 3D Build Configuration")
+    }
+
+    fun execute(
+        projectDirectory: File?,
+        configuration: BuildConfiguration,
+        action: String,
+        onOutput: (String) -> Unit = {}
+    ): BuildResult {
+        val root = locateSourceRoot()
+            ?: return report(projectDirectory, action, false,
+                "Build source not found. Set DEVIMPACT_3D_SOURCE to the repository root or launch the editor from the repository checkout.")
+        if (configuration.target == BuildTarget.WEB && action != "Clean Build") {
+            return report(projectDirectory, action, false,
+                "Web export is not implemented: this project currently uses Compose Desktop and Android Gradle plugins, with no Kotlin/JS or WebAssembly runtime target. No fake HTML/ZIP was generated.")
+        }
+        val tasks = when (action) {
+            "Clean Build" -> listOf("clean")
+            "Rebuild Project" -> listOf("clean") + tasksFor(configuration.target)
+            "Build for Windows" -> tasksFor(BuildTarget.WINDOWS)
+            "Build for Android", "Export APK", "Export AAB" -> tasksFor(BuildTarget.ANDROID)
+            "Build for Linux" -> tasksFor(BuildTarget.LINUX)
+            "Build for Web" -> tasksFor(BuildTarget.WEB)
+            "Build Game" -> tasksFor(configuration.target)
+            else -> return report(projectDirectory, action, false, "Unknown build operation: $action")
+        }
+        if (configuration.target == BuildTarget.WEB && action == "Clean Build") {
+            // Cleaning is platform independent.
+        }
+        return try {
+            val executable = if (System.getProperty("os.name").startsWith("Windows", true)) {
+                if (File(root, "gradlew.bat").isFile) File(root, "gradlew.bat").absolutePath else "gradle"
+            } else if (File(root, "gradlew").isFile) File(root, "gradlew").absolutePath else "gradle"
+            val log = StringBuilder()
+            for (task in tasks) {
+                val command = listOf(executable) + if (task == "clean") listOf("clean") else listOf(task)
+                onOutput("> " + command.joinToString(" "))
+                val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
+                process.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line -> log.appendLine(line); onOutput(line) }
+                }
+                val exit = process.waitFor()
+                if (exit != 0) return report(projectDirectory, action, false,
+                    "Gradle task '$task' failed with exit code $exit.", log.toString())
+            }
+            val artifacts = collectArtifacts(root, configuration.target)
+            if (action != "Clean Build" && artifacts.isEmpty()) {
+                report(projectDirectory, action, false, "Gradle tasks completed, but no expected distributable artifact was found.", log.toString())
+            } else {
+                report(projectDirectory, action, true,
+                    if (action == "Clean Build") "Gradle clean completed." else "Build completed. Artifacts: ${artifacts.joinToString { it.absolutePath }}",
+                    log.toString() + "\nArtifacts:\n" + artifacts.joinToString("\n") { it.absolutePath })
+            }
+        } catch (e: Exception) {
+            report(projectDirectory, action, false, "Build execution failed: ${e.message}", e.stackTraceToString())
+        }
+    }
+
+    private fun tasksFor(target: BuildTarget): List<String> = when (target) {
+        BuildTarget.WINDOWS -> listOf(":desktop-editor:packageExe", ":desktop-editor:packageMsi", ":desktop-editor:createDistributable")
+        BuildTarget.ANDROID -> listOf(":android-game:assembleDebug", ":android-game:bundleRelease")
+        BuildTarget.LINUX -> listOf(":desktop-editor:packageDeb", ":desktop-editor:packageRpm", ":desktop-editor:createDistributable")
+        BuildTarget.WEB -> emptyList()
+    }
+
+    private fun collectArtifacts(root: File, target: BuildTarget): List<File> {
+        val dirs = when (target) {
+            BuildTarget.WINDOWS -> listOf("desktop-editor/build/compose/binaries/main/exe", "desktop-editor/build/compose/binaries/main/msi", "desktop-editor/build/compose/binaries/main/app")
+            BuildTarget.ANDROID -> listOf("android-game/build/outputs/apk/debug", "android-game/build/outputs/bundle/release")
+            BuildTarget.LINUX -> listOf("desktop-editor/build/compose/binaries/main/deb", "desktop-editor/build/compose/binaries/main/rpm", "desktop-editor/build/compose/binaries/main/app")
+            BuildTarget.WEB -> emptyList()
+        }
+        return dirs.flatMap { relative ->
+            File(root, relative).walkTopDown().filter { it.isFile }.toList()
+        }
+    }
+
+    private fun report(projectDirectory: File?, action: String, success: Boolean, message: String, log: String = ""): BuildResult {
+        val timestamp = Instant.now().toString()
+        val reportDir = projectDirectory?.let { File(it, "build-reports") }
+            ?: File(System.getProperty("user.dir"), "build-reports")
+        val reportFile = runCatching {
+            reportDir.mkdirs()
+            File(reportDir, "build-report-${System.currentTimeMillis()}.txt").apply {
+                writeText("DevImpact 3D Build Report\nTime: $timestamp\nAction: $action\nResult: ${if (success) "SUCCESS" else "FAILED"}\n$message\n\n$log", Charsets.UTF_8)
+            }
+        }.getOrNull()
+        return BuildResult(success, message, log, reportFile)
+    }
+
+    fun exportAndroidArtifact(projectDirectory: File?, configuration: BuildConfiguration, type: String): String {
+        val root = locateSourceRoot() ?: error("Build source repository not found.")
+        val source = if (type == "APK")
+            File(root, "android-game/build/outputs/apk/debug").walkTopDown().firstOrNull { it.isFile && it.extension.equals("apk", true) }
+        else File(root, "android-game/build/outputs/bundle/release").walkTopDown().firstOrNull { it.isFile && it.extension.equals("aab", true) }
+        require(source?.isFile == true) { "No $type file found. Run Build for Android first." }
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Export $type"
+            dialogType = JFileChooser.SAVE_DIALOG
+            selectedFile = File(projectDirectory ?: root, "${root.name}-${configuration.version}.${type.lowercase()}")
+        }
+        require(chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) { "Export cancelled." }
+        val target = chooser.selectedFile
+        source.copyTo(target, overwrite = true)
+        return target.absolutePath
+    }
+}

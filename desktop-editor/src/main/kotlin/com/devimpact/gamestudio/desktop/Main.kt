@@ -270,6 +270,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var textSelection by remember { mutableStateOf(TextRange(0, 0)) }
     var undoIndex by remember { mutableIntStateOf(0) }
     val undoHistory = remember { mutableStateListOf(initialPrompt) }
+    var historyDomain by remember { mutableStateOf("TEXT") }
     var autoSaveEdits by remember { mutableStateOf(projectPreferences.getBoolean("edit.autoSave", true)) }
     var showPreferencesDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
@@ -1072,6 +1073,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
+        historyDomain = "TEXT"
         source = value
         textSelection = TextRange(value.length)
         if (recordUndo) {
@@ -1123,6 +1125,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             sceneUndoIndex = sceneUndoHistory.lastIndex
         }
         val sceneChanged = next != gameObjectScene
+        if (sceneChanged) historyDomain = "SCENE"
         gameObjectScene = next
         val directory = projectDirectory
         if (directory != null) runCatching {
@@ -1441,10 +1444,20 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             "Redo" -> sceneUndoIndex < sceneUndoHistory.lastIndex
             else -> command in setOf("Cut", "Copy", "Paste", "Duplicate", "Delete", "Replace")
         }
-        // The global Edit menu serves both the specification editor and the scene editor.
-        // Prefer scene history only when it can actually perform the requested operation;
-        // otherwise let Undo/Redo fall through to the specification text history.
-        if (sceneContext && showGameObjectEditor && sceneHistoryCanHandleCommand) {
+        val textHistoryCanHandleCommand = when (command) {
+            "Undo" -> undoIndex > 0
+            "Redo" -> undoIndex < undoHistory.lastIndex
+            else -> false
+        }
+        // Undo/Redo follow the domain of the most recently edited document. This prevents
+        // an older scene redo entry from stealing a redo intended for specification text,
+        // and falls back to the other history only when the preferred history has no entry.
+        val preferSceneHistory = historyDomain == "SCENE"
+        val useSceneHistory = if (command == "Undo" || command == "Redo") {
+            if (preferSceneHistory) sceneHistoryCanHandleCommand
+            else !textHistoryCanHandleCommand && sceneHistoryCanHandleCommand
+        } else sceneHistoryCanHandleCommand
+        if (sceneContext && showGameObjectEditor && useSceneHistory) {
             editSceneCommand(command)
             return
         }

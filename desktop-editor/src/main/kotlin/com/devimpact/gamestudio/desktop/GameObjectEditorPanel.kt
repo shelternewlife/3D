@@ -386,7 +386,63 @@ internal fun GameObjectEditorPanel(
                                 )
                             }
                         }
-                        componentRow("Material", "MATERIAL", selected.material != null)
+                        selected.material?.let { material ->
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Material", style = MaterialTheme.typography.bodyLarge)
+                                        Text("Live surface properties • applied to the selected mesh", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                                    }
+                                    TextButton(onClick = {
+                                        runCatching { mutate { it.removeComponent(selected.id, "MATERIAL") } }
+                                            .onSuccess { componentError = null; componentNotice = "Material removed. The viewport now uses the source mesh color and default surface response." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Remove") }
+                                }
+                                VectorEditor("Base color (RGB 0–1)", material.color.x, material.color.y, material.color.z) { x, y, z ->
+                                    if (listOf(x, y, z).all { it in 0f..1f }) {
+                                        runCatching { mutate { it.setMaterial(selected.id, material.copy(color = Float3(x, y, z))) } }
+                                            .onFailure { componentError = it.message }
+                                    }
+                                }
+                                var metallic by remember(selected.id, material.metallic) { mutableStateOf(material.metallic.toString()) }
+                                OutlinedTextField(
+                                    metallic,
+                                    { value -> metallic = value; value.toFloatOrNull()?.takeIf { it in 0f..1f }?.let { v ->
+                                        runCatching { mutate { it.setMaterial(selected.id, material.copy(metallic = v)) } }.onFailure { componentError = it.message }
+                                    } },
+                                    label = { Text("Metallic (0 = dielectric, 1 = metal)") },
+                                    supportingText = { Text("Controls the strength of the specular metallic response.") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                var roughness by remember(selected.id, material.roughness) { mutableStateOf(material.roughness.toString()) }
+                                OutlinedTextField(
+                                    roughness,
+                                    { value -> roughness = value; value.toFloatOrNull()?.takeIf { it in 0f..1f }?.let { v ->
+                                        runCatching { mutate { it.setMaterial(selected.id, material.copy(roughness = v)) } }.onFailure { componentError = it.message }
+                                    } },
+                                    label = { Text("Roughness (0 = smooth, 1 = rough)") },
+                                    supportingText = { Text("Controls highlight sharpness in the current renderer.") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                VectorEditor("Emission color (RGB 0–1)", material.emissive.x, material.emissive.y, material.emissive.z) { x, y, z ->
+                                    if (listOf(x, y, z).all { it in 0f..1f }) {
+                                        runCatching { mutate { it.setMaterial(selected.id, material.copy(emissive = Float3(x, y, z))) } }
+                                            .onFailure { componentError = it.message }
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = {
+                                        runCatching { mutate { it.resetMaterial(selected.id) } }
+                                            .onSuccess { componentError = null; componentNotice = "Material restored to source mesh color with default metallic, roughness and emission." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Reset Material") }
+                                }
+                                Text("Changes are stored in the scene document and consumed by the 3D viewport renderer. Emission adds self-lit color; metallic and roughness tune the current OpenGL material response.", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
                         componentRow("Collider", "COLLIDER", selected.collider != null)
                         componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
                         componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)

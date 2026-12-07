@@ -267,17 +267,26 @@ object MeshSculpting {
         val adjacent=mesh.indices.chunked(3).filter { it.contains(vertexA) && it.contains(vertexB) }
         require(adjacent.size == 2) { "Bevel requires an interior edge shared by exactly two triangles." }
         val vertices=mesh.vertices.toMutableList()
-        val replacement=mutableMapOf<Int, List<Int>>()
+        val replacement=mutableMapOf<String,List<Int>>()
         val sidePairs=mutableListOf<Pair<Int,Int>>()
         adjacent.forEach { tri ->
-            val opposite=tri.first { it != vertexA && it != vertexB }
-            val a=mesh.vertices[vertexA]; val b=mesh.vertices[vertexB]; val c=mesh.vertices[opposite]
-            val na=vertices.size
-            vertices.add(Float3(a.x+(c.x-a.x)*amount,a.y+(c.y-a.y)*amount,a.z+(c.z-a.z)*amount))
-            val nb=vertices.size
-            vertices.add(Float3(b.x+(c.x-b.x)*amount,b.y+(c.y-b.y)*amount,b.z+(c.z-b.z)*amount))
-            sidePairs.add(na to nb)
-            replacement[tri.joinToString(",")] = listOf(na,nb,opposite, vertexA,na,nb, vertexA,nb,vertexB)
+            val forward=(tri[0]==vertexA && tri[1]==vertexB) ||
+                (tri[1]==vertexA && tri[2]==vertexB) ||
+                (tri[2]==vertexA && tri[0]==vertexB)
+            val startOld=if(forward) vertexA else vertexB
+            val endOld=if(forward) vertexB else vertexA
+            val opposite=tri.first { it!=vertexA && it!=vertexB }
+            val start=mesh.vertices[startOld]; val end=mesh.vertices[endOld]; val c=mesh.vertices[opposite]
+            val startNew=vertices.size
+            vertices.add(Float3(start.x+(c.x-start.x)*amount,start.y+(c.y-start.y)*amount,start.z+(c.z-start.z)*amount))
+            val endNew=vertices.size
+            vertices.add(Float3(end.x+(c.x-end.x)*amount,end.y+(c.y-end.y)*amount,end.z+(c.z-end.z)*amount))
+            sidePairs.add(startNew to endNew)
+            replacement[tri.joinToString(",")]=listOf(
+                startNew,endNew,opposite,
+                startOld,startNew,endNew,
+                startOld,endNew,endOld
+            )
         }
         val indices=mutableListOf<Int>()
         mesh.indices.chunked(3).forEach { tri ->

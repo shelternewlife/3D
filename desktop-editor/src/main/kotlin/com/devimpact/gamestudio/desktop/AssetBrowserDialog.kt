@@ -62,7 +62,7 @@ internal fun AssetBrowserDialog(projectDirectory: File, onDismiss: () -> Unit, o
         }
     }
 
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(onCloseRequest = onDismiss, title = "Asset Browser") {
         Surface {
             Column(Modifier.fillMaxWidth().widthIn(min = 780.dp, max = 1180.dp).heightIn(min = 570.dp, max = 820.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(Modifier.fillMaxWidth()) {

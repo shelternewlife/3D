@@ -572,6 +572,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 .let { if (it in setOf(0, 2, 4, 8)) it else 4 }
             val softwareVsync = physicsProperties.getProperty("graphics.vsync", "true").toBooleanStrictOrNull() ?: true
             GraphicsSettingsRuntime.apply(DesktopGraphicsSettings(frameLimit, softwareVsync, msaaSamples))
+            AudioSettingsRuntime.apply(
+                DesktopAudioSettings(
+                    enabled = physicsProperties.getProperty("audio.enabled", "true").toBooleanStrictOrNull() ?: true,
+                    masterVolume = physicsProperties.getProperty("audio.master", "1.0").toFloatOrNull()?.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 1f
+                )
+            )
             workspaceDirectory = directory.parentFile
             gameProjects.clear()
             gameProjects.addAll(DevImpactProjectStore.listProjects(directory.parentFile))

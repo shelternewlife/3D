@@ -534,7 +534,7 @@ private class EmbeddedGameCanvas(
             val document = latestGameObjectScene.get()
             val graph = GameObjectScene(document)
             val obj = graph.find(id) ?: error("Selected object no longer exists.")
-            val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh?.primitive ?: obj.type)
+            val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
             val updated = when (operation) {
                 "EXTRUDE" -> MeshSculpting.extrudeFace(mesh, selectedFaceTriangle ?: error("Select a face in FACE mode first."), 0.2f)
                 "BEVEL" -> {

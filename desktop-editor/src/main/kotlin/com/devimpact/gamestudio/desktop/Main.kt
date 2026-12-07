@@ -174,7 +174,8 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
-    var showSceneManager by remember { mutableStateOf(false) }\n    var showBuildManager by remember { mutableStateOf(false) }
+    var showSceneManager by remember { mutableStateOf(false) }
+    var showBuildManager by remember { mutableStateOf(false) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
     var viewportCommandSequence by remember { mutableStateOf(0L) }
@@ -182,6 +183,31 @@ private fun EditorScreen(onExit: () -> Unit) {
     var characterCommandSequence by remember { mutableStateOf(0L) }
     var audioPreviewCommand by remember { mutableStateOf<Triple<String, String, Long>?>(null) }
     var audioCommandSequence by remember { mutableStateOf(0L) }
+    var runCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
+    var runCommandSequence by remember { mutableStateOf(0L) }
+    var runtimeMetrics by remember { mutableStateOf(RuntimeMetrics()) }
+    var showRunPreviewDialog by remember { mutableStateOf(false) }
+    var simulationEnabled by remember { mutableStateOf(true) }
+    var debugModeEnabled by remember { mutableStateOf(false) }
+    var performanceMonitorEnabled by remember { mutableStateOf(true) }
+    var frameRateMonitorEnabled by remember { mutableStateOf(true) }
+    var runtimeDiagnosticsEnabled by remember { mutableStateOf(false) }
+
+    fun sendRunCommand(action: String) {
+        runCommandSequence += 1
+        runCommand = Triple(action, null, runCommandSequence)
+        status = when (action) {
+            "PLAY" -> "Game runtime resumed."
+            "PAUSE" -> "Game runtime paused; rendering remains active."
+            "STOP" -> "Game runtime stopped and reset to the initial scene state."
+            "RESTART" -> "Game runtime restarted from the initial scene state."
+            "SIMULATION_ON" -> "Game simulation enabled."
+            "SIMULATION_OFF" -> "Game simulation disabled; preview rendering continues."
+            "DEBUG_ON" -> "Runtime debug instrumentation enabled."
+            "DEBUG_OFF" -> "Runtime debug instrumentation disabled."
+            else -> "Runtime command sent: $action"
+        }
+    }
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return

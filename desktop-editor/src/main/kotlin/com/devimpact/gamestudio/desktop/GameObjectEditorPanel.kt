@@ -40,7 +40,8 @@ internal fun GameObjectEditorPanel(
     val hierarchyRows = remember(scene, expandedIds) {
         buildList {
             fun appendChildren(parentId: String?, depth: Int) {
-                graph.children(parentId).forEach { item ->
+                val children = if (parentId == null) graph.roots() else graph.children(parentId)
+                children.forEach { item ->
                     add(item to depth)
                     if (item.id in expandedIds) appendChildren(item.id, depth + 1)
                 }

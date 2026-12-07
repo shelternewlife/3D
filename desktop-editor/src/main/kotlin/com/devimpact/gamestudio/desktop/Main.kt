@@ -524,14 +524,17 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            if (type == GameObjectType.CUBE) {
-                // Cube is a primary scene primitive: immediately open the real 3D
-                // viewport and frame the newly-created mesh so the command has a
-                // visible result instead of leaving the user in an unchanged panel.
+            if (type == GameObjectType.CUBE || type == GameObjectType.SPHERE) {
+                // Primary mesh primitives open the viewport and frame the newly
+                // created object so creation has an immediate, visible editor result.
                 viewportCommandSequence += 1
                 viewportCommand = Triple("FRAME_SELECTED", created.id, viewportCommandSequence)
                 show3DViewportDialog = true
-                status = "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
+                status = if (type == GameObjectType.SPHERE) {
+                    "Created Sphere in the active scene. A spherical Mesh Filter, Mesh Renderer, Material and Sphere Collider are attached; the 3D Viewport is focused on the new sphere and it is selected in the Inspector."
+                } else {
+                    "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
+                }
             } else {
                 status = when {
                     type == GameObjectType.EMPTY && previousSelection != null ->

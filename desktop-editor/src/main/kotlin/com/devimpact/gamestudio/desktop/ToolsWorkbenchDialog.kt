@@ -1607,7 +1607,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             if(dx<ea.first+eb.first && dy<ea.second+eb.second && dz<ea.third+eb.third)
                 overlaps += "${a.name} <-> ${b.name}: " + if(a.collider!!.isTrigger || b.collider!!.isTrigger) "TRIGGER OVERLAP" else "SOLID AABB OVERLAP CANDIDATE"
         }
-        val simulator=com.devimpact.gamestudio.core.GameObjectScene(document)
+        val simulator=com.devimpact.gamestudio.core.GameObjectRuntime3D()
         var simulated=document
         repeat(120) { simulated=simulator.update(simulated,1f/60f) }
         val finalObjects=simulated.objects.associateBy { it.id }
@@ -2806,7 +2806,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             Button(onClick={ runCatching {
                                 val chooser = JFileChooser().apply { dialogTitle = "Install GPlatform Plugin ZIP"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Plugin ZIP", "zip") }
                                 if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) { val p = installManagedPlugin(project(), chooser.selectedFile); refreshManagedPlugins(); selectedPluginId = p.id; output = "PLUGIN INSTALLED\n" + p.name + "\nID: " + p.id + "\nVersion: " + p.version + "\n" + p.directory.absolutePath; onStatus("Plugin package installed: " + p.name) }
-                            }.onFailure { output = "Plugin installation failed: " + (it.message ?: it.javaClass.simpleName) }) { Text("Install ZIP") }
+                            }.onFailure { output = "Plugin installation failed: " + (it.message ?: it.javaClass.simpleName) } }) { Text("Install ZIP") }
                             OutlinedButton(onClick={ refreshManagedPlugins(); output = managedPluginReport(project(), managedPlugins) }) { Text("Refresh List") }
                             OutlinedButton(onClick={ val p = managedPlugins.firstOrNull { it.id == selectedPluginId }; if (p == null) output = "Select a plugin first." else runCatching { val changed = setManagedPluginEnabled(p, !p.enabled); refreshManagedPlugins(); selectedPluginId = changed.id; output = "PLUGIN REGISTRY STATE UPDATED\n" + changed.name + "\nEnabled: " + changed.enabled; onStatus("Plugin registry state updated: " + changed.name) }.onFailure { output = "State update failed: " + (it.message ?: it.javaClass.simpleName) } }, enabled=managedPlugins.any { it.id == selectedPluginId }) { Text(if (managedPlugins.firstOrNull { it.id == selectedPluginId }?.enabled == true) "Disable Selected" else "Enable Selected") }
                             OutlinedButton(onClick={ val p = managedPlugins.firstOrNull { it.id == selectedPluginId }; if (p == null) output = "Select a plugin first." else if (javax.swing.JOptionPane.showConfirmDialog(null, "Uninstall " + p.name + " and delete its plugin folder?", "Confirm Uninstall", javax.swing.JOptionPane.YES_NO_OPTION) == javax.swing.JOptionPane.YES_OPTION) runCatching { uninstallManagedPlugin(project(), p); selectedPluginId = null; refreshManagedPlugins(); output = "PLUGIN UNINSTALLED\n" + p.name; onStatus("Plugin uninstalled: " + p.name) }.onFailure { output = "Uninstall failed: " + (it.message ?: it.javaClass.simpleName) } }, enabled=managedPlugins.any { it.id == selectedPluginId }) { Text("Uninstall") }

@@ -134,6 +134,20 @@ object BuildManager {
         action: String,
         onOutput: (String) -> Unit = {}
     ): BuildResult {
+        if (action == "Build Report") {
+            val reportDirectory = File(projectDirectory ?: System.getProperty("user.dir"), "build-reports")
+            val latest = reportDirectory.listFiles()
+                ?.filter { it.isFile && it.name.startsWith("build-report-") && it.extension.equals("txt", true) }
+                ?.maxByOrNull { it.lastModified() }
+            if (latest == null) {
+                return BuildResult(false, "No build report exists in ${reportDirectory.absolutePath}. Run a build operation first.", "", null)
+            }
+            return try {
+                BuildResult(true, latest.readText(Charsets.UTF_8), "", latest)
+            } catch (e: Exception) {
+                BuildResult(false, "Could not read build report '${latest.absolutePath}': ${e.message}", "", latest)
+            }
+        }
         val root = locateSourceRoot()
             ?: return report(projectDirectory, action, false,
                 "Build source not found. Set DEVIMPACT_3D_SOURCE to the repository root or launch the editor from the repository checkout.")
@@ -182,12 +196,6 @@ object BuildManager {
             val project = projectDirectory
                 ?: return report(null, action, false, "Open a game project before cleaning build outputs.")
             return cleanBuildOutputs(root, project, configuration, onOutput)
-        }
-        if (action == "Build Report") {
-            val latest = File(projectDirectory ?: root, "build-reports").listFiles()
-                ?.filter { it.isFile && it.name.startsWith("build-report-") }
-                ?.maxByOrNull { it.lastModified() }
-            return BuildResult(latest != null, latest?.readText(Charsets.UTF_8) ?: "No build report exists yet.", "", latest)
         }
         if (action == "Rebuild Project") {
             val project = projectDirectory

@@ -367,6 +367,42 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         status = "Default auxiliary window layout restored."
     }
 
+    fun resetEditorLayout() {
+        // Restore the built-in two-pane editor without touching project or scene data.
+        auxiliaryWindows.values.toList().forEach { frame -> runCatching { frame.dispose() } }
+        auxiliaryWindows.clear()
+
+        showPreferencesDialog = false
+        showShortcutsDialog = false
+        showAndroidToolchainManager = false
+        projectSettingsSection = null
+        showNewProjectDialog = false
+        showVersionNameDialog = false
+        selectedSnapshot = null
+        showSceneManager = false
+        showBuildManager = false
+        showRunPreviewDialog = false
+        showGameViewDialog = false
+        showSceneView = false
+        show3DViewportDialog = false
+        showGameObjectEditor = false
+        showAssetManager = false
+        showAssetBrowser = false
+        showAnimationTimeline = false
+        showProjectBrowser = false
+        showToolsWorkbench = false
+        helpTopic = null
+
+        simulationEnabled = true
+        debugModeEnabled = false
+        performanceMonitorEnabled = true
+        frameRateMonitorEnabled = true
+        runtimeDiagnosticsEnabled = false
+        if (isFullScreen) onToggleFullScreen()
+
+        status = "Editor layout reset. Default specification and live 3D preview are restored; project, scene, and saved files were preserved."
+    }
+
     fun sendRunCommand(action: String) {
         runCommandSequence += 1
         runCommand = Triple(action, null, runCommandSequence)
@@ -800,6 +836,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     onToggleFullScreen()
                     status = if (isFullScreen) "Exited full screen mode." else "Entered full screen mode. Use the menu command again to restore the window."
                 }
+                "Reset Layout" -> resetEditorLayout()
                 "Asset Browser", "Browse Assets", "Asset Window" -> {
                     if (projectDirectory == null) status = "Open or create a project before browsing assets."
                     else showAssetBrowser = true

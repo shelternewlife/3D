@@ -634,6 +634,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val previous = obj.editableMesh
         if (previous != null && (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices)) {
             obj.autoRig = null
+            obj.rigAnimation = null
         }
         obj.editableMesh = geometry
     }
@@ -657,23 +658,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(obj.mesh != null) { "Automatic rigging requires a mesh object." }
         val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
         obj.editableMesh = mesh
+        obj.rigAnimation = null
         return AutoRigging.generate(mesh).also { obj.autoRig = it }
     }
 
     fun removeAutoRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         obj.autoRig = null
+        obj.rigAnimation = null
     }
 
     fun addBone(id: String, name: String, parentIndex: Int, head: Float3, tail: Float3): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        obj.rigAnimation = null
         return AutoRigging.addBone(rig, name, parentIndex, head, tail).also { obj.autoRig = it }
     }
 
     fun removeBone(id: String, boneIndex: Int): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        obj.rigAnimation = null
         return AutoRigging.removeBone(rig, boneIndex).also { obj.autoRig = it }
     }
 
@@ -763,6 +768,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         val state = obj.rigAnimation ?: error("This rig has no animation component.")
         obj.rigAnimation = state.copy(playing = false)
+    }
+
+    /** Scrubs a clip to an exact timeline position and immediately evaluates its constrained pose. */
+    fun seekRigAnimation(id: String, clipName: String, timeSeconds: Float) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        val state = obj.rigAnimation ?: error("This rig has no animation component.")
+        val clip = state.clips.firstOrNull { it.name.equals(clipName, true) } ?: error("Animation clip does not exist.")
+        require(timeSeconds.isFinite() && timeSeconds in 0f..clip.durationSeconds)
+        obj.autoRig = RigAnimation.evaluate(rig, clip, timeSeconds)
+        obj.rigAnimation = state.copy(activeClip = clip.name, playbackTimeSeconds = timeSeconds, playing = false,
+            transitionSourcePose = null, transitionElapsedSeconds = 0f, transitionDurationSeconds = 0f)
     }
 
     fun stopRigAnimation(id: String, restoreRestPose: Boolean = false) {

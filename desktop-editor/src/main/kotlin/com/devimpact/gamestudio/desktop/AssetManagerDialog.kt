@@ -757,7 +757,13 @@ internal fun AssetManagerDialog(
                     listOf("Create Animation", "Create Prefab", "Create Audio Asset").forEach { action ->
                         OutlinedButton(onClick = { runAction(action) }) { Text(action.removePrefix("Create ")) }
                     }
+                    Button(onClick = { runAction("Instantiate Prefab") }) { Text("Instantiate Prefab") }
                 }
+                Text(
+                    if (selectedObjectId != null) "Prefab source: selected GameObject and all descendants. Instantiate Prefab adds an independent copy with new IDs."
+                    else "Select a GameObject in the Hierarchy to create a prefab. Existing prefab assets can be instantiated with the button above.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Text(message, style = MaterialTheme.typography.bodySmall)
                 if (report.isNotBlank()) OutlinedTextField(report, {}, readOnly = true, label = { Text("Operation report") }, modifier = Modifier.fillMaxWidth().weight(0.55f), minLines = 4)
                 Text("Files", style = MaterialTheme.typography.titleSmall)

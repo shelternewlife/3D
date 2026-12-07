@@ -47,7 +47,7 @@ private val editorMenus = listOf(
 internal fun EditorMenuBar(onCommand: (String) -> Unit) {
     var expandedMenu by remember { mutableStateOf<String?>(null) }
     Row(
-        modifier = Modifier.fillMaxWidth().background(Color(0xFF101010)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
+        modifier = Modifier.fillMaxWidth(0.5f).background(Color(0xFF101010)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         editorMenus.forEachIndexed { index, menu ->
             androidx.compose.foundation.layout.Box {

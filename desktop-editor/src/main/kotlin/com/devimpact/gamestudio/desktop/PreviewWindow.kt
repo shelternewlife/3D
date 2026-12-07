@@ -66,6 +66,18 @@ object GraphicsSettingsRuntime {
     }
 }
 
+data class DesktopQualitySettings(val preset: String = "high") {
+    init { require(preset in setOf("low", "medium", "high", "ultra")) }
+}
+
+object QualitySettingsRuntime {
+    @Volatile
+    var current: DesktopQualitySettings = DesktopQualitySettings()
+        private set
+
+    fun apply(settings: DesktopQualitySettings) { current = settings }
+}
+
 private fun frameIntervalMillis(settings: DesktopGraphicsSettings): Int {
     val effectiveLimit = if (settings.softwareVsync) minOf(settings.frameLimit, 60) else settings.frameLimit
     return kotlin.math.ceil(1000.0 / effectiveLimit.coerceAtLeast(1)).toInt().coerceAtLeast(1)
@@ -415,7 +427,27 @@ private class EmbeddedGameCanvas(
         glViewport(0, 0, width, height)
         glEnable(GL_LIGHTING)
         glEnable(GL_LIGHT0)
-        glEnable(GL_FOG)
+        val quality = QualitySettingsRuntime.current.preset
+        val fogEnd = when (quality) {
+            "low" -> 65f
+            "medium" -> 80f
+            "high" -> 90f
+            else -> 120f
+        }
+        glShadeModel(if (quality == "low") GL_FLAT else GL_SMOOTH)
+        if (quality == "low") glDisable(GL_FOG) else {
+            glEnable(GL_FOG)
+            glFogi(GL_FOG_MODE, GL_LINEAR)
+            glFogf(GL_FOG_START, 24f)
+            glFogf(GL_FOG_END, fogEnd)
+        }
+        if (quality == "low") {
+            glDisable(GL_DITHER)
+            glHint(GL_PERSPECTIVE_CORRECTION_HINT, GL_FASTEST)
+        } else {
+            glEnable(GL_DITHER)
+            glHint(GL_PERSPECTIVE_CORRECTION_HINT, if (quality == "ultra" || quality == "high") GL_NICEST else GL_DONT_CARE)
+        }
         val sceneSettings = objectScene.settings
         val sky = if (sceneSettings.environmentEnabled) floatArrayOf(sceneSettings.environmentColor.x, sceneSettings.environmentColor.y, sceneSettings.environmentColor.z) else floatArrayOf(0.012f, 0.014f, 0.02f)
         glClearColor(sky[0], sky[1], sky[2], 1f)

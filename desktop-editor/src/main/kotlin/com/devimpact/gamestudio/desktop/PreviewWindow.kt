@@ -215,6 +215,7 @@ private class EmbeddedGameCanvas(
     private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
     private var lastRunCommandSequence = -1L
     private var paused = true
+    private var runtimeStopped = true
     private var simulationEnabled = !sceneOnly
     private var debugMode = false
     private var frameCounter = 0
@@ -306,6 +307,7 @@ private class EmbeddedGameCanvas(
         framedCamera = null
         lastFrameNanos = 0L
         paused = !resume
+        runtimeStopped = !resume
         simulationEnabled = true
     }
 
@@ -313,12 +315,13 @@ private class EmbeddedGameCanvas(
         val command = latestRunCommand.get() ?: return
         if (command.third == lastRunCommandSequence) return
         when (command.first) {
-            "PLAY" -> { paused = false; simulationEnabled = true; if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } } }
+            "PLAY" -> { paused = false; runtimeStopped = false; simulationEnabled = true; if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } } }
             "PAUSE" -> {
                 paused = true
                 audioClips.values.forEach { runCatching { it.stop() } }
             }
             "STOP" -> {
+                runtimeStopped = true
                 audioClips.values.forEach { runCatching { it.stop(); it.close() } }
                 audioClips.clear()
                 startedAudioSources.clear()
@@ -327,6 +330,7 @@ private class EmbeddedGameCanvas(
                 resetRuntime(false)
             }
             "RESTART" -> {
+                runtimeStopped = false
                 audioClips.values.forEach { runCatching { it.stop(); it.close() } }
                 audioClips.clear()
                 startedAudioSources.clear()
@@ -419,7 +423,7 @@ private class EmbeddedGameCanvas(
             val version = runCatching { glGetString(GL_VERSION) ?: "Unknown OpenGL" }.getOrDefault("Unknown OpenGL")
             val active = objectScene.objects.count { it.active }
             val diag = (if (debugMode) "DEBUG | " else "") + "GL=" + version + " | GPU=" + renderer + " | context=READY | frame=" + (dt * 1000f) + "ms"
-            metricsListener.get().invoke(RuntimeMetrics(smoothedFps, dt * 1000f, elapsedSeconds, objectScene.objects.size, active, if (paused) "PAUSED" else if (!simulationEnabled) "SIMULATION DISABLED" else "PLAYING", renderer, diag))
+            metricsListener.get().invoke(RuntimeMetrics(smoothedFps, dt * 1000f, elapsedSeconds, objectScene.objects.size, active, if (runtimeStopped) "STOPPED" else if (paused) "PAUSED" else if (!simulationEnabled) "SIMULATION DISABLED" else "PLAYING", renderer, diag))
         }
         val frameCommand = latestViewportCommand.get()
         if (frameCommand != null && frameCommand.third != lastViewportCommandSequence) {

@@ -778,12 +778,31 @@ private class EmbeddedGameCanvas(
         glPushMatrix();glTranslatef(0f,-halfCylinder,0f);drawSphere(radius);glPopMatrix()
     }
     private fun drawTerrain(t: TerrainComponent) {
-        val n=t.resolution.coerceIn(2,96)
-        fun h(x:Float,z:Float)=((kotlin.math.sin((x+t.seed)*.21f)*kotlin.math.cos((z-t.seed)*.17f))+(kotlin.math.sin((x+z)*.09f)*.35f))*t.amplitude
-        for(row in 0 until n) {
-            val z0=-t.depth/2+t.depth*row/n; val z1=-t.depth/2+t.depth*(row+1)/n
+        val n = t.resolution.coerceIn(2, 96)
+        fun heightAt(x: Float, z: Float): Float =
+            ((kotlin.math.sin((x + t.seed) * 0.21f) * kotlin.math.cos((z - t.seed) * 0.17f)) +
+                (kotlin.math.sin((x + z) * 0.09f) * 0.35f)) * t.amplitude
+        val stepX = t.width / n
+        val stepZ = t.depth / n
+        fun normalAt(x: Float, z: Float): FloatArray {
+            val dx = (heightAt(x + stepX, z) - heightAt(x - stepX, z)) / (2f * stepX)
+            val dz = (heightAt(x, z + stepZ) - heightAt(x, z - stepZ)) / (2f * stepZ)
+            val length = kotlin.math.sqrt(dx * dx + 1f + dz * dz).coerceAtLeast(0.0001f)
+            return floatArrayOf(-dx / length, 1f / length, -dz / length)
+        }
+        for (row in 0 until n) {
+            val z0 = -t.depth / 2f + stepZ * row
+            val z1 = z0 + stepZ
             glBegin(GL_TRIANGLE_STRIP)
-            for(col in 0..n) { val x=-t.width/2+t.width*col/n; glNormal3f(0f,1f,0f);glVertex3f(x,h(x,z0),z0);glVertex3f(x,h(x,z1),z1) }
+            for (col in 0..n) {
+                val x = -t.width / 2f + stepX * col
+                val n0 = normalAt(x, z0)
+                glNormal3f(n0[0], n0[1], n0[2])
+                glVertex3f(x, heightAt(x, z0), z0)
+                val n1 = normalAt(x, z1)
+                glNormal3f(n1[0], n1[1], n1[2])
+                glVertex3f(x, heightAt(x, z1), z1)
+            }
             glEnd()
         }
     }

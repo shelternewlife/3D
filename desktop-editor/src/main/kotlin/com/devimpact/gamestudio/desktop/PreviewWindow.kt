@@ -22,6 +22,9 @@ import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.awt.AWTGLCanvas
 import org.lwjgl.opengl.awt.GLData
 import java.awt.BorderLayout
+import java.awt.event.MouseAdapter
+import java.awt.event.MouseEvent
+import java.awt.event.MouseWheelEvent
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -41,8 +44,8 @@ import kotlin.math.sqrt
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false) {
-    val canvas = remember { EmbeddedGameCanvas() }
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false) {
+    val canvas = remember(sceneOnly, editorCameraControls) { EmbeddedGameCanvas(sceneOnly, editorCameraControls) }
     SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand); canvas.updateViewportCommand(viewportCommand); canvas.updateRunCommand(runCommand); canvas.updateMetricsListener(onRuntimeMetrics) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
@@ -67,7 +70,72 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     }
 }
 
-private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
+private class EmbeddedGameCanvas(
+    private val sceneOnly: Boolean,
+    private val editorCameraControls: Boolean
+) : AWTGLCanvas(createGlData()) {
+    private var editorTarget = Vec3(0f, 0f, 0f)
+    private var editorYaw = 0f
+    private var editorPitch = 24f
+    private var editorDistance = 12f
+    private var dragButton = 0
+    private var lastMouseX = 0
+    private var lastMouseY = 0
+
+    init {
+        if (editorCameraControls) {
+            addMouseListener(object : MouseAdapter() {
+                override fun mousePressed(event: MouseEvent) {
+                    dragButton = event.button
+                    lastMouseX = event.x
+                    lastMouseY = event.y
+                    requestFocusInWindow()
+                }
+                override fun mouseReleased(event: MouseEvent) { dragButton = 0 }
+            })
+            addMouseMotionListener(object : MouseAdapter() {
+                override fun mouseDragged(event: MouseEvent) {
+                    val dx = event.x - lastMouseX
+                    val dy = event.y - lastMouseY
+                    lastMouseX = event.x
+                    lastMouseY = event.y
+                    when {
+                        dragButton == MouseEvent.BUTTON1 && !event.isShiftDown -> {
+                            editorYaw = (editorYaw + dx * 0.45f) % 360f
+                            editorPitch = (editorPitch + dy * 0.45f).coerceIn(-80f, 80f)
+                        }
+                        dragButton == MouseEvent.BUTTON2 || dragButton == MouseEvent.BUTTON3 ||
+                            (dragButton == MouseEvent.BUTTON1 && event.isShiftDown) -> {
+                            val scale = editorDistance * 0.0025f
+                            val yaw = Math.toRadians(editorYaw.toDouble())
+                            editorTarget = Vec3(
+                                editorTarget.x - (kotlin.math.cos(yaw) * dx * scale).toFloat(),
+                                editorTarget.y + dy * scale,
+                                editorTarget.z + (kotlin.math.sin(yaw) * dx * scale).toFloat()
+                            )
+                        }
+                    }
+                    framedCamera = null
+                }
+            })
+            addMouseWheelListener { event: MouseWheelEvent ->
+                editorDistance = (editorDistance * kotlin.math.pow(1.12f, event.preciseWheelRotation.toFloat())).coerceIn(1.5f, 500f)
+                framedCamera = null
+            }
+        }
+    }
+
+    private fun editorCamera(): Camera3D {
+        val yaw = Math.toRadians(editorYaw.toDouble())
+        val pitch = Math.toRadians(editorPitch.toDouble())
+        val horizontal = (kotlin.math.cos(pitch) * editorDistance).toFloat()
+        val position = Vec3(
+            editorTarget.x + (kotlin.math.sin(yaw) * horizontal).toFloat(),
+            editorTarget.y + (kotlin.math.sin(pitch) * editorDistance).toFloat(),
+            editorTarget.z + (kotlin.math.cos(yaw) * horizontal).toFloat()
+        )
+        return Camera3D(position, editorTarget, 60f, 0.1f, 2000f)
+    }
     private val latestSpec = AtomicReference(GameSpec())
     private val latestGameObjectScene = AtomicReference(GameObjectSceneDocument())
     private val latestCharacterCommand = AtomicReference<Triple<String, String, Long>?>(null)
@@ -262,7 +330,15 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
             if (targets.isNotEmpty()) {
                 val center = Float3(targets.map { it.transform.position.x }.average().toFloat(), targets.map { it.transform.position.y }.average().toFloat(), targets.map { it.transform.position.z }.average().toFloat())
                 val radius = targets.maxOf { obj -> val p=obj.transform.position; sqrt((p.x-center.x)*(p.x-center.x)+(p.y-center.y)*(p.y-center.y)+(p.z-center.z)*(p.z-center.z)) }.coerceAtLeast(1.5f) + 1.5f
-                framedCamera = Camera3D(Vec3(center.x, center.y + radius * 0.65f, center.z + radius * 2.8f), Vec3(center.x, center.y, center.z), 60f, 0.1f, 2000f)
+                if (editorCameraControls) {
+                    editorTarget = Vec3(center.x, center.y, center.z)
+                    editorDistance = (radius * 3.1f).coerceIn(3f, 500f)
+                    editorYaw = 0f
+                    editorPitch = 18f
+                    framedCamera = null
+                } else {
+                    framedCamera = Camera3D(Vec3(center.x, center.y + radius * 0.65f, center.z + radius * 2.8f), Vec3(center.x, center.y, center.z), 60f, 0.1f, 2000f)
+                }
             }
             lastViewportCommandSequence = frameCommand.third
         }
@@ -283,7 +359,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
         cameraRig.follow(frame)
-        val camera = framedCamera ?: primarySceneCamera(objectScene) ?: cameraRig.camera
+        val camera = if (editorCameraControls) editorCamera() else framedCamera ?: primarySceneCamera(objectScene) ?: cameraRig.camera
         val aspect = width.toDouble() / height.toDouble()
         val halfHeight = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)) * camera.nearPlane
         glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, camera.nearPlane.toDouble(), camera.farPlane.toDouble())
@@ -300,9 +376,10 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
         drawSceneGrid(objectScene.settings)
-        drawSceneBase(scene, spec)
+        if (!sceneOnly) drawSceneBase(scene, spec)
         drawGameObjectScene(objectScene, elapsedSeconds, simulationDt)
         importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
+        if (!sceneOnly) {
         val player = frame.player
         val playerX = player.position.x
         val playerY = player.position.y + animated.position.y
@@ -362,6 +439,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glDisable(GL_LIGHTING)
         glDisable(GL_FOG)
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL)
+        }
         swapBuffers()
     }
 

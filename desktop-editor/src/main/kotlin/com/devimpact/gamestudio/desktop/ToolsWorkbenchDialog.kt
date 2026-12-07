@@ -19,6 +19,53 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.swing.JFileChooser
 
+private fun captureRenderDiagnosticsReport(): String {
+    val snapshot = RenderDiagnosticsRuntime.latestSnapshot
+        ?: return "RENDER DIAGNOSTICS: No rendered frame has been sampled yet. Open the 3D Preview and wait for at least one frame."
+    return buildString {
+        appendLine("RENDER DIAGNOSTICS REPORT")
+        appendLine("Captured: " + snapshot.capturedAt)
+        appendLine("Frame: " + snapshot.frameNumber)
+        appendLine("Frame time: " + "%.3f".format(snapshot.frameTimeMillis) + " ms")
+        appendLine("Smoothed FPS: " + "%.2f".format(snapshot.fps))
+        appendLine("Viewport: " + snapshot.viewportWidth + " x " + snapshot.viewportHeight)
+        appendLine()
+        appendLine("OPENGL PIPELINE STATE")
+        appendLine("Depth test enabled: " + snapshot.depthTestEnabled)
+        appendLine("Lighting enabled: " + snapshot.lightingEnabled)
+        appendLine("Fog enabled: " + snapshot.fogEnabled)
+        appendLine("Blending enabled: " + snapshot.blendingEnabled)
+        appendLine("Face culling enabled: " + snapshot.cullingEnabled)
+        appendLine("2D texturing enabled: " + snapshot.texturingEnabled)
+        appendLine()
+        appendLine("SCENE COMPONENT COUNTS")
+        appendLine("Objects: " + snapshot.sceneObjectCount)
+        appendLine("Active objects: " + snapshot.activeObjectCount)
+        appendLine("Mesh renderers: " + snapshot.meshRendererCount)
+        appendLine("Objects with material: " + snapshot.materialCount)
+        appendLine("Camera components: " + snapshot.cameraCount)
+        appendLine("Light components: " + snapshot.lightCount)
+        appendLine()
+        appendLine("OPENGL ERRORS")
+        appendLine("Errors in captured frame: " + snapshot.errorsThisFrame.sumOf { it.count })
+        if (snapshot.errorsThisFrame.isEmpty()) appendLine("No OpenGL errors were observed in the captured frame.")
+        snapshot.errorsThisFrame.forEach { appendLine(it.name + " (0x" + it.code.toString(16).uppercase() + "): " + it.count) }
+        appendLine("Cumulative observed GL errors: " + snapshot.totalGlErrors)
+        appendLine("Frames containing errors: " + snapshot.framesWithErrors)
+        appendLine("Cumulative error breakdown:")
+        if (snapshot.cumulativeErrors.isEmpty()) appendLine("No OpenGL errors have been observed since this preview process started.")
+        snapshot.cumulativeErrors.forEach { appendLine(it.name + " (0x" + it.code.toString(16).uppercase() + "): " + it.count) }
+        appendLine()
+        appendLine("INTERPRETATION")
+        if (snapshot.errorsThisFrame.isEmpty()) appendLine("The most recently sampled frame did not report an OpenGL error.")
+        else appendLine("OpenGL reported errors in the most recently sampled frame. Use the error codes above to identify the failing API category.")
+        if (snapshot.viewportWidth <= 0 || snapshot.viewportHeight <= 0) appendLine("WARNING: The preview viewport has a non-positive dimension.")
+        if (snapshot.sceneObjectCount > 0 && snapshot.activeObjectCount == 0) appendLine("NOTE: The scene contains objects, but none are active.")
+        appendLine("Error counts are collected by draining glGetError at the end of each rendered frame (up to 16 errors per frame).")
+        appendLine("This report does not capture a GPU framebuffer image, shader compiler logs, draw-call timings or driver-internal diagnostics.")
+    }
+}
+
 private fun captureCpuProfileReport(): String {
     val snapshot = CpuProfilerRuntime.latestSnapshot
         ?: return "CPU PROFILER: No preview CPU sample is available yet. Open the 3D Preview and let it render for several seconds, then capture again."
@@ -1194,12 +1241,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         "Scene Profiler" -> profileScene(scene)
         "Physics Debugger" -> runPhysicsDebugger(scene)
         "Collision Visualizer" -> "Collision Visualizer workspace: use Export Collision Map to generate a PNG image of enabled scene colliders and overlap candidates."
-        "Render Diagnostics" -> "Scene objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
-            "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
-            "\nMaterials: " + scene.objects.count { it.material != null } +
-            "\nCamera components: " + scene.objects.count { it.camera != null } +
-            "\nLight components: " + scene.objects.count { it.light != null } +
-            "\nOpenGL vendor/renderer details are available while the preview context is running."
+        "Render Diagnostics" -> captureRenderDiagnosticsReport()
         "Asset Pipeline" -> {
             val d = project().canonicalFile
             val root = ProjectAssetPipeline.root(d).canonicalFile
@@ -1628,6 +1670,30 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Render Diagnostics") {
+                        Text("LIVE OPENGL RENDER DIAGNOSTICS", style=MaterialTheme.typography.titleSmall)
+                        Text("Inspects actual OpenGL errors from rendered frames, current pipeline enable states, viewport dimensions, frame timing and scene render-component counts.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={
+                                output = runCatching { captureRenderDiagnosticsReport() }
+                                    .getOrElse { "Render diagnostics failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Capture Render Diagnostics") }
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Export Render Diagnostics"
+                                    selectedFile = File(projectDirectory ?: File("."), "render-diagnostics.txt")
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                                }
+                                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    var target = chooser.selectedFile
+                                    if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                    target.writeText(output, Charsets.UTF_8)
+                                    onStatus("Render diagnostics exported: " + target.absolutePath)
+                                }.onFailure { output += "\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("RENDER DIAGNOSTICS REPORT")) { Text("Export Report") }
+                        }
+                        Text("Open the 3D Preview first. GL errors are sampled at the end of each rendered frame. A clean sample means no GL error was observed; it does not prove visual correctness or shader quality.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "CPU Profiler") {
                         Text("LIVE CPU PROFILER", style=MaterialTheme.typography.titleSmall)

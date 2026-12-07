@@ -1648,12 +1648,47 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     if (!asset.canRead()) add("ERROR", asset, "Asset file cannot be read.")
                 }
             }
-            val errors = findings.count { it.severity == "ERROR" }
+            val modelFiles = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("gltf", "glb") }.toList()
+            modelFiles.forEach { model ->
+                runCatching { inspectModel(model) }.onFailure { error ->
+                    add("ERROR", model, "glTF/GLB model validation failed: " + (error.message ?: error.javaClass.simpleName))
+                }
+            }
+            val scriptFiles = d.walkTopDown().filter { it.isFile && it.extension.equals("d3script", true) }.toList()
+            scriptFiles.forEach { script ->
+                runCatching {
+                    require(script.canRead()) { "Script file cannot be read." }
+                    require(script.readText(Charsets.UTF_8).isNotBlank()) { "Script file is empty." }
+                }.onFailure { error -> add("ERROR", script, "Script validation failed: " + (error.message ?: error.javaClass.simpleName)) }
+            }
+            val shaderFiles = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("glsl", "vert", "frag") }.toList()
+            shaderFiles.forEach { shader ->
+                runCatching {
+                    val source = shader.readText(Charsets.UTF_8)
+                    require(source.isNotBlank()) { "Shader source is empty." }
+                    var depth = 0
+                    source.forEach { char -> if (char == '{') depth++ else if (char == '}') { depth--; require(depth >= 0) { "Unexpected closing brace." } } }
+                    require(depth == 0) { "Unbalanced shader braces." }
+                    require(Regex("\\bvoid\\s+main\\s*\\(").containsMatchIn(source)) { "Shader has no void main() entry point." }
+                }.onFailure { error -> add("ERROR", shader, "Shader source validation failed: " + (error.message ?: error.javaClass.simpleName)) }
+            }
+            val projectFiles = d.walkTopDown().filter { it.isFile }.toList()
+            projectFiles.forEach { file ->
+                runCatching {
+                    val canonical = file.canonicalFile.toPath()
+                    require(canonical.startsWith(d.toPath())) { "File resolves outside the project directory (possible symbolic-link escape)." }
+                }.onFailure { error -> add("ERROR", file, "Project boundary check failed: " + (error.message ?: error.javaClass.simpleName)) }
+            }
+                        val errors = findings.count { it.severity == "ERROR" }
             val warnings = findings.count { it.severity == "WARNING" }
             buildString {
                 appendLine("PROJECT VALIDATION REPORT")
                 appendLine("Project: " + d.absolutePath)
                 appendLine("Scanned scenes: " + sceneFiles.size)
+                appendLine("Scanned glTF/GLB models: " + modelFiles.size)
+                appendLine("Scanned scripts: " + scriptFiles.size)
+                appendLine("Scanned shaders: " + shaderFiles.size)
+                appendLine("Project files checked for path escapes: " + projectFiles.size)
                 appendLine("Errors: " + errors)
                 appendLine("Warnings: " + warnings)
                 appendLine("Result: " + if (errors == 0) "PASS (no blocking structural errors)" else "FAIL (fix errors before building)")
@@ -1661,7 +1696,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 if (findings.isEmpty()) appendLine("No structural issues found.")
                 else findings.forEach { appendLine("[" + it.severity + "] " + it.path + ": " + it.message) }
                 appendLine()
-                appendLine("Checks performed: project marker, working specification, settings syntax, scene JSON decoding, duplicate object IDs, parent references and hierarchy cycles, required object components, primary cameras, Audio Source file paths, and asset readability/empty files.")
+                appendLine("Checks performed: project marker, working specification, settings syntax, scene JSON decoding, duplicate object IDs, parent references and hierarchy cycles, required object components, primary cameras, Audio Source file paths, asset readability/empty files, glTF/GLB model parsing, non-empty D3 scripts, shader entry points and brace balance, and canonical project-boundary checks.")
             }
         }
         "Dependency Analyzer" -> {
@@ -2320,8 +2355,12 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Material update failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Apply Material Changes") }
                     }
+                    if (tool == "Project Validator") {
+                        Text("PROJECT INTEGRITY VALIDATION", style=MaterialTheme.typography.titleSmall)
+                        Text("Validate the currently open project without modifying it. The scan checks project structure, scene hierarchy and required components, audio references, asset files, glTF/GLB models, D3 script files, shader source structure and files that resolve outside the project directory.", style=MaterialTheme.typography.bodySmall)
+                    }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(if (tool == "Asset Pipeline") "Scan Assets" else "Run / Inspect") }
+                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(when (tool) { "Asset Pipeline" -> "Scan Assets"; "Project Validator" -> "Validate Project"; else -> "Run / Inspect" }) }
                         OutlinedButton(onClick={
                             val chooser = JFileChooser().apply {
                                 dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"

@@ -3,11 +3,13 @@ package com.devimpact.gamestudio.desktop
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.Alignment
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
@@ -47,12 +49,20 @@ private val editorMenus = listOf(
 internal fun EditorMenuBar(onCommand: (String) -> Unit) {
     var expandedMenu by remember { mutableStateOf<String?>(null) }
     Row(
-        modifier = Modifier.fillMaxWidth(0.5f).background(Color(0xFF101010)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(36.dp)
+            .background(Color(0xFF101010))
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
         editorMenus.forEachIndexed { index, menu ->
-            androidx.compose.foundation.layout.Box {
+            Box {
                 TextButton(
                     onClick = { expandedMenu = if (expandedMenu == menu.title) null else menu.title },
+                    modifier = Modifier.height(32.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {
                     Text(menu.title, color = Color.White)
                 }
@@ -73,11 +83,10 @@ internal fun EditorMenuBar(onCommand: (String) -> Unit) {
                 }
             }
             if (index < editorMenus.lastIndex) {
-                androidx.compose.foundation.layout.Box(
+                Box(
                     modifier = Modifier
                         .width(1.dp)
-                        .height(22.dp)
-                        .padding(vertical = 4.dp)
+                        .height(16.dp)
                         .background(Color.White.copy(alpha = 0.48f))
                 )
             }

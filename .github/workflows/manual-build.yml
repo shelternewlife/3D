@@ -85,7 +85,7 @@ jobs:
         shell: pwsh
         working-directory: source
         run: |
-          gradle :game-core:test :desktop-editor:compileKotlin --stacktrace --console=plain
+          gradle clean :game-core:test :desktop-editor:compileKotlin --no-build-cache -Pkotlin.incremental=false --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
 
       - name: Build Windows desktop installers

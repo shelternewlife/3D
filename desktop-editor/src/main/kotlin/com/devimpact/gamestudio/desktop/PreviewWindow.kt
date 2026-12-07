@@ -586,13 +586,18 @@ private class EmbeddedGameCanvas(
                 if (audio.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
                 startedAudioSources += obj.id
             }
-            audioClips[obj.id]?.let { clip -> runCatching {
-                (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
-                    val effectiveVolume = audio.volume * AudioSettingsRuntime.current.masterVolume
-                    control.value = if (effectiveVolume <= 0f) control.minimum else (20f * kotlin.math.log10(effectiveVolume)).coerceIn(control.minimum, control.maximum)
-                }
-                if (AudioSettingsRuntime.current.enabled && !paused && simulationEnabled && !clip.isRunning) clip.start()
-            } }
+        }
+        if (audioSettings.enabled) {
+            runtimeDocument.objects.filter { it.active && it.audioSource != null }.forEach { obj ->
+                val audio = obj.audioSource!!
+                audioClips[obj.id]?.let { clip -> runCatching {
+                    (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
+                        val effectiveVolume = audio.volume * AudioSettingsRuntime.current.masterVolume
+                        control.value = if (effectiveVolume <= 0f) control.minimum else (20f * kotlin.math.log10(effectiveVolume)).coerceIn(control.minimum, control.maximum)
+                    }
+                    if (!paused && simulationEnabled && !clip.isRunning && clip.framePosition < clip.frameLength) clip.start()
+                } }
+            }
         }
         }
         val activeParticleIds = runtimeDocument.objects.filter { it.type == GameObjectType.PARTICLE_SYSTEM }.map { it.id }.toSet()

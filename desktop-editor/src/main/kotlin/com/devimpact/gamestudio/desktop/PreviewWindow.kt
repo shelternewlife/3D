@@ -405,13 +405,6 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         modifier = Modifier.width(150.dp)
                     )
                     androidx.compose.material3.OutlinedTextField(
-                        value = creaseWeightUi,
-                        onValueChange = { creaseWeightUi = it },
-                        label = { Text("Crease Weight (0–10)") },
-                        singleLine = true,
-                        modifier = Modifier.width(145.dp)
-                    )
-                    androidx.compose.material3.OutlinedTextField(
                         value = surfaceSmoothnessUi,
                         onValueChange = { surfaceSmoothnessUi = it },
                         label = { Text("Smoothness (0–1)") },
@@ -425,6 +418,15 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             canvas.runTopologyOperation("SUBDIVIDE")
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Catmull-Clark") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = creaseWeightUi,
+                        onValueChange = { creaseWeightUi = it },
+                        label = { Text("Crease Weight (0–10)") },
+                        singleLine = true,
+                        modifier = Modifier.width(145.dp)
+                    )
                     Button(onClick = {
                         runCatching {
                             canvas.setCreaseWeight(creaseWeightUi.toFloatOrNull() ?: error("Enter a crease weight from 0 to 10."))

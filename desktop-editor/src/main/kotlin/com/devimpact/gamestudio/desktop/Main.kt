@@ -226,6 +226,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showGameViewDialog by remember { mutableStateOf(false) }
     var showSceneView by remember { mutableStateOf(false) }
     var show3DViewportDialog by remember { mutableStateOf(false) }
+    var showCreate3DObjectDialog by remember { mutableStateOf(false) }
+    var selectedPrimitiveType by remember { mutableStateOf(GameObjectType.CUBE) }
     var simulationEnabled by remember { mutableStateOf(true) }
     var debugModeEnabled by remember { mutableStateOf(false) }
     var performanceMonitorEnabled by remember { mutableStateOf(true) }
@@ -976,10 +978,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Create Character" -> createGameObject(GameObjectType.CHARACTER)
                 "Create Particle System" -> createGameObject(GameObjectType.PARTICLE_SYSTEM)
                 "Create 3D Object" -> {
-                    val choices = arrayOf("Cube", "Sphere", "Plane", "Cylinder", "Capsule")
-                    val choice = JOptionPane.showInputDialog(null, "Choose a 3D primitive", "Create 3D Object", JOptionPane.PLAIN_MESSAGE, null, choices, choices[0])?.toString()
-                    val type = when (choice) { "Sphere" -> GameObjectType.SPHERE; "Plane" -> GameObjectType.PLANE; "Cylinder" -> GameObjectType.CYLINDER; "Capsule" -> GameObjectType.CAPSULE; "Cube" -> GameObjectType.CUBE; else -> null }
-                    if (type != null) createGameObject(type)
+                    selectedPrimitiveType = GameObjectType.CUBE
+                    showCreate3DObjectDialog = true
                 }
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
@@ -1383,6 +1383,45 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             onClose = { showGameObjectEditor = false }
         )
     }
+    if (showCreate3DObjectDialog) {
+        val primitiveOptions = listOf(
+            GameObjectType.CUBE to ("Cube" to "Six-sided solid primitive for blocks, platforms and props."),
+            GameObjectType.SPHERE to ("Sphere" to "Round primitive for balls, planets and spherical props."),
+            GameObjectType.PLANE to ("Plane" to "Flat surface primitive for floors, walls and simple surfaces."),
+            GameObjectType.CYLINDER to ("Cylinder" to "Circular solid primitive for pillars, wheels and columns."),
+            GameObjectType.CAPSULE to ("Capsule" to "Rounded capsule primitive for props and character-shaped meshes.")
+        )
+        AlertDialog(
+            onDismissRequest = { showCreate3DObjectDialog = false },
+            title = { Text("Create 3D Object") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Choose a mesh primitive to add to the active scene.")
+                    primitiveOptions.forEach { (type, details) ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = selectedPrimitiveType == type, onClick = { selectedPrimitiveType = type })
+                            Column(Modifier.weight(1f)) {
+                                Text(details.first, style = MaterialTheme.typography.titleSmall)
+                                Text(details.second, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                    Divider()
+                    Text("The created object includes Mesh Filter, Mesh Renderer, Material and Collider components. You can edit its Transform, material and collider in Inspector.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    createGameObject(selectedPrimitiveType)
+                    showCreate3DObjectDialog = false
+                }) { Text("Create in Scene") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showCreate3DObjectDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
     if (showPreferencesDialog) {
         AlertDialog(onDismissRequest = { showPreferencesDialog = false }, title = { Text("Editor Preferences") },
             text = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -311,6 +311,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {
         EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
     }
+    var dynamicTopologyUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(canvas.isDynamicTopologyEnabled()) }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -352,8 +353,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     ).forEach { (label, brush) ->
                         Button(onClick = { canvas.setEditorTool("SCULPT"); canvas.setSculptBrush(brush) }) { Text(label) }
                     }
-                    Button(onClick = { canvas.toggleDynamicTopology() }) {
-                        Text(if (canvas.isDynamicTopologyEnabled()) "DYN TOPO ON" else "DYN TOPO OFF")
+                    Button(onClick = { canvas.toggleDynamicTopology(); dynamicTopologyUi = canvas.isDynamicTopologyEnabled() }) {
+                        Text(if (dynamicTopologyUi) "DYN TOPO ON" else "DYN TOPO OFF")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -735,6 +736,8 @@ private class EmbeddedGameCanvas(
             val primitive=obj.meshFilter?.primitive ?: obj.mesh!!.primitive
             graph.setEditableMesh(obj.id,MeshSculpting.createFromPrimitive(primitive))
             latestGameObjectScene.set(graph.document())
+            pendingEditorSceneChange=true
+            publishEditorScene()
         }
         selectedMeshObjectId=hit.objectId
         selectedObjectRef.set(hit.objectId)

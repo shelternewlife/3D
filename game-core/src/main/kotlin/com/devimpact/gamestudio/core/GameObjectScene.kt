@@ -490,6 +490,32 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 }
 
 
+/** Project-level physics parameters consumed by the deterministic scene runtime. */
+data class PhysicsSettings(
+    val gravityX: Float = 0f,
+    val gravityY: Float = -9.81f,
+    val gravityZ: Float = 0f,
+    val fixedDelta: Float = 0.02f,
+    val solverIterations: Int = 8
+) {
+    init {
+        require(listOf(gravityX, gravityY, gravityZ).all { it.isFinite() && it in -1000f..1000f })
+        require(fixedDelta.isFinite() && fixedDelta in 0.001f..0.1f)
+        require(solverIterations in 1..128)
+    }
+}
+
+/** Active project physics configuration shared by editor preview runtime instances. */
+object PhysicsSettingsRuntime {
+    @Volatile
+    var current: PhysicsSettings = PhysicsSettings()
+        private set
+
+    fun apply(settings: PhysicsSettings) {
+        current = settings
+    }
+}
+
 /** Deterministic scene component runtime used by the desktop preview and JVM tests. */
 class GameObjectRuntime3D {
     private val velocities = mutableMapOf<String, Float3>()
@@ -506,15 +532,20 @@ class GameObjectRuntime3D {
      * ceiling prevents a stalled editor from causing an unbounded simulation loop.
      */
     fun update(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
+        val physics = PhysicsSettingsRuntime.current
         val totalDelta = if (deltaSeconds.isFinite() && deltaSeconds > 0f) deltaSeconds.coerceAtMost(1f) else 0f
-        val stepCount = ceil(totalDelta / MAX_STEP_SECONDS).toInt().coerceAtLeast(1)
+        val stepCount = ceil(totalDelta / physics.fixedDelta).toInt().coerceAtLeast(1)
         val stepDelta = if (totalDelta == 0f) 0f else totalDelta / stepCount
         var frame = document
-        repeat(stepCount) { frame = updateStep(frame, stepDelta) }
+        repeat(stepCount) { frame = updateStep(frame, stepDelta, physics) }
         return frame
     }
 
-    private fun updateStep(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
+    private fun updateStep(
+        document: GameObjectSceneDocument,
+        deltaSeconds: Float,
+        physics: PhysicsSettings
+    ): GameObjectSceneDocument {
         val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, MAX_STEP_SECONDS) else 0f
         val objects = document.objects.map { it.copy() }.toMutableList()
         val liveIds = objects.map { it.id }.toSet()
@@ -532,7 +563,7 @@ class GameObjectRuntime3D {
             var transform = runtimeTransforms[obj.id] ?: obj.transform
             obj.rigidBody?.takeUnless { it.isKinematic }?.let { body ->
                 var velocity = velocities[obj.id] ?: Float3()
-                if (body.useGravity) velocity = velocity.copy(y = velocity.y - 9.81f * dt)
+                if (body.useGravity) velocity = Float3(velocity.x + physics.gravityX * dt, velocity.y + physics.gravityY * dt, velocity.z + physics.gravityZ * dt)
                 val damping = (1f - body.linearDamping * dt).coerceAtLeast(0f)
                 velocity = Float3(velocity.x*damping, velocity.y*damping, velocity.z*damping)
                 var position = Float3(transform.position.x + velocity.x*dt, transform.position.y + velocity.y*dt, transform.position.z + velocity.z*dt)
@@ -571,25 +602,27 @@ class GameObjectRuntime3D {
             runtimeActive[obj.id] = obj.active
             objects[index] = obj
         }
-        // Basic sphere-vs-sphere overlap response for dynamic, non-trigger bodies.
-        for (i in objects.indices) for (j in i+1 until objects.size) {
-            val a=objects[i]; val b=objects[j]
-            if (!a.active || !b.active || a.collider == null || b.collider == null || a.collider!!.isTrigger || b.collider!!.isTrigger) continue
-            val body = when { a.rigidBody != null && a.rigidBody!!.isKinematic.not() -> a; b.rigidBody != null && b.rigidBody!!.isKinematic.not() -> b; else -> null } ?: continue
-            val other = if (body.id == a.id) b else a
-            val ba=body.collider!!; val bb=other.collider!!
-            val ra=if(ba.shape==ColliderShape.SPHERE) ba.radius else max(ba.radius,ba.height*0.5f)
-            val rb=if(bb.shape==ColliderShape.SPHERE) bb.radius else max(bb.radius,bb.height*0.5f)
-            val dx=body.transform.position.x-other.transform.position.x
-            val dy=body.transform.position.y-other.transform.position.y
-            val dz=body.transform.position.z-other.transform.position.z
-            val distance=sqrt(dx*dx+dy*dy+dz*dz)
-            val minimum=ra+rb
-            if(distance < minimum && distance > 0.0001f) {
-                val correction=(minimum-distance)/distance
-                body.transform=body.transform.copy(position=Float3(body.transform.position.x+dx*correction,body.transform.position.y+dy*correction,body.transform.position.z+dz*correction))
-                velocities[body.id]=Float3()
-                runtimeTransforms[body.id]=body.transform
+        // Iterative sphere-bound collision response; solverIterations controls convergence.
+        repeat(physics.solverIterations) {
+            for (i in objects.indices) for (j in i+1 until objects.size) {
+                val a=objects[i]; val b=objects[j]
+                if (!a.active || !b.active || a.collider == null || b.collider == null || a.collider!!.isTrigger || b.collider!!.isTrigger) continue
+                val body = when { a.rigidBody != null && a.rigidBody!!.isKinematic.not() -> a; b.rigidBody != null && b.rigidBody!!.isKinematic.not() -> b; else -> null } ?: continue
+                val other = if (body.id == a.id) b else a
+                val ba=body.collider!!; val bb=other.collider!!
+                val ra=if(ba.shape==ColliderShape.SPHERE) ba.radius else max(ba.radius,ba.height*0.5f)
+                val rb=if(bb.shape==ColliderShape.SPHERE) bb.radius else max(bb.radius,bb.height*0.5f)
+                val dx=body.transform.position.x-other.transform.position.x
+                val dy=body.transform.position.y-other.transform.position.y
+                val dz=body.transform.position.z-other.transform.position.z
+                val distance=sqrt(dx*dx+dy*dy+dz*dz)
+                val minimum=ra+rb
+                if(distance < minimum && distance > 0.0001f) {
+                    val correction=(minimum-distance)/distance
+                    body.transform=body.transform.copy(position=Float3(body.transform.position.x+dx*correction,body.transform.position.y+dy*correction,body.transform.position.z+dz*correction))
+                    velocities[body.id]=Float3()
+                    runtimeTransforms[body.id]=body.transform
+                }
             }
         }
         return GameObjectSceneDocument(document.formatVersion, objects, document.settings)
@@ -597,7 +630,7 @@ class GameObjectRuntime3D {
 
     fun reset() { velocities.clear(); clocks.clear(); runtimeTransforms.clear(); inputTransforms.clear(); runtimeActive.clear(); inputActive.clear() }
 
-    private companion object { const val MAX_STEP_SECONDS = 0.05f }
+    private companion object { }
 }
 
 object GameObjectSceneStore {

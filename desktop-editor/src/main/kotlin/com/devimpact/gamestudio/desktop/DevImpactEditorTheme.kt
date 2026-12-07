@@ -24,11 +24,11 @@ private val DevImpactEditorColors = darkColorScheme(
     onTertiary = Color(0xFF102523),
     tertiaryContainer = Color(0xFF234844),
     onTertiaryContainer = Color(0xFFC5F2EC),
-    background = Color(0xFF0D1222),
+    background = Color(0xFF3A3A3A),
     onBackground = Color(0xFFE5EAF5),
-    surface = Color(0xFF151C30),
+    surface = Color(0xFF303030),
     onSurface = Color(0xFFE5EAF5),
-    surfaceVariant = Color(0xFF202A43),
+    surfaceVariant = Color(0xFF454545),
     onSurfaceVariant = Color(0xFFAAB6D0),
     surfaceTint = Color(0xFF8FAEFF),
     inverseSurface = Color(0xFFE5EAF5),
@@ -38,8 +38,8 @@ private val DevImpactEditorColors = darkColorScheme(
     onError = Color(0xFF3B1118),
     errorContainer = Color(0xFF5A252D),
     onErrorContainer = Color(0xFFFFDADB),
-    outline = Color(0xFF435171),
-    outlineVariant = Color(0xFF2B3651),
+    outline = Color(0xFF777777),
+    outlineVariant = Color(0xFF606060),
     scrim = Color(0x99060A14)
 )
 

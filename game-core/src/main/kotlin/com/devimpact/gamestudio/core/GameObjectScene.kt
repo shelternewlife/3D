@@ -316,9 +316,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 )
                 else -> null
             },
-            meshRenderer = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) MeshRendererComponent() else null,
-            meshFilter = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) MeshFilterComponent(type) else null,
-            material = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) MaterialComponent() else null,
+            meshRenderer = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.TERRAIN)) MeshRendererComponent() else null,
+            meshFilter = when (type) { GameObjectType.TERRAIN -> MeshFilterComponent(GameObjectType.CUBE); GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE -> MeshFilterComponent(type); else -> null },
+            material = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.TERRAIN)) MaterialComponent(color = if (type == GameObjectType.TERRAIN) Float3(0.24f, 0.48f, 0.22f) else Float3(0.42f, 0.62f, 0.88f)) else null,
             collider = when (type) {
                 GameObjectType.SPHERE -> ColliderComponent(shape = ColliderShape.SPHERE)
                 GameObjectType.CAPSULE -> ColliderComponent(shape = ColliderShape.CAPSULE)

@@ -21,7 +21,7 @@ class CharacterControllerAnimationIntegrationTest {
 
     @Test fun movementInputDrivesTransformAndAnimationSpeedAutomatically() {
         val (scene,id)=riggedCharacter()
-        scene.setCharacterMoveInput(id,1f,0f)
+        scene.setCharacterMoveInput(id,0.5f,0f)
         repeat(20) {
             scene.advanceCharacterControllers(0.05f)
             scene.advanceRigAnimations(0.05f)
@@ -73,7 +73,7 @@ class CharacterControllerAnimationIntegrationTest {
         }
         val character=scene.find(id)!!
         assertTrue(character.footIkSettings!!.enabled)
-        assertTrue(character.footPlantState != null)
+        assertTrue(character.footPlantState!!.leftAnchorWorld != null || character.footPlantState!!.rightAnchorWorld != null)
         val encoded=kotlinx.serialization.json.Json.encodeToString(GameObjectSceneDocument.serializer(),scene.document())
         val decoded=kotlinx.serialization.json.Json.decodeFromString(GameObjectSceneDocument.serializer(),encoded)
         val restored=decoded.objects.single { it.id==id }

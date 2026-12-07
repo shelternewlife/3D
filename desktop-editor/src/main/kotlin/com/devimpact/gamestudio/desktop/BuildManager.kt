@@ -246,11 +246,10 @@ object BuildManager {
         require(source?.isFile == true) { "No $type file found. Run Build for Android first." }
         var selectedFile: File? = null
         val showChooser = {
-            val chooser = JFileChooser().apply {
-                dialogTitle = "Export $type"
-                dialogType = JFileChooser.SAVE_DIALOG
-                selectedFile = File(projectDirectory ?: root, "${root.name}-${configuration.version}.${type.lowercase()}")
-            }
+            val chooser = JFileChooser()
+            chooser.dialogTitle = "Export $type"
+            chooser.dialogType = JFileChooser.SAVE_DIALOG
+            chooser.selectedFile = File(projectDirectory ?: root, "${root.name}-${configuration.version}.${type.lowercase()}")
             if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) selectedFile = chooser.selectedFile
         }
         if (SwingUtilities.isEventDispatchThread()) showChooser() else SwingUtilities.invokeAndWait(showChooser)

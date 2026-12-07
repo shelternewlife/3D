@@ -29,7 +29,10 @@ dependencies {
 
     runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-windows")
     runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-windows")
-    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")\n    runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-linux")\n    runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-linux")\n    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-linux")
+    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-linux")
+    runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-linux")
+    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-linux")
 }
 
 compose.desktop {

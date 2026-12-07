@@ -249,8 +249,8 @@ internal fun ProjectSettingsDialog(
                             Slider(
                                 value = frameLimit.toFloat(),
                                 onValueChange = { values["graphics.frameLimit"] = it.toInt().coerceIn(1, 1000).toString(); validation = null },
-                                valueRange = 1f..240f,
-                                steps = 238
+                                valueRange = 1f..1000f,
+                                steps = 998
                             )
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {

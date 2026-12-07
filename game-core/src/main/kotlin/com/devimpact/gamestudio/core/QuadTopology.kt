@@ -225,8 +225,9 @@ object QuadTopology {
             if(a==b || (uses[edge]?:0)!=2 || dist(vertices[a],vertices[b])>=limit) return@forEach
             // Do not collapse a short edge if any incident polygon would become degenerate.
             val safe=mesh.faces.all { face ->
-                if(a !in face && b !in face) true
-                else face.map { v -> if(remap[v]==b) a else remap[v] }.distinct().size>=3
+                val mapped=face.map { remap[it] }
+                if(a !in mapped && b !in mapped) true
+                else mapped.map { v -> if(v==b) a else v }.distinct().size>=3
             }
             if(!safe) return@forEach
             vertices[a]=lerp(vertices[a],vertices[b],0.5f)

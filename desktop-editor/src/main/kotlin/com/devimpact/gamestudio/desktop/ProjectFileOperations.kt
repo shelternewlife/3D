@@ -11,7 +11,7 @@ internal object ProjectFileOperations {
     fun importFiles(project: File, files: List<File>): List<File> {
         val projectRoot = project.canonicalFile
         require(projectRoot.isDirectory && File(projectRoot, "specifications").isDirectory) {
-            "Open a valid DevImpact 3D project before importing files."
+            "Open a valid GPlatform project before importing files."
         }
         require(files.isNotEmpty()) { "Select at least one file to import." }
 
@@ -80,7 +80,7 @@ internal object ProjectFileOperations {
 
     fun copyProject(source: File, destination: File) {
         require(source.isDirectory && File(source, "specifications").isDirectory) {
-            "The current folder is not a valid DevImpact 3D project."
+            "The current folder is not a valid GPlatform project."
         }
         require(destination.canonicalPath != source.canonicalPath &&
             !destination.canonicalPath.startsWith(source.canonicalPath + File.separator)) {
@@ -147,7 +147,7 @@ internal object ProjectFileOperations {
                 if (packaged) {
                     zip.putNextEntry(ZipEntry("${source.name}/PACKAGE-INFO.txt"))
                     val info = buildString {
-                        appendLine("DevImpact 3D packaged project")
+                        appendLine("GPlatform packaged project")
                         appendLine("Project: ${source.name}")
                         appendLine("Files: $fileCount")
                         appendLine("Uncompressed bytes: $totalBytes")
@@ -192,13 +192,13 @@ internal object ProjectFileOperations {
 
     /**
      * Exports the saved game data together with the actual platform source projects
-     * shipped by this DevImpact 3D Studio checkout. Each supported platform is
+     * shipped by this GPlatform checkout. Each supported platform is
      * isolated so Android Studio and desktop projects can be opened independently.
      */
     fun exportProjectBundle(project: File, sourceRoot: File?, destination: File): List<File> {
         val source = project.canonicalFile
         require(source.isDirectory && File(source, "specifications").isDirectory) {
-            "Save a valid DevImpact 3D project before exporting."
+            "Save a valid GPlatform project before exporting."
         }
         val target = destination.canonicalFile
         require(target != source && !target.toPath().startsWith(source.toPath())) {
@@ -253,7 +253,7 @@ internal object ProjectFileOperations {
             }
 
             val readme = buildString {
-                appendLine("DevImpact 3D Studio project export")
+                appendLine("GPlatform project export")
                 appendLine()
                 appendLine("Game project data: Game-Project/")
                 appendLine("This folder contains the editable project specifications, scenes, assets and settings.")
@@ -266,7 +266,7 @@ internal object ProjectFileOperations {
                     appendLine("Open a platform folder independently in Android Studio or a compatible Gradle/JDK environment.")
                 } else {
                     appendLine()
-                    appendLine("Platform source folders were not included because the DevImpact 3D source checkout was not available.")
+                    appendLine("Platform source folders were not included because the GPlatform source checkout was not available.")
                     appendLine("The complete editable game project is still included above.")
                 }
                 appendLine()
@@ -307,7 +307,7 @@ internal object ProjectFileOperations {
         }
         File(project, ".devimpact/project.properties").apply {
             parentFile.mkdirs()
-            outputStream().use { settings.store(it, "DevImpact 3D project settings") }
+            outputStream().use { settings.store(it, "GPlatform project settings") }
         }
     }
 

@@ -89,7 +89,7 @@ private fun writeProjectSettings(project: File, values: Properties) {
     val temporary = File.createTempFile(".settings-", ".tmp", parent)
     try {
         temporary.outputStream().buffered().use { output ->
-            values.store(output, "DevImpact 3D project configuration")
+            values.store(output, "GPlatform project configuration")
             output.flush()
         }
         require(temporary.isFile && temporary.length() > 0L) { "The temporary settings file is empty." }

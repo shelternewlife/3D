@@ -343,6 +343,20 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(
+                        "INFLATE" to SculptBrush.INFLATE,
+                        "DEFLATE" to SculptBrush.DEFLATE,
+                        "SMOOTH" to SculptBrush.SMOOTH,
+                        "FLATTEN" to SculptBrush.FLATTEN,
+                        "PINCH" to SculptBrush.PINCH
+                    ).forEach { (label, brush) ->
+                        Button(onClick = { canvas.setEditorTool("SCULPT"); canvas.setSculptBrush(brush) }) { Text(label) }
+                    }
+                    Button(onClick = { canvas.toggleDynamicTopology() }) {
+                        Text(if (canvas.isDynamicTopologyEnabled()) "DYN TOPO ON" else "DYN TOPO OFF")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
                     Button(onClick = { canvas.runTopologyOperation("BEVEL") }) { Text("Bevel Edge") }
                     Button(onClick = { canvas.runTopologyOperation("LOOP_CUT") }) { Text("Loop Cut") }

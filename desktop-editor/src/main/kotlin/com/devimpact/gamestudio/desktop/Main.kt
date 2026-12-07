@@ -438,6 +438,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         }
     }
 
+    fun playGame() {
+        showGameViewDialog = true
+        sendRunCommand("PLAY")
+        status = "Game started in Game View. Use Pause, Stop or Restart to control the runtime."
+    }
+
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
         source = value
@@ -1276,7 +1282,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Tile All Windows" -> tileAuxiliaryWindows()
                 "Cascade Windows" -> cascadeAuxiliaryWindows()
                 "Restore Default Windows" -> restoreDefaultWindows()
-                "Play" -> sendRunCommand("PLAY")
+                "Play" -> playGame()
                 "Pause" -> sendRunCommand("PAUSE")
                 "Stop" -> sendRunCommand("STOP")
                 "Restart" -> sendRunCommand("RESTART")
@@ -1504,7 +1510,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
                 "Hierarchy" -> { showGameObjectEditor = true; status = "Hierarchy opened: select, create, parent, duplicate and edit scene GameObjects." }
-                "Game View" -> { showGameViewDialog = true; sendRunCommand("PLAY") }
+                "Game View" -> playGame()
                 "Open 3D Preview" -> showRunPreviewDialog = true
                 "3D Viewport" -> {
                     viewportCommandSequence += 1
@@ -1569,7 +1575,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             ) {
                 Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Button(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
+                    Button(onClick = { playGame() }) { Text("Play") }
                     OutlinedButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
                     OutlinedButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
                     OutlinedButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }

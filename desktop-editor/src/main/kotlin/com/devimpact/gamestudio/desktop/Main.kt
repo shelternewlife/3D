@@ -182,6 +182,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var gameObjectScene by remember { mutableStateOf(GameObjectSceneDocument()) }
     val sceneUndoHistory = remember { mutableStateListOf(gameObjectScene) }
     var sceneUndoIndex by remember { mutableIntStateOf(0) }
+    var sceneClipboard by remember { mutableStateOf<List<GameObject>?>(null) }
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
@@ -513,7 +514,93 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    fun editCommand(command: String) {
+    fun editSceneCommand(command: String) {
+        val graph = GameObjectScene(gameObjectScene)
+        val selected = selectedGameObjectId?.let(graph::find)
+        when (command) {
+            "Undo" -> undoSceneEdit()
+            "Redo" -> redoSceneEdit()
+            "Copy" -> {
+                if (selected == null) status = "Select a GameObject in the Hierarchy first."
+                else { sceneClipboard = graph.subtree(selected.id); status = "GameObject hierarchy copied." }
+            }
+            "Cut" -> {
+                if (selected == null) status = "Select a GameObject in the Hierarchy first."
+                else {
+                    sceneClipboard = graph.subtree(selected.id)
+                    graph.remove(selected.id)
+                    updateGameObjectScene(graph.document())
+                    selectedGameObjectId = null
+                    status = "GameObject hierarchy cut."
+                }
+            }
+            "Paste" -> {
+                val source = sceneClipboard
+                if (source == null) status = "The scene clipboard is empty."
+                else {
+                    val newIds = source.associate { it.id to java.util.UUID.randomUUID().toString() }
+                    val rootId = source.first().id
+                    val parent = source.first().parentId?.takeIf { graph.find(it) != null }
+                    val copies = source.map { item ->
+                        item.copy(
+                            id = newIds.getValue(item.id),
+                            name = if (item.id == rootId) item.name + " Copy" else item.name,
+                            parentId = if (item.id == rootId) parent else item.parentId?.let { newIds[it] }
+                        )
+                    }
+                    copies.forEach(graph::add)
+                    updateGameObjectScene(graph.document())
+                    selectedGameObjectId = newIds.getValue(rootId)
+                    status = "GameObject hierarchy pasted."
+                }
+            }
+            "Duplicate" -> {
+                if (selected == null) status = "Select a GameObject in the Hierarchy first."
+                else {
+                    val copy = graph.duplicate(selected.id)
+                    updateGameObjectScene(graph.document())
+                    selectedGameObjectId = copy.id
+                    status = "GameObject hierarchy duplicated."
+                }
+            }
+            "Delete" -> {
+                if (selected == null) status = "Select a GameObject in the Hierarchy first."
+                else {
+                    graph.remove(selected.id)
+                    updateGameObjectScene(graph.document())
+                    selectedGameObjectId = null
+                    status = "GameObject hierarchy deleted."
+                }
+            }
+            "Replace" -> {
+                if (selected == null) status = "Select a GameObject in the Hierarchy first."
+                else {
+                    val options = GameObjectType.values().map { it.name.replace('_', ' ') }.toTypedArray()
+                    val choice = JOptionPane.showInputDialog(
+                        null, "Replace selected GameObject with:", "Replace GameObject",
+                        JOptionPane.PLAIN_MESSAGE, null, options, selected.type.name.replace('_', ' ')
+                    ) as? String
+                    val type = options.indexOf(choice).takeIf { it >= 0 }?.let { GameObjectType.values()[it] }
+                    if (type != null) {
+                        runCatching {
+                            graph.replace(selected.id, type)
+                            updateGameObjectScene(graph.document())
+                            selectedGameObjectId = selected.id
+                            status = "GameObject replaced with $type; compatible components and transform were retained."
+                        }.onFailure { status = "Replace failed: ${it.message}" }
+                    }
+                }
+            }
+        }
+    }
+
+    fun editCommand(command: String, sceneContext: Boolean = false) {
+        if (sceneContext && showGameObjectEditor &&
+            command in setOf("Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Replace")
+        ) {
+            editSceneCommand(command)
+            return
+        }
         val start = minOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
         val end = maxOf(textSelection.start, textSelection.end).coerceIn(0, source.length)
         val selected = source.substring(start, end)
@@ -562,7 +649,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     ) {
         EditorMenuBar { command ->
             when (command) {
-                "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command)
+                "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command, sceneContext = true)
                 "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About DevImpact 3D Game Studio" -> helpTopic = command
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
                 "Open Project" -> DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)?.let { loadProjectFrom(it) }

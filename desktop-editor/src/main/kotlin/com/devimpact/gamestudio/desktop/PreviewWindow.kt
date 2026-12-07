@@ -456,8 +456,13 @@ private class EmbeddedGameCanvas(
             val vendor = runCatching { glGetString(GL_VENDOR) ?: "Unknown vendor" }.getOrDefault("Unknown vendor")
             val shadingLanguage = runCatching { glGetString(org.lwjgl.opengl.GL20.GL_SHADING_LANGUAGE_VERSION) ?: "Unavailable" }.getOrDefault("Unavailable")
             val extensions = runCatching { glGetString(GL_EXTENSIONS).orEmpty() }.getOrDefault("")
-            val viewport = java.nio.IntBuffer.allocate(4)
-            runCatching { glGetIntegerv(GL_VIEWPORT, viewport) }
+            val viewportSize = runCatching {
+                org.lwjgl.system.MemoryStack.stackPush().use { stack ->
+                    val viewport = stack.mallocInt(4)
+                    glGetIntegerv(GL_VIEWPORT, viewport)
+                    viewport.get(2) to viewport.get(3)
+                }
+            }.getOrDefault(0 to 0)
             GpuProfilerRuntime.publish(GpuProfileSnapshot(
                 capturedAt = java.time.Instant.now().toString(),
                 vendor = vendor,
@@ -475,8 +480,8 @@ private class EmbeddedGameCanvas(
                 hasDebugOutput = extensions.contains("GL_KHR_debug") || extensions.contains("GL_ARB_debug_output"),
                 frameIntervalMillis = dt * 1000f,
                 fps = smoothedFps,
-                viewportWidth = viewport.get(2),
-                viewportHeight = viewport.get(3),
+                viewportWidth = viewportSize.first,
+                viewportHeight = viewportSize.second,
                 msaaSamples = activeGraphicsSettings.msaaSamples
             ))
             val active = objectScene.objects.count { it.active }

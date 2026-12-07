@@ -132,6 +132,8 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("input.scheme", "touch") !in setOf("touch", "keyboard", "gamepad")) errors += "Input scheme must be touch, keyboard, or gamepad."
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
+    if (listOf("platform.android", "platform.windows", "platform.linux").none { values.getProperty(it, "false").toBoolean() }) errors += "Enable at least one supported build platform."
+    if (values.getProperty("platform.web", "false").toBoolean()) errors += "Web builds are not supported by the current project runtime; platform.web must remain false."
     listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
     }
@@ -348,6 +350,38 @@ internal fun ProjectSettingsDialog(
                                 "These values are applied to the desktop scene simulation after saving: gravity accelerates rigid bodies on all three axes, fixed timestep controls simulation substeps, and solver iterations control repeated collision resolution.",
                                 style = MaterialTheme.typography.bodySmall
                             )
+                        } else if (section == "Platform Settings") {
+                            @Composable
+                            fun platformToggle(key: String, title: String, description: String) {
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(title)
+                                        Text(description, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    Switch(
+                                        checked = (values[key] ?: "false").toBoolean(),
+                                        onCheckedChange = { values[key] = it.toString(); validation = null }
+                                    )
+                                }
+                            }
+                            platformToggle("platform.android", "Android target", "Enables Android APK/AAB builds and applies Android orientation and SDK settings.")
+                            platformToggle("platform.windows", "Windows desktop target", "Enables Windows EXE/MSI packaging using the Compose Desktop packaging tasks.")
+                            platformToggle("platform.linux", "Linux desktop target", "Enables Linux DEB/RPM packaging. A Linux build host is required.")
+                            Divider()
+                            Text("Web target: unavailable", style = MaterialTheme.typography.titleSmall)
+                            Text("This repository has no Kotlin/JS or WebAssembly game runtime. Web is intentionally disabled and cannot be enabled by this setting.", style = MaterialTheme.typography.bodySmall)
+                            Text("Android orientation", style = MaterialTheme.typography.titleSmall)
+                            listOf("portrait", "landscape").forEach { orientation ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = (values["platform.orientation"] ?: "portrait") == orientation,
+                                        onClick = { values["platform.orientation"] = orientation; validation = null },
+                                        enabled = (values["platform.android"] ?: "true").toBoolean()
+                                    )
+                                    Text(orientation.replaceFirstChar { it.uppercase() })
+                                }
+                            }
+                            Text("Disabled platforms are blocked in Build Manager. These switches do not install toolchains or create unsupported runtimes.", style = MaterialTheme.typography.bodySmall)
                         } else {
                             projectSettingGroups[section].orEmpty().forEach { field ->
                                 OutlinedTextField(

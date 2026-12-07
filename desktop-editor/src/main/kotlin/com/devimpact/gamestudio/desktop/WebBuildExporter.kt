@@ -38,18 +38,18 @@ internal object WebBuildExporter {
         } else 0
         File(webRoot, "index.html").writeText(html(activeScene), Charsets.UTF_8)
         File(webRoot, "README.txt").writeText(
-            "DevImpact 3D Web Build\\n" +
-                "Version: $version\\n" +
-                "Scenes exported: ${scenes.size}\\n" +
-                "Assets copied: $assetCount\\n\\n" +
-                "Run locally from this folder: python -m http.server 8000\\n" +
-                "Then open http://localhost:8000 in a modern browser.\\n\\n" +
-                "The included browser runtime renders active primitive meshes (cube, sphere, plane, cylinder and capsule approximation), transforms and base material colors.\\n" +
-                "All scene JSON files and the assets folder are copied into this package. Imported model rendering, full physics, audio, scripts, skeletal animation and particle simulation are not yet implemented by this browser runtime.\\n",
+            "DevImpact 3D Web Build\n" +
+                "Version: $version\n" +
+                "Scenes exported: ${scenes.size}\n" +
+                "Assets copied: $assetCount\n\n" +
+                "Run locally from this folder: python -m http.server 8000\n" +
+                "Then open http://localhost:8000 in a modern browser.\n\n" +
+                "The included browser runtime renders active primitive meshes (cube, sphere, plane, cylinder and capsule approximation), transforms and base material colors.\n" +
+                "All scene JSON files and the assets folder are copied into this package. Imported model rendering, full physics, audio, scripts, skeletal animation and particle simulation are not yet implemented by this browser runtime.\n",
             Charsets.UTF_8
         )
         File(webRoot, "web-build.json").writeText(
-            "{\\n  \"format\": \"devimpact-web-build-v1\",\\n  \"version\": \"$version\",\\n  \"activeScene\": \"$activeScene\",\\n  \"sceneCount\": ${scenes.size},\\n  \"assetCount\": $assetCount\\n}\\n",
+            "{\n  \"format\": \"devimpact-web-build-v1\",\n  \"version\": \"$version\",\n  \"activeScene\": \"$activeScene\",\n  \"sceneCount\": ${scenes.size},\n  \"assetCount\": $assetCount\n}\n",
             Charsets.UTF_8
         )
         val archive = File(output, "web-build-$version.zip")

@@ -120,6 +120,15 @@ internal fun SceneManagerDialog(
                         OutlinedTextField(ambient, { ambient = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> updateSettings(settings.copy(ambientIntensity = v)) } }, label = { Text("Ambient intensity (0–1)") }, singleLine = true)
                     }
                 }
+                Text("Environment background color (RGB 0–1)", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    var red by remember(settings.environmentColor.x) { mutableStateOf(settings.environmentColor.x.toString()) }
+                    var green by remember(settings.environmentColor.y) { mutableStateOf(settings.environmentColor.y.toString()) }
+                    var blue by remember(settings.environmentColor.z) { mutableStateOf(settings.environmentColor.z.toString()) }
+                    OutlinedTextField(red, { red = it; val r=it.toFloatOrNull(); val g=green.toFloatOrNull(); val b=blue.toFloatOrNull(); if(r!=null&&g!=null&&b!=null&&listOf(r,g,b).all { v -> v in 0f..1f }) updateSettings(settings.copy(environmentColor=Float3(r,g,b))) }, label={Text("R")}, singleLine=true, modifier=Modifier.weight(1f))
+                    OutlinedTextField(green, { green = it; val r=red.toFloatOrNull(); val g=it.toFloatOrNull(); val b=blue.toFloatOrNull(); if(r!=null&&g!=null&&b!=null&&listOf(r,g,b).all { v -> v in 0f..1f }) updateSettings(settings.copy(environmentColor=Float3(r,g,b))) }, label={Text("G")}, singleLine=true, modifier=Modifier.weight(1f))
+                    OutlinedTextField(blue, { blue = it; val r=red.toFloatOrNull(); val g=green.toFloatOrNull(); val b=it.toFloatOrNull(); if(r!=null&&g!=null&&b!=null&&listOf(r,g,b).all { v -> v in 0f..1f }) updateSettings(settings.copy(environmentColor=Float3(r,g,b))) }, label={Text("B")}, singleLine=true, modifier=Modifier.weight(1f))
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = {
                         val step = settings.gridSize

@@ -3055,7 +3055,37 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     helpTopic?.let { topic ->
-        HelpCenterDialog(topic = topic, onDismiss = { helpTopic = null }, onStatus = { status = it })
+        HelpCenterDialog(
+            topic = topic,
+            onDismiss = { helpTopic = null },
+            onStatus = { status = it },
+            onAction = { action ->
+                helpTopic = null
+                when (action) {
+                    "CREATE_PROJECT" -> {
+                        runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }
+                        newProjectName = ""
+                        showNewProjectDialog = true
+                    }
+                    "FOCUS_SPECIFICATION" -> {
+                        specificationFocusRequester.requestFocus()
+                        status = "Game Specification editor focused. Enter or revise your game description here."
+                    }
+                    "ADD_CUBE" -> createGameObject(GameObjectType.CUBE)
+                    "IMPORT_ASSETS" -> {
+                        if (projectDirectory == null) {
+                            status = "Open or create a project before importing assets."
+                        } else {
+                            assetManagerStartImport = true
+                            showAssetManager = true
+                        }
+                    }
+                    "PLAY_GAME" -> playGame()
+                    "OPEN_BUILD_MANAGER" -> showBuildManager = true
+                    else -> status = "Unknown Getting Started action: $action"
+                }
+            }
+        )
     }
 
     if (showToolsWorkbench) {

@@ -2749,17 +2749,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     onValueChange = {
                         if (it.text != source) setEditorText(it.text)
                         textSelection = it.selection
-                        try {
-                            val liveSpec = PromptParser.parse(it.text)
-                            if (liveSpec.validate().isEmpty()) {
-                                spec = liveSpec
-                                status = "Live preview updated. Save this as a new version to preserve it."
-                            } else {
-                                status = "Keep editing: the preview shows the last valid description."
-                            }
-                        } catch (_: Exception) {
-                            status = "Keep editing: the preview shows the last valid description."
-                        }
+                        status = "Specification text changed. Press Apply Specification to generate and display the game in the live 3D preview."
                     },
                     modifier = Modifier.fillMaxWidth().weight(1f).focusRequester(specificationFocusRequester).onPreviewKeyEvent { event ->
                         if (event.type != KeyEventType.KeyDown || !event.isCtrlPressed) false else when (event.key) {
@@ -2793,6 +2783,34 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     minLines = 10,
                     maxLines = 24
                 )
+                Button(
+                    onClick = {
+                        runCatching {
+                            val appliedSpec = PromptParser.parse(source)
+                            val validationIssues = appliedSpec.validate()
+                            if (validationIssues.isNotEmpty()) {
+                                status = "Cannot apply game specification: " + validationIssues.joinToString("; ")
+                            } else {
+                                spec = appliedSpec
+                                viewportCommandSequence += 1
+                                viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+                                sendRunCommand("RESTART")
+                                ConsoleLogStore.info(
+                                    "Game Specification",
+                                    "Applied specification '" + appliedSpec.title + "' to the live 3D preview."
+                                )
+                                status = "Game specification applied. The generated " + appliedSpec.theme.name.lowercase() + " runner is rebuilding and playing in the live 3D preview."
+                            }
+                        }.onFailure { failure ->
+                            status = "Could not apply game specification: " + (failure.message ?: failure.javaClass.simpleName)
+                            ConsoleLogStore.error("Game Specification", status)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = source.isNotBlank()
+                ) {
+                    Text("Apply Specification — Generate 3D Game")
+                }
             }
 
             Column(

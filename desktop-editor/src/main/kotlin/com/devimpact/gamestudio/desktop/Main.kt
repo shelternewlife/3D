@@ -292,6 +292,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     val sceneUndoHistory = remember { mutableStateListOf(gameObjectScene) }
     var sceneUndoIndex by remember { mutableIntStateOf(0) }
     var sceneClipboard by remember { mutableStateOf<List<GameObject>?>(null) }
+    var clipboardDomain by remember { mutableStateOf("TEXT") }
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
@@ -1365,12 +1366,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             "Redo" -> redoSceneEdit()
             "Copy" -> {
                 if (selected == null) status = "Select a GameObject in the Hierarchy first."
-                else { sceneClipboard = graph.subtree(selected.id); status = "GameObject hierarchy copied." }
+                else { sceneClipboard = graph.subtree(selected.id); clipboardDomain = "SCENE"; status = "GameObject hierarchy copied." }
             }
             "Cut" -> {
                 if (selected == null) status = "Select a GameObject in the Hierarchy first."
                 else {
                     sceneClipboard = graph.subtree(selected.id)
+                    clipboardDomain = "SCENE"
                     graph.remove(selected.id)
                     updateGameObjectScene(graph.document())
                     selectedGameObjectId = null
@@ -1448,10 +1450,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         val sceneHistoryCanHandleCommand = when (command) {
             "Undo" -> sceneUndoIndex > 0
             "Redo" -> sceneUndoIndex < sceneUndoHistory.lastIndex
-            // Copy and Cut prefer a real text selection. Without one, they act on a selected
-            // scene object only when that object still exists in the active hierarchy.
+            // Copy/Cut use the scene only when no text is selected. Paste follows the
+            // domain of the most recent successful Copy/Cut operation.
             "Copy", "Cut" -> !hasSelectedText && hasSelectedSceneObject
-            else -> command in setOf("Copy", "Paste", "Duplicate", "Delete", "Replace")
+            "Paste" -> clipboardDomain == "SCENE" && sceneClipboard != null
+            else -> command in setOf("Duplicate", "Delete", "Replace")
         }
         val textHistoryCanHandleCommand = when (command) {
             "Undo" -> undoIndex > 0
@@ -1484,7 +1487,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 projectDirectory?.let { if (autoSaveEdits) runCatching { DevImpactProjectStore.saveWorkingCopy(it, source) } }
                 runCatching { spec = PromptParser.parse(source) }; status = "Redo completed."
             } else status = "Nothing to redo."
-            "Copy", "Cut" -> if (selected.isEmpty()) status = "Select text first." else try { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(selected), null); if (command == "Cut") setEditorText(source.removeRange(start, end)); status = command + " completed." } catch (e: Exception) { status = command + " failed: " + e.message }
+            "Copy", "Cut" -> if (selected.isEmpty()) status = "Select text first." else try { Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(selected), null); clipboardDomain = "TEXT"; if (command == "Cut") setEditorText(source.removeRange(start, end)); status = command + " completed." } catch (e: Exception) { status = command + " failed: " + e.message }
             "Paste" -> try { val clipboard = Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String; if (clipboard == null) status = "Clipboard does not contain text." else { setEditorText(source.replaceRange(start, end, clipboard)); textSelection = TextRange(start + clipboard.length); status = "Paste completed." } } catch (e: Exception) { status = "Paste failed: " + e.message }
             "Duplicate" -> if (selected.isEmpty()) status = "Select text to duplicate." else { setEditorText(source.substring(0, end) + selected + source.substring(end)); textSelection = TextRange(end, end + selected.length); status = "Selection duplicated." }
             "Delete" -> if (selected.isEmpty()) status = "Select text to delete." else { setEditorText(source.removeRange(start, end)); status = "Selected text deleted." }

@@ -324,7 +324,7 @@ internal fun AssetManagerDialog(
                     message = "Reimported/indexed ${result.first} asset(s); ${result.second.size} error(s)."
                     report = result.second.joinToString("\n")
                 }
-                "Asset Dependencies" -> report = ProjectAssetPipeline.dependencies(projectDirectory).ifEmpty { listOf("No explicit asset references were found.").joinToString() }
+                "Asset Dependencies" -> report = ProjectAssetPipeline.dependencies(projectDirectory).ifEmpty { listOf("No explicit asset references were found.") }.joinToString("\n")
                 "Asset Optimization" -> report = ProjectAssetPipeline.optimize(projectDirectory)
             }
             refresh++

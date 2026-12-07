@@ -253,9 +253,27 @@ data class GameObject(
 }
 
 @Serializable
+data class SceneSettings(
+    val gridVisible: Boolean = true,
+    val gridSize: Float = 1f,
+    val gridExtent: Int = 20,
+    val snapToGrid: Boolean = false,
+    val ambientIntensity: Float = 0.22f,
+    val environmentColor: Float3 = Float3(0.035f, 0.045f, 0.075f),
+    val environmentEnabled: Boolean = true
+) {
+    init {
+        require(gridSize.isFinite() && gridSize in 0.1f..100f && gridExtent in 1..200)
+        require(ambientIntensity.isFinite() && ambientIntensity in 0f..1f)
+        require(listOf(environmentColor.x, environmentColor.y, environmentColor.z).all { it.isFinite() && it in 0f..1f })
+    }
+}
+
+@Serializable
 data class GameObjectSceneDocument(
     val formatVersion: Int = 1,
-    val objects: List<GameObject> = emptyList()
+    val objects: List<GameObject> = emptyList(),
+    val settings: SceneSettings = SceneSettings()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -506,7 +524,7 @@ class GameObjectRuntime3D {
                 runtimeTransforms[body.id]=body.transform
             }
         }
-        return GameObjectSceneDocument(document.formatVersion, objects)
+        return GameObjectSceneDocument(document.formatVersion, objects, document.settings)
     }
 
     fun reset() { velocities.clear(); clocks.clear(); runtimeTransforms.clear(); inputTransforms.clear(); runtimeActive.clear(); inputActive.clear() }
@@ -515,23 +533,34 @@ class GameObjectRuntime3D {
 object GameObjectSceneStore {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
 
-    fun save(projectDirectory: File, scene: GameObjectScene): File {
+    fun save(projectDirectory: File, scene: GameObjectScene): File =
+        saveTo(projectDirectory, File(projectDirectory, "scenes/main.scene.json"), scene.document())
+
+    fun saveTo(projectDirectory: File, target: File, document: GameObjectSceneDocument): File {
         require(projectDirectory.isDirectory) { "Open a project before saving the scene." }
-        val target = File(projectDirectory, "scenes/main.scene.json")
+        val scenesRoot = File(projectDirectory, "scenes").canonicalFile
+        val canonicalTarget = target.canonicalFile
+        require(canonicalTarget.toPath().startsWith(scenesRoot.toPath())) { "Scene files must remain inside the project's scenes directory." }
+        canonicalTarget.parentFile.mkdirs()
         target.parentFile.mkdirs()
-        val temporary = File(target.parentFile, target.name + ".tmp")
-        temporary.writeText(json.encodeToString(scene.document()), Charsets.UTF_8)
-        if (target.exists() && !target.delete()) error("Could not replace the previous scene file.")
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
+        val temporary = File(canonicalTarget.parentFile, canonicalTarget.name + ".tmp")
+        temporary.writeText(json.encodeToString(document), Charsets.UTF_8)
+        if (!temporary.renameTo(canonicalTarget)) {
+            temporary.copyTo(canonicalTarget, overwrite = true)
             temporary.delete()
         }
-        return target
+        return canonicalTarget
     }
 
-    fun load(projectDirectory: File): GameObjectScene {
-        val source = File(projectDirectory, "scenes/main.scene.json")
-        if (!source.isFile) return GameObjectScene()
+    fun load(projectDirectory: File): GameObjectScene = loadFrom(File(projectDirectory, "scenes/main.scene.json"))
+
+    fun loadFrom(source: File): GameObjectScene {
+        require(source.isFile) { "Scene file does not exist." }
         return GameObjectScene(json.decodeFromString<GameObjectSceneDocument>(source.readText(Charsets.UTF_8)))
+    }
+
+    fun readDocument(source: File): GameObjectSceneDocument {
+        require(source.isFile) { "Scene file does not exist." }
+        return json.decodeFromString(source.readText(Charsets.UTF_8))
     }
 }

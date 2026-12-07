@@ -196,96 +196,8 @@ internal fun GameObjectEditorPanel(
                 Column(Modifier.weight(0.58f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
                     if (selected == null) {
-                        Text("Select a GameObject to inspect and edit its components.")
-                    } else {
-                        var name by remember(selected.id, selected.name) { mutableStateOf(selected.name) }
-                        OutlinedTextField(name, { name = it; mutate { graph -> graph.find(selected.id)?.name = it } }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(selected.type.name)
-                            Checkbox(checked = selected.active, onCheckedChange = { enabled -> mutate { it.find(selected.id)?.active = enabled } })
-                            Text("Active")
-                        }
-
-                        val componentOptions = listOf(
-                            Triple("Mesh Renderer", "MESH_RENDERER", selected.mesh != null && selected.meshRenderer == null),
-                            Triple("Mesh Filter", "MESH_FILTER", selected.mesh != null && selected.meshFilter == null),
-                            Triple("Material", "MATERIAL", selected.mesh != null && selected.material == null),
-                            Triple("Collider", "COLLIDER", selected.collider == null),
-                            Triple("RigidBody", "RIGIDBODY", selected.collider != null && selected.rigidBody == null),
-                            Triple("Camera Component", "CAMERA", selected.camera == null && selected.type != GameObjectType.CAMERA),
-                            Triple("Light Component", "LIGHT", selected.light == null && selected.type != GameObjectType.LIGHT),
-                            Triple("Audio Source", "AUDIO_SOURCE", selected.audioSource == null),
-                            Triple("Animator", "ANIMATOR", selected.animator == null),
-                            Triple("Script Component", "SCRIPT", selected.script == null)
-                        ).filter { it.third }
-                        var addMenuExpanded by remember(selected.id) { mutableStateOf(false) }
-                        Box {
-                            Button(onClick = { addMenuExpanded = true }) { Text("Add Component") }
-                            DropdownMenu(expanded = addMenuExpanded, onDismissRequest = { addMenuExpanded = false }) {
-                                if (componentOptions.isEmpty()) {
-                                    DropdownMenuItem(
-                                        text = { Text("All compatible components are already added") },
-                                        enabled = false,
-                                        onClick = {}
-                                    )
-                                } else {
-                                    componentOptions.forEach { (label, key, _) ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Column {
-                                                    Text(label)
-                                                    Text(
-                                                        when (key) {
-                                                            "MESH_RENDERER" -> "Controls whether the object's mesh is rendered"
-                                                            "MESH_FILTER" -> "Selects the mesh primitive used by the renderer"
-                                                            "MATERIAL" -> "Edits base color, metallic, roughness and emission"
-                                                            "COLLIDER" -> "Adds a collision shape and trigger setting"
-                                                            "RIGIDBODY" -> "Enables mass, gravity and physics response"
-                                                            "CAMERA" -> "Adds an editable camera with clipping and field of view"
-                                                            "LIGHT" -> "Adds an editable directional, point or spot light"
-                                                            "AUDIO_SOURCE" -> "Configures a WAV source, volume and playback"
-                                                            "ANIMATOR" -> "Adds editable keyframes and animation playback"
-                                                            else -> "Adds per-frame movement, rotation and active-state commands"
-                                                        },
-                                                        style = MaterialTheme.typography.bodySmall
-                                                    )
-                                                }
-                                            },
-                                            onClick = {
-                                                val result = runCatching { mutate { it.addComponent(selected.id, key) } }
-                                                if (result.isSuccess) {
-                                                    componentError = null
-                                                    componentNotice = "$label added to ${selected.name}. Its settings are now available below."
-                                                } else {
-                                                    componentNotice = null
-                                                    componentError = result.exceptionOrNull()?.message ?: "Could not add $label."
-                                                }
-                                                addMenuExpanded = false
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Text("Components", style = MaterialTheme.typography.titleSmall)
-                        componentNotice?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
-                        componentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                        @Composable fun componentRow(label: String, key: String, present: Boolean) {
-                            if (present) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(label)
-                                TextButton(onClick = { componentError = runCatching { mutate { it.removeComponent(selected.id, key) }; null }.exceptionOrNull()?.message }) { Text("Remove") }
-                            }
-                        }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            TextButton(onClick = { transformExpanded = !transformExpanded }) {
-                                Text((if (transformExpanded) "▾ " else "▸ ") + "Transform (mandatory)")
-                            }
-                            TextButton(onClick = {
-                                runCatching { mutate { it.resetTransform(selected.id) } }
-                                    .onSuccess { componentError = null; componentNotice = "Transform reset: position and rotation are zero; scale is one." }
-                                    .onFailure { componentError = it.message }
-                            }) { Text("Reset All") }
-                        }
+                        // Split component editors into separate composable methods to keep JVM methods below the 64 KB bytecode limit.
+                        @Composable fun MeshRendererSection() {
                         selected.meshRenderer?.let { renderer ->
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -320,6 +232,9 @@ internal fun GameObjectEditorPanel(
                                 }
                             }
                         }
+                        }
+
+                        @Composable fun MeshFilterSection() {
                         selected.meshFilter?.let { filter ->
                             var meshFilterMenuExpanded by remember(selected.id, filter.primitive) { mutableStateOf(false) }
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -391,6 +306,9 @@ internal fun GameObjectEditorPanel(
                                 )
                             }
                         }
+                        }
+
+                        @Composable fun MaterialSection() {
                         selected.material?.let { material ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -448,7 +366,9 @@ internal fun GameObjectEditorPanel(
                                 Text("Changes are stored in the scene document and consumed by the 3D viewport renderer. Emission adds self-lit color; metallic and roughness tune the current OpenGL material response.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
+                        }
+
+                        @Composable fun CameraSection() {
                         selected.camera?.let { camera ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Camera Component • Scene View Camera", style = MaterialTheme.typography.titleSmall)
@@ -489,6 +409,9 @@ internal fun GameObjectEditorPanel(
                                 Text("The primary camera controls the scene viewport perspective. FOV changes the visible angle; near/far planes clip geometry outside the camera depth range. Rotate and move this GameObject with Transform to aim the camera.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        }
+
+                        @Composable fun LightSection() {
                         selected.light?.let { light ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -568,59 +491,9 @@ internal fun GameObjectEditorPanel(
                                 Text("The renderer uses the available OpenGL hardware light slots. Additional lights beyond the device limit cannot contribute until a slot becomes available.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)
-                        componentRow("Light Component", "LIGHT", selected.light != null && selected.type != GameObjectType.LIGHT)
-                        componentRow("Audio Source", "AUDIO_SOURCE", selected.audioSource != null)
-                        componentRow("Animator", "ANIMATOR", selected.animator != null)
-                        componentRow("Script Component", "SCRIPT", selected.script != null)
-                        if (transformExpanded) {
-                            Text("Local Transform • values are relative to the parent object", style = MaterialTheme.typography.bodySmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = {
-                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(position = Float3())) }
-                                }) { Text("Reset Position") }
-                                OutlinedButton(onClick = {
-                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(rotationDegrees = Float3())) }
-                                }) { Text("Reset Rotation") }
-                                OutlinedButton(onClick = {
-                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(scale = Float3(1f, 1f, 1f))) }
-                                }) { Text("Reset Scale") }
-                            }
-                            VectorEditor("Position (X / Y / Z)", selected.transform.position.x, selected.transform.position.y, selected.transform.position.z) { x,y,z ->
-                                mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(position = Float3(x,y,z))) }
-                            }
-                            VectorEditor("Rotation in degrees (X / Y / Z)", selected.transform.rotationDegrees.x, selected.transform.rotationDegrees.y, selected.transform.rotationDegrees.z) { x,y,z ->
-                                mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(rotationDegrees = Float3(x,y,z))) }
-                            }
-                            VectorEditor("Scale (positive values)", selected.transform.scale.x, selected.transform.scale.y, selected.transform.scale.z) { x,y,z ->
-                                if (x > 0f && y > 0f && z > 0f) {
-                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(scale = Float3(x,y,z))) }
-                                }
-                            }
-                            Text("Changes are applied to the selected object in the 3D preview. Parent transforms are inherited by child objects.", style = MaterialTheme.typography.bodySmall)
                         }
 
-                        selected.material?.let { material ->
-                            Text("Material Properties", style = MaterialTheme.typography.titleSmall)
-                            VectorEditor("Base Color (0–1)", material.color.x, material.color.y, material.color.z) { x,y,z ->
-                                if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.material = material.copy(color = Float3(x,y,z)) }
-                            }
-                            var metallic by remember(selected.id, material.metallic) { mutableStateOf(material.metallic.toString()) }
-                            OutlinedTextField(metallic, { metallic=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.material=material.copy(metallic=v) } } }, label={Text("Metallic 0–1")})
-                            var roughness by remember(selected.id, material.roughness) { mutableStateOf(material.roughness.toString()) }
-                            OutlinedTextField(roughness, { roughness=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.material=material.copy(roughness=v) } } }, label={Text("Roughness 0–1")})
-                            VectorEditor("Emissive", material.emissive.x, material.emissive.y, material.emissive.z) { x,y,z ->
-                                if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.material=material.copy(emissive=Float3(x,y,z)) }
-                            }
-                        }
-                        selected.meshRenderer?.let { renderer ->
-                            Row { Checkbox(renderer.enabled, { v -> mutate { it.find(selected.id)?.meshRenderer=renderer.copy(enabled=v) } }); Text("Mesh Renderer enabled") }
-                        }
-                        selected.meshFilter?.let { filter ->
-                            var primitive by remember(selected.id, filter.primitive) { mutableStateOf(filter.primitive.name) }
-                            OutlinedTextField(primitive, { value -> primitive=value; runCatching { GameObjectType.valueOf(value.uppercase()) }.getOrNull()?.takeIf { it in setOf(GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE) }?.let { type -> mutate { it.find(selected.id)?.meshFilter=filter.copy(primitive=type) } } }, label={Text("Mesh primitive")})
-                            Row { Checkbox(filter.visible, { v -> mutate { it.find(selected.id)?.meshFilter=filter.copy(visible=v) } }); Text("Mesh visible") }
-                        }
+                        @Composable fun ColliderSection() {
                         selected.collider?.let { collider ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -678,6 +551,9 @@ internal fun GameObjectEditorPanel(
                                 Text("BOX uses scaled axis-aligned bounds; SPHERE uses radius; CAPSULE uses radius and height. Trigger overlaps do not physically push bodies. Rotated collider SAT and trigger event callbacks are not implemented yet.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        }
+
+                        @Composable fun RigidBodySection() {
                         selected.rigidBody?.let { body ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -747,6 +623,9 @@ internal fun GameObjectEditorPanel(
                                 Text("Impulse changes velocity by Δv = impulse / mass. Dynamic bodies are integrated by the scene's fixed-step physics runtime and collide through their enabled Collider. Kinematic bodies ignore gravity and impulses.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        }
+
+                        @Composable fun AudioSourceSection() {
                         selected.audioSource?.let { audio ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -854,6 +733,9 @@ internal fun GameObjectEditorPanel(
                                 Text("Supported format: WAV (PCM supported by the desktop audio device). Playback uses the Audio Settings master volume and this source's volume. Play in Preview sends playback to the scene preview; Play on start starts it when simulation begins.", style = MaterialTheme.typography.bodySmall)
                             }
                         }
+                        }
+
+                        @Composable fun AnimatorSection() {
                         selected.animator?.let { animator ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Text("Animator • Transform Animation", style = MaterialTheme.typography.titleSmall)
@@ -984,6 +866,9 @@ internal fun GameObjectEditorPanel(
                                 }) { Text("Remove Animator Component") }
                             }
                         }
+                        }
+
+                        @Composable fun ScriptSection() {
                         selected.script?.let { script ->
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                 Text("Script Component • Scene Runtime", style = MaterialTheme.typography.titleSmall)
@@ -1061,6 +946,9 @@ internal fun GameObjectEditorPanel(
                                 }) { Text("Remove Script Component") }
                             }
                         }
+                        }
+
+                        @Composable fun CameraLegacySection() {
                         selected.camera?.let { 
 
                                 val c = selected.camera!!
@@ -1073,6 +961,9 @@ internal fun GameObjectEditorPanel(
                                 Row { Checkbox(c.primary, { value -> mutate { it.find(selected.id)?.camera = c.copy(primary = value) } }); Text("Primary camera") }
                             
                         }
+                        }
+
+                        @Composable fun LightLegacySection() {
                         selected.light?.let {
 
                                 val l = selected.light!!
@@ -1087,6 +978,163 @@ internal fun GameObjectEditorPanel(
                                 OutlinedTextField(kind, { kind = it; val normalized = it.uppercase(); if (normalized in setOf("DIRECTIONAL", "POINT", "SPOT")) mutate { it.find(selected.id)?.light = l.copy(kind = normalized) } }, label = { Text("Type: DIRECTIONAL / POINT / SPOT") })
                             
                         }
+                        }
+                        Text("Select a GameObject to inspect and edit its components.")
+                    } else {
+                        var name by remember(selected.id, selected.name) { mutableStateOf(selected.name) }
+                        OutlinedTextField(name, { name = it; mutate { graph -> graph.find(selected.id)?.name = it } }, label = { Text("Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(selected.type.name)
+                            Checkbox(checked = selected.active, onCheckedChange = { enabled -> mutate { it.find(selected.id)?.active = enabled } })
+                            Text("Active")
+                        }
+
+                        val componentOptions = listOf(
+                            Triple("Mesh Renderer", "MESH_RENDERER", selected.mesh != null && selected.meshRenderer == null),
+                            Triple("Mesh Filter", "MESH_FILTER", selected.mesh != null && selected.meshFilter == null),
+                            Triple("Material", "MATERIAL", selected.mesh != null && selected.material == null),
+                            Triple("Collider", "COLLIDER", selected.collider == null),
+                            Triple("RigidBody", "RIGIDBODY", selected.collider != null && selected.rigidBody == null),
+                            Triple("Camera Component", "CAMERA", selected.camera == null && selected.type != GameObjectType.CAMERA),
+                            Triple("Light Component", "LIGHT", selected.light == null && selected.type != GameObjectType.LIGHT),
+                            Triple("Audio Source", "AUDIO_SOURCE", selected.audioSource == null),
+                            Triple("Animator", "ANIMATOR", selected.animator == null),
+                            Triple("Script Component", "SCRIPT", selected.script == null)
+                        ).filter { it.third }
+                        var addMenuExpanded by remember(selected.id) { mutableStateOf(false) }
+                        Box {
+                            Button(onClick = { addMenuExpanded = true }) { Text("Add Component") }
+                            DropdownMenu(expanded = addMenuExpanded, onDismissRequest = { addMenuExpanded = false }) {
+                                if (componentOptions.isEmpty()) {
+                                    DropdownMenuItem(
+                                        text = { Text("All compatible components are already added") },
+                                        enabled = false,
+                                        onClick = {}
+                                    )
+                                } else {
+                                    componentOptions.forEach { (label, key, _) ->
+                                        DropdownMenuItem(
+                                            text = {
+                                                Column {
+                                                    Text(label)
+                                                    Text(
+                                                        when (key) {
+                                                            "MESH_RENDERER" -> "Controls whether the object's mesh is rendered"
+                                                            "MESH_FILTER" -> "Selects the mesh primitive used by the renderer"
+                                                            "MATERIAL" -> "Edits base color, metallic, roughness and emission"
+                                                            "COLLIDER" -> "Adds a collision shape and trigger setting"
+                                                            "RIGIDBODY" -> "Enables mass, gravity and physics response"
+                                                            "CAMERA" -> "Adds an editable camera with clipping and field of view"
+                                                            "LIGHT" -> "Adds an editable directional, point or spot light"
+                                                            "AUDIO_SOURCE" -> "Configures a WAV source, volume and playback"
+                                                            "ANIMATOR" -> "Adds editable keyframes and animation playback"
+                                                            else -> "Adds per-frame movement, rotation and active-state commands"
+                                                        },
+                                                        style = MaterialTheme.typography.bodySmall
+                                                    )
+                                                }
+                                            },
+                                            onClick = {
+                                                val result = runCatching { mutate { it.addComponent(selected.id, key) } }
+                                                if (result.isSuccess) {
+                                                    componentError = null
+                                                    componentNotice = "$label added to ${selected.name}. Its settings are now available below."
+                                                } else {
+                                                    componentNotice = null
+                                                    componentError = result.exceptionOrNull()?.message ?: "Could not add $label."
+                                                }
+                                                addMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Text("Components", style = MaterialTheme.typography.titleSmall)
+                        componentNotice?.let { Text(it, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall) }
+                        componentError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        @Composable fun componentRow(label: String, key: String, present: Boolean) {
+                            if (present) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text(label)
+                                TextButton(onClick = { componentError = runCatching { mutate { it.removeComponent(selected.id, key) }; null }.exceptionOrNull()?.message }) { Text("Remove") }
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(onClick = { transformExpanded = !transformExpanded }) {
+                                Text((if (transformExpanded) "▾ " else "▸ ") + "Transform (mandatory)")
+                            }
+                            TextButton(onClick = {
+                                runCatching { mutate { it.resetTransform(selected.id) } }
+                                    .onSuccess { componentError = null; componentNotice = "Transform reset: position and rotation are zero; scale is one." }
+                                    .onFailure { componentError = it.message }
+                            }) { Text("Reset All") }
+                        }
+                        MeshRendererSection()
+                        MeshFilterSection()
+                        MaterialSection()
+                        componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)
+                        CameraSection()
+                        LightSection()
+                        componentRow("Camera Component", "CAMERA", selected.camera != null && selected.type != GameObjectType.CAMERA)
+                        componentRow("Light Component", "LIGHT", selected.light != null && selected.type != GameObjectType.LIGHT)
+                        componentRow("Audio Source", "AUDIO_SOURCE", selected.audioSource != null)
+                        componentRow("Animator", "ANIMATOR", selected.animator != null)
+                        componentRow("Script Component", "SCRIPT", selected.script != null)
+                        if (transformExpanded) {
+                            Text("Local Transform • values are relative to the parent object", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(position = Float3())) }
+                                }) { Text("Reset Position") }
+                                OutlinedButton(onClick = {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(rotationDegrees = Float3())) }
+                                }) { Text("Reset Rotation") }
+                                OutlinedButton(onClick = {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(scale = Float3(1f, 1f, 1f))) }
+                                }) { Text("Reset Scale") }
+                            }
+                            VectorEditor("Position (X / Y / Z)", selected.transform.position.x, selected.transform.position.y, selected.transform.position.z) { x,y,z ->
+                                mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(position = Float3(x,y,z))) }
+                            }
+                            VectorEditor("Rotation in degrees (X / Y / Z)", selected.transform.rotationDegrees.x, selected.transform.rotationDegrees.y, selected.transform.rotationDegrees.z) { x,y,z ->
+                                mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(rotationDegrees = Float3(x,y,z))) }
+                            }
+                            VectorEditor("Scale (positive values)", selected.transform.scale.x, selected.transform.scale.y, selected.transform.scale.z) { x,y,z ->
+                                if (x > 0f && y > 0f && z > 0f) {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(scale = Float3(x,y,z))) }
+                                }
+                            }
+                            Text("Changes are applied to the selected object in the 3D preview. Parent transforms are inherited by child objects.", style = MaterialTheme.typography.bodySmall)
+                        }
+
+                        selected.material?.let { material ->
+                            Text("Material Properties", style = MaterialTheme.typography.titleSmall)
+                            VectorEditor("Base Color (0–1)", material.color.x, material.color.y, material.color.z) { x,y,z ->
+                                if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.material = material.copy(color = Float3(x,y,z)) }
+                            }
+                            var metallic by remember(selected.id, material.metallic) { mutableStateOf(material.metallic.toString()) }
+                            OutlinedTextField(metallic, { metallic=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.material=material.copy(metallic=v) } } }, label={Text("Metallic 0–1")})
+                            var roughness by remember(selected.id, material.roughness) { mutableStateOf(material.roughness.toString()) }
+                            OutlinedTextField(roughness, { roughness=it; it.toFloatOrNull()?.takeIf { v -> v in 0f..1f }?.let { v -> mutate { it.find(selected.id)?.material=material.copy(roughness=v) } } }, label={Text("Roughness 0–1")})
+                            VectorEditor("Emissive", material.emissive.x, material.emissive.y, material.emissive.z) { x,y,z ->
+                                if (listOf(x,y,z).all { it in 0f..1f }) mutate { it.find(selected.id)?.material=material.copy(emissive=Float3(x,y,z)) }
+                            }
+                        }
+                        selected.meshRenderer?.let { renderer ->
+                            Row { Checkbox(renderer.enabled, { v -> mutate { it.find(selected.id)?.meshRenderer=renderer.copy(enabled=v) } }); Text("Mesh Renderer enabled") }
+                        }
+                        selected.meshFilter?.let { filter ->
+                            var primitive by remember(selected.id, filter.primitive) { mutableStateOf(filter.primitive.name) }
+                            OutlinedTextField(primitive, { value -> primitive=value; runCatching { GameObjectType.valueOf(value.uppercase()) }.getOrNull()?.takeIf { it in setOf(GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE) }?.let { type -> mutate { it.find(selected.id)?.meshFilter=filter.copy(primitive=type) } } }, label={Text("Mesh primitive")})
+                            Row { Checkbox(filter.visible, { v -> mutate { it.find(selected.id)?.meshFilter=filter.copy(visible=v) } }); Text("Mesh visible") }
+                        }
+                        ColliderSection()
+                        RigidBodySection()
+                        AudioSourceSection()
+                        AnimatorSection()
+                        ScriptSection()
+                        CameraLegacySection()
+                        LightLegacySection()
                         when {
 
 

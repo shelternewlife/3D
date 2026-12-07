@@ -937,6 +937,58 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             }
                         } catch (e: Exception) { status = "Open Scene failed: ${e.message}" }
                     }
+                    else if (command == "Save Scene" || command == "Save Scene As") {
+                        try {
+                            val directory = projectDirectory!!
+                            val scenesRoot = File(directory, "scenes").apply {
+                                require(exists() || mkdirs()) { "Could not create scenes folder." }
+                            }
+                            val current = activeSceneFile?.canonicalFile
+                            val currentIsInsideProject = current != null &&
+                                current.toPath().startsWith(scenesRoot.canonicalFile.toPath()) &&
+                                current.name.endsWith(".scene.json", ignoreCase = true)
+                            val target = if (command == "Save Scene" && currentIsInsideProject) {
+                                current!!
+                            } else {
+                                val chooser = JFileChooser(scenesRoot).apply {
+                                    dialogTitle = if (command == "Save Scene As") "Save Scene As" else "Save Scene"
+                                    dialogType = JFileChooser.SAVE_DIALOG
+                                    fileFilter = FileNameExtensionFilter("DevImpact Scene (*.scene.json)", "json")
+                                    isAcceptAllFileFilterUsed = false
+                                    isMultiSelectionEnabled = false
+                                    selectedFile = File(scenesRoot, current?.name ?: "main.scene.json")
+                                }
+                                if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) null
+                                else {
+                                    val selected = chooser.selectedFile
+                                    val named = if (selected.name.endsWith(".scene.json", true)) selected
+                                        else File(selected.parentFile, selected.name + ".scene.json")
+                                    named.canonicalFile
+                                }
+                            }
+                            if (target == null) {
+                                status = "Save Scene cancelled; the active scene was not changed."
+                            } else {
+                                val canonicalRoot = scenesRoot.canonicalFile.toPath()
+                                require(target.toPath().startsWith(canonicalRoot)) {
+                                    "Scene files must be saved inside this project's scenes folder."
+                                }
+                                require(target.name.endsWith(".scene.json", ignoreCase = true)) {
+                                    "Scene filename must end with .scene.json."
+                                }
+                                GameObjectScene(gameObjectScene)
+                                GameObjectSceneStore.saveTo(directory, target, gameObjectScene)
+                                activeSceneFile = target
+                                File(directory, ".active-scene").writeText(
+                                    target.relativeTo(directory.canonicalFile).invariantSeparatorsPath,
+                                    Charsets.UTF_8
+                                )
+                                status = "Scene saved successfully: ${target.name} (${gameObjectScene.objects.size} GameObject(s))."
+                            }
+                        } catch (e: Exception) {
+                            status = "Save Scene failed: ${e.message}"
+                        }
+                    }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->

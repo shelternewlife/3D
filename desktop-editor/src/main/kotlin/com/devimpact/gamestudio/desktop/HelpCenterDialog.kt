@@ -105,12 +105,12 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
                         }) { Text("Open online reference") }
                     }
                     "Report a Bug" -> Button(onClick = {
-                        openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Bug] ") + "&body=" + enc("## Environment\nOS/version:\nStudio version: $STUDIO_VERSION\n\n## Steps to reproduce\n1. \n2. \n\n## Expected result\n\n## Actual result\n\n## Logs / screenshots\n"))
-                        onStatus("Opened a prefilled bug-report draft in the browser.")
+                        val opened = openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Bug] ") + "&body=" + enc("## Environment\nOS/version:\nStudio version: $STUDIO_VERSION\n\n## Steps to reproduce\n1. \n2. \n\n## Expected result\n\n## Actual result\n\n## Logs / screenshots\n"))
+                        onStatus(if (opened) "Opened a prefilled bug-report draft in the browser." else "Could not open a browser on this computer.")
                     }) { Text("Open bug report") }
                     "Send Feedback" -> Button(onClick = {
-                        openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Feedback] ") + "&body=" + enc("## Problem / workflow\n\n## Proposed improvement\n\n## Expected behavior\n"))
-                        onStatus("Opened a feedback draft in the browser.")
+                        val opened = openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Feedback] ") + "&body=" + enc("## Problem / workflow\n\n## Proposed improvement\n\n## Expected behavior\n"))
+                        onStatus(if (opened) "Opened a feedback draft in the browser." else "Could not open a browser on this computer.")
                     }) { Text("Send feedback") }
                     "Check for Updates" -> {
                         Button(enabled = !checking, onClick = {

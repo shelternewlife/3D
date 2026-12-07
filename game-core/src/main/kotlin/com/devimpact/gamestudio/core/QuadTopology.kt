@@ -189,17 +189,38 @@ object QuadTopology {
         return current
     }
     private fun splitLong(mesh:QuadMesh,limit:Float):QuadMesh {
+        val edgeFaces=linkedMapOf<Long,MutableList<Int>>()
+        mesh.faces.forEachIndexed { fi,face ->
+            face.indices.forEach { i -> edgeFaces.getOrPut(key(face[i],face[(i+1)%face.size])){mutableListOf()}.add(fi) }
+        }
+        val splitFaces=linkedSetOf<Int>()
+        val queue=ArrayDeque<Int>()
+        mesh.faces.forEachIndexed { fi,face ->
+            if(face.indices.any { i -> dist(mesh.vertices[face[i]],mesh.vertices[face[(i+1)%face.size]])>limit }) {
+                splitFaces.add(fi);queue.add(fi)
+            }
+        }
+        // A face split propagates across shared edges so no adjacent face is left with a T-junction.
+        while(queue.isNotEmpty()) {
+            val fi=queue.removeFirst()
+            val face=mesh.faces[fi]
+            face.indices.forEach { i ->
+                val edge=key(face[i],face[(i+1)%face.size])
+                edgeFaces[edge].orEmpty().forEach { neighbor ->
+                    if(splitFaces.add(neighbor)) queue.add(neighbor)
+                }
+            }
+        }
+        if(splitFaces.isEmpty()) return mesh
         val vertices=mesh.vertices.toMutableList()
         val mids=hashMapOf<Long,Int>()
         fun mid(a:Int,b:Int)=mids.getOrPut(key(a,b)){
             vertices.add(lerp(mesh.vertices[a],mesh.vertices[b],0.5f));vertices.lastIndex
         }
         val output=mutableListOf<List<Int>>()
-        mesh.faces.forEach { face ->
-            val needsSplit=face.indices.any { i -> dist(mesh.vertices[face[i]],mesh.vertices[face[(i+1)%face.size]])>limit }
-            if(!needsSplit) { output.add(face); return@forEach }
-            // Split the entire polygon into a quad fan. Every perimeter edge receives
-            // a shared midpoint, so adjacent faces remain conforming without T-junctions.
+        mesh.faces.forEachIndexed { fi,face ->
+            if(fi !in splitFaces) { output.add(face);return@forEachIndexed }
+            require(vertices.size+face.size+1<=100_000) { "Remesh reached the 100,000 vertex safety limit." }
             val edgeMids=face.indices.map { i -> mid(face[i],face[(i+1)%face.size]) }
             val centerPoint=Float3(
                 face.map{mesh.vertices[it].x}.average().toFloat(),

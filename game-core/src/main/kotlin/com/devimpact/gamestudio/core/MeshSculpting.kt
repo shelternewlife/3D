@@ -213,24 +213,12 @@ object MeshSculpting {
         require(adjacent.size==2) { "Loop Cut requires an interior edge shared by two triangles." }
         val p=mesh.vertices[vertexA]; val q=mesh.vertices[vertexB]
         val edgeDirection=normalizeVector(Float3(q.x-p.x,q.y-p.y,q.z-p.z))
-        val surfaceNormals=adjacent.map { tri ->
-            val a=mesh.vertices[tri[0]]; val b=mesh.vertices[tri[1]]; val c=mesh.vertices[tri[2]]
-            val u=Float3(b.x-a.x,b.y-a.y,b.z-a.z)
-            val v=Float3(c.x-a.x,c.y-a.y,c.z-a.z)
-            Float3(u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x)
-        }
-        val averageNormal=normalizeVector(Float3(
-            surfaceNormals.sumOf { it.x.toDouble() }.toFloat(),
-            surfaceNormals.sumOf { it.y.toDouble() }.toFloat(),
-            surfaceNormals.sumOf { it.z.toDouble() }.toFloat()
-        ))
-        val planeNormal=normalizeVector(Float3(
-            edgeDirection.y*averageNormal.z-edgeDirection.z*averageNormal.y,
-            edgeDirection.z*averageNormal.x-edgeDirection.x*averageNormal.z,
-            edgeDirection.x*averageNormal.y-edgeDirection.y*averageNormal.x
-        ))
+        val planePoint=Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f)
+        // The selected edge sets the cut direction; the cut plane crosses its midpoint
+        // and spans the rest of the mesh perpendicular to that edge.
+        val planeNormal=edgeDirection
         val signed=mesh.vertices.map { v ->
-            (v.x-p.x)*planeNormal.x+(v.y-p.y)*planeNormal.y+(v.z-p.z)*planeNormal.z
+            (v.x-planePoint.x)*planeNormal.x+(v.y-planePoint.y)*planeNormal.y+(v.z-planePoint.z)*planeNormal.z
         }
         val vertices=mesh.vertices.toMutableList()
         val intersectionCache=hashMapOf<Long,Int>()

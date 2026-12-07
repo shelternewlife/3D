@@ -356,8 +356,17 @@ internal fun GameObjectEditorPanel(
                             }
                             selected.type == GameObjectType.CHARACTER -> {
                                 val c = selected.character!!
+                                var height by remember(selected.id, c.height) { mutableStateOf(c.height.toString()) }
+                                OutlinedTextField(height, { height = it; it.toFloatOrNull()?.takeIf { v -> v > 0.1f && v <= 20f }?.let { v -> mutate { graph -> graph.find(selected.id)?.let { obj -> obj.character = c.copy(height = v); obj.collider = obj.collider?.copy(height = v) } } } }, label = { Text("Character height") })
+                                var radius by remember(selected.id, c.radius) { mutableStateOf(c.radius.toString()) }
+                                OutlinedTextField(radius, { radius = it; it.toFloatOrNull()?.takeIf { v -> v > 0.05f && v <= 5f }?.let { v -> mutate { graph -> graph.find(selected.id)?.let { obj -> obj.character = c.copy(radius = v); obj.collider = obj.collider?.copy(radius = v) } } } }, label = { Text("Capsule radius") })
                                 var speed by remember(selected.id, c.moveSpeed) { mutableStateOf(c.moveSpeed.toString()) }
-                                OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.character = c.copy(moveSpeed = v) } } }, label = { Text("Movement speed") })
+                                OutlinedTextField(speed, { speed = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f && v <= 100f }?.let { v -> mutate { it.find(selected.id)?.character = c.copy(moveSpeed = v) } } }, label = { Text("Movement speed") })
+                                var jumpHeight by remember(selected.id, c.jumpHeight) { mutableStateOf(c.jumpHeight.toString()) }
+                                OutlinedTextField(jumpHeight, { jumpHeight = it; it.toFloatOrNull()?.takeIf { v -> v >= 0f && v <= 50f }?.let { v -> mutate { it.find(selected.id)?.character = c.copy(jumpHeight = v) } } }, label = { Text("Jump height") })
+                                var gravity by remember(selected.id, c.gravity) { mutableStateOf(c.gravity.toString()) }
+                                OutlinedTextField(gravity, { gravity = it; it.toFloatOrNull()?.takeIf { v -> v > 0f && v <= 100f }?.let { v -> mutate { it.find(selected.id)?.character = c.copy(gravity = v) } } }, label = { Text("Character gravity") })
+                                Text("Character controller preview: movement is applied in the scene preview; jump uses the configured gravity and jump height.", style = MaterialTheme.typography.bodySmall)
                                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     OutlinedButton(onClick = { onCharacterCommand(selected.id, "LEFT") }) { Text("← Move") }
                                     OutlinedButton(onClick = { onCharacterCommand(selected.id, "RIGHT") }) { Text("Move →") }

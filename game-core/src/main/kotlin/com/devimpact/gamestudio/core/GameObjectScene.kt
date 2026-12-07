@@ -397,6 +397,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
+    /** Updates an object's local transform after validating the target object. */
+    fun setTransform(id: String, transform: ObjectTransform) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.transform = transform
+    }
+
+    /** Restores the selected object's local position, rotation and scale defaults. */
+    fun resetTransform(id: String) {
+        setTransform(id, ObjectTransform())
+    }
+
     fun setParent(id: String, parentId: String?) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }

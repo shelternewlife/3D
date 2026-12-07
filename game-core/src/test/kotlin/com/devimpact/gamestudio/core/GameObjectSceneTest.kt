@@ -1,5 +1,6 @@
 package com.devimpact.gamestudio.core
 
+import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test

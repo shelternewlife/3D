@@ -78,8 +78,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nHierarchy roots: " + scene.objects.count { it.parentId == null }
         "Physics Debugger", "Collision Visualizer" -> {
             val rows = scene.objects.filter { it.collider != null }.joinToString("\n") {
-                it.name + " [" + it.id + "] shape=" + it.collider!!.shape + " enabled=" + it.collider!!.enabled +
-                " trigger=" + it.collider!!.isTrigger + " center=" + it.collider!!.center + " size=" + it.collider!!.size
+                it.name + " [" + it.id + "] shape=" + it.collider!!.shape + " trigger=" + it.collider!!.isTrigger + " radius=" + it.collider!!.radius + " height=" + it.collider!!.height
             }
             "Collider components: " + scene.objects.count { it.collider != null } + "\nRigid bodies: " +
             scene.objects.count { it.rigidBody != null } + "\n" + rows.ifBlank { "No colliders in this scene." } +

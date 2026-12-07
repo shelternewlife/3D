@@ -90,7 +90,7 @@ object BuildManager {
             } else if (File(root, "gradlew").isFile) File(root, "gradlew").absolutePath else "gradle"
             val log = StringBuilder()
             for (task in tasks) {
-                val command = listOf(executable) + if (task == "clean") listOf("clean") else listOf(task)
+                val command = listOf(executable) + listOf("-PdevimpactVersion=${configuration.version}") + listOf(task)
                 onOutput("> " + command.joinToString(" "))
                 val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
                 process.inputStream.bufferedReader().useLines { lines ->
@@ -101,6 +101,7 @@ object BuildManager {
                     "Gradle task '$task' failed with exit code $exit.", log.toString())
             }
             val artifacts = collectArtifacts(root, configuration.target)
+            val staged = if (action == "Clean Build" || artifacts.isEmpty()) emptyList() else stageArtifacts(root, projectDirectory, configuration, artifacts)
             if (action != "Clean Build" && artifacts.isEmpty()) {
                 report(projectDirectory, action, false, "Gradle tasks completed, but no expected distributable artifact was found.", log.toString())
             } else {
@@ -120,7 +121,7 @@ object BuildManager {
         BuildTarget.WEB -> emptyList()
     }
 
-    private fun collectArtifacts(root: File, target: BuildTarget): List<File> {
+    private fun stageArtifacts(root: File, projectDirectory: File?, configuration: BuildConfiguration, artifacts: List<File>): List<File> {\n        val base = projectDirectory ?: root\n        val output = File(base, configuration.outputDirectory.trim().ifBlank { "release-artifacts" })\n        require(output.canonicalFile.toPath().startsWith(base.canonicalFile.toPath())) { "Output folder must stay inside the selected project." }\n        output.mkdirs()\n        return artifacts.map { source ->\n            val destination = File(output, source.name)\n            if (source.canonicalFile != destination.canonicalFile) source.copyTo(destination, overwrite = true)\n            destination\n        }\n    }\n\n    private fun collectArtifacts(root: File, target: BuildTarget): List<File> {
         val dirs = when (target) {
             BuildTarget.WINDOWS -> listOf("desktop-editor/build/compose/binaries/main/exe", "desktop-editor/build/compose/binaries/main/msi", "desktop-editor/build/compose/binaries/main/app")
             BuildTarget.ANDROID -> listOf("android-game/build/outputs/apk/debug", "android-game/build/outputs/bundle/release")

@@ -1129,7 +1129,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "Build cancelled because the project could not be saved: ${e.message}"
                     }
                 }
-                "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
+                "Build for Windows" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        status = "Open or create a game project before building."
+                    } else try {
+                        // Save the actual editor document and active scene before packaging the Windows desktop target.
+                        DevImpactProjectStore.saveProject(current, source)
+                        val sceneFile = activeSceneFile ?: File(current, "scenes/main.scene.json")
+                        GameObjectSceneStore.saveTo(current, sceneFile, gameObjectScene)
+                        activeSceneFile = sceneFile
+                        buildManagerInitialAction = "Build for Windows"
+                        showBuildManager = true
+                        status = "Project and active scene saved. Starting the Windows EXE/MSI build."
+                    } catch (e: Exception) {
+                        status = "Windows build cancelled because the project could not be saved: ${e.message}"
+                    }
+                }
+                "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

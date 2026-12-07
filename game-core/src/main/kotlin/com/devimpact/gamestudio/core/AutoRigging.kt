@@ -158,10 +158,15 @@ object AutoRigging {
     fun translateBone(rig: AutoRigComponent, index: Int, delta: Float3): AutoRigComponent {
         require(index in rig.bones.indices)
         require(listOf(delta.x, delta.y, delta.z).all { it.isFinite() })
-        val bone = rig.bones[index]
-        return rig.copy(bones = rig.bones.toMutableList().also {
-            it[index] = bone.copy(head = add(bone.head, delta), tail = add(bone.tail, delta))
-        })
+        val moved = rig.bones.mapIndexed { boneIndex, bone ->
+            var parent = bone.parentIndex
+            var descendant = boneIndex == index
+            while (!descendant && parent >= 0) {
+                if (parent == index) descendant = true else parent = rig.bones[parent].parentIndex
+            }
+            if (descendant) bone.copy(head = add(bone.head, delta), tail = add(bone.tail, delta)) else bone
+        }
+        return rig.copy(bones = moved)
     }
 
     private fun add(a: Float3, b: Float3) = Float3(a.x+b.x, a.y+b.y, a.z+b.z)

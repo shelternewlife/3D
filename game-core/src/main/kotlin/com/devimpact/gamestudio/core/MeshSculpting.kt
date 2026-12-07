@@ -433,7 +433,16 @@ object MeshSculpting {
     }
 
     private fun cube(n: Int): EditableMesh {
-        val vertices=mutableListOf<Float3>(); val indices=mutableListOf<Int>()
+        val vertices=mutableListOf<Float3>()
+        val indices=mutableListOf<Int>()
+        val shared=hashMapOf<Triple<Int,Int,Int>,Int>()
+        fun vertex(point:Float3):Int {
+            val key=Triple((point.x*n).roundToInt(),(point.y*n).roundToInt(),(point.z*n).roundToInt())
+            return shared.getOrPut(key) {
+                vertices.add(point)
+                vertices.lastIndex
+            }
+        }
         val faces=listOf(
             Triple(Float3(0.5f,0f,0f),Float3(0f,0f,-1f),Float3(0f,1f,0f)),
             Triple(Float3(-0.5f,0f,0f),Float3(0f,0f,1f),Float3(0f,1f,0f)),
@@ -443,14 +452,17 @@ object MeshSculpting {
             Triple(Float3(0f,0f,-0.5f),Float3(-1f,0f,0f),Float3(0f,1f,0f))
         )
         faces.forEach { (origin,u,v) ->
-            val base=vertices.size
-            for (y in 0..n) for (x in 0..n) {
+            val faceIndices=ArrayList<Int>((n+1)*(n+1))
+            for(y in 0..n) for(x in 0..n) {
                 val fx=x.toFloat()/n-0.5f; val fy=y.toFloat()/n-0.5f
-                vertices += Float3(origin.x+u.x*fx+v.x*fy,origin.y+u.y*fx+v.y*fy,origin.z+u.z*fx+v.z*fy)
+                faceIndices.add(vertex(Float3(origin.x+u.x*fx+v.x*fy,origin.y+u.y*fx+v.y*fy,origin.z+u.z*fx+v.z*fy)))
             }
-            for (y in 0 until n) for (x in 0 until n) {
-                val a=base+y*(n+1)+x; val b=a+n+1
-                indices.addAll(listOf(a,a+1,b,a+1,b+1,b))
+            for(y in 0 until n) for(x in 0 until n) {
+                val a=faceIndices[y*(n+1)+x]
+                val b=faceIndices[(y+1)*(n+1)+x]
+                val aRight=faceIndices[y*(n+1)+x+1]
+                val bRight=faceIndices[(y+1)*(n+1)+x+1]
+                indices.addAll(listOf(a,aRight,b,aRight,bRight,b))
             }
         }
         return EditableMesh(vertices,indices)

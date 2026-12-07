@@ -78,6 +78,26 @@ data class AnimatedIkBinding(
 }
 
 @Serializable
+data class AnimationBlendLayer(
+    val name: String,
+    val clipName: String,
+    val boneNames: List<String>,
+    val weight: Float = 1f,
+    val speed: Float = 1f,
+    val timeSeconds: Float = 0f,
+    val loop: Boolean = true,
+    val enabled: Boolean = true
+) {
+    init {
+        require(name.isNotBlank() && clipName.isNotBlank())
+        require(boneNames.isNotEmpty() && boneNames.size <= 128 && boneNames.distinctBy { it.lowercase() }.size == boneNames.size)
+        require(weight.isFinite() && weight in 0f..1f)
+        require(speed.isFinite() && speed in 0f..20f)
+        require(timeSeconds.isFinite() && timeSeconds >= 0f)
+    }
+}
+
+@Serializable
 data class AnimationStateMachineComponent(
     val states: List<AnimationStateDefinition>,
     val transitions: List<AnimationStateTransition>,
@@ -85,7 +105,8 @@ data class AnimationStateMachineComponent(
     val currentState: String = "Idle",
     val stateTimeSeconds: Float = 0f,
     val enabled: Boolean = true,
-    val ikBindings: List<AnimatedIkBinding> = emptyList()
+    val ikBindings: List<AnimatedIkBinding> = emptyList(),
+    val layers: List<AnimationBlendLayer> = emptyList()
 ) {
     init {
         require(states.size in 1..32 && states.map { it.name.lowercase() }.distinct().size == states.size)
@@ -95,6 +116,7 @@ data class AnimationStateMachineComponent(
         require(parameters.size <= 64 && parameters.all { (k,v) -> k.isNotBlank() && k.length <= 40 && v.isFinite() })
         require(stateTimeSeconds.isFinite() && stateTimeSeconds >= 0f)
         require(ikBindings.size <= 16)
+        require(layers.size <= 16 && layers.map { it.name.lowercase() }.distinct().size == layers.size)
     }
 }
 

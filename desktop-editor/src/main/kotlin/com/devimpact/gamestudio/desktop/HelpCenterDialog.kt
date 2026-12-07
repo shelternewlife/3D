@@ -35,6 +35,12 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
     var bugExpected by remember(topic) { mutableStateOf("") }
     var bugActual by remember(topic) { mutableStateOf("") }
     var bugLogs by remember(topic) { mutableStateOf("") }
+    var feedbackType by remember(topic) { mutableStateOf("Feature request") }
+    var feedbackTitle by remember(topic) { mutableStateOf("") }
+    var feedbackWorkflow by remember(topic) { mutableStateOf("") }
+    var feedbackProblem by remember(topic) { mutableStateOf("") }
+    var feedbackProposal by remember(topic) { mutableStateOf("") }
+    var feedbackImpact by remember(topic) { mutableStateOf("") }
     val documentationSections = listOf(
         "Overview" to """GPlatform is a desktop game editor backed by a shared Kotlin game-core module. The repository is organized into :game-core (shared simulation and scene systems), :desktop-editor (desktop editor and preview), and :android-game (Android application and OpenGL ES renderer).
 
@@ -151,8 +157,20 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         Text("Required: title, reproduction steps and actual result. No report is sent automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     "Send Feedback" -> {
-                        Text("Open a prefilled feature/feedback issue in the official repository. Describe the workflow, the problem it solves and the expected behavior.")
-                        Text("Your browser opens the draft; nothing is transmitted by the editor until you submit it.")
+                        Text("Share an idea or describe how GPlatform could work better. Choose a feedback type and complete the details; you will review the draft before submitting it.")
+                        Text("Feedback type", style = MaterialTheme.typography.labelLarge)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            listOf("Feature request", "Usability", "General").forEach { type ->
+                                FilterChip(selected = feedbackType == type, onClick = { feedbackType = type }, label = { Text(type) })
+                            }
+                        }
+                        OutlinedTextField(value = feedbackTitle, onValueChange = { feedbackTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Feedback title *") }, placeholder = { Text("Example: Add a searchable scene hierarchy") })
+                        OutlinedTextField(value = feedbackWorkflow, onValueChange = { feedbackWorkflow = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("What are you trying to do? *") }, placeholder = { Text("Describe the task or workflow…") })
+                        OutlinedTextField(value = feedbackProblem, onValueChange = { feedbackProblem = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("What is difficult or missing? *") })
+                        OutlinedTextField(value = feedbackProposal, onValueChange = { feedbackProposal = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("What would you like GPlatform to do? *") })
+                        OutlinedTextField(value = feedbackImpact, onValueChange = { feedbackImpact = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Additional context / impact (optional)") })
+                        Text("Environment is added automatically: §{System.getProperty("os.name")} §{System.getProperty("os.version")} • GPlatform §STUDIO_VERSION".replaceAll("§","$"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Required: title, workflow, problem and proposed improvement. Nothing is submitted automatically.")
                     }
                     "Check for Updates" -> {
                         Text("Installed editor version: $STUDIO_VERSION")
@@ -383,10 +401,29 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             }, enabled = bugTitle.isNotBlank() && bugSteps.isNotBlank() && bugActual.isNotBlank()) { Text("Copy report") }
                         }
                     }
-                    "Send Feedback" -> Button(onClick = {
-                        val opened = openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Feedback] ") + "&body=" + enc("## Problem / workflow\n\n## Proposed improvement\n\n## Expected behavior\n"))
-                        onStatus(if (opened) "Opened a feedback draft in the browser." else "Could not open a browser on this computer.")
-                    }) { Text("Send feedback") }
+                    "Send Feedback" -> {
+                        val environment = "${System.getProperty("os.name")} ${System.getProperty("os.version")}".replaceAll("$","$");
+                        val feedbackBody = "## Feedback type\n$feedbackType\n\n## Environment\nOS/version: $environment\nGPlatform version: $STUDIO_VERSION\n\n## Workflow / goal\n$feedbackWorkflow\n\n## Problem or missing capability\n$feedbackProblem\n\n## Proposed improvement\n$feedbackProposal\n\n## Additional context / impact\n${feedbackImpact.ifBlank { "Not provided" }}\n".replaceAll("$","$");
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = feedbackTitle.isNotBlank() && feedbackWorkflow.isNotBlank() && feedbackProblem.isNotBlank() && feedbackProposal.isNotBlank(),
+                                onClick = {
+                                    val url = "$HELP_REPOSITORY/issues/new?title=" + enc("[Feedback] ${feedbackTitle.trim()}") + "&body=" + enc(feedbackBody)
+                                    val opened = openHelpUrl(url)
+                                    onStatus(if (opened) "Opened your completed feedback draft in GitHub. Review it and press Submit new issue there." else "Could not open a browser. Use Copy feedback to copy the complete suggestion and paste it into GitHub Issues.")
+                                }
+                            ) { Text("Create feedback draft") }
+                            OutlinedButton(
+                                enabled = feedbackTitle.isNotBlank() && feedbackWorkflow.isNotBlank() && feedbackProblem.isNotBlank() && feedbackProposal.isNotBlank(),
+                                onClick = {
+                                    runCatching {
+                                        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection("[Feedback] ${feedbackTitle.trim()}\n\n$feedbackBody"), null)
+                                        onStatus("Complete feedback copied to the system clipboard.")
+                                    }.onFailure { onStatus("Could not copy feedback: ${it.message}") }
+                                }
+                            ) { Text("Copy feedback") }
+                        }
+                    }
                     "Check for Updates" -> {
                         Button(enabled = !checking, onClick = {
                             checking = true

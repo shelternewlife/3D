@@ -754,17 +754,59 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     fun cascadeAuxiliaryWindows() {
-        val frames = auxiliaryWindows.values.filter { it.isDisplayable && it.isVisible }
-        if (frames.isEmpty()) { status = "No auxiliary windows are open."; return }
-        val screen = Toolkit.getDefaultToolkit().screenSize
-        val width = (screen.width * 0.68).toInt().coerceAtLeast(420)
-        val height = (screen.height * 0.68).toInt().coerceAtLeast(320)
-        frames.forEachIndexed { index, frame ->
-            val offset = (index * 32) % (screen.width / 3).coerceAtLeast(32)
-            frame.setBounds(offset, offset, width, height)
-            frame.toFront()
+        val frames = auxiliaryWindows.entries
+            .filter { it.value.isDisplayable && it.value.isVisible }
+            .sortedBy { it.key.lowercase() }
+            .map { it.value }
+        if (frames.isEmpty()) {
+            status = "No visible auxiliary windows are open. Open editor windows before cascading."
+            return
         }
-        status = "Cascaded ${frames.size} auxiliary windows."
+        runCatching {
+            val devices = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices
+                .sortedWith(compareBy({ it.defaultConfiguration.bounds.x }, { it.defaultConfiguration.bounds.y }))
+            require(devices.isNotEmpty()) { "No display is available for window cascading." }
+            val assignments = devices.associateWith { mutableListOf<JFrame>() }
+            frames.forEachIndexed { index, frame ->
+                assignments.getValue(devices[index % devices.size]).add(frame)
+            }
+            var arranged = 0
+            assignments.forEach { (device, screenFrames) ->
+                if (screenFrames.isNotEmpty()) {
+                    val configuration = device.defaultConfiguration
+                    val bounds = configuration.bounds
+                    val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)
+                    val left = bounds.x + insets.left
+                    val top = bounds.y + insets.top
+                    val workWidth = (bounds.width - insets.left - insets.right).coerceAtLeast(1)
+                    val workHeight = (bounds.height - insets.top - insets.bottom).coerceAtLeast(1)
+                    val count = screenFrames.size
+                    val step = 34
+                    val visibleStripX = (step * (count - 1)).coerceAtMost((workWidth / 3).coerceAtLeast(0))
+                    val visibleStripY = (step * (count - 1)).coerceAtMost((workHeight / 3).coerceAtLeast(0))
+                    val windowWidth = (workWidth - visibleStripX).coerceAtLeast(1)
+                    val windowHeight = (workHeight - visibleStripY).coerceAtLeast(1)
+                    screenFrames.forEachIndexed { index, frame ->
+                        val offset = index * step
+                        val x = left + offset.coerceAtMost((workWidth - 1).coerceAtLeast(0))
+                        val y = top + offset.coerceAtMost((workHeight - 1).coerceAtLeast(0))
+                        frame.extendedState = Frame.NORMAL
+                        frame.isVisible = true
+                        frame.setBounds(
+                            x.coerceAtMost(left + workWidth - 1),
+                            y.coerceAtMost(top + workHeight - 1),
+                            windowWidth.coerceAtMost((left + workWidth - x).coerceAtLeast(1)),
+                            windowHeight.coerceAtMost((top + workHeight - y).coerceAtLeast(1))
+                        )
+                        arranged++
+                    }
+                }
+            }
+            frames.lastOrNull()?.let { it.toFront(); it.requestFocus() }
+            status = "Cascaded ${arranged} auxiliary windows across ${devices.size} display(s), with title bars visible."
+        }.onFailure { error ->
+            status = "Window cascading failed: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     fun restoreDefaultWindows() {

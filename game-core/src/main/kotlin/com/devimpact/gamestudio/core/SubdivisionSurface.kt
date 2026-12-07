@@ -67,6 +67,9 @@ object SubdivisionSurface {
                 vertexEdges[face[(i + 1) % face.size]].add(edge)
             }
         }
+        require(vertices.size + edgeFaces.size + faces.size <= 100_000) {
+            "Subdivision would exceed the 100,000 vertex safety limit."
+        }
         val facePoints = faces.map { face -> average(face.map { vertices[it] }) }
         val edgePoints = linkedMapOf<Long, Float3>()
         edgeFaces.forEach { (edge, adjacent) ->

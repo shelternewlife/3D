@@ -65,7 +65,13 @@ internal fun GameObjectEditorPanel(
                                         onClick = {
                                             var createdId: String? = null
                                             runCatching {
-                                                mutate { target -> createdId = target.create(type, parentId = selected?.id).id }
+                                                mutate { target ->
+                                                    createdId = if (type == GameObjectType.EMPTY_PARENT && selected != null) {
+                                                        target.createEmptyParentFor(selected.id).id
+                                                    } else {
+                                                        target.create(type, parentId = selected?.id).id
+                                                    }
+                                                }
                                                 createdId?.let {
                                                     expandedIds = expandedIds + (selected?.id ?: "") + it
                                                     onSelect(it)

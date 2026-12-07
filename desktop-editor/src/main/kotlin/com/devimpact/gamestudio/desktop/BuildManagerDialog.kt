@@ -26,6 +26,8 @@ internal fun BuildManagerDialog(
     var compileSdkText by remember(projectDirectory) { mutableStateOf(configuration.compileSdk.toString()) }
     var minSdkText by remember(projectDirectory) { mutableStateOf(configuration.minSdk.toString()) }
     var targetSdkText by remember(projectDirectory) { mutableStateOf(configuration.targetSdk.toString()) }
+    var inputSensitivityText by remember(projectDirectory) { mutableStateOf(configuration.inputSensitivity.toString()) }
+    var inputDeadZoneText by remember(projectDirectory) { mutableStateOf(configuration.inputDeadZone.toString()) }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
     fun targetEnabled(target: BuildTarget): Boolean = when (target) {
@@ -40,14 +42,22 @@ internal fun BuildManagerDialog(
         val compile = if (effectiveTarget == BuildTarget.ANDROID) compileSdkText.toIntOrNull() else configuration.compileSdk
         val min = if (effectiveTarget == BuildTarget.ANDROID) minSdkText.toIntOrNull() else configuration.minSdk
         val target = if (effectiveTarget == BuildTarget.ANDROID) targetSdkText.toIntOrNull() else configuration.targetSdk
+        val sensitivity = inputSensitivityText.toDoubleOrNull()
+        val deadZone = inputDeadZoneText.toDoubleOrNull()
         if (compile == null || min == null || target == null) {
             onStatus("Compile SDK, Minimum SDK and Target SDK must be valid integers.")
+            return false
+        }
+        if (sensitivity == null || deadZone == null || !sensitivity.isFinite() || !deadZone.isFinite()) {
+            onStatus("Input sensitivity and gamepad dead zone must be valid numbers.")
             return false
         }
         val updatedConfiguration = configuration.copy(
             compileSdk = compile,
             minSdk = min,
             targetSdk = target,
+            inputSensitivity = sensitivity,
+            inputDeadZone = deadZone,
             target = effectiveTarget
         )
         configuration = updatedConfiguration
@@ -172,6 +182,65 @@ internal fun BuildManagerDialog(
                         singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = configuration.inputScheme,
+                        onValueChange = { configuration = configuration.copy(inputScheme = it.trim().lowercase()) },
+                        label = { Text("Input scheme") },
+                        supportingText = { Text("touch, keyboard or gamepad") },
+                        singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = inputSensitivityText,
+                        onValueChange = { inputSensitivityText = it },
+                        label = { Text("Input sensitivity") },
+                        supportingText = { Text("0.01–10.0") },
+                        singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = inputDeadZoneText,
+                        onValueChange = { inputDeadZoneText = it },
+                        label = { Text("Gamepad dead zone") },
+                        supportingText = { Text("0.0–0.9") },
+                        singleLine = true, enabled = !running, modifier = Modifier.weight(1f)
+                    )
+                }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = configuration.inputInvertY,
+                        onCheckedChange = { configuration = configuration.copy(inputInvertY = it) },
+                        enabled = !running
+                    )
+                    Text("Invert vertical input axis")
+                }
+                Divider()
+                Text("Enabled build platforms", style = MaterialTheme.typography.titleSmall)
+                listOf(
+                    BuildTarget.ANDROID to configuration.androidEnabled,
+                    BuildTarget.WINDOWS to configuration.windowsEnabled,
+                    BuildTarget.LINUX to configuration.linuxEnabled,
+                    BuildTarget.WEB to configuration.webEnabled
+                ).forEach { (platform, enabled) ->
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = enabled,
+                            onCheckedChange = { checked ->
+                                configuration = when (platform) {
+                                    BuildTarget.ANDROID -> configuration.copy(androidEnabled = checked)
+                                    BuildTarget.WINDOWS -> configuration.copy(windowsEnabled = checked)
+                                    BuildTarget.LINUX -> configuration.copy(linuxEnabled = checked)
+                                    BuildTarget.WEB -> configuration.copy(webEnabled = checked)
+                                }
+                            },
+                            enabled = !running
+                        )
+                        Text(platform.name)
+                    }
+                }
+                Text(
+                    "These values are saved in the project settings and consumed by the matching build/export pipeline.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 OutlinedTextField(
                     value = configuration.version,
                     onValueChange = { configuration = configuration.copy(version = it) },

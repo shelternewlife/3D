@@ -455,7 +455,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     /** Returns a readable validation result for the script editor. */
     fun validateScript(id: String, source: String): List<String> {
         require(entries.containsKey(id)) { "GameObject does not exist." }
-        return runCatching { compileSceneScript(source); emptyList() }
+        return runCatching { compileSceneScript(source); emptyList<String>() }
             .getOrElse { listOf(it.message ?: "Script validation failed.") }
     }
 
@@ -809,7 +809,7 @@ class GameObjectRuntime3D {
     private val inputTransforms = mutableMapOf<String, ObjectTransform>()
     private val runtimeActive = mutableMapOf<String, Boolean>()
     private val inputActive = mutableMapOf<String, Boolean>()
-    private val inputRigidBodies = mutableMapOf<String, RigidBodyComponent>()
+    private val inputRigidBodies = mutableMapOf<String, RigidBodyComponent?>()
 
     /**
      * Advances the complete elapsed time in stable substeps. The public frame delta may

@@ -8,13 +8,16 @@ data class EditableMesh(
     val vertices: List<Float3>,
     val indices: List<Int>,
     /** Authoritative polygon boundaries when available; indices remain the render triangulation. */
-    val quadFaces: List<List<Int>> = emptyList()
+    val quadFaces: List<List<Int>> = emptyList(),
+    /** Semi-sharp Catmull-Clark crease weights keyed by canonical undirected edge. */
+    val creaseWeights: Map<Long, Float> = emptyMap()
 ) {
     init {
         require(vertices.size in 4..100_000) { "Editable mesh must contain 4–100,000 vertices." }
         require(indices.size >= 6 && indices.size % 3 == 0) { "Mesh indices must describe triangles." }
         require(indices.all { it in vertices.indices }) { "Mesh contains an out-of-range vertex index." }
         require(vertices.all { listOf(it.x, it.y, it.z).all { value -> value.isFinite() } }) { "Mesh vertices must be finite." }
+        require(creaseWeights.values.all { it.isFinite() && it in 0f..10f }) { "Crease weights must be finite values from 0 to 10." }
         require(quadFaces.all { face -> face.size >= 3 && face.distinct().size == face.size && face.all { it in vertices.indices } }) {
             "Editable mesh contains an invalid polygon boundary."
         }

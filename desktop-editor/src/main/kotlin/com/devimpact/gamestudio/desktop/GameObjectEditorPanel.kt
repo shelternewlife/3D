@@ -853,20 +853,133 @@ internal fun GameObjectEditorPanel(
                             }
                         }
                         selected.animator?.let { animator ->
-                            var speed by remember(selected.id, animator.speed) { mutableStateOf(animator.speed.toString()) }
-                            OutlinedTextField(speed, { speed=it; it.toFloatOrNull()?.takeIf { v -> v >= 0f }?.let { v -> mutate { it.find(selected.id)?.animator=animator.copy(speed=v) } } }, label={Text("Animation speed")})
-                            Row { Checkbox(animator.enabled, { v -> mutate { it.find(selected.id)?.animator=animator.copy(enabled=v) } }); Text("Animator enabled") }
-                            Row { Checkbox(animator.loop, { v -> mutate { it.find(selected.id)?.animator=animator.copy(loop=v) } }); Text("Loop animation") }
-                            Text("${animator.keyframes.size} keyframes • ${animator.keyframes.last().timeSeconds}s")
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                OutlinedButton(onClick = {
-                                    val last = animator.keyframes.last()
-                                    val frame = AnimationKeyframeComponent(last.timeSeconds + 1f, selected.transform.position, selected.transform.rotationDegrees, selected.transform.scale)
-                                    mutate { it.find(selected.id)?.animator = animator.copy(keyframes = animator.keyframes + frame) }
-                                }) { Text("Add Keyframe") }
-                                OutlinedButton(enabled = animator.keyframes.size > 1, onClick = {
-                                    mutate { it.find(selected.id)?.animator = animator.copy(keyframes = animator.keyframes.dropLast(1)) }
-                                }) { Text("Remove Last") }
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Animator • Transform Animation", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (!animator.enabled) "Disabled • the animation does not affect this GameObject"
+                                    else if (animator.playing) "Ready • advances while the scene preview is playing"
+                                    else "Paused • the current animation time is preserved",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(animator.enabled, { value ->
+                                        runCatching { mutate { it.setAnimator(selected.id, animator.copy(enabled = value)) } }
+                                            .onSuccess { componentError = null }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Enable Animator")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(animator.loop, { value ->
+                                        runCatching { mutate { it.setAnimator(selected.id, animator.copy(loop = value)) } }
+                                            .onSuccess { componentError = null }
+                                            .onFailure { componentError = it.message }
+                                    })
+                                    Text("Loop animation")
+                                }
+                                var speed by remember(selected.id, animator.speed) { mutableStateOf(animator.speed.toString()) }
+                                OutlinedTextField(
+                                    speed,
+                                    { value ->
+                                        speed = value
+                                        value.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..20f }?.let { v ->
+                                            runCatching { mutate { it.setAnimator(selected.id, animator.copy(speed = v)) } }
+                                                .onSuccess { componentError = null }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    },
+                                    label = { Text("Playback Speed (0–20×)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Button(
+                                        enabled = animator.enabled,
+                                        onClick = {
+                                            runCatching { mutate { it.setAnimator(selected.id, animator.copy(playing = !animator.playing)) } }
+                                                .onSuccess {
+                                                    componentError = null
+                                                    componentNotice = if (animator.playing) "Animator paused; its timeline position is preserved." else "Animator resumed; it advances when the scene preview is playing."
+                                                }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    ) { Text(if (animator.playing) "Pause Animation" else "Play Animation") }
+                                    OutlinedButton(
+                                        enabled = animator.keyframes.size < 256,
+                                        onClick = {
+                                            val last = animator.keyframes.last()
+                                            val frame = AnimationKeyframeComponent(
+                                                last.timeSeconds + 1f,
+                                                selected.transform.position,
+                                                selected.transform.rotationDegrees,
+                                                selected.transform.scale
+                                            )
+                                            runCatching { mutate { it.addAnimatorKeyframe(selected.id, frame) } }
+                                                .onSuccess { componentError = null; componentNotice = "Keyframe " + (animator.keyframes.size + 1) + " added at " + frame.timeSeconds + "s." }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    ) { Text("Add Keyframe") }
+                                    OutlinedButton(
+                                        enabled = animator.keyframes.size > 1,
+                                        onClick = {
+                                            runCatching { mutate { it.removeLastAnimatorKeyframe(selected.id) } }
+                                                .onSuccess { componentError = null; componentNotice = "Last animation keyframe removed." }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    ) { Text("Remove Last") }
+                                }
+                                Text("Timeline: " + animator.keyframes.size + " keyframes • " + animator.keyframes.last().timeSeconds + "s total • maximum 256", style = MaterialTheme.typography.bodySmall)
+                                animator.keyframes.forEachIndexed { index, frame ->
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(8.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text("KEYFRAME " + (index + 1) + if (index == 0) " • START" else "", style = MaterialTheme.typography.labelLarge)
+                                        var time by remember(selected.id, index, frame.timeSeconds) { mutableStateOf(frame.timeSeconds.toString()) }
+                                        OutlinedTextField(
+                                            time,
+                                            { value ->
+                                                time = value
+                                                value.toFloatOrNull()?.takeIf { it.isFinite() && it >= 0f }?.let { seconds ->
+                                                    runCatching { mutate { it.updateAnimatorKeyframe(selected.id, index, frame.copy(timeSeconds = seconds)) } }
+                                                        .onSuccess { componentError = null }
+                                                        .onFailure { componentError = it.message }
+                                                }
+                                            },
+                                            label = { Text("Time (seconds)") },
+                                            singleLine = true,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        VectorEditor("Position", frame.position.x, frame.position.y, frame.position.z) { x, y, z ->
+                                            if (listOf(x, y, z).all { it.isFinite() }) {
+                                                runCatching { mutate { it.updateAnimatorKeyframe(selected.id, index, frame.copy(position = Float3(x, y, z))) } }
+                                                    .onSuccess { componentError = null }
+                                                    .onFailure { componentError = it.message }
+                                            }
+                                        }
+                                        VectorEditor("Rotation (degrees)", frame.rotationDegrees.x, frame.rotationDegrees.y, frame.rotationDegrees.z) { x, y, z ->
+                                            if (listOf(x, y, z).all { it.isFinite() }) {
+                                                runCatching { mutate { it.updateAnimatorKeyframe(selected.id, index, frame.copy(rotationDegrees = Float3(x, y, z))) } }
+                                                    .onSuccess { componentError = null }
+                                                    .onFailure { componentError = it.message }
+                                            }
+                                        }
+                                        VectorEditor("Scale (positive)", frame.scale.x, frame.scale.y, frame.scale.z) { x, y, z ->
+                                            if (listOf(x, y, z).all { it.isFinite() && it > 0f }) {
+                                                runCatching { mutate { it.updateAnimatorKeyframe(selected.id, index, frame.copy(scale = Float3(x, y, z))) } }
+                                                    .onSuccess { componentError = null }
+                                                    .onFailure { componentError = it.message }
+                                            }
+                                        }
+                                    }
+                                    if (index < animator.keyframes.lastIndex) Divider()
+                                }
+                                Text("Animation interpolates position, rotation and scale between keyframes. Use the editor's Play control to advance the scene preview; this component's Play/Pause control independently enables its timeline.", style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = {
+                                    runCatching { mutate { it.removeComponent(selected.id, "ANIMATOR") } }
+                                        .onSuccess { componentError = null; componentNotice = "Animator component removed." }
+                                        .onFailure { componentError = it.message }
+                                }) { Text("Remove Animator Component") }
                             }
                         }
                         selected.script?.let { script ->

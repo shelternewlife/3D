@@ -174,6 +174,8 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
+    var showToolsWorkbench by remember { mutableStateOf(false) }
+    var activeToolsTool by remember { mutableStateOf("Tool Manager") }
     var showSceneManager by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
@@ -485,7 +487,8 @@ private fun EditorScreen(onExit: () -> Unit) {
                     val type = when (choice) { "Sphere" -> GameObjectType.SPHERE; "Plane" -> GameObjectType.PLANE; "Cylinder" -> GameObjectType.CYLINDER; "Capsule" -> GameObjectType.CAPSULE; "Cube" -> GameObjectType.CUBE; else -> null }
                     if (type != null) createGameObject(type)
                 }
-                "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools", "Tool Manager" -> showAndroidToolchainManager = true
+                "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
+                "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
                 "Open 3D Preview", "Game View", "3D Viewport" -> status = "The live 3D preview is embedded in the editor viewport."
                 "Exit" -> { try { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } } catch (e: Exception) { status = "Exit cancelled: " + e.message; return@EditorMenuBar }; onExit() }
                 else -> status = command + ": this command is not implemented yet."
@@ -736,6 +739,16 @@ private fun EditorScreen(onExit: () -> Unit) {
                 onDismiss = { showSceneManager = false }
             )
         } else showSceneManager = false
+    }
+
+    if (showToolsWorkbench) {
+        ToolsWorkbenchDialog(
+            projectDirectory = projectDirectory,
+            scene = gameObjectScene,
+            initialTool = activeToolsTool,
+            onDismiss = { showToolsWorkbench = false },
+            onStatus = { status = it }
+        )
     }
 
     if (showAssetManager) {

@@ -131,7 +131,7 @@ internal fun ProjectBrowserDialog(
                             onStatus("Created folder: ${folder.relativeTo(projectDirectory).invariantSeparatorsPath}")
                         } }) { Text("Create Folder") }
                     }
-                    VerticalDivider()
+                    Divider(Modifier.fillMaxHeight().width(1.dp))
                     Column(Modifier.weight(0.48f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                         Text("Selection & Preview", style = MaterialTheme.typography.titleSmall)
                         Text(selectedFile?.name ?: "Nothing selected", style = MaterialTheme.typography.bodyMedium)

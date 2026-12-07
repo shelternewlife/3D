@@ -1219,7 +1219,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         status = "Rebuild cancelled because the project could not be saved: ${e.message}"
                     }
                 }
-                "Build Configuration", "Export APK", "Export AAB", "Build Report" -> {
+                "Export APK" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        status = "Open or create a game project before exporting an APK."
+                    } else try {
+                        // Persist the current project and active scene before starting the APK export pipeline.
+                        DevImpactProjectStore.saveProject(current, source)
+                        val sceneFile = activeSceneFile ?: File(current, "scenes/main.scene.json")
+                        GameObjectSceneStore.saveTo(current, sceneFile, gameObjectScene)
+                        activeSceneFile = sceneFile
+                        buildManagerInitialAction = "Export APK"
+                        showBuildManager = true
+                        status = "Project and active scene saved. Building the configured Android APK, staging it in the project output folder, then opening the APK save dialog."
+                    } catch (e: Exception) {
+                        status = "APK export cancelled because the project could not be saved: ${e.message}"
+                    }
+                }
+                "Build Configuration", "Export AAB", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

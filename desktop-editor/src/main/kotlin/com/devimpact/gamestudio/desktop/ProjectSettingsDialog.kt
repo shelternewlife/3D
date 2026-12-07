@@ -63,7 +63,7 @@ private val projectSettingGroups = linkedMapOf(
         ProjectSettingField("platform.android", "Android enabled", "true", "true or false"),
         ProjectSettingField("platform.windows", "Windows enabled", "true", "true or false"),
         ProjectSettingField("platform.linux", "Linux enabled", "false", "true or false"),
-        ProjectSettingField("platform.web", "Web enabled", "false", "true or false"),
+        ProjectSettingField("platform.web", "Web enabled", "true", "true or false; exports a static browser build with a WebGL scene viewer"),
         ProjectSettingField("platform.orientation", "Android orientation", "portrait", "portrait or landscape")
     )
 )
@@ -135,9 +135,8 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("input.scheme", "touch") !in setOf("touch", "keyboard", "gamepad")) errors += "Input scheme must be touch, keyboard, or gamepad."
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
-    if (listOf("platform.android", "platform.windows", "platform.linux").none { values.getProperty(it, "false").toBoolean() }) errors += "Enable at least one supported build platform."
-    if (values.getProperty("platform.web", "false").toBoolean()) errors += "Web builds are not supported by the current project runtime; platform.web must remain false."
-    listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
+    if (listOf("platform.android", "platform.windows", "platform.linux", "platform.web").none { values.getProperty(it, if (it == "platform.web") "true" else "false").toBoolean() }) errors += "Enable at least one supported build platform."
+     listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
     }
     if (!project.isDirectory || !project.canWrite()) errors += "Project directory is missing or not writable."
@@ -247,7 +246,7 @@ internal fun ProjectSettingsDialog(
                             Text("Project settings file: ${if (settingsFile.isFile) "Available • ${settingsFile.length()} bytes" else "Using defaults (file not created)"}")
                             Text("Android application ID: ${projectSettings.getProperty("build.applicationId", "com.devimpact.generated.game")}")
                             Text("Build variant: ${projectSettings.getProperty("build.variant", "debug")}")
-                            Text("Enabled targets: " + listOf("Android" to "platform.android", "Windows" to "platform.windows", "Linux" to "platform.linux")
+                            Text("Enabled targets: " + listOf("Android" to "platform.android", "Windows" to "platform.windows", "Linux" to "platform.linux", "Web" to "platform.web")
                                 .filter { projectSettings.getProperty(it.second, if (it.first == "Linux") "false" else "true").toBoolean() }
                                 .joinToString { it.first }.ifBlank { "None" })
                             Text("Information is read from the currently opened project on this computer. Refresh rescans its files and settings.", style = MaterialTheme.typography.bodySmall)
@@ -443,9 +442,16 @@ internal fun ProjectSettingsDialog(
                                     onCheckedChange = { values["platform.linux"] = it.toString(); validation = null }
                                 )
                             }
-                            Divider()
-                            Text("Web target: unavailable", style = MaterialTheme.typography.titleSmall)
-                            Text("This repository has no Kotlin/JS or WebAssembly game runtime. Web is intentionally disabled and cannot be enabled by this setting.", style = MaterialTheme.typography.bodySmall)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Web browser target")
+                                    Text("Exports a browser-ready WebGL scene viewer, all saved scene JSON files, project assets and a ZIP package. The current Web runtime supports primitive meshes and transforms.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = (values["platform.web"] ?: "true").toBoolean(),
+                                    onCheckedChange = { values["platform.web"] = it.toString(); validation = null }
+                                )
+                            }
                             Text("Android orientation", style = MaterialTheme.typography.titleSmall)
                             listOf("portrait", "landscape").forEach { orientation ->
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -457,7 +463,7 @@ internal fun ProjectSettingsDialog(
                                     Text(orientation.replaceFirstChar { it.uppercase() })
                                 }
                             }
-                            Text("Disabled platforms are blocked in Build Manager. These switches do not install toolchains or create unsupported runtimes.", style = MaterialTheme.typography.bodySmall)
+                            Text("Disabled platforms are blocked in Build Manager. Web exports a static browser project and does not require a separate compiler or paid hosting.", style = MaterialTheme.typography.bodySmall)
                         } else {
                             projectSettingGroups[section].orEmpty().forEach { field ->
                                 OutlinedTextField(

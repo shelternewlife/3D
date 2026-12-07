@@ -904,7 +904,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         }
                     } catch (e: Exception) { status = "Package failed: ${e.message}" }
                 }
-                "Project Settings", "Build Settings", "Input Settings", "Physics Settings", "Graphics Settings",
+                "Build Settings" -> {
+                    if (projectDirectory == null) status = "Open or create a game project before configuring or building it."
+                    else showBuildManager = true
+                }
+                "Project Settings", "Input Settings", "Physics Settings", "Graphics Settings",
                 "Audio Settings", "Quality Settings", "Platform Settings" -> {
                     if (projectDirectory == null) status = "Open or create a project before editing project settings."
                     else projectSettingsSection = command

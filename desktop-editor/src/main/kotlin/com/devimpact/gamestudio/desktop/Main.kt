@@ -297,6 +297,30 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             Text("Scene objects: ${gameObjectScene.objects.size}")
                         }
                         kind == "Console Window" -> ConsoleDialog()
+                        kind == "Frame Rate Monitor Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            val fps = runtimeMetrics.fps
+                            val frameMs = runtimeMetrics.frameTimeMs
+                            val targetFrameMs = 1000f / 60f
+                            val frameStatus = when {
+                                runtimeMetrics.state == "STOPPED" || runtimeMetrics.state == "PAUSED" -> "WAITING FOR GAME PLAYBACK"
+                                fps >= 55f -> "GOOD — TARGET 60 FPS"
+                                fps >= 30f -> "ACCEPTABLE — BELOW 60 FPS"
+                                else -> "LOW FRAME RATE"
+                            }
+                            Text("FRAME RATE MONITOR", style = MaterialTheme.typography.titleLarge)
+                            Text(if (fps > 0f) "%.1f".format(fps) else "--", style = MaterialTheme.typography.displayLarge)
+                            Text("Frames per second (FPS)", style = MaterialTheme.typography.titleMedium)
+                            Text(frameStatus, style = MaterialTheme.typography.titleMedium)
+                            Divider()
+                            Text("Frame time: %.2f ms".format(frameMs))
+                            Text("60 FPS budget: %.2f ms".format(targetFrameMs))
+                            Text("Frame budget used: %.0f%%".format(if (targetFrameMs > 0f) (frameMs / targetFrameMs * 100f).coerceAtLeast(0f) else 0f))
+                            Text("Runtime state: ${runtimeMetrics.state}")
+                            Text("Renderer: ${runtimeMetrics.renderer}")
+                            Text("Elapsed game time: %.2f s".format(runtimeMetrics.elapsedSeconds))
+                            Text("Scene objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
+                            Text("Measurement updates are received directly from the active OpenGL preview.")
+                        }
                         kind == "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleMedium)
                             Text("State: ${runtimeMetrics.state}")
@@ -490,6 +514,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         showRunPreviewDialog = true
         openAuxiliaryWindow("Profiler Window")
         status = "Performance Monitor opened. Live FPS, frame time, elapsed runtime, active scene objects, renderer diagnostics and JVM heap usage are displayed in the Profiler Window."
+    }
+    fun openFrameRateMonitor() {
+        frameRateMonitorEnabled = true
+        showRunPreviewDialog = true
+        openAuxiliaryWindow("Frame Rate Monitor Window")
+        status = "Frame Rate Monitor opened. Live FPS, frame time, 60 FPS frame budget and runtime state are shown using measurements from the active OpenGL preview."
     }
 
     fun setEditorText(value: String, recordUndo: Boolean = true) {
@@ -1338,7 +1368,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Game Simulation" -> toggleGameSimulation()
                 "Debug Mode" -> toggleDebugMode()
                 "Performance Monitor" -> openPerformanceMonitor()
-                "Frame Rate Monitor" -> frameRateMonitorEnabled = !frameRateMonitorEnabled
+                "Frame Rate Monitor" -> openFrameRateMonitor()
                 "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
                 "Animation Timeline" -> {
                     if (projectDirectory == null) status = "Open or create a project before editing animation timelines."
@@ -1627,7 +1657,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     TextButton(onClick = { toggleGameSimulation() }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
                     TextButton(onClick = { toggleDebugMode() }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
                     TextButton(onClick = { performanceMonitorEnabled = !performanceMonitorEnabled }) { Text("Performance") }
-                    TextButton(onClick = { frameRateMonitorEnabled = !frameRateMonitorEnabled }) { Text("FPS") }
+                    TextButton(onClick = { openFrameRateMonitor() }) { Text("FPS Monitor") }
                     TextButton(onClick = { runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled }) { Text("Diagnostics") }
                 }
                 if (performanceMonitorEnabled || frameRateMonitorEnabled || runtimeDiagnosticsEnabled) {

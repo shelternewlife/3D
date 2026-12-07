@@ -1,4 +1,4 @@
-name: DevImpact 3D Studio - Manual Build
+name: GPlatform - Manual Build
 
 on:
   workflow_dispatch:
@@ -7,7 +7,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: devimpact-3d-manual-build
+  group: gplatform-manual-build
   cancel-in-progress: false
 
 jobs:
@@ -126,7 +126,7 @@ jobs:
             $portableDir = Join-Path $out "windows-portable"
             New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
             Copy-Item (Join-Path $appDir "*") $portableDir -Recurse -Force
-            Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath (Join-Path $out "DevImpact3DGameStudio-portable.zip") -Force
+            Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath (Join-Path $out "GPlatform-portable.zip") -Force
           }
           $files = Get-ChildItem $out -Recurse -File
           if ($files.Count -eq 0) { throw "Build completed but no distributable files were collected" }
@@ -136,7 +136,7 @@ jobs:
         if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: devimpact-3d-studio-all-builds
+          name: gplatform-all-builds
           path: release-artifacts/
           if-no-files-found: error
           retention-days: 14

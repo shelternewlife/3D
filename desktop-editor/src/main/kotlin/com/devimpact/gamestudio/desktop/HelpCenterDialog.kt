@@ -98,6 +98,12 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (topic) {
+                    "Documentation", "Getting Started", "User Manual", "API Reference", "Tutorials", "About DevImpact 3D Game Studio" -> {
+                        val onlineUrl = if (topic == "API Reference") "$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin" else "$HELP_REPOSITORY/blob/main/README.md"
+                        OutlinedButton(onClick = {
+                            onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")
+                        }) { Text("Open online reference") }
+                    }
                     "Report a Bug" -> Button(onClick = {
                         openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Bug] ") + "&body=" + enc("## Environment\nOS/version:\nStudio version: $STUDIO_VERSION\n\n## Steps to reproduce\n1. \n2. \n\n## Expected result\n\n## Actual result\n\n## Logs / screenshots\n"))
                         onStatus("Opened a prefilled bug-report draft in the browser.")
@@ -130,12 +136,11 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
 
 private fun enc(value: String): String = URLEncoder.encode(value, Charsets.UTF_8)
 
-private fun openHelpUrl(value: String) {
-    runCatching {
-        require(Desktop.isDesktopSupported()) { "Desktop browser integration is not available." }
-        Desktop.getDesktop().browse(URI(value))
-    }
-}
+private fun openHelpUrl(value: String): Boolean = runCatching {
+    require(Desktop.isDesktopSupported()) { "Desktop browser integration is not available." }
+    Desktop.getDesktop().browse(URI(value))
+    true
+}.getOrDefault(false)
 
 private fun fetchLatestRelease(): Triple<String, String?, Boolean> {
     var connection: HttpURLConnection? = null
@@ -151,9 +156,9 @@ private fun fetchLatestRelease(): Triple<String, String?, Boolean> {
         } else {
             require(code in 200..299) { "GitHub returned HTTP $code" }
             val body = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val tag = Regex("\\"tag_name\\"\\s*:\\s*\\"([^\\"]+)\\"").find(body)?.groupValues?.get(1)
+            val tag = Regex("\"tag_name\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1)
                 ?: error("The latest-release response did not contain a tag_name.")
-            val url = Regex("\\"html_url\\"\\s*:\\s*\\"([^\\"]+)\\"").find(body)?.groupValues?.get(1)
+            val url = Regex("\"html_url\"\\s*:\\s*\"([^\"]+)\"").find(body)?.groupValues?.get(1)
                 ?: "$HELP_REPOSITORY/releases"
             val latest = tag.removePrefix("v").substringBefore("-")
             val current = STUDIO_VERSION.removePrefix("v").substringBefore("-")

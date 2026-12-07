@@ -785,6 +785,10 @@ internal fun AssetManagerDialog(
                     Button(onClick = { runAction("Instantiate Prefab") }) { Text("Instantiate Prefab") }
                 }
                 Text(
+                    "Audio assets: import WAV files. If a GameObject is selected, an enabled Audio Source is attached automatically; use the Inspector Play/Stop controls or enable Play On Start. The current desktop playback runtime supports WAV.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text(
                     if (selectedObjectId != null) "Prefab source: selected GameObject and all descendants. Instantiate Prefab adds an independent copy with new IDs."
                     else "Select a GameObject in the Hierarchy to create a prefab. Existing prefab assets can be instantiated with the button above.",
                     style = MaterialTheme.typography.bodySmall

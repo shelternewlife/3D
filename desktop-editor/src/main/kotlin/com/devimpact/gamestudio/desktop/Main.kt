@@ -178,6 +178,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
+    var helpTopic by remember { mutableStateOf<String?>(null) }
     var activeToolsTool by remember { mutableStateOf("Tool Manager") }
     var showSceneManager by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
@@ -517,6 +518,7 @@ private fun EditorScreen(onExit: () -> Unit) {
         EditorMenuBar { command ->
             when (command) {
                 "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences", "Keyboard Shortcuts" -> editCommand(command)
+                "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About DevImpact 3D Game Studio" -> helpTopic = command
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
                 "Open Project" -> DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)?.let { loadProjectFrom(it) }
                 "Open Recent" -> {
@@ -889,6 +891,10 @@ private fun EditorScreen(onExit: () -> Unit) {
                 onDismiss = { showSceneManager = false }
             )
         } else showSceneManager = false
+    }
+
+    helpTopic?.let { topic ->
+        HelpCenterDialog(topic = topic, onDismiss = { helpTopic = null }, onStatus = { status = it })
     }
 
     if (showToolsWorkbench) {

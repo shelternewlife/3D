@@ -174,7 +174,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
-    var showSceneManager by remember { mutableStateOf(false) }
+    var showSceneManager by remember { mutableStateOf(false) }\n    var showBuildManager by remember { mutableStateOf(false) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
     var viewportCommandSequence by remember { mutableStateOf(0L) }
@@ -386,7 +386,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                         }
                     } else showSceneManager = true
                 }
-                "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Build Game", "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {\n                    if (projectDirectory == null) status = "Open or create a game project before building."\n                    else showBuildManager = true\n                }\n                "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else showAssetManager = true
                 }
@@ -612,7 +612,7 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    if (showSceneManager) {
+    if (showBuildManager) {\n        BuildManagerDialog(\n            projectDirectory = projectDirectory,\n            onDismiss = { showBuildManager = false },\n            onStatus = { status = it }\n        )\n    }\n\n    if (showSceneManager) {
         val currentProject = projectDirectory
         if (currentProject != null) {
             SceneManagerDialog(

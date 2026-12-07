@@ -76,6 +76,88 @@ object GpuProfilerRuntime {
     }
 }
 
+data class CpuThreadProfile(val id: Long, val name: String, val cpuMillis: Double, val cpuPercentOfOneCore: Double)
+
+data class CpuProfileSnapshot(
+    val capturedAt: String,
+    val processCpuPercent: Double,
+    val systemCpuPercent: Double,
+    val processCpuTimeMillis: Long,
+    val availableProcessors: Int,
+    val threadCount: Int,
+    val peakThreadCount: Int,
+    val daemonThreadCount: Int,
+    val totalStartedThreadCount: Long,
+    val threadCpuSupported: Boolean,
+    val threadCpuEnabled: Boolean,
+    val sampledIntervalMillis: Double,
+    val topThreads: List<CpuThreadProfile>
+)
+
+object CpuProfilerRuntime {
+    @Volatile
+    var latestSnapshot: CpuProfileSnapshot? = null
+        private set
+    private val threadBean = java.lang.management.ManagementFactory.getThreadMXBean()
+    private val previousThreadCpu = mutableMapOf<Long, Long>()
+    private var previousSampleNanos = 0L
+    private var previousProcessCpuNanos = -1L
+
+    @Synchronized
+    fun sample() {
+        val now = System.nanoTime()
+        val intervalNanos = if (previousSampleNanos == 0L) 0L else now - previousSampleNanos
+        val ids = threadBean.allThreadIds
+        val currentCpu = mutableMapOf<Long, Long>()
+        val threadSamples = mutableListOf<CpuThreadProfile>()
+        if (threadBean.isThreadCpuTimeSupported) {
+            if (!threadBean.isThreadCpuTimeEnabled) runCatching { threadBean.isThreadCpuTimeEnabled = true }
+            if (threadBean.isThreadCpuTimeEnabled) {
+                val infos = threadBean.getThreadInfo(ids, 0)
+                ids.forEachIndexed { index, id ->
+                    val cpu = runCatching { threadBean.getThreadCpuTime(id) }.getOrDefault(-1L)
+                    if (cpu >= 0L) {
+                        currentCpu[id] = cpu
+                        val previous = previousThreadCpu[id]
+                        if (previous != null && intervalNanos > 0L && cpu >= previous) {
+                            val delta = cpu - previous
+                            val name = infos.getOrNull(index)?.threadName ?: "Thread-$id"
+                            threadSamples.add(CpuThreadProfile(id, name, delta / 1_000_000.0, delta.toDouble() * 100.0 / intervalNanos.toDouble()))
+                        }
+                    }
+                }
+            }
+        }
+        val osBean = java.lang.management.ManagementFactory.getOperatingSystemMXBean()
+        val extended = osBean as? com.sun.management.OperatingSystemMXBean
+        val processCpuNanos = runCatching { extended?.processCpuTime ?: -1L }.getOrDefault(-1L)
+        val processPercent = runCatching { extended?.processCpuLoad ?: -1.0 }.getOrDefault(-1.0)
+        val systemPercent = runCatching { extended?.systemCpuLoad ?: -1.0 }.getOrDefault(-1.0)
+        val processDeltaPercent = if (previousProcessCpuNanos >= 0L && processCpuNanos >= previousProcessCpuNanos && intervalNanos > 0L) {
+            (processCpuNanos - previousProcessCpuNanos).toDouble() * 100.0 / intervalNanos.toDouble()
+        } else -1.0
+        latestSnapshot = CpuProfileSnapshot(
+            capturedAt = java.time.Instant.now().toString(),
+            processCpuPercent = if (processPercent >= 0.0) processPercent * 100.0 else processDeltaPercent,
+            systemCpuPercent = if (systemPercent >= 0.0) systemPercent * 100.0 else -1.0,
+            processCpuTimeMillis = if (processCpuNanos >= 0L) processCpuNanos / 1_000_000L else -1L,
+            availableProcessors = Runtime.getRuntime().availableProcessors(),
+            threadCount = threadBean.threadCount,
+            peakThreadCount = threadBean.peakThreadCount,
+            daemonThreadCount = threadBean.daemonThreadCount,
+            totalStartedThreadCount = threadBean.totalStartedThreadCount,
+            threadCpuSupported = threadBean.isThreadCpuTimeSupported,
+            threadCpuEnabled = threadBean.isThreadCpuTimeEnabled,
+            sampledIntervalMillis = intervalNanos / 1_000_000.0,
+            topThreads = threadSamples.sortedByDescending { it.cpuMillis }.take(8)
+        )
+        previousThreadCpu.clear()
+        previousThreadCpu.putAll(currentCpu)
+        previousSampleNanos = now
+        previousProcessCpuNanos = processCpuNanos
+    }
+}
+
 /** Real desktop renderer options applied to the AWT OpenGL preview. */
 data class DesktopGraphicsSettings(
     val frameLimit: Int = 60,
@@ -484,6 +566,7 @@ private class EmbeddedGameCanvas(
                 viewportHeight = viewportSize.second,
                 msaaSamples = activeGraphicsSettings.msaaSamples
             ))
+            CpuProfilerRuntime.sample()
             val active = objectScene.objects.count { it.active }
             val diag = (if (debugMode) "DEBUG | " else "") + "GL=" + version + " | GPU=" + renderer + " | context=READY | frame=" + (dt * 1000f) + "ms"
             metricsListener.get().invoke(RuntimeMetrics(smoothedFps, dt * 1000f, elapsedSeconds, objectScene.objects.size, active, if (runtimeStopped) "STOPPED" else if (paused) "PAUSED" else if (!simulationEnabled) "SIMULATION DISABLED" else "PLAYING", renderer, diag))

@@ -1189,12 +1189,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             " MiB\nHeap max: " + r.maxMemory()/1048576 + " MiB\nSystem load: " + os.systemLoadAverage
         }
         "Memory Profiler" -> captureMemoryProfile()
-        "CPU Profiler" -> {
-            val t = ManagementFactory.getThreadMXBean()
-            "JVM live threads: " + t.threadCount + "\nPeak threads: " + t.peakThreadCount +
-            "\nProcessors: " + Runtime.getRuntime().availableProcessors() +
-            "\nThis is a JVM snapshot, not sampled per-method CPU profiling."
-        }
+        "CPU Profiler" -> captureCpuProfileReport()
         "GPU Profiler" -> captureGpuProfileReport()
         "Scene Profiler" -> profileScene(scene)
         "Physics Debugger" -> runPhysicsDebugger(scene)
@@ -1633,6 +1628,30 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "CPU Profiler") {
+                        Text("LIVE CPU PROFILER", style=MaterialTheme.typography.titleSmall)
+                        Text("Samples application process CPU, system CPU when supported, cumulative process CPU time, JVM thread counts and per-thread CPU-time deltas from the active desktop preview.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={
+                                output = runCatching { captureCpuProfileReport() }
+                                    .getOrElse { "CPU profiling failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Capture CPU Snapshot") }
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Export CPU Profile"
+                                    selectedFile = File(projectDirectory ?: File("."), "cpu-profile.txt")
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                                }
+                                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    var target = chooser.selectedFile
+                                    if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                    target.writeText(output, Charsets.UTF_8)
+                                    onStatus("CPU profile exported: " + target.absolutePath)
+                                }.onFailure { output += "\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("CPU PROFILER SNAPSHOT")) { Text("Export Report") }
+                        }
+                        Text("Open the 3D Preview and allow it to render for several seconds before capturing. Thread-level readings are sampled CPU-time deltas, not function call stacks or line-by-line profiling.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "GPU Profiler") {
                         Text("LIVE OPENGL GPU PROFILE", style=MaterialTheme.typography.titleSmall)

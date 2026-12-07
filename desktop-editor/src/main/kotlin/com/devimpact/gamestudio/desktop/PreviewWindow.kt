@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
@@ -312,6 +313,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
         EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
     }
     var dynamicTopologyUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(canvas.isDynamicTopologyEnabled()) }
+    var brushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
+    var brushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.28") }
+    var brushSettingsError by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -350,6 +354,29 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = brushRadiusUi,
+                        onValueChange = { brushRadiusUi = it },
+                        label = { Text("Radius") },
+                        singleLine = true,
+                        modifier = Modifier.width(92.dp)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = brushStrengthUi,
+                        onValueChange = { brushStrengthUi = it },
+                        label = { Text("Strength") },
+                        singleLine = true,
+                        modifier = Modifier.width(104.dp)
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setBrushSettings(
+                                brushRadiusUi.toFloatOrNull() ?: error("Invalid brush radius"),
+                                brushStrengthUi.toFloatOrNull() ?: error("Invalid brush strength")
+                            )
+                        }.onSuccess { brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Brush") }
                     listOf(
                         "INFLATE" to SculptBrush.INFLATE,
                         "DEFLATE" to SculptBrush.DEFLATE,
@@ -363,6 +390,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         Text(if (dynamicTopologyUi) "DYN TOPO ON" else "DYN TOPO OFF")
                     }
                 }
+                if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
                     Button(onClick = { canvas.runTopologyOperation("BEVEL") }) { Text("Bevel Edge") }
@@ -424,8 +452,8 @@ private class EmbeddedGameCanvas(
     private var dragStartVertices: Set<Int> = emptySet()
     private var dragObjectId: String? = null
     private var pendingEditorSceneChange = false
-    private val editorBrushRadius = 0.42f
-    private val editorBrushStrength = 0.28f
+    private var editorBrushRadius = 0.42f
+    private var editorBrushStrength = 0.28f
     private val editorBrush = AtomicReference(SculptBrush.INFLATE)
     private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(true)
 
@@ -531,6 +559,12 @@ private class EmbeddedGameCanvas(
     }
 
     fun setSculptBrush(brush: SculptBrush) { editorBrush.set(brush) }
+    fun setBrushSettings(radius: Float, strength: Float) {
+        require(radius.isFinite() && radius in 0.01f..10f)
+        require(strength.isFinite() && strength in 0f..2f)
+        editorBrushRadius = radius
+        editorBrushStrength = strength
+    }
     fun toggleDynamicTopology() { dynamicTopologyEnabled.set(!dynamicTopologyEnabled.get()) }
     fun isDynamicTopologyEnabled(): Boolean = dynamicTopologyEnabled.get()
 

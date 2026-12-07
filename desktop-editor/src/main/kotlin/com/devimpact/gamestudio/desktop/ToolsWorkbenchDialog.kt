@@ -97,16 +97,91 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nExtensions: " + fs.groupingBy { it.extension.lowercase() }.eachCount().toSortedMap()
         }
         "Project Validator" -> {
-            val d = project()
-            val issues = mutableListOf<String>()
-            if (!File(d, ".devimpact-game-project").isFile) issues.add("Missing project marker")
-            if (!File(d, "specifications/working-copy.txt").isFile) issues.add("Missing working specification")
-            val scenes = File(d, "scenes")
-            if (scenes.isDirectory) scenes.walkTopDown().filter { it.isFile && it.extension == "json" }.forEach {
-                runCatching { com.devimpact.gamestudio.core.GameObjectSceneStore.readDocument(it) }
-                    .onFailure { e -> issues.add("Invalid scene " + it.relativeTo(d) + ": " + e.message) }
-            } else issues.add("No scenes directory")
-            "Project validation\nIssues: " + issues.size + "\n" + issues.joinToString("\n").ifBlank { "No structural issues found." }
+            val d = project().canonicalFile
+            data class Finding(val severity: String, val path: String, val message: String)
+            val findings = mutableListOf<Finding>()
+            fun add(severity: String, file: File?, message: String) {
+                val path = file?.let { runCatching { it.canonicalFile.relativeTo(d).invariantSeparatorsPath }.getOrDefault(it.path) } ?: "."
+                findings += Finding(severity, path, message)
+            }
+            if (!d.isDirectory) error("The selected project directory does not exist.")
+            if (!File(d, ".devimpact-game-project").isFile) add("ERROR", null, "Missing .devimpact-game-project marker.")
+            val marker = File(d, ".devimpact-game-project")
+            if (marker.isFile && runCatching { marker.readText(Charsets.UTF_8).isBlank() }.getOrDefault(true)) add("WARNING", marker, "Project marker is empty.")
+            val workingSpec = File(d, "specifications/working-copy.txt")
+            if (!workingSpec.isFile) add("ERROR", workingSpec, "Missing working specification file.")
+            else if (runCatching { workingSpec.readText(Charsets.UTF_8).isBlank() }.getOrDefault(true)) add("WARNING", workingSpec, "Working specification is empty.")
+            val settings = File(d, ".devimpact/settings.properties")
+            if (settings.exists()) {
+                if (!settings.isFile) add("ERROR", settings, "Project settings path is not a regular file.")
+                else runCatching { java.util.Properties().apply { settings.inputStream().use(::load) } }
+                    .onFailure { add("ERROR", settings, "Cannot parse project settings: " + (it.message ?: it.javaClass.simpleName)) }
+            }
+            val scenesRoot = File(d, "scenes")
+            val sceneFiles = if (scenesRoot.isDirectory) scenesRoot.walkTopDown().filter { it.isFile && it.extension.equals("json", true) }.toList() else emptyList()
+            if (!scenesRoot.isDirectory) add("WARNING", scenesRoot, "No scenes directory exists; create or save a scene before building a playable project.")
+            else if (sceneFiles.isEmpty()) add("WARNING", scenesRoot, "No JSON scene files were found.")
+            sceneFiles.forEach { file ->
+                try {
+                    val document = com.devimpact.gamestudio.core.GameObjectSceneStore.readDocument(file)
+                    val ids = document.objects.groupingBy { it.id }.eachCount()
+                    ids.filterValues { it > 1 }.keys.forEach { objectId -> add("ERROR", file, "Duplicate GameObject id: $objectId") }
+                    val byId = document.objects.associateBy { it.id }
+                    document.objects.filter { it.parentId != null && it.parentId !in byId }
+                        .forEach { obj -> add("ERROR", file, "Object '" + obj.name + "' references missing parent '" + obj.parentId + "'.") }
+                    document.objects.forEach { obj ->
+                        val visited = mutableSetOf<String>()
+                        var cursor: String? = obj.id
+                        while (cursor != null && cursor in byId) {
+                            if (!visited.add(cursor)) {
+                                add("ERROR", file, "Hierarchy cycle detected from object '" + obj.name + "' (id " + obj.id + ").")
+                                break
+                            }
+                            cursor = byId[cursor]?.parentId
+                        }
+                        if (obj.rigidBody != null && obj.collider == null) add("ERROR", file, "Object '" + obj.name + "' has a Rigidbody without a Collider.")
+                        if (obj.type in setOf(com.devimpact.gamestudio.core.GameObjectType.CUBE, com.devimpact.gamestudio.core.GameObjectType.SPHERE, com.devimpact.gamestudio.core.GameObjectType.PLANE, com.devimpact.gamestudio.core.GameObjectType.CYLINDER, com.devimpact.gamestudio.core.GameObjectType.CAPSULE, com.devimpact.gamestudio.core.GameObjectType.CHARACTER, com.devimpact.gamestudio.core.GameObjectType.TERRAIN) && obj.mesh == null) add("ERROR", file, "Mesh object '" + obj.name + "' has no Mesh component.")
+                        if (obj.type == com.devimpact.gamestudio.core.GameObjectType.CAMERA && obj.camera == null) add("ERROR", file, "Camera object '" + obj.name + "' has no Camera component.")
+                        if (obj.type == com.devimpact.gamestudio.core.GameObjectType.LIGHT && obj.light == null) add("ERROR", file, "Light object '" + obj.name + "' has no Light component.")
+                        if (obj.type == com.devimpact.gamestudio.core.GameObjectType.TERRAIN && obj.terrain == null) add("ERROR", file, "Terrain object '" + obj.name + "' has no Terrain component.")
+                        if (obj.type == com.devimpact.gamestudio.core.GameObjectType.PARTICLE_SYSTEM && obj.particleSystem == null) add("ERROR", file, "Particle System '" + obj.name + "' has no Particle System component.")
+                        val audioPath = obj.audioSource?.filePath?.trim().orEmpty()
+                        if (audioPath.isNotEmpty()) {
+                            val audioFile = File(d, audioPath).canonicalFile
+                            if (!audioFile.toPath().startsWith(d.toPath())) add("ERROR", file, "Audio Source '" + obj.name + "' references a path outside the project.")
+                            else if (!audioFile.isFile) add("WARNING", file, "Audio Source '" + obj.name + "' references missing file '" + audioPath + "'.")
+                        }
+                    }
+                    val cameras = document.objects.count { it.active && it.camera?.primary == true }
+                    if (cameras == 0) add("WARNING", file, "No active primary camera is configured for this scene.")
+                    if (cameras > 1) add("WARNING", file, "Multiple active primary cameras are configured (" + cameras + ").")
+                } catch (e: Exception) {
+                    add("ERROR", file, "Scene could not be decoded or validated: " + (e.message ?: e.javaClass.simpleName))
+                }
+            }
+            val assetRoot = File(d, "assets")
+            if (assetRoot.exists() && !assetRoot.isDirectory) add("ERROR", assetRoot, "Assets path exists but is not a directory.")
+            else if (assetRoot.isDirectory) {
+                assetRoot.walkTopDown().filter { it.isFile }.forEach { asset ->
+                    if (asset.length() == 0L) add("WARNING", asset, "Asset file is empty (0 bytes).")
+                    if (!asset.canRead()) add("ERROR", asset, "Asset file cannot be read.")
+                }
+            }
+            val errors = findings.count { it.severity == "ERROR" }
+            val warnings = findings.count { it.severity == "WARNING" }
+            buildString {
+                appendLine("PROJECT VALIDATION REPORT")
+                appendLine("Project: " + d.absolutePath)
+                appendLine("Scanned scenes: " + sceneFiles.size)
+                appendLine("Errors: " + errors)
+                appendLine("Warnings: " + warnings)
+                appendLine("Result: " + if (errors == 0) "PASS (no blocking structural errors)" else "FAIL (fix errors before building)")
+                appendLine()
+                if (findings.isEmpty()) appendLine("No structural issues found.")
+                else findings.forEach { appendLine("[" + it.severity + "] " + it.path + ": " + it.message) }
+                appendLine()
+                appendLine("Checks performed: project marker, working specification, settings syntax, scene JSON decoding, duplicate object IDs, parent references and hierarchy cycles, required object components, primary cameras, Audio Source file paths, and asset readability/empty files.")
+            }
         }
         "Dependency Analyzer" -> {
             val d = project()
@@ -199,6 +274,21 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                         Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text("Run / Inspect") }
                         OutlinedButton(onClick={ input=chooseFile(); output=input?.absolutePath ?: "No file selected." }) { Text("Select File") }
                         OutlinedButton(onClick={ output="" }) { Text("Clear") }
+                        OutlinedButton(
+                            onClick = {
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Save Project Validation Report"
+                                    selectedFile = File("project-validation-report.txt")
+                                }
+                                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                    runCatching {
+                                        chooser.selectedFile.writeText(output, Charsets.UTF_8)
+                                        onStatus("Project validation report saved: " + chooser.selectedFile.absolutePath)
+                                    }.onFailure { output += "\nReport export failed: " + it.message }
+                                }
+                            },
+                            enabled = tool == "Project Validator" && output.startsWith("PROJECT VALIDATION REPORT")
+                        ) { Text("Save Report") }
                     }
                     Text(output, Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), style=MaterialTheme.typography.bodySmall)
                     Text("Only measurements exposed by the current runtime are reported.", style=MaterialTheme.typography.labelSmall)

@@ -128,33 +128,59 @@ object MeshSculpting {
 
     fun subdivideNear(mesh: EditableMesh, center: Float3, radius: Float, maxVertices: Int = 100_000): EditableMesh {
         require(radius.isFinite() && radius > 0f && maxVertices in mesh.vertices.size..100_000)
-        val vertices = mesh.vertices.toMutableList()
-        val cache = hashMapOf<Long, Int>()
-        fun midpoint(a: Int, b: Int): Int {
-            val lo = min(a, b); val hi = max(a, b)
-            val key = (lo.toLong() shl 32) or hi.toLong()
-            return cache.getOrPut(key) {
-                require(vertices.size < maxVertices) { "Dynamic topology reached its vertex safety limit." }
-                val p = mesh.vertices[a]; val q = mesh.vertices[b]
-                vertices.add(Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f))
-                vertices.lastIndex
-            }
+        fun edgeKey(a: Int,b: Int): Long {
+            val lo=min(a,b); val hi=max(a,b)
+            return (lo.toLong() shl 32) or hi.toLong()
         }
-        val indices = mutableListOf<Int>()
+        val splitEdges=linkedSetOf<Long>()
         mesh.indices.chunked(3).forEach { tri ->
-            val a=tri[0]; val b=tri[1]; val c=tri[2]
-            val p=mesh.vertices[a]; val q=mesh.vertices[b]; val r=mesh.vertices[c]
+            val p=mesh.vertices[tri[0]]; val q=mesh.vertices[tri[1]]; val r=mesh.vertices[tri[2]]
             val cx=(p.x+q.x+r.x)/3f; val cy=(p.y+q.y+r.y)/3f; val cz=(p.z+q.z+r.z)/3f
             val distance=sqrt((cx-center.x).pow(2)+(cy-center.y).pow(2)+(cz-center.z).pow(2))
-            val longestEdge = maxOf(
+            val longest=maxOf(
                 sqrt((p.x-q.x).pow(2)+(p.y-q.y).pow(2)+(p.z-q.z).pow(2)),
                 sqrt((q.x-r.x).pow(2)+(q.y-r.y).pow(2)+(q.z-r.z).pow(2)),
                 sqrt((r.x-p.x).pow(2)+(r.y-p.y).pow(2)+(r.z-p.z).pow(2))
             )
-            if(distance <= radius && longestEdge > radius * 0.35f) {
-                val ab=midpoint(a,b); val bc=midpoint(b,c); val ca=midpoint(c,a)
-                indices.addAll(listOf(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
-            } else indices.addAll(tri)
+            if(distance<=radius && longest>radius*.18f) {
+                splitEdges.add(edgeKey(tri[0],tri[1]))
+                splitEdges.add(edgeKey(tri[1],tri[2]))
+                splitEdges.add(edgeKey(tri[2],tri[0]))
+            }
+        }
+        if(splitEdges.isEmpty()) return mesh
+        val vertices=mesh.vertices.toMutableList()
+        val midpointCache=hashMapOf<Long,Int>()
+        fun midpoint(a:Int,b:Int):Int {
+            val key=edgeKey(a,b)
+            return midpointCache.getOrPut(key) {
+                require(vertices.size<maxVertices) { "Dynamic topology reached its vertex safety limit." }
+                val p=mesh.vertices[a]; val q=mesh.vertices[b]
+                vertices.add(Float3((p.x+q.x)*.5f,(p.y+q.y)*.5f,(p.z+q.z)*.5f))
+                vertices.lastIndex
+            }
+        }
+        val indices=mutableListOf<Int>()
+        mesh.indices.chunked(3).forEach { tri ->
+            val a=tri[0]; val b=tri[1]; val c=tri[2]
+            val ab=if(edgeKey(a,b) in splitEdges) midpoint(a,b) else -1
+            val bc=if(edgeKey(b,c) in splitEdges) midpoint(b,c) else -1
+            val ca=if(edgeKey(c,a) in splitEdges) midpoint(c,a) else -1
+            val count=listOf(ab,bc,ca).count { it>=0 }
+            when(count) {
+                0 -> indices.addAll(tri)
+                1 -> when {
+                    ab>=0 -> indices.addAll(listOf(a,ab,c, ab,b,c))
+                    bc>=0 -> indices.addAll(listOf(b,bc,a, bc,c,a))
+                    else -> indices.addAll(listOf(c,ca,b, ca,a,b))
+                }
+                2 -> when {
+                    ab>=0 && bc>=0 -> indices.addAll(listOf(b,bc,ab, a,ab,c, ab,bc,c))
+                    bc>=0 && ca>=0 -> indices.addAll(listOf(c,ca,bc, b,bc,a, bc,ca,a))
+                    else -> indices.addAll(listOf(a,ab,ca, c,ca,b, ca,ab,b))
+                }
+                else -> indices.addAll(listOf(a,ab,ca, ab,b,bc, ca,bc,c, ab,bc,ca))
+            }
         }
         return EditableMesh(vertices,indices)
     }

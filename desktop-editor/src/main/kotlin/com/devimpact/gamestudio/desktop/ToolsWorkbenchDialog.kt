@@ -129,10 +129,13 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             files.joinToString("\n") { it.name } + "\nPlugin discovery only; dynamic plugin loading is not implemented."
         }
         "Reset Editor Cache" -> {
-            val d = project()
-            val caches = listOf(File(d, ".devimpact-cache"), File(d, ".gradle")).filter { it.exists() }
-            "Cache candidates: " + caches.size + "\n" + caches.joinToString("\n") { it.absolutePath } +
-            "\nNo project data or build outputs were deleted. Confirm cache ownership before removal."
+            val cache = File(project(), ".devimpact-cache")
+            if (!cache.exists()) "No .devimpact-cache directory exists in this project."
+            else {
+                val removed = cache.deleteRecursively()
+                require(removed) { "Could not remove the project editor cache." }
+                "Project editor cache cleared: " + cache.absolutePath
+            }
         }
         "Log Viewer", "Crash Analyzer" -> {
             val d = project()

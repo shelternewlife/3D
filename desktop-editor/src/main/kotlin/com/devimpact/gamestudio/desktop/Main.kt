@@ -462,6 +462,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         status = "Restart command sent. The runtime will reset the scene, animation, particles, controllers, audio and elapsed game time, then resume playback."
     }
 
+    fun open3DPreview() {
+        viewportCommandSequence += 1
+        viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+        open3DPreview()
+        status = "3D Preview opened with the current scene. The camera is framed to show all scene objects; use the preview controls to run or inspect the scene."
+    }
+
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
         source = value
@@ -1304,7 +1311,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Pause" -> pauseGame()
                 "Stop" -> stopGame()
                 "Restart" -> restartGame()
-                "Open 3D Preview" -> showRunPreviewDialog = true
+                "Open 3D Preview" -> open3DPreview()
                 "Game Simulation" -> {
                     simulationEnabled = !simulationEnabled
                     sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
@@ -1529,7 +1536,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
                 "Hierarchy" -> { showGameObjectEditor = true; status = "Hierarchy opened: select, create, parent, duplicate and edit scene GameObjects." }
                 "Game View" -> playGame()
-                "Open 3D Preview" -> showRunPreviewDialog = true
+                "Open 3D Preview" -> open3DPreview()
                 "3D Viewport" -> {
                     viewportCommandSequence += 1
                     viewportCommand = Triple(if (selectedGameObjectId != null) "FRAME_SELECTED" else "FRAME_ALL", selectedGameObjectId, viewportCommandSequence)
@@ -1597,7 +1604,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     OutlinedButton(onClick = { pauseGame() }) { Text("Pause") }
                     OutlinedButton(onClick = { stopGame() }) { Text("Stop") }
                     OutlinedButton(onClick = { restartGame() }) { Text("Restart") }
-                    OutlinedButton(onClick = { showRunPreviewDialog = true }) { Text("Open 3D Preview") }
+                    OutlinedButton(onClick = { open3DPreview() }) { Text("Open 3D Preview") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { simulationEnabled = !simulationEnabled; sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF") }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }

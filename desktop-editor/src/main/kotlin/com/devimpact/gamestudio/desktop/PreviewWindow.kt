@@ -41,9 +41,9 @@ import kotlin.math.sqrt
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?) {
     val canvas = remember { EmbeddedGameCanvas() }
-    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand) }
+    SideEffect { if (spec != null) canvas.update(spec); canvas.updateScene(gameObjectScene); canvas.updateCharacterCommand(characterCommand); canvas.updateAudioCommand(audioCommand); canvas.updateViewportCommand(viewportCommand) }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
         SwingPanel(
@@ -71,6 +71,9 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     private val latestGameObjectScene = AtomicReference(GameObjectSceneDocument())
     private val latestCharacterCommand = AtomicReference<Triple<String, String, Long>?>(null)
     private val latestAudioCommand = AtomicReference<Triple<String, String, Long>?>(null)
+    private val latestViewportCommand = AtomicReference<Triple<String, String?, Long>?>(null)
+    private var lastViewportCommandSequence = -1L
+    private var framedCamera: Camera3D? = null
     private val characterControllers = mutableMapOf<String, CharacterController3D>()
     private val sceneRuntime = GameObjectRuntime3D()
     private val audioClips = mutableMapOf<String, Clip>()
@@ -113,6 +116,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
     fun updateScene(scene: GameObjectSceneDocument) { latestGameObjectScene.set(scene) }
     fun updateCharacterCommand(command: Triple<String, String, Long>?) { latestCharacterCommand.set(command) }
     fun updateAudioCommand(command: Triple<String, String, Long>?) { latestAudioCommand.set(command) }
+    fun updateViewportCommand(command: Triple<String, String?, Long>?) { latestViewportCommand.set(command) }
 
     fun chooseAndLoadModel() {
         val chooser = JFileChooser().apply {
@@ -177,22 +181,35 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         elapsedSeconds += dt
         val frame = if (dt > 0f) engine.update(dt) else engine.snapshot()
         val animated = runAnimation.update(dt)
+        val objectScene = latestGameObjectScene.get()
+        val frameCommand = latestViewportCommand.get()
+        if (frameCommand != null && frameCommand.third != lastViewportCommandSequence) {
+            val targets = if (frameCommand.first == "FRAME_SELECTED") objectScene.objects.filter { it.id == frameCommand.second && it.active }
+                else objectScene.objects.filter { it.active && it.parentId == null }
+            if (targets.isNotEmpty()) {
+                val center = Float3(targets.map { it.transform.position.x }.average().toFloat(), targets.map { it.transform.position.y }.average().toFloat(), targets.map { it.transform.position.z }.average().toFloat())
+                val radius = targets.maxOf { obj -> val p=obj.transform.position; sqrt((p.x-center.x)*(p.x-center.x)+(p.y-center.y)*(p.y-center.y)+(p.z-center.z)*(p.z-center.z)) }.coerceAtLeast(1.5f) + 1.5f
+                framedCamera = Camera3D(Vec3(center.x, center.y + radius * 0.65f, center.z + radius * 2.8f), Vec3(center.x, center.y, center.z), 60f, 0.1f, 2000f)
+            }
+            lastViewportCommandSequence = frameCommand.third
+        }
         val width = width.coerceAtLeast(1)
         val height = height.coerceAtLeast(1)
         glViewport(0, 0, width, height)
         glEnable(GL_LIGHTING)
         glEnable(GL_LIGHT0)
         glEnable(GL_FOG)
-        val sky = themeSky(spec.theme)
+        val sceneSettings = objectScene.settings
+        val sky = if (sceneSettings.environmentEnabled) floatArrayOf(sceneSettings.environmentColor.x, sceneSettings.environmentColor.y, sceneSettings.environmentColor.z) else floatArrayOf(0.012f, 0.014f, 0.02f)
         glClearColor(sky[0], sky[1], sky[2], 1f)
         glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(sky[0], sky[1], sky[2], 1f)))
+        glLightfv(GL_LIGHT0, GL_AMBIENT, floatBuffer(floatArrayOf(sceneSettings.ambientIntensity, sceneSettings.ambientIntensity, sceneSettings.ambientIntensity, 1f)))
         glClear(GL_COLOR_BUFFER_BIT or GL_DEPTH_BUFFER_BIT)
 
         glMatrixMode(GL_PROJECTION)
         glLoadIdentity()
         cameraRig.follow(frame)
-        val objectScene = latestGameObjectScene.get()
-        val camera = primarySceneCamera(objectScene) ?: cameraRig.camera
+        val camera = framedCamera ?: primarySceneCamera(objectScene) ?: cameraRig.camera
         val aspect = width.toDouble() / height.toDouble()
         val halfHeight = kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble() * 0.5)) * camera.nearPlane
         glFrustum(-halfHeight * aspect, halfHeight * aspect, -halfHeight, halfHeight, camera.nearPlane.toDouble(), camera.farPlane.toDouble())
@@ -208,6 +225,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         glRotatef(yaw, 0f, 1f, 0f)
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
 
+        drawSceneGrid(objectScene.settings)
         drawSceneBase(scene, spec)
         drawGameObjectScene(objectScene, elapsedSeconds, dt)
         importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
@@ -280,6 +298,23 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val forward = Vec3((kotlin.math.sin(yaw)*kotlin.math.cos(pitch)).toFloat(), (-kotlin.math.sin(pitch)).toFloat(), (-kotlin.math.cos(yaw)*kotlin.math.cos(pitch)).toFloat())
         val c = obj.camera!!
         return Camera3D(Vec3(p.x,p.y,p.z), Vec3(p.x,p.y,p.z)+forward*10f, c.fieldOfViewDegrees,c.nearPlane,c.farPlane)
+    }
+
+    private fun drawSceneGrid(settings: SceneSettings) {
+        if (!settings.gridVisible) return
+        val extent = settings.gridExtent
+        val step = settings.gridSize
+        val span = extent * step
+        glDisable(GL_LIGHTING)
+        glColor4f(0.32f, 0.38f, 0.48f, 0.62f)
+        glBegin(GL_LINES)
+        for (i in -extent..extent) {
+            val p = i * step
+            glVertex3f(p, 0.002f, -span); glVertex3f(p, 0.002f, span)
+            glVertex3f(-span, 0.002f, p); glVertex3f(span, 0.002f, p)
+        }
+        glEnd()
+        glEnable(GL_LIGHTING)
     }
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {

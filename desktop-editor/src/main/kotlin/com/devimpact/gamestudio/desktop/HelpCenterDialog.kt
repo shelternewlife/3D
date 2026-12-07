@@ -137,7 +137,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             label = { Text("Search documentation") },
                             placeholder = { Text("Try: scene, assets, build, shortcuts…") }
                         )
-                        Text("Topics (\${visibleDocumentationSections.size}/\${documentationSections.size})", style = MaterialTheme.typography.labelLarge)
+                        Text("Topics (${visibleDocumentationSections.size}/${documentationSections.size})", style = MaterialTheme.typography.labelLarge)
                         if (visibleDocumentationSections.isEmpty()) {
                             Text("No documentation topics match this search. Try a different word.")
                         } else {
@@ -151,7 +151,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                                     }
                                 }
                             }
-                            HorizontalDivider()
+                            Divider()
                             Text(currentDocumentation.first, style = MaterialTheme.typography.titleMedium)
                             Text(currentDocumentation.second, style = MaterialTheme.typography.bodyMedium)
                         }
@@ -177,9 +177,9 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                                     StringSelection(currentDocumentation.first + "\n\n" + currentDocumentation.second),
                                     null
                                 )
-                                onStatus("Copied the '\${currentDocumentation.first}' documentation section to the system clipboard.")
+                                onStatus("Copied the '${currentDocumentation.first}' documentation section to the system clipboard.")
                             } catch (error: Exception) {
-                                onStatus("Could not copy documentation: \${error.message}")
+                                onStatus("Could not copy documentation: ${error.message}")
                             }
                         }) { Text("Copy section") }
                         OutlinedButton(onClick = {

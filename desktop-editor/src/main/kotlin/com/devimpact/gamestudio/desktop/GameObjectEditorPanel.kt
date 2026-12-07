@@ -1075,6 +1075,7 @@ internal fun GameObjectEditorPanel(
                             Text("SCULPT & MESH EDITING", style = MaterialTheme.typography.titleSmall)
                             var brushRadius by remember(selected.id) { mutableStateOf("0.55") }
                             var brushStrength by remember(selected.id) { mutableStateOf("0.35") }
+                            var brushCenter by remember(selected.id) { mutableStateOf(Float3()) }
                             val editable = selected.editableMesh
                             Text(
                                 if (editable == null) "Create an editable copy of this object's primitive. Editing changes real vertex positions and triangle topology." else
@@ -1106,14 +1107,15 @@ internal fun GameObjectEditorPanel(
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Text("Brush center: object origin (0, 0, 0). The radius falloff affects nearby vertices only.", style = MaterialTheme.typography.bodySmall)
+                                VectorEditor("Brush center (object-local X / Y / Z)", brushCenter.x, brushCenter.y, brushCenter.z) { x, y, z -> brushCenter = Float3(x, y, z) }
+                                Text("The radius falloff affects nearby vertices only. Move the brush center to sculpt different regions of the mesh.", style = MaterialTheme.typography.bodySmall)
                                 fun applySculpt(brush: SculptBrush) {
                                     runCatching {
                                         val radius = brushRadius.toFloatOrNull() ?: error("Enter a valid brush radius.")
                                         val strength = brushStrength.toFloatOrNull() ?: error("Enter a valid brush strength.")
                                         val updated = MeshSculpting.applyBrush(
                                             editable,
-                                            Float3(),
+                                            brushCenter,
                                             radius,
                                             strength,
                                             brush

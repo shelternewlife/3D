@@ -59,14 +59,16 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
             },
             modifier = Modifier.fillMaxSize()
         )
-        Column(Modifier.align(Alignment.TopStart).padding(12.dp)) {
-            Button(onClick = { canvas.chooseAndLoadModel() }) { Text("Import glTF / GLB") }
-            Text(
-                "HIGH QUALITY  •  CINEMATIC CAMERA  •  SHARED ENGINE",
-                color = Color.White,
-                style = MaterialTheme.typography.labelMedium
-            )
-            if (showDebugOverlay) Text("DEBUG VIEW • Runtime instrumentation active", color = Color(0xFF8BE9FD), style = MaterialTheme.typography.labelSmall)
+        if (!sceneOnly) {
+            Column(Modifier.align(Alignment.TopStart).padding(12.dp)) {
+                Button(onClick = { canvas.chooseAndLoadModel() }) { Text("Import glTF / GLB") }
+                Text(
+                    "HIGH QUALITY  •  CINEMATIC CAMERA  •  SHARED ENGINE",
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium
+                )
+                if (showDebugOverlay) Text("DEBUG VIEW • Runtime instrumentation active", color = Color(0xFF8BE9FD), style = MaterialTheme.typography.labelSmall)
+            }
         }
     }
 }

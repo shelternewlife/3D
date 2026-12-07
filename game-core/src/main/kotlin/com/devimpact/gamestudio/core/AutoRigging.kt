@@ -97,9 +97,10 @@ object AutoRigging {
     }
 
     /**
-     * Solves a two-segment limb in the generated biped's local XY plane using
-     * cyclic coordinate descent. The chain must be root joint -> middle joint -> end effector.
-     * The original bind mesh and skin weights remain untouched.
+     * Solves a connected two-segment chain in 3D with cyclic coordinate descent.
+     * Euler rotations are composed as quaternions so joints can turn around arbitrary
+     * axes instead of being restricted to the XY plane. An optional pole target
+     * controls the elbow/knee bend plane without changing the end target.
      */
     fun solveTwoBoneIk(
         source: AutoRigComponent,
@@ -107,41 +108,125 @@ object AutoRigging {
         middleIndex: Int,
         endEffectorIndex: Int,
         target: Float3,
-        iterations: Int = 24
+        iterations: Int = 32,
+        poleTarget: Float3? = null
     ): AutoRigComponent {
         require(rootIndex in source.bones.indices && middleIndex in source.bones.indices && endEffectorIndex in source.bones.indices)
         require(source.bones[middleIndex].parentIndex == rootIndex && source.bones[endEffectorIndex].parentIndex == middleIndex) {
             "IK requires a direct root, middle, and end-effector bone chain."
         }
         require(listOf(target.x, target.y, target.z).all { it.isFinite() })
+        require(poleTarget == null || listOf(poleTarget.x, poleTarget.y, poleTarget.z).all { it.isFinite() })
         require(iterations in 1..128)
         var rig = source
-        val initialEnd = posedTail(rig, endEffectorIndex)
-        val goal = Float3(target.x, target.y, initialEnd.z)
         fun distanceSquared(a: Float3, b: Float3): Float {
-            val dx = a.x - b.x
-            val dy = a.y - b.y
-            return dx * dx + dy * dy
+            val d = subtract(a, b)
+            return dot3(d, d)
         }
         repeat(iterations) {
-            for (jointIndex in listOf(rootIndex, middleIndex)) {
+            for (jointIndex in listOf(middleIndex, rootIndex)) {
                 val pivot = posedHead(rig, jointIndex)
                 val end = posedTail(rig, endEffectorIndex)
-                val ax = end.x - pivot.x
-                val ay = end.y - pivot.y
-                val bx = goal.x - pivot.x
-                val by = goal.y - pivot.y
-                if (ax * ax + ay * ay > 0.0000001f && bx * bx + by * by > 0.0000001f) {
-                    val cross = ax * by - ay * bx
-                    val dot = ax * bx + ay * by
-                    val delta = Math.toDegrees(atan2(cross.toDouble(), dot.toDouble())).toFloat()
-                    val current = rig.bones[jointIndex].rotationDegrees
-                    rig = setBoneRotation(rig, jointIndex, current.copy(z = current.z + delta))
+                val from = subtract(end, pivot)
+                val to = subtract(target, pivot)
+                if (dot3(from, from) > 1e-10f && dot3(to, to) > 1e-10f) {
+                    val delta = shortestArc(from, to)
+                    val current = fromEuler(rig.bones[jointIndex].rotationDegrees)
+                    rig = setBoneRotation(rig, jointIndex, toEuler(multiply(delta, current)))
                 }
             }
-            if (distanceSquared(posedTail(rig, endEffectorIndex), goal) < 0.000001f) return rig
+            if (poleTarget != null) {
+                val root = posedHead(rig, rootIndex)
+                val end = posedTail(rig, endEffectorIndex)
+                val middle = posedTail(rig, middleIndex)
+                val axis = normalize3(subtract(end, root))
+                val middleOffset = subtract(middle, root)
+                val poleOffset = subtract(poleTarget, root)
+                val middlePlane = subtract(middleOffset, scale3(axis, dot3(middleOffset, axis)))
+                val polePlane = subtract(poleOffset, scale3(axis, dot3(poleOffset, axis)))
+                if (dot3(middlePlane, middlePlane) > 1e-9f && dot3(polePlane, polePlane) > 1e-9f) {
+                    val a = normalize3(middlePlane)
+                    val b = normalize3(polePlane)
+                    val signed = dot3(axis, cross3(a, b))
+                    val angle = atan2(signed.toDouble(), dot3(a, b).coerceIn(-1f, 1f).toDouble()).toFloat()
+                    if (abs(angle) > 0.0001f) {
+                        val current = fromEuler(rig.bones[rootIndex].rotationDegrees)
+                        val bendCorrection = axisAngle(axis, angle)
+                        rig = setBoneRotation(rig, rootIndex, toEuler(multiply(bendCorrection, current)))
+                    }
+                }
+            }
+            if (distanceSquared(posedTail(rig, endEffectorIndex), target) < 1e-8f) return rig
         }
         return rig
+    }
+
+    private data class Quaternion(val x: Float, val y: Float, val z: Float, val w: Float)
+
+    private fun dot3(a: Float3, b: Float3) = a.x*b.x + a.y*b.y + a.z*b.z
+    private fun subtract(a: Float3, b: Float3) = Float3(a.x-b.x, a.y-b.y, a.z-b.z)
+    private fun scale3(a: Float3, scale: Float) = Float3(a.x*scale, a.y*scale, a.z*scale)
+    private fun cross3(a: Float3, b: Float3) = Float3(a.y*b.z-a.z*b.y, a.z*b.x-a.x*b.z, a.x*b.y-a.y*b.x)
+    private fun normalize3(v: Float3): Float3 {
+        val length = sqrt(dot3(v, v)).coerceAtLeast(1e-8f)
+        return scale3(v, 1f/length)
+    }
+    private fun multiply(a: Quaternion, b: Quaternion) = Quaternion(
+        a.w*b.x + a.x*b.w + a.y*b.z - a.z*b.y,
+        a.w*b.y - a.x*b.z + a.y*b.w + a.z*b.x,
+        a.w*b.z + a.x*b.y - a.y*b.x + a.z*b.w,
+        a.w*b.w - a.x*b.x - a.y*b.y - a.z*b.z
+    )
+    private fun axisAngle(axis: Float3, angle: Float): Quaternion {
+        val half = angle * 0.5f
+        val s = sin(half)
+        return Quaternion(axis.x*s, axis.y*s, axis.z*s, cos(half))
+    }
+    private fun shortestArc(from: Float3, to: Float3): Quaternion {
+        val a = normalize3(from)
+        val b = normalize3(to)
+        val axis = cross3(a, b)
+        val axisLength = sqrt(dot3(axis, axis))
+        val cosine = dot3(a, b).coerceIn(-1f, 1f)
+        if (axisLength < 1e-6f) {
+            if (cosine > 0f) return Quaternion(0f, 0f, 0f, 1f)
+            val fallback = if (abs(a.x) < 0.8f) Float3(1f, 0f, 0f) else Float3(0f, 1f, 0f)
+            return axisAngle(normalize3(cross3(a, fallback)), Math.PI.toFloat())
+        }
+        return axisAngle(scale3(axis, 1f/axisLength), atan2(axisLength.toDouble(), cosine.toDouble()).toFloat())
+    }
+    private fun fromEuler(rotation: Float3): Quaternion {
+        val x = Math.toRadians(rotation.x.toDouble()).toFloat() * 0.5f
+        val y = Math.toRadians(rotation.y.toDouble()).toFloat() * 0.5f
+        val z = Math.toRadians(rotation.z.toDouble()).toFloat() * 0.5f
+        val qx = Quaternion(sin(x), 0f, 0f, cos(x))
+        val qy = Quaternion(0f, sin(y), 0f, cos(y))
+        val qz = Quaternion(0f, 0f, sin(z), cos(z))
+        return multiply(multiply(qx, qy), qz)
+    }
+    /** Extracts Euler angles for the renderer's Rx * Ry * Rz rotation order. */
+    private fun toEuler(q: Quaternion): Float3 {
+        val xx=q.x*q.x; val yy=q.y*q.y; val zz=q.z*q.z
+        val xy=q.x*q.y; val xz=q.x*q.z; val yz=q.y*q.z
+        val wx=q.w*q.x; val wy=q.w*q.y; val wz=q.w*q.z
+        val r00=1f-2f*(yy+zz)
+        val r01=2f*(xy-wz)
+        val r02=2f*(xz+wy)
+        val r12=2f*(yz-wx)
+        val r22=1f-2f*(xx+yy)
+        val y=asin(r02.coerceIn(-1f,1f))
+        val cy=cos(y)
+        val x: Float
+        val z: Float
+        if (abs(cy)>1e-5f) {
+            x=atan2(-r12,r22)
+            z=atan2(-r01,r00)
+        } else {
+            x=0f
+            z=atan2(2f*(xy+wz),1f-2f*(xx+zz))
+        }
+        val degrees=180f/Math.PI.toFloat()
+        return Float3(x*degrees,y*degrees,z*degrees)
     }
     fun deform(mesh:EditableMesh,rig:AutoRigComponent):EditableMesh {
         require(mesh.vertices.size==rig.bindVertexCount) { "Mesh topology changed after rigging. Regenerate automatic weights." }

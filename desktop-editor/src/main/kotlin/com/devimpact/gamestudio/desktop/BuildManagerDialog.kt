@@ -14,6 +14,8 @@ import kotlin.concurrent.thread
 @Composable
 internal fun BuildManagerDialog(
     projectDirectory: File?,
+    initialAction: String? = null,
+    onInitialActionConsumed: () -> Unit = {},
     onDismiss: () -> Unit,
     onStatus: (String) -> Unit
 ) {
@@ -68,6 +70,14 @@ internal fun BuildManagerDialog(
                 running = false
                 onStatus(result.message + (result.reportFile?.let { " Report: ${it.absolutePath}" } ?: ""))
             }
+        }
+    }
+
+    LaunchedEffect(initialAction, projectDirectory) {
+        val action = initialAction
+        if (action != null && projectDirectory != null) {
+            onInitialActionConsumed()
+            runBuild(action)
         }
     }
 

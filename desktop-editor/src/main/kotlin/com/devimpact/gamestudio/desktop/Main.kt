@@ -2974,7 +2974,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         )
                     }
                     Text(
-                        "Orbit: drag with left mouse • Pan: drag with right or middle mouse (or Shift + left) • Zoom: mouse wheel • Frame: use the toolbar",
+                        "Mesh editing: choose OBJECT / VERTEX / EDGE / FACE / SCULPT / MOVE • Ctrl+click adds vertices • Alt+left drag orbits • Shift+left / right drag pans • Wheel zooms",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
@@ -3033,7 +3033,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         Text("Active: ${gameObjectScene.objects.count { it.active }}")
                     }
                     Text(
-                        "Orbit: left-drag • Pan: right/middle-drag or Shift + left-drag • Zoom: mouse wheel • Select objects in Hierarchy • Focus Selected / Frame All",
+                        "Click a mesh to select • Choose VERTEX / EDGE / FACE / SCULPT / MOVE for component editing • Ctrl+click adds vertices • Alt+left drag orbits • Shift+left / right drag pans • Wheel zooms",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

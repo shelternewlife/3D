@@ -73,6 +73,17 @@ private fun frameIntervalMillis(settings: DesktopGraphicsSettings): Int {
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
+data class DesktopAudioSettings(val enabled: Boolean = true, val masterVolume: Float = 1f) {
+    init { require(masterVolume.isFinite() && masterVolume in 0f..1f) }
+}
+
+/** Shared audio bus consumed by every desktop scene preview. */
+object AudioSettingsRuntime {
+    @Volatile var current: DesktopAudioSettings = DesktopAudioSettings()
+        private set
+    fun apply(settings: DesktopAudioSettings) { current = settings }
+}
+
 fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false) {
     val graphicsSettings = GraphicsSettingsRuntime.current
     val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {
@@ -531,6 +542,10 @@ private class EmbeddedGameCanvas(
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
         val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource != null }.map { it.id }.toSet()
         audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.close(); startedAudioSources.remove(id); suppressedAudioSources.remove(id) }
+        val audioSettings = AudioSettingsRuntime.current
+        if (!audioSettings.enabled) {
+            audioClips.values.forEach { clip -> runCatching { clip.stop() } }
+        }
         if (!paused && simulationEnabled) {
         val audioCommand = latestAudioCommand.get()
         if (audioCommand != null && audioCommand.third != lastAudioCommandSequence) {
@@ -538,6 +553,7 @@ private class EmbeddedGameCanvas(
             if (target != null) {
                 when (audioCommand.second) {
                     "PLAY" -> runCatching {
+                        if (!AudioSettingsRuntime.current.enabled) error("Audio is disabled in Audio Settings.")
                         audioClips.remove(target.id)?.let { it.stop(); it.close() }
                         val settings = target.audioSource!!
                         require(settings.filePath.isNotBlank()) { "Set an audio file path before playback." }
@@ -545,7 +561,8 @@ private class EmbeddedGameCanvas(
                         AudioSystem.getAudioInputStream(File(settings.filePath)).use { stream -> clip.open(stream) }
                         audioClips[target.id] = clip
                         (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
-                            control.value = if (settings.volume <= 0f) control.minimum else (20f * kotlin.math.log10(settings.volume)).coerceIn(control.minimum, control.maximum)
+                            val effectiveVolume = settings.volume * AudioSettingsRuntime.current.masterVolume
+                            control.value = if (effectiveVolume <= 0f) control.minimum else (20f * kotlin.math.log10(effectiveVolume)).coerceIn(control.minimum, control.maximum)
                         }
                         if (settings.loop) clip.loop(Clip.LOOP_CONTINUOUSLY) else clip.start()
                         startedAudioSources += target.id
@@ -560,7 +577,7 @@ private class EmbeddedGameCanvas(
             }
             lastAudioCommandSequence = audioCommand.third
         }
-        runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true && it.id !in suppressedAudioSources }.forEach { obj ->
+        if (audioSettings.enabled) runtimeDocument.objects.filter { it.active && it.audioSource?.playOnStart == true && it.id !in suppressedAudioSources }.forEach { obj ->
             val audio = obj.audioSource!!
             if (obj.id !in startedAudioSources && audio.filePath.isNotBlank()) runCatching {
                 val clip = AudioSystem.getClip()
@@ -571,8 +588,10 @@ private class EmbeddedGameCanvas(
             }
             audioClips[obj.id]?.let { clip -> runCatching {
                 (clip.getControl(FloatControl.Type.MASTER_GAIN) as? FloatControl)?.let { control ->
-                    control.value = if (audio.volume <= 0f) control.minimum else (20f * kotlin.math.log10(audio.volume)).coerceIn(control.minimum, control.maximum)
+                    val effectiveVolume = audio.volume * AudioSettingsRuntime.current.masterVolume
+                    control.value = if (effectiveVolume <= 0f) control.minimum else (20f * kotlin.math.log10(effectiveVolume)).coerceIn(control.minimum, control.maximum)
                 }
+                if (AudioSettingsRuntime.current.enabled && !paused && simulationEnabled && !clip.isRunning) clip.start()
             } }
         }
         }

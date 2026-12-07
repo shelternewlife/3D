@@ -31,7 +31,7 @@ private val projectSettingGroups = linkedMapOf(
     ),
     "Input Settings" to listOf(
         ProjectSettingField("input.scheme", "Input scheme", "touch", "touch, keyboard, or gamepad"),
-        ProjectSettingField("input.sensitivity", "Look / touch sensitivity", "1.0"),
+        ProjectSettingField("input.sensitivity", "Control sensitivity", "1.0"),
         ProjectSettingField("input.invertY", "Invert Y axis", "false", "true or false"),
         ProjectSettingField("input.deadZone", "Gamepad dead zone", "0.15")
     ),
@@ -217,7 +217,7 @@ internal fun ProjectSettingsDialog(
                                 }
                             }
                             val sensitivity = (values["input.sensitivity"] ?: "1.0").toFloatOrNull()?.coerceIn(0.01f, 10f) ?: 1f
-                            Text("Look / touch sensitivity: ${"%.2f".format(sensitivity)}")
+                            Text("Control sensitivity: ${"%.2f".format(sensitivity)}")
                             Slider(
                                 value = sensitivity,
                                 onValueChange = { values["input.sensitivity"] = it.toString(); validation = null },

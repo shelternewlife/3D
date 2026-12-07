@@ -315,7 +315,77 @@ internal fun GameObjectEditorPanel(
                                 }
                             }
                         }
-                        componentRow("Mesh Filter", "MESH_FILTER", selected.meshFilter != null)
+                        selected.meshFilter?.let { filter ->
+                            var meshFilterMenuExpanded by remember(selected.id, filter.primitive) { mutableStateOf(false) }
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("Mesh Filter", style = MaterialTheme.typography.bodyLarge)
+                                        Text(
+                                            if (filter.visible) "Geometry: ${filter.primitive.name} • supplied to Mesh Renderer" else "Geometry hidden • Mesh Renderer receives no visible surface",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (filter.visible) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Checkbox(
+                                            checked = filter.visible,
+                                            onCheckedChange = { visible ->
+                                                runCatching { mutate { it.setMeshFilterVisible(selected.id, visible) } }
+                                                    .onSuccess {
+                                                        componentError = null
+                                                        componentNotice = if (visible) "Mesh Filter enabled: its geometry is supplied to the renderer." else "Mesh Filter hidden: its geometry is no longer drawn."
+                                                    }
+                                                    .onFailure { componentError = it.message }
+                                            }
+                                        )
+                                        TextButton(onClick = {
+                                            runCatching { mutate { it.removeComponent(selected.id, "MESH_FILTER") } }
+                                                .onSuccess { componentError = null; componentNotice = "Mesh Filter removed. The renderer falls back to the source mesh primitive." }
+                                                .onFailure { componentError = it.message }
+                                        }) { Text("Remove") }
+                                    }
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Text("Mesh geometry", style = MaterialTheme.typography.labelMedium)
+                                    Box {
+                                        TextButton(onClick = { meshFilterMenuExpanded = true }) {
+                                            Text(filter.primitive.name.replace('_', ' ') + "  ▾")
+                                        }
+                                        DropdownMenu(
+                                            expanded = meshFilterMenuExpanded,
+                                            onDismissRequest = { meshFilterMenuExpanded = false }
+                                        ) {
+                                            listOf(
+                                                GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
+                                                GameObjectType.CYLINDER, GameObjectType.CAPSULE
+                                            ).forEach { primitive ->
+                                                DropdownMenuItem(
+                                                    text = { Text(primitive.name.replace('_', ' ')) },
+                                                    onClick = {
+                                                        runCatching { mutate { it.setMeshFilterPrimitive(selected.id, primitive) } }
+                                                            .onSuccess {
+                                                                componentError = null
+                                                                componentNotice = "Mesh Filter geometry changed to ${primitive.name}. The 3D viewport has been updated."
+                                                            }
+                                                            .onFailure { componentError = it.message }
+                                                        meshFilterMenuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                Text(
+                                    "Mesh Filter selects the actual primitive geometry passed to Mesh Renderer. Visibility controls whether that geometry is drawn. Terrain and Character use their dedicated generated geometry.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
                         componentRow("Material", "MATERIAL", selected.material != null)
                         componentRow("Collider", "COLLIDER", selected.collider != null)
                         componentRow("RigidBody", "RIGIDBODY", selected.rigidBody != null)

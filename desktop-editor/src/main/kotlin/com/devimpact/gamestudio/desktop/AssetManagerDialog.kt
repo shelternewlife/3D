@@ -40,6 +40,8 @@ private data class MaterialAsset(
 
 @Serializable
 private data class TextureAsset(val name: String, val file: String, val colorSpace: String = "sRGB")
+@Serializable
+private data class AudioAssetMetadata(val name: String, val file: String, val format: String, val importedAtEpochMs: Long)
 
 @Serializable
 private data class AnimationAsset(val name: String, val targetObjectId: String?, val frames: List<AnimationFrameAsset>)
@@ -74,6 +76,8 @@ private object ProjectAssetPipeline {
     }
 
     fun createMaterial(project: File, name: String): File {
+        val shader = File(root(project), "shaders/standard.glsl")
+        if (!shader.exists()) createShader(project, "standard")
         val file = unique(File(root(project), "materials"), safeName(name) + ".material.json")
         file.parentFile.mkdirs()
         file.writeText(json.encodeToString(MaterialAsset(name = file.nameWithoutExtension.removeSuffix(".material"))))
@@ -93,6 +97,17 @@ private object ProjectAssetPipeline {
         File(file.parentFile, file.name + ".texture.json").writeText(
             json.encodeToString(TextureAsset(file.nameWithoutExtension, "textures/${file.name}")))
         return file
+    }
+
+    fun importAudio(project: File, source: File): File {
+        require(source.extension.lowercase() in setOf("wav", "ogg", "mp3")) {
+            "Audio assets must be WAV, OGG, or MP3 files."
+        }
+        val imported = importFiles(project, listOf(source)).single()
+        val metadata = AudioAssetMetadata(imported.nameWithoutExtension,
+            imported.relativeTo(project).invariantSeparatorsPath, imported.extension.lowercase(), imported.lastModified())
+        File(imported.parentFile, imported.name + ".audio.json").writeText(json.encodeToString(metadata))
+        return imported
     }
 
     fun createShader(project: File, name: String): File {
@@ -195,11 +210,25 @@ move 0 0 0
         val imageFiles = files.filter { it.extension.lowercase() in setOf("png","jpg","jpeg") }
         val optimized = File(root(project), "optimized").apply { mkdirs() }
         var converted = 0
+        var savedBytes = 0L
         imageFiles.forEach { source ->
             val image = runCatching { ImageIO.read(source) }.getOrNull() ?: return@forEach
-            val format = if (source.extension.equals("jpg", true) || source.extension.equals("jpeg", true)) "jpg" else "png"
+            val jpeg = source.extension.equals("jpg", true) || source.extension.equals("jpeg", true)
+            val format = if (jpeg) "jpg" else "png"
             val target = unique(optimized, source.nameWithoutExtension + "-optimized." + format)
-            if (ImageIO.write(image, format, target)) converted++
+            val output = if (jpeg && image.colorModel.hasAlpha()) {
+                BufferedImage(image.width, image.height, BufferedImage.TYPE_INT_RGB).also { rgb ->
+                    val graphics = rgb.createGraphics()
+                    try { graphics.color = java.awt.Color.WHITE; graphics.fillRect(0, 0, rgb.width, rgb.height); graphics.drawImage(image, 0, 0, null) }
+                    finally { graphics.dispose() }
+                }
+            } else image
+            if (ImageIO.write(output, format, target)) {
+                if (target.length() < source.length()) {
+                    converted++
+                    savedBytes += source.length() - target.length()
+                } else target.delete()
+            }
         }
         val report = buildString {
             appendLine("DevImpact 3D Asset Optimization Report")
@@ -209,8 +238,9 @@ move 0 0 0
             duplicates.forEach { group -> appendLine("DUPLICATE: " + group.joinToString(" | ") { it.relativeTo(project).invariantSeparatorsPath }) }
             appendLine("Files over 10 MiB: ${large.size}")
             large.forEach { appendLine("LARGE: ${it.relativeTo(project).invariantSeparatorsPath} (${it.length()} bytes)") }
-            appendLine("Image copies written to assets/optimized: $converted")
-            appendLine("Original files were not modified or deleted.")
+            appendLine("Images with smaller re-encoded copies: $converted")
+            appendLine("Estimated image bytes saved in optimized copies: $savedBytes")
+            appendLine("Only smaller copies are retained; originals were not modified or deleted.")
         }
         File(root(project), "optimization-report.txt").writeText(report)
         return report
@@ -260,7 +290,6 @@ internal fun AssetManagerDialog(
     onStatus: (String) -> Unit
 ) {
     var refresh by remember { mutableIntStateOf(0) }
-    var selectedAction by remember { mutableStateOf("Import Assets") }
     var assetName by remember { mutableStateOf("NewAsset") }
     var message by remember { mutableStateOf("Project assets are stored in the assets/ directory.") }
     var report by remember { mutableStateOf("") }
@@ -278,7 +307,9 @@ internal fun AssetManagerDialog(
                     }
                     if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                         val selected = if (action == "Import Assets") chooser.selectedFiles.toList() else listOf(chooser.selectedFile)
-                        val imported = ProjectAssetPipeline.importFiles(projectDirectory, selected)
+                        val imported = if (action == "Create Audio Asset") {
+                            listOf(ProjectAssetPipeline.importAudio(projectDirectory, selected.single()))
+                        } else ProjectAssetPipeline.importFiles(projectDirectory, selected)
                         message = "Imported ${imported.size} file(s): " + imported.joinToString { it.name }
                     }
                 }

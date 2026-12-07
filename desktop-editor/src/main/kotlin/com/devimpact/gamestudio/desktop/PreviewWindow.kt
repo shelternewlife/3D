@@ -2079,6 +2079,37 @@ private class EmbeddedGameCanvas(
             val p = AutoRigging.posedHead(rig, index); glVertex3f(p.x, p.y, p.z)
         }
         glEnd()
+        selectedBoneIndex?.takeIf { it in rig.bones.indices }?.let { index ->
+            val pivot = AutoRigging.posedHead(rig, index)
+            val size = (sqrt((rig.bones[index].tail.x-rig.bones[index].head.x).pow(2) +
+                (rig.bones[index].tail.y-rig.bones[index].head.y).pow(2) +
+                (rig.bones[index].tail.z-rig.bones[index].head.z).pow(2)) * 0.45f).coerceIn(0.12f, 0.65f)
+            if (rigTransformMode.get() == "MOVE") {
+                glLineWidth(2.5f)
+                glBegin(GL_LINES)
+                glColor3f(1f,0.2f,0.2f); glVertex3f(pivot.x,pivot.y,pivot.z); glVertex3f(pivot.x+size,pivot.y,pivot.z)
+                glColor3f(0.2f,1f,0.35f); glVertex3f(pivot.x,pivot.y,pivot.z); glVertex3f(pivot.x,pivot.y+size,pivot.z)
+                glColor3f(0.2f,0.55f,1f); glVertex3f(pivot.x,pivot.y,pivot.z); glVertex3f(pivot.x,pivot.y,pivot.z+size)
+                glEnd()
+            } else {
+                glLineWidth(2f)
+                for (plane in 0..2) {
+                    glBegin(GL_LINE_LOOP)
+                    glColor3f(0.25f,0.85f,1f)
+                    for (step in 0 until 48) {
+                        val angle = step * Math.PI * 2.0 / 48.0
+                        val c = kotlin.math.cos(angle).toFloat() * size
+                        val sn = kotlin.math.sin(angle).toFloat() * size
+                        when (plane) {
+                            0 -> glVertex3f(pivot.x+c,pivot.y+sn,pivot.z)
+                            1 -> glVertex3f(pivot.x+c,pivot.y,pivot.z+sn)
+                            else -> glVertex3f(pivot.x,pivot.y+c,pivot.z+sn)
+                        }
+                    }
+                    glEnd()
+                }
+            }
+        }
         glLineWidth(1f)
         glEnable(GL_LIGHTING)
     }

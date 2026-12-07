@@ -16,6 +16,8 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.swing.JFileChooser
 
+private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords: List<Pair<Float, Float>>, val indices: List<Int>, val mode: Int)
+
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
 
 @Composable
@@ -310,8 +312,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 when (component) { 5121 -> data[off].toInt() and 255; 5123 -> b.getShort(off).toInt() and 65535; else -> b.getInt(off) }
             }.also { values -> require(values.all { it in 0 until vertexCount }) { "Index accessor contains out-of-range vertex references." } }
         }
-        data class UvPrimitive(val mesh: Int, val primitive: Int, val coords: List<Pair<Float, Float>>, val indices: List<Int>, val mode: Int)
-        val primitives = mutableListOf<UvPrimitive>()
+        val primitives = mutableListOf<UvPrimitiveData>()
         val report = StringBuilder()
         var minU = Float.POSITIVE_INFINITY; var minV = Float.POSITIVE_INFINITY
         var maxU = Float.NEGATIVE_INFINITY; var maxV = Float.NEGATIVE_INFINITY
@@ -327,7 +328,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     val indexAccessor = num(primitive?.get("indices"), -1)
                     val indices = if (indexAccessor >= 0) readIndices(indexAccessor, coords.size) else coords.indices.toList()
                     val mode = num(primitive?.get("mode"), 4)
-                    primitives += UvPrimitive(mi, pi, coords, indices, mode)
+                    primitives += UvPrimitiveData(mi, pi, coords, indices, mode)
                     coords.forEach { (u, v) ->
                         minU = minOf(minU, u); minV = minOf(minV, v); maxU = maxOf(maxU, u); maxV = maxOf(maxV, v)
                         if (u < 0f || u > 1f || v < 0f || v > 1f) outside++

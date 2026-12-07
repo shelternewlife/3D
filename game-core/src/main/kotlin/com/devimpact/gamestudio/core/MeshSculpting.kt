@@ -386,7 +386,7 @@ object MeshSculpting {
             val key=Triple((point.x*1_000_000f).roundToInt(),(point.y*1_000_000f).roundToInt(),(point.z*1_000_000f).roundToInt())
             return shared.getOrPut(key) { vertices.add(point); vertices.lastIndex }
         }
-        val grid=Array(rings+1) { IntArray(sectors+1) }
+        val grid=Array(rings+1){IntArray(sectors+1)}
         for(r in 0..rings) {
             val phi=PI.toFloat()*r/rings
             for(s in 0..sectors) {
@@ -394,14 +394,16 @@ object MeshSculpting {
                 grid[r][s]=vertex(Float3(-0.5f*sin(phi)*cos(theta),0.5f*cos(phi),0.5f*sin(phi)*sin(theta)))
             }
         }
-        val indices=mutableListOf<Int>()
+        val faces=mutableListOf<List<Int>>()
         for(r in 0 until rings) for(s in 0 until sectors) {
-            val a=grid[r][s]; val b=grid[r+1][s]
-            val nextA=grid[r][s+1]; val nextB=grid[r+1][s+1]
-            if(r!=0 && a!=b && b!=nextA && nextA!=a) indices.addAll(listOf(a,b,nextA))
-            if(r!=rings-1 && nextA!=b && b!=nextB && nextB!=nextA) indices.addAll(listOf(nextA,b,nextB))
+            val a=grid[r][s];val b=grid[r+1][s]
+            val nextA=grid[r][s+1];val nextB=grid[r+1][s+1]
+            val face=listOf(a,b,nextB,nextA).distinct()
+            if(face.size>=3) faces.add(face)
         }
-        return EditableMesh(vertices,indices)
+        val indices=mutableListOf<Int>()
+        faces.forEach{f->for(i in 1 until f.lastIndex)indices.addAll(listOf(f[0],f[i],f[i+1]))}
+        return EditableMesh(vertices,indices,faces)
     }
 
     private fun capsule(hemisphereSteps: Int, sectors: Int): EditableMesh {
@@ -426,22 +428,24 @@ object MeshSculpting {
             val key=Triple((point.x*1_000_000f).roundToInt(),(point.y*1_000_000f).roundToInt(),(point.z*1_000_000f).roundToInt())
             return shared.getOrPut(key) { vertices.add(point); vertices.lastIndex }
         }
-        val grid=Array(rings.size) { IntArray(sectors+1) }
-        rings.forEachIndexed { ring,pair ->
-            val (y,ringRadius)=pair
-            for(sector in 0..sectors) {
+        val grid=Array(rings.size){IntArray(sectors+1)}
+        rings.forEachIndexed{ring,pair->
+            val(y,ringRadius)=pair
+            for(sector in 0..sectors){
                 val angle=2f*PI.toFloat()*sector/sectors
                 grid[ring][sector]=vertex(Float3(ringRadius*cos(angle),y,ringRadius*sin(angle)))
             }
         }
-        val indices=mutableListOf<Int>()
-        for(ring in 0 until rings.lastIndex) for(sector in 0 until sectors) {
-            val a=grid[ring][sector]; val b=grid[ring+1][sector]
-            val nextA=grid[ring][sector+1]; val nextB=grid[ring+1][sector+1]
-            if(a!=b && b!=nextA && nextA!=a) indices.addAll(listOf(a,b,nextA))
-            if(nextA!=b && b!=nextB && nextB!=nextA) indices.addAll(listOf(nextA,b,nextB))
+        val faces=mutableListOf<List<Int>>()
+        for(ring in 0 until rings.lastIndex)for(sector in 0 until sectors){
+            val a=grid[ring][sector];val b=grid[ring+1][sector]
+            val nextA=grid[ring][sector+1];val nextB=grid[ring+1][sector+1]
+            val face=listOf(a,b,nextB,nextA).distinct()
+            if(face.size>=3)faces.add(face)
         }
-        return EditableMesh(vertices,indices)
+        val indices=mutableListOf<Int>()
+        faces.forEach{f->for(i in 1 until f.lastIndex)indices.addAll(listOf(f[0],f[i],f[i+1]))}
+        return EditableMesh(vertices,indices,faces)
     }
 
     private fun gridPlane(n: Int): EditableMesh {

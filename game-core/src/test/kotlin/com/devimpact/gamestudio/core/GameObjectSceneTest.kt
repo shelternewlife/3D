@@ -24,6 +24,21 @@ class GameObjectSceneTest {
         assertNotNull(created.first { it.type == GameObjectType.PARTICLE_SYSTEM }.particleSystem)
     }
 
+    @Test fun capsuleCreationAttachesCapsuleMeshRenderingMaterialAndCollider() {
+        val scene = GameObjectScene()
+        val capsule = scene.create(GameObjectType.CAPSULE)
+
+        assertEquals(GameObjectType.CAPSULE, capsule.type)
+        assertEquals(GameObjectType.CAPSULE, capsule.mesh?.primitive)
+        assertEquals(GameObjectType.CAPSULE, capsule.meshFilter?.primitive)
+        assertNotNull(capsule.meshRenderer)
+        assertNotNull(capsule.material)
+        assertNotNull(capsule.collider)
+        assertEquals(ColliderShape.CAPSULE, capsule.collider?.shape)
+        assertTrue(capsule.collider!!.radius > 0f)
+        assertTrue(capsule.collider!!.height > 0f)
+    }
+
     @Test fun parentingRejectsCyclesAndRemovingParentRemovesItsSubtree() {
         val scene = GameObjectScene()
         val parent = scene.create(GameObjectType.EMPTY_PARENT)

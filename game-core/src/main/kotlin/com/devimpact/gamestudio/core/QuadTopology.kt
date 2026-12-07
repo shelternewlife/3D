@@ -13,7 +13,7 @@ data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>) {
     fun toEditableMesh(): EditableMesh {
         val out=mutableListOf<Int>()
         faces.forEach { f -> for(i in 1 until f.lastIndex) out.addAll(listOf(f[0],f[i],f[i+1])) }
-        return EditableMesh(vertices,out)
+        return EditableMesh(vertices,out,faces)
     }
     fun edgeUseCounts(): Map<Long,Int> {
         val out=linkedMapOf<Long,Int>()
@@ -27,6 +27,7 @@ data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>) {
         /** Rebuilds a quad when two adjacent triangles are nearly coplanar; otherwise keeps the polygon. */
         fun fromEditableMesh(mesh:EditableMesh, coplanarDot:Float=0.995f):QuadMesh {
             require(coplanarDot in -1f..1f)
+            if(mesh.quadFaces.isNotEmpty()) return QuadMesh(mesh.vertices,mesh.quadFaces)
             val tris=mesh.indices.chunked(3); val uses=linkedMapOf<Long,MutableList<Int>>()
             tris.forEachIndexed { fi,t -> t.indices.forEach { i -> uses.getOrPut(edgeKey(t[i],t[(i+1)%3])){mutableListOf()}.add(fi) } }
             val done=mutableSetOf<Int>(); val faces=mutableListOf<List<Int>>()

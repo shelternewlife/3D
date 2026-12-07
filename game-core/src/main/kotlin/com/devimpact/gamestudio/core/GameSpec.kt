@@ -2,6 +2,9 @@ package com.devimpact.gamestudio.core
 
 enum class EnvironmentTheme { CITY, JUNGLE, DESERT, SNOW, FUTURISTIC }
 enum class RunnerAction { JUMP, SLIDE, LANE_SWITCH }
+enum class CharacterStyle { REALISTIC, CARTOON }
+enum class CharacterClothing { BLUE, RED, BLACK, WHITE, GREEN }
+enum class CharacterSkinTone { LIGHT, MEDIUM, DARK }
 
 data class GameSpec(
     val title: String = "My Endless Runner",
@@ -11,7 +14,10 @@ data class GameSpec(
     val coinFrequency: Int = 4,
     val obstacles: List<String> = listOf("barrier", "train"),
     val enabledActions: Set<RunnerAction> = setOf(RunnerAction.JUMP, RunnerAction.SLIDE, RunnerAction.LANE_SWITCH),
-    val originalPrompt: String = ""
+    val originalPrompt: String = "",
+    val characterStyle: CharacterStyle = CharacterStyle.REALISTIC,
+    val characterClothing: CharacterClothing = CharacterClothing.BLUE,
+    val characterSkinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM
 ) {
     fun validate(): List<String> = buildList {
         if (title.isBlank()) add("Game title cannot be empty.")
@@ -26,14 +32,17 @@ data class GameSpec(
         return """
             {
               "schemaVersion": 1,
-              "title": ${quote(title)},
-              "theme": ${quote(theme.name.lowercase())},
+              "title": \${quote(title)},
+              "theme": \${quote(theme.name.lowercase())},
               "laneCount": $laneCount,
               "startSpeed": $startSpeed,
               "coinFrequency": $coinFrequency,
-              "obstacles": [${obstacles.joinToString(",") { quote(it) }}],
-              "enabledActions": [${enabledActions.joinToString(",") { quote(it.name.lowercase()) }}],
-              "originalPrompt": ${quote(originalPrompt)}
+              "obstacles": [\${obstacles.joinToString(",") { quote(it) }}],
+              "enabledActions": [\${enabledActions.joinToString(",") { quote(it.name.lowercase()) }}],
+              "originalPrompt": \${quote(originalPrompt)},
+              "characterStyle": \${quote(characterStyle.name.lowercase())},
+              "characterClothing": \${quote(characterClothing.name.lowercase())},
+              "characterSkinTone": \${quote(characterSkinTone.name.lowercase())}
             }
         """.trimIndent()
     }

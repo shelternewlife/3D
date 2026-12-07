@@ -275,6 +275,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     val undoHistory = remember { mutableStateListOf(initialPrompt) }
     var historyDomain by remember { mutableStateOf("TEXT") }
     var autoSaveEdits by remember { mutableStateOf(projectPreferences.getBoolean("edit.autoSave", true)) }
+    var confirmSceneDeletion by remember { mutableStateOf(projectPreferences.getBoolean("scene.confirmDeletion", true)) }
+    var restoreLastProject by remember { mutableStateOf(projectPreferences.getBoolean("startup.restoreLastProject", true)) }
     var showPreferencesDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
@@ -1442,13 +1444,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     val deletingName = selected.name
                     val parentId = selected.parentId?.takeIf { graph.find(it) != null }
                     val subtreeSize = graph.subtree(deletingId).size
-                    val confirmation = JOptionPane.showConfirmDialog(
+                    val confirmation = if (confirmSceneDeletion) JOptionPane.showConfirmDialog(
                         null,
                         "Delete \"$deletingName\" and its $subtreeSize object(s) from the active scene? This cannot be undone outside Undo.",
                         "Confirm GameObject Deletion",
                         JOptionPane.YES_NO_OPTION,
                         JOptionPane.WARNING_MESSAGE
-                    )
+                    ) else JOptionPane.YES_OPTION
                     if (confirmation == JOptionPane.YES_OPTION) {
                         runCatching {
                             require(graph.find(deletingId) != null) { "The selected GameObject no longer exists." }
@@ -1648,7 +1650,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             }
         }
         val lastPath = projectPreferences.get("lastProjectDirectory", null)
-        if (lastPath != null) {
+        if (restoreLastProject && lastPath != null) {
             val directory = File(lastPath)
             if (directory.isDirectory) loadProjectFrom(directory)
         }
@@ -3193,11 +3195,70 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     if (showPreferencesDialog) {
-        AlertDialog(onDismissRequest = { showPreferencesDialog = false }, title = { Text("Editor Preferences") },
-            text = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Checkbox(checked = autoSaveEdits, onCheckedChange = { enabled -> autoSaveEdits = enabled; projectPreferences.putBoolean("edit.autoSave", enabled); projectPreferences.flush() })
-                Text("Automatically save edits to the project working copy")
-            } }, confirmButton = { TextButton(onClick = { showPreferencesDialog = false }) { Text("Done") } })
+        AlertDialog(
+            onDismissRequest = { showPreferencesDialog = false },
+            title = { Text("Editor Preferences") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Changes are saved immediately and remain active after restarting the editor.", style = MaterialTheme.typography.bodySmall)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Checkbox(checked = autoSaveEdits, onCheckedChange = { enabled ->
+                            runCatching {
+                                projectPreferences.putBoolean("edit.autoSave", enabled)
+                                projectPreferences.flush()
+                                autoSaveEdits = enabled
+                                status = if (enabled) "Preference saved: specification edits are automatically written to the project working copy." else "Preference saved: automatic specification saving is disabled; use Save to preserve changes."
+                            }.onFailure { status = "Could not save Auto Save preference: ${it.message}" }
+                        })
+                        Column {
+                            Text("Automatically save specification edits", style = MaterialTheme.typography.bodyLarge)
+                            Text("Write changes to the project working copy as you edit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Checkbox(checked = confirmSceneDeletion, onCheckedChange = { enabled ->
+                            runCatching {
+                                projectPreferences.putBoolean("scene.confirmDeletion", enabled)
+                                projectPreferences.flush()
+                                confirmSceneDeletion = enabled
+                                status = if (enabled) "Preference saved: deleting scene objects requires confirmation." else "Preference saved: scene objects will be deleted immediately; Undo remains available."
+                            }.onFailure { status = "Could not save deletion-confirmation preference: ${it.message}" }
+                        })
+                        Column {
+                            Text("Confirm before deleting scene objects", style = MaterialTheme.typography.bodyLarge)
+                            Text("When disabled, Delete removes the selected object and its children immediately.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Checkbox(checked = restoreLastProject, onCheckedChange = { enabled ->
+                            runCatching {
+                                projectPreferences.putBoolean("startup.restoreLastProject", enabled)
+                                projectPreferences.flush()
+                                restoreLastProject = enabled
+                                status = if (enabled) "Preference saved: the last project will be restored at startup." else "Preference saved: the editor will start without reopening the previous project."
+                            }.onFailure { status = "Could not save startup preference: ${it.message}" }
+                        })
+                        Column {
+                            Text("Reopen the last project at startup", style = MaterialTheme.typography.bodyLarge)
+                            Text("Restore the most recently opened project when the editor launches.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    TextButton(onClick = {
+                        runCatching {
+                            projectPreferences.putBoolean("edit.autoSave", true)
+                            projectPreferences.putBoolean("scene.confirmDeletion", true)
+                            projectPreferences.putBoolean("startup.restoreLastProject", true)
+                            projectPreferences.flush()
+                            autoSaveEdits = true
+                            confirmSceneDeletion = true
+                            restoreLastProject = true
+                            status = "Editor preferences restored to defaults and saved."
+                        }.onFailure { status = "Could not restore preference defaults: ${it.message}" }
+                    }) { Text("Restore Defaults") }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showPreferencesDialog = false }) { Text("Done") } }
+        )
     }
     if (showShortcutsDialog) {
         AlertDialog(onDismissRequest = { showShortcutsDialog = false }, title = { Text("Keyboard Shortcuts") },

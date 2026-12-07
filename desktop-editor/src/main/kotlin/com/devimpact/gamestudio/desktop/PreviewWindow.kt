@@ -714,7 +714,7 @@ private class EmbeddedGameCanvas(
             // Mesh drawing requires a real Mesh Renderer component that is enabled.
             // Camera, light and particle-system gizmos have their own rendering paths.
             if ((obj.mesh != null && obj.meshRenderer?.enabled == true) ||
-                obj.type in setOf(GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM)) {
+                obj.type in setOf(GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM) || obj.light != null) {
                 when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
                     val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawPrimitive(filter?.primitive ?: m.primitive) }
@@ -759,6 +759,7 @@ private class EmbeddedGameCanvas(
                 }
                 GameObjectType.EMPTY,GameObjectType.EMPTY_PARENT -> Unit
             }
+                if (obj.light != null && obj.type != GameObjectType.LIGHT) drawLightGizmo(obj.light!!)
             }
             obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)
             children[obj.id].orEmpty().forEach(::drawObject)

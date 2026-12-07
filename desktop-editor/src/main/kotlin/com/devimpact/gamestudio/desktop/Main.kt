@@ -211,6 +211,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var assetManagerStartCreateScript by remember { mutableStateOf(false) }
     var assetManagerStartCreateAnimation by remember { mutableStateOf(false) }
     var assetManagerStartCreatePrefab by remember { mutableStateOf(false) }
+    var assetManagerStartCreateAudio by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
@@ -1000,7 +1001,21 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         showAssetManager = true
                     }
                 }
-                "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Create Audio Asset" -> {
+                    if (projectDirectory == null) status = "Open or create a project before importing audio."
+                    else {
+                        assetManagerStartImport = false
+                        assetManagerStartCreateMaterial = false
+                        assetManagerStartCreateTexture = false
+                        assetManagerStartCreateShader = false
+                        assetManagerStartCreateScript = false
+                        assetManagerStartCreateAnimation = false
+                        assetManagerStartCreatePrefab = false
+                        assetManagerStartCreateAudio = true
+                        showAssetManager = true
+                    }
+                }
+                "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
                     else {
                         assetManagerStartImport = false
@@ -1010,6 +1025,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         assetManagerStartCreateScript = false
                         assetManagerStartCreateAnimation = false
                         assetManagerStartCreatePrefab = false
+                        assetManagerStartCreateAudio = false
                         showAssetManager = true
                     }
                 }
@@ -1493,6 +1509,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 startWithCreateScript = assetManagerStartCreateScript,
                 startWithCreateAnimation = assetManagerStartCreateAnimation,
                 startWithCreatePrefab = assetManagerStartCreatePrefab,
+                startWithCreateAudio = assetManagerStartCreateAudio,
                 selectedObjectId = selectedGameObjectId,
                 onSceneChange = { updateGameObjectScene(it) },
                 onDismiss = {
@@ -1504,6 +1521,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     assetManagerStartCreateScript = false
                     assetManagerStartCreateAnimation = false
                     assetManagerStartCreatePrefab = false
+                    assetManagerStartCreateAudio = false
                 },
                 onStatus = { status = it }
             )

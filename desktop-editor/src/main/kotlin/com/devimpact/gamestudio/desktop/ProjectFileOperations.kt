@@ -70,6 +70,99 @@ internal object ProjectFileOperations {
         }
     }
 
+
+    /**
+     * Exports the saved game data together with the actual platform source projects
+     * shipped by this DevImpact 3D Studio checkout. Each supported platform is
+     * isolated so Android Studio and desktop projects can be opened independently.
+     */
+    fun exportProjectBundle(project: File, sourceRoot: File, destination: File): List<File> {
+        require(project.isDirectory && File(project, "specifications").isDirectory) {
+            "Save a valid DevImpact 3D project before exporting."
+        }
+        require(File(sourceRoot, "settings.gradle.kts").isFile &&
+            File(sourceRoot, "android-game/build.gradle.kts").isFile &&
+            File(sourceRoot, "desktop-editor/build.gradle.kts").isFile &&
+            File(sourceRoot, "game-core/build.gradle.kts").isFile) {
+            "The DevImpact 3D platform source projects could not be located."
+        }
+        val source = project.canonicalFile
+        val target = destination.canonicalFile
+        require(target != source && !target.toPath().startsWith(source.toPath())) {
+            "Choose an export destination outside the game project folder."
+        }
+        require(!target.exists() || target.list()?.isEmpty() == true) {
+            "The export destination must be a new or empty folder."
+        }
+        require(target.exists() || target.mkdirs()) { "Could not create the export destination." }
+
+        val exported = mutableListOf<File>()
+        val gameData = File(target, "Game-Project")
+        copyProject(project, gameData)
+        exported += gameData
+
+        fun copyEntries(platformFolder: File, relativePaths: List<String>) {
+            require(platformFolder.exists() || platformFolder.mkdirs()) {
+                "Could not create ${platformFolder.name}."
+            }
+            relativePaths.forEach { relative ->
+                val from = File(sourceRoot, relative)
+                require(from.exists()) { "Required platform source is missing: $relative" }
+                val to = File(platformFolder, relative)
+                if (from.isDirectory) copyDirectoryFiltered(from, to)
+                else {
+                    Files.createDirectories(to.parentFile.toPath())
+                    Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+                }
+            }
+            // Include this game's saved data in each platform folder without mixing
+            // it with the Studio's source modules.
+            copyProject(project, File(platformFolder, "Game-Data"))
+            exported += platformFolder
+        }
+
+        val common = listOf("settings.gradle.kts", "build.gradle.kts", "gradle.properties", "gradle")
+        val wrapper = listOf("gradlew", "gradlew.bat", "gradle/wrapper")
+        val android = File(target, "Android-Studio")
+        copyEntries(android, common + wrapper + listOf("android-game", "game-core"))
+        val windows = File(target, "Windows-Desktop")
+        copyEntries(windows, common + wrapper + listOf("desktop-editor", "game-core"))
+        val linux = File(target, "Linux-Desktop")
+        copyEntries(linux, common + wrapper + listOf("desktop-editor", "game-core"))
+
+        File(target, "EXPORT-README.txt").writeText(
+            "DevImpact 3D Studio project export\\n" +
+            "Game data: Game-Project/\\n" +
+            "Android Studio source project: Android-Studio/\\n" +
+            "Windows desktop source project: Windows-Desktop/\\n" +
+            "Linux desktop source project: Linux-Desktop/\\n\\n" +
+            "Each platform folder includes a Game-Data copy containing this game's saved specifications, scenes, assets and project files.\\n" +
+            "Open each platform folder independently in Android Studio or the appropriate Gradle/JDK environment.\\n" +
+            "A Web export is not included because this Studio version does not currently provide a Web runtime target.\\n",
+            Charsets.UTF_8
+        )
+        exported += target
+        return exported
+    }
+
+    private fun copyDirectoryFiltered(source: File, destination: File) {
+        require(source.isDirectory) { "Expected a source directory: ${source.path}" }
+        source.walkTopDown().forEach { entry ->
+            val relative = source.toPath().relativize(entry.toPath())
+            val parts = relative.map { it.toString() }
+            if (parts.any { it == ".git" || it == ".gradle" || it == "build" || it == ".kotlin" }) {
+                if (entry.isDirectory) return@forEach
+                return@forEach
+            }
+            val target = destination.toPath().resolve(relative)
+            if (entry.isDirectory) Files.createDirectories(target)
+            else {
+                Files.createDirectories(target.parent)
+                Files.copy(entry.toPath(), target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+            }
+        }
+    }
+
     fun saveSettings(project: File, displayName: String, description: String) {
         require(project.isDirectory) { "Open a project before editing its settings." }
         val settings = Properties().apply {

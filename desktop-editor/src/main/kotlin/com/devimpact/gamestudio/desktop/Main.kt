@@ -708,20 +708,49 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     fun tileAuxiliaryWindows() {
-        val frames = auxiliaryWindows.values.filter { it.isDisplayable && it.isVisible }
-        if (frames.isEmpty()) { status = "No auxiliary windows are open."; return }
-        val screen = Toolkit.getDefaultToolkit().screenSize
-        val columns = kotlin.math.ceil(kotlin.math.sqrt(frames.size.toDouble())).toInt().coerceAtLeast(1)
-        val rows = kotlin.math.ceil(frames.size.toDouble() / columns).toInt().coerceAtLeast(1)
-        val cellWidth = (screen.width / columns).coerceAtLeast(320)
-        val cellHeight = (screen.height / rows).coerceAtLeast(240)
-        frames.forEachIndexed { index, frame ->
-            val col = index % columns
-            val row = index / columns
-            frame.setBounds(col * cellWidth, row * cellHeight, cellWidth, cellHeight)
-            frame.toFront()
+        val frames = auxiliaryWindows.entries
+            .filter { it.value.isDisplayable && it.value.isVisible }
+            .sortedBy { it.key.lowercase() }
+            .map { it.value }
+        if (frames.isEmpty()) { status = "No visible auxiliary windows are open. Open Scene, Game, Inspector or Console first."; return }
+        runCatching {
+            val environment = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment()
+            val devices = environment.screenDevices.sortedWith(compareBy({ it.defaultConfiguration.bounds.x }, { it.defaultConfiguration.bounds.y }))
+            require(devices.isNotEmpty()) { "No display is available for window tiling." }
+            val assignments = devices.associateWith { mutableListOf<JFrame>() }
+            frames.forEachIndexed { index, frame -> assignments.getValue(devices[index % devices.size]).add(frame) }
+            var placed = 0
+            assignments.forEach { (device, screenFrames) ->
+                if (screenFrames.isNotEmpty()) {
+                    val configuration = device.defaultConfiguration
+                    val bounds = configuration.bounds
+                    val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)
+                    val left = bounds.x + insets.left
+                    val top = bounds.y + insets.top
+                    val usableWidth = (bounds.width - insets.left - insets.right).coerceAtLeast(1)
+                    val usableHeight = (bounds.height - insets.top - insets.bottom).coerceAtLeast(1)
+                    val aspect = usableWidth.toDouble() / usableHeight.toDouble()
+                    val columns = kotlin.math.ceil(kotlin.math.sqrt(screenFrames.size * aspect)).toInt().coerceIn(1, screenFrames.size)
+                    val rows = kotlin.math.ceil(screenFrames.size.toDouble() / columns).toInt().coerceAtLeast(1)
+                    screenFrames.forEachIndexed { index, frame ->
+                        val column = index % columns
+                        val row = index / columns
+                        val x1 = left + column * usableWidth / columns
+                        val x2 = left + (column + 1) * usableWidth / columns
+                        val y1 = top + row * usableHeight / rows
+                        val y2 = top + (row + 1) * usableHeight / rows
+                        frame.extendedState = Frame.NORMAL
+                        frame.setBounds(x1, y1, (x2 - x1).coerceAtLeast(1), (y2 - y1).coerceAtLeast(1))
+                        frame.isVisible = true
+                        placed++
+                    }
+                }
+            }
+            frames.lastOrNull()?.toFront()
+            status = "Tiled $placed auxiliary windows across ${devices.size} display(s), respecting taskbar/dock insets."
+        }.onFailure { error ->
+            status = "Window tiling failed: ${error.message ?: error.javaClass.simpleName}"
         }
-        status = "Tiled ${frames.size} auxiliary windows."
     }
 
     fun cascadeAuxiliaryWindows() {

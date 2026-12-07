@@ -5,5 +5,5 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories { google(); mavenCentral() }
 }
-rootProject.name = "DevImpact3DGameStudio"
+rootProject.name = "GPlatform"
 include(":game-core", ":desktop-editor", ":android-game")

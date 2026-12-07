@@ -2634,10 +2634,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         savedSpecifications.clear()
                         resetEditorHistory("")
                         spec = null
-                        gameObjectScene = GameObjectSceneDocument()
-                        activeSceneFile = null
-                        selectedGameObjectId = null
-                        status = "Created ${game.name}. Describe this new game; it is stored separately from every other game."
+                        gameObjectScene = GameObjectSceneStore.readDocument(File(game.directory, "scenes/main.scene.json"))
+                        activeSceneFile = File(game.directory, "scenes/main.scene.json")
+                        selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
+                        sceneUndoHistory.clear()
+                        sceneUndoHistory.add(gameObjectScene)
+                        sceneUndoIndex = 0
+                        status = "Created ${game.name}. A new project with its own default scene and asset structure is ready."
                         showNewProjectDialog = false
                     } catch (e: Exception) { status = "Could not create game project: ${e.message}" }
                 }, enabled = newProjectName.isNotBlank()) { Text("Create game") }

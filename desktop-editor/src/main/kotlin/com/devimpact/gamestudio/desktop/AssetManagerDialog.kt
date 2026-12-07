@@ -2,7 +2,7 @@ package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.Image
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -935,7 +935,7 @@ internal fun AssetManagerDialog(
                     Button(onClick = { runAction("Create Texture") }) { Text("Generate Texture") }
                 }
                 texturePreview?.let { preview ->
-                    Image(bitmap = preview.asImageBitmap(), contentDescription = "Generated texture preview",
+                    Image(bitmap = preview.toComposeImageBitmap(), contentDescription = "Generated texture preview",
                         modifier = Modifier.size(112.dp), contentScale = ContentScale.Fit)
                 }
                 Text("Material properties • applied to the selected mesh when available", style = MaterialTheme.typography.titleSmall)

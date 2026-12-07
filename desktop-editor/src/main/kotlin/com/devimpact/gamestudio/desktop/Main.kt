@@ -15,6 +15,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.awt.ComposePanel
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
@@ -29,6 +30,8 @@ import java.io.File
 import java.util.Properties
 import java.util.prefs.Preferences
 import javax.swing.JFileChooser
+import javax.swing.JFrame
+import javax.swing.SwingUtilities
 import javax.swing.JOptionPane
 
 private data class SavedSpecification(val name: String, val file: File, val original: Boolean)
@@ -194,6 +197,134 @@ private fun EditorScreen(onExit: () -> Unit) {
     var performanceMonitorEnabled by remember { mutableStateOf(true) }
     var frameRateMonitorEnabled by remember { mutableStateOf(true) }
     var runtimeDiagnosticsEnabled by remember { mutableStateOf(false) }
+    val auxiliaryWindows = remember { mutableStateMapOf<String, JFrame>() }
+    var auxiliaryWindowSequence by remember { mutableIntStateOf(0) }
+
+    fun openAuxiliaryWindow(requestedKind: String) {
+        val kind = if (requestedKind == "New Window") {
+            auxiliaryWindowSequence += 1
+            "Window ${auxiliaryWindowSequence}"
+        } else requestedKind
+        val existing = auxiliaryWindows[kind]
+        if (existing != null && existing.isDisplayable) {
+            existing.isVisible = true
+            existing.toFront()
+            existing.requestFocus()
+            return
+        }
+        val panel = ComposePanel()
+        panel.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                    when (kind) {
+                        "Scene Window", "Game Window", "Window " + auxiliaryWindowSequence -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(kind, style = MaterialTheme.typography.titleMedium)
+                            EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                        }
+                        "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
+                            val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
+                            if (selected == null) Text("No GameObject selected. Select an object in the Hierarchy to inspect it.")
+                            else {
+                                Text(selected.name, style = MaterialTheme.typography.titleLarge)
+                                Text("ID: ${selected.id}")
+                                Text("Type: ${selected.type}")
+                                Text("Active: ${selected.active}")
+                                Text("Position: ${selected.transform.position}")
+                                Text("Rotation: ${selected.transform.rotation}")
+                                Text("Scale: ${selected.transform.scale}")
+                                Text("Mesh: ${selected.mesh != null} • Renderer: ${selected.meshRenderer != null}")
+                                Text("Material: ${selected.material != null} • Collider: ${selected.collider != null}")
+                                Text("Rigidbody: ${selected.rigidBody != null} • Animator: ${selected.animator != null}")
+                            }
+                            Text("Scene objects: ${gameObjectScene.objects.size}")
+                        }
+                        "Console Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                            Text("EDITOR CONSOLE", style = MaterialTheme.typography.titleMedium)
+                            Text(status)
+                            Text("Project: ${projectDirectory?.absolutePath ?: "No project open"}")
+                            Text("Scene: ${activeSceneFile?.name ?: "Unsaved scene"}")
+                        }
+                        "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                            Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleMedium)
+                            Text("State: ${runtimeMetrics.state}")
+                            Text("FPS: ${runtimeMetrics.fps}")
+                            Text("Frame time: ${runtimeMetrics.frameTimeMs} ms")
+                            Text("Elapsed: ${runtimeMetrics.elapsedSeconds} s")
+                            Text("Objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
+                            Text("Renderer: ${runtimeMetrics.renderer}")
+                            Text("Diagnostics: ${runtimeMetrics.diagnostics}")
+                            Text("JVM heap: ${(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576} MiB")
+                        }
+                        "Asset Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                            Text("PROJECT ASSETS", style = MaterialTheme.typography.titleMedium)
+                            val assetRoot = projectDirectory?.let { File(it, "assets") }
+                            val assets = assetRoot?.takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile }?.toList().orEmpty()
+                            Text("Files: ${assets.size}")
+                            assets.forEach { file -> Text(file.relativeTo(assetRoot!!).invariantSeparatorsPath + " • " + file.length() + " bytes") }
+                            if (projectDirectory == null) Text("Open a project to browse its assets.")
+                        }
+                        else -> Column(Modifier.fillMaxSize().padding(12.dp)) {
+                            Text(kind, style = MaterialTheme.typography.titleMedium)
+                            Text("Independent editor window. Choose a dedicated Window command to open a specialized view.")
+                        }
+                    }
+                }
+            }
+        }
+        val frame = JFrame(kind).apply {
+            defaultCloseOperation = JFrame.DISPOSE_ON_CLOSE
+            contentPane.add(panel)
+            setSize(850, 620)
+            setLocationRelativeTo(null)
+            addWindowListener(object : java.awt.event.WindowAdapter() {
+                override fun windowClosed(e: java.awt.event.WindowEvent) { auxiliaryWindows.remove(kind) }
+            })
+            isVisible = true
+        }
+        auxiliaryWindows[kind] = frame
+    }
+
+    fun tileAuxiliaryWindows() {
+        val frames = auxiliaryWindows.values.filter { it.isDisplayable && it.isVisible }
+        if (frames.isEmpty()) { status = "No auxiliary windows are open."; return }
+        val screen = Toolkit.getDefaultToolkit().screenSize
+        val columns = kotlin.math.ceil(kotlin.math.sqrt(frames.size.toDouble())).toInt().coerceAtLeast(1)
+        val rows = kotlin.math.ceil(frames.size.toDouble() / columns).toInt().coerceAtLeast(1)
+        val cellWidth = (screen.width / columns).coerceAtLeast(320)
+        val cellHeight = (screen.height / rows).coerceAtLeast(240)
+        frames.forEachIndexed { index, frame ->
+            val col = index % columns
+            val row = index / columns
+            frame.setBounds(col * cellWidth, row * cellHeight, cellWidth, cellHeight)
+            frame.toFront()
+        }
+        status = "Tiled ${frames.size} auxiliary windows."
+    }
+
+    fun cascadeAuxiliaryWindows() {
+        val frames = auxiliaryWindows.values.filter { it.isDisplayable && it.isVisible }
+        if (frames.isEmpty()) { status = "No auxiliary windows are open."; return }
+        val screen = Toolkit.getDefaultToolkit().screenSize
+        val width = (screen.width * 0.68).toInt().coerceAtLeast(420)
+        val height = (screen.height * 0.68).toInt().coerceAtLeast(320)
+        frames.forEachIndexed { index, frame ->
+            val offset = (index * 32) % (screen.width / 3).coerceAtLeast(32)
+            frame.setBounds(offset, offset, width, height)
+            frame.toFront()
+        }
+        status = "Cascaded ${frames.size} auxiliary windows."
+    }
+
+    fun restoreDefaultWindows() {
+        auxiliaryWindows.values.toList().forEach { it.dispose() }
+        auxiliaryWindows.clear()
+        openAuxiliaryWindow("Scene Window")
+        openAuxiliaryWindow("Game Window")
+        openAuxiliaryWindow("Inspector Window")
+        openAuxiliaryWindow("Console Window")
+        status = "Default auxiliary window layout restored."
+    }
 
     fun sendRunCommand(action: String) {
         runCommandSequence += 1
@@ -418,6 +549,13 @@ private fun EditorScreen(onExit: () -> Unit) {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else showBuildManager = true
                 }
+                "New Window", "Scene Window", "Game Window", "Inspector Window", "Console Window", "Profiler Window", "Asset Window" -> {
+                    if (command == "Asset Window" && projectDirectory == null) status = "Open a project before browsing project assets."
+                    else openAuxiliaryWindow(command)
+                }
+                "Tile All Windows" -> tileAuxiliaryWindows()
+                "Cascade Windows" -> cascadeAuxiliaryWindows()
+                "Restore Default Windows" -> restoreDefaultWindows()
                 "Play" -> sendRunCommand("PLAY")
                 "Pause" -> sendRunCommand("PAUSE")
                 "Stop" -> sendRunCommand("STOP")

@@ -4,16 +4,17 @@ import kotlin.math.*
 
 /** Polygon topology is authoritative here; triangle indices are generated only for rendering. */
 @kotlinx.serialization.Serializable
-data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>) {
+data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>, val creaseWeights: Map<Long, Float> = emptyMap()) {
     init {
         require(vertices.size in 4..100_000)
         require(faces.isNotEmpty() && faces.all { it.size >= 3 && it.distinct().size == it.size && it.all { v -> v in vertices.indices } })
         require(vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+        require(creaseWeights.values.all { it.isFinite() && it in 0f..10f })
     }
     fun toEditableMesh(): EditableMesh {
         val out=mutableListOf<Int>()
         faces.forEach { f -> for(i in 1 until f.lastIndex) out.addAll(listOf(f[0],f[i],f[i+1])) }
-        return EditableMesh(vertices,out,faces)
+        return EditableMesh(vertices,out,faces,creaseWeights)
     }
     fun edgeUseCounts(): Map<Long,Int> {
         val out=linkedMapOf<Long,Int>()
@@ -27,7 +28,7 @@ data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>) {
         /** Rebuilds a quad when two adjacent triangles are nearly coplanar; otherwise keeps the polygon. */
         fun fromEditableMesh(mesh:EditableMesh, coplanarDot:Float=0.995f):QuadMesh {
             require(coplanarDot in -1f..1f)
-            if(mesh.quadFaces.isNotEmpty()) return QuadMesh(mesh.vertices,mesh.quadFaces)
+            if(mesh.quadFaces.isNotEmpty()) return QuadMesh(mesh.vertices,mesh.quadFaces,mesh.creaseWeights)
             val tris=mesh.indices.chunked(3); val uses=linkedMapOf<Long,MutableList<Int>>()
             tris.forEachIndexed { fi,t -> t.indices.forEach { i -> uses.getOrPut(edgeKey(t[i],t[(i+1)%3])){mutableListOf()}.add(fi) } }
             val done=mutableSetOf<Int>(); val faces=mutableListOf<List<Int>>()
@@ -41,7 +42,7 @@ data class QuadMesh(val vertices: List<Float3>, val faces: List<List<Int>>) {
                 if(match==null) { faces.add(t);done.add(i) }
                 else { val (k,j)=match;val a=edgeA(k);val b=edgeB(k);faces.add(listOf(t.first{it!=a&&it!=b},a,tris[j].first{it!=a&&it!=b},b));done.add(i);done.add(j) }
             }
-            return QuadMesh(mesh.vertices,faces)
+            return QuadMesh(mesh.vertices,faces,mesh.creaseWeights)
         }
     }
 }

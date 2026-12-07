@@ -195,15 +195,63 @@ internal fun ProjectSettingsDialog(
                         }
                     }
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        projectSettingGroups[section].orEmpty().forEach { field ->
-                            OutlinedTextField(
-                                value = values[field.key] ?: field.defaultValue,
-                                onValueChange = { values[field.key] = it; validation = null },
-                                label = { Text(field.label) },
-                                supportingText = { if (field.help.isNotBlank()) Text(field.help) },
-                                modifier = Modifier.fillMaxWidth(),
-                                singleLine = true
+                        if (section == "Input Settings") {
+                            Text("Control scheme", style = MaterialTheme.typography.titleSmall)
+                            listOf("touch", "keyboard", "gamepad").forEach { scheme ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = (values["input.scheme"] ?: "touch") == scheme,
+                                        onClick = { values["input.scheme"] = scheme; validation = null }
+                                    )
+                                    Column {
+                                        Text(scheme.replaceFirstChar { it.uppercase() })
+                                        Text(
+                                            when (scheme) {
+                                                "touch" -> "Swipe left/right to change lane; swipe up to jump and down to slide"
+                                                "keyboard" -> "A / Left, D / Right, W / Space to jump, S / Down to slide"
+                                                else -> "Gamepad left stick or D-pad controls lane, jump and slide"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                }
+                            }
+                            val sensitivity = (values["input.sensitivity"] ?: "1.0").toFloatOrNull()?.coerceIn(0.01f, 10f) ?: 1f
+                            Text("Look / touch sensitivity: ${"%.2f".format(sensitivity)}")
+                            Slider(
+                                value = sensitivity,
+                                onValueChange = { values["input.sensitivity"] = it.toString(); validation = null },
+                                valueRange = 0.01f..10f
                             )
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Invert Y axis")
+                                    Text("Reverses up/down gestures and the gamepad vertical axis", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = (values["input.invertY"] ?: "false").toBoolean(),
+                                    onCheckedChange = { values["input.invertY"] = it.toString(); validation = null }
+                                )
+                            }
+                            val deadZone = (values["input.deadZone"] ?: "0.15").toFloatOrNull()?.coerceIn(0f, 0.9f) ?: 0.15f
+                            Text("Gamepad dead zone: ${"%.2f".format(deadZone)}")
+                            Slider(
+                                value = deadZone,
+                                onValueChange = { values["input.deadZone"] = it.toString(); validation = null },
+                                valueRange = 0f..0.9f
+                            )
+                            Text("The selected input settings are embedded into Android builds and read by the game at runtime.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            projectSettingGroups[section].orEmpty().forEach { field ->
+                                OutlinedTextField(
+                                    value = values[field.key] ?: field.defaultValue,
+                                    onValueChange = { values[field.key] = it; validation = null },
+                                    label = { Text(field.label) },
+                                    supportingText = { if (field.help.isNotBlank()) Text(field.help) },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true
+                                )
+                            }
                         }
                     }
                     validation?.let { issues ->
@@ -226,7 +274,7 @@ internal fun ProjectSettingsDialog(
                         if (errors.isEmpty()) {
                             try {
                                 writeProjectSettings(projectDirectory, settingsToProperties(values))
-                                onStatus("Project settings saved. Android package ID, SDK levels, build variant, version, output directory and orientation are consumed by Build Manager and Gradle.")
+                                onStatus("Project settings saved. Input scheme, sensitivity, Y inversion and gamepad dead zone are embedded into Android builds and consumed by the runtime.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
                         } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")

@@ -945,7 +945,10 @@ private class EmbeddedGameCanvas(
         publishEditorScene()
     }
 
-    fun triggerAnimationJump() = setAnimationParameter("jump",1f)
+    fun triggerAnimationJump() {
+        setAnimationParameter("grounded",0f)
+        setAnimationParameter("jump",1f)
+    }
 
     fun createAnimatedIkBinding(chainText: String, time: Float, x: Float, y: Float, z: Float) {
         val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")

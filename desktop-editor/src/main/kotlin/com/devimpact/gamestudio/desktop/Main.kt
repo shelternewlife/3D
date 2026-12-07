@@ -616,6 +616,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
                 if (performanceMonitorEnabled || frameRateMonitorEnabled || runtimeDiagnosticsEnabled) {
                     Text(buildString {
+                        append("Runtime: ").append(runtimeMetrics.state).append("  ")
                         if (frameRateMonitorEnabled) append("FPS: ").append("%.1f".format(runtimeMetrics.fps)).append("  ")
                         if (performanceMonitorEnabled) append("Frame: ").append("%.2f".format(runtimeMetrics.frameTimeMs)).append(" ms  Time: ").append("%.2f".format(runtimeMetrics.elapsedSeconds)).append(" s  ")
                         if (runtimeDiagnosticsEnabled) append(runtimeMetrics.diagnostics).append("  Objects: ").append(runtimeMetrics.activeObjectCount).append("/").append(runtimeMetrics.objectCount)

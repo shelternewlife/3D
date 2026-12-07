@@ -518,15 +518,22 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             // relationship in the Hierarchy instead of appearing as an unrelated root.
             val parentId = if (type == GameObjectType.EMPTY) previousSelection?.id else null
             val created = graph.create(type, parentId = parentId)
+            if (type == GameObjectType.CAMERA) {
+                // A newly created camera becomes the active scene camera so Game View
+                // immediately renders from this camera instead of silently ignoring it.
+                graph.all().filter { it.id != created.id && it.camera?.primary == true }
+                    .forEach { existing -> existing.camera = existing.camera?.copy(primary = false) }
+                graph.find(created.id)?.camera = created.camera?.copy(primary = true)
+            }
             if (type == GameObjectType.EMPTY_PARENT && previousSelection != null) {
                 graph.setParent(previousSelection.id, created.id)
             }
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) {
-                // Mesh primitives open the viewport and frame the newly created
-                // object so creation has an immediate, visible editor result.
+            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CAMERA)) {
+                // Scene objects with a visible mesh or editor gizmo open the viewport
+                // and frame the newly created object so creation has an immediate result.
                 viewportCommandSequence += 1
                 viewportCommand = Triple("FRAME_SELECTED", created.id, viewportCommandSequence)
                 show3DViewportDialog = true
@@ -539,6 +546,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         "Created Cylinder in the active scene. A Cylinder Mesh Filter, Mesh Renderer, Material and current Box Collider approximation are attached; the 3D Viewport is focused on the new cylinder and it is selected in the Inspector. Edit its Transform and Material in the Inspector."
                     GameObjectType.CAPSULE ->
                         "Created Capsule in the active scene. A Capsule Mesh Filter, Mesh Renderer, Material and Capsule Collider are attached; the 3D Viewport is focused on the new capsule and it is selected in the Inspector. Edit its Transform, Material and Capsule Collider dimensions in the Inspector."
+                    GameObjectType.CAMERA ->
+                        "Created Camera in the active scene. Its Camera Component is enabled as the Primary Camera; the camera gizmo is visible and framed in the 3D Viewport. Edit Transform, Field of View and clipping planes in the Inspector. Game View now uses this camera."
                     else ->
                         "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
                 }

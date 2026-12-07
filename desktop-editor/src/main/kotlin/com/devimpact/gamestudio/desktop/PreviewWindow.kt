@@ -1793,7 +1793,7 @@ private class EmbeddedGameCanvas(
                         else drawPrimitive(filter?.primitive ?: m.primitive)
                     } }
                 }
-                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawTerrain(obj.terrain!!) } }
+                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val source=obj.editableMesh; if(source != null) drawEditableMesh(obj.autoRig?.let { runCatching { AutoRigging.deform(source,it) }.getOrNull() } ?: source) else drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
                     if (obj.meshFilter?.visible != false) {
                         val m = obj.mesh!!
@@ -1987,6 +1987,13 @@ private class EmbeddedGameCanvas(
     private fun drawSubdivisionPreview(obj: GameObject): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false
+        val rig = obj.autoRig
+        if (rig != null) {
+            val skinned = AutoRigging.deform(base, rig)
+            val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(skinned), modifier.levels, modifier.smoothness).toEditableMesh()
+            drawEditableMesh(evaluated)
+            return true
+        }
         val cached = subdivisionPreviewCache[obj.id]
         val evaluated = if (cached != null && cached.first == base && cached.second == modifier) cached.third else {
             val result = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(base), modifier.levels, modifier.smoothness).toEditableMesh()

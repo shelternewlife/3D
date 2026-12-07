@@ -95,6 +95,31 @@ class AutoRiggingTest {
         assertNotEquals(rig.bones[root].rotationDegrees, solved.bones[root].rotationDegrees)
     }
 
+    @Test fun threeDimensionalIkMovesTheEndEffectorAlongZWithPoleControl() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
+        val rig = AutoRigging.generate(mesh)
+        val root = rig.bones.indexOfFirst { it.name == "UpperArm_L" }
+        val middle = rig.bones.indexOfFirst { it.name == "Forearm_L" }
+        val hand = rig.bones.indexOfFirst { it.name == "Hand_L" }
+        val initial = AutoRigging.posedTail(rig, hand)
+        val target = Float3(initial.x + 0.02f, initial.y - 0.01f, initial.z + 0.035f)
+        val pole = Float3(initial.x - 0.2f, initial.y + 0.1f, initial.z + 0.3f)
+        val before = kotlin.math.sqrt(
+            (initial.x-target.x)*(initial.x-target.x) +
+                (initial.y-target.y)*(initial.y-target.y) +
+                (initial.z-target.z)*(initial.z-target.z)
+        )
+        val solved = AutoRigging.solveTwoBoneIk(rig, root, middle, hand, target, poleTarget = pole)
+        val finalHand = AutoRigging.posedTail(solved, hand)
+        val after = kotlin.math.sqrt(
+            (finalHand.x-target.x)*(finalHand.x-target.x) +
+                (finalHand.y-target.y)*(finalHand.y-target.y) +
+                (finalHand.z-target.z)*(finalHand.z-target.z)
+        )
+        assertTrue("3D IK must reduce full XYZ end-effector error", after < before)
+        assertTrue("The end effector must leave its original Z plane", kotlin.math.abs(finalHand.z-initial.z) > 0.0001f)
+    }
+
     @Test fun topologyChangesRequireNewSkinWeights() {
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
         val rig = AutoRigging.generate(mesh)

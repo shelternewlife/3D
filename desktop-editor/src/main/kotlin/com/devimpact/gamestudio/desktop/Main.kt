@@ -450,6 +450,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         status = "Pause command sent. Game View will confirm PAUSED when the runtime processes it."
     }
 
+    fun stopGame() {
+        showGameViewDialog = true
+        sendRunCommand("STOP")
+        status = "Stop command sent. The runtime will stop audio and reset the game to its initial state."
+    }
+
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
         source = value
@@ -1290,7 +1296,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Restore Default Windows" -> restoreDefaultWindows()
                 "Play" -> playGame()
                 "Pause" -> pauseGame()
-                "Stop" -> sendRunCommand("STOP")
+                "Stop" -> stopGame()
                 "Restart" -> sendRunCommand("RESTART")
                 "Open 3D Preview" -> showRunPreviewDialog = true
                 "Game Simulation" -> {
@@ -1583,7 +1589,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     Button(onClick = { playGame() }) { Text("Play") }
                     OutlinedButton(onClick = { pauseGame() }) { Text("Pause") }
-                    OutlinedButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                    OutlinedButton(onClick = { stopGame() }) { Text("Stop") }
                     OutlinedButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
                     OutlinedButton(onClick = { showRunPreviewDialog = true }) { Text("Open 3D Preview") }
                 }
@@ -1755,7 +1761,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
                         TextButton(onClick = { pauseGame() }) { Text("Pause") }
-                        TextButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                        TextButton(onClick = { stopGame() }) { Text("Stop") }
                         TextButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
                         TextButton(onClick = { showGameViewDialog = false }) { Text("Close") }
                     }
@@ -1795,7 +1801,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         Spacer(Modifier.weight(1f))
                         TextButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
                         TextButton(onClick = { pauseGame() }) { Text("Pause") }
-                        TextButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                        TextButton(onClick = { stopGame() }) { Text("Stop") }
                         TextButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
                         TextButton(onClick = { showRunPreviewDialog = false }) { Text("Close") }
                     }

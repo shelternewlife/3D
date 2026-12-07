@@ -871,6 +871,28 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
                 "New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing scenes."
+                    else if (command == "New Scene") {
+                        try {
+                            val directory = projectDirectory!!
+                            val scenesRoot = File(directory, "scenes").apply { require(exists() || mkdirs()) { "Could not create scenes folder." } }
+                            val previousFile = activeSceneFile ?: File(scenesRoot, "main.scene.json")
+                            GameObjectSceneStore.saveTo(directory, previousFile, gameObjectScene)
+                            var target = File(scenesRoot, "Untitled.scene.json")
+                            var suffix = 2
+                            while (target.exists()) target = File(scenesRoot, "Untitled-${suffix++}.scene.json")
+                            val freshScene = GameObjectSceneDocument()
+                            GameObjectSceneStore.saveTo(directory, target, freshScene)
+                            gameObjectScene = freshScene
+                            activeSceneFile = target
+                            File(directory, ".active-scene").writeText(target.canonicalFile.relativeTo(directory.canonicalFile).invariantSeparatorsPath, Charsets.UTF_8)
+                            sceneUndoHistory.clear()
+                            sceneUndoHistory.add(freshScene)
+                            sceneUndoIndex = 0
+                            selectedGameObjectId = null
+                            showSceneManager = false
+                            status = "Created and opened new scene: ${target.name}. Previous scene saved: ${previousFile.name}."
+                        } catch (e: Exception) { status = "New Scene failed: ${e.message}" }
+                    }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->

@@ -110,9 +110,14 @@ object CpuProfilerRuntime {
         val ids = threadBean.allThreadIds
         val currentCpu = mutableMapOf<Long, Long>()
         val threadSamples = mutableListOf<CpuThreadProfile>()
-        if (threadBean.isThreadCpuTimeSupported) {
-            if (!threadBean.isThreadCpuTimeEnabled) runCatching { threadBean.isThreadCpuTimeEnabled = true }
-            if (threadBean.isThreadCpuTimeEnabled) {
+        val cpuSupported = runCatching { threadBean.isThreadCpuTimeSupported }.getOrDefault(false)
+        var cpuEnabled = runCatching { threadBean.isThreadCpuTimeEnabled }.getOrDefault(false)
+        if (cpuSupported) {
+            if (!cpuEnabled) {
+                runCatching { threadBean.isThreadCpuTimeEnabled = true }
+                cpuEnabled = runCatching { threadBean.isThreadCpuTimeEnabled }.getOrDefault(false)
+            }
+            if (cpuEnabled) {
                 val infos = threadBean.getThreadInfo(ids, 0)
                 ids.forEachIndexed { index, id ->
                     val cpu = runCatching { threadBean.getThreadCpuTime(id) }.getOrDefault(-1L)
@@ -146,8 +151,8 @@ object CpuProfilerRuntime {
             peakThreadCount = threadBean.peakThreadCount,
             daemonThreadCount = threadBean.daemonThreadCount,
             totalStartedThreadCount = threadBean.totalStartedThreadCount,
-            threadCpuSupported = threadBean.isThreadCpuTimeSupported,
-            threadCpuEnabled = threadBean.isThreadCpuTimeEnabled,
+            threadCpuSupported = cpuSupported,
+            threadCpuEnabled = cpuEnabled,
             sampledIntervalMillis = intervalNanos / 1_000_000.0,
             topThreads = threadSamples.sortedByDescending { it.cpuMillis }.take(8)
         )

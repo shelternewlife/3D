@@ -56,12 +56,16 @@ data class LightComponent(
     val kind: String = "DIRECTIONAL",
     val color: Float3 = Float3(1f, 0.96f, 0.88f),
     val intensity: Float = 1f,
-    val range: Float = 12f
+    val range: Float = 12f,
+    val spotAngleDegrees: Float = 38f,
+    val enabled: Boolean = true
 ) {
     init {
         require(kind in setOf("DIRECTIONAL", "POINT", "SPOT"))
+        require(listOf(color.x, color.y, color.z).all { it.isFinite() && it in 0f..1f })
         require(intensity.isFinite() && intensity in 0f..16f)
         require(range.isFinite() && range > 0f)
+        require(spotAngleDegrees.isFinite() && spotAngleDegrees in 1f..90f)
     }
 }
 
@@ -382,6 +386,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
             else -> error("Unsupported component: $component")
         }
+    }
+
+    /** Updates a light's color, type, intensity, range and spotlight cone. */
+    fun setLight(id: String, light: LightComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.LIGHT || obj.light != null) { "Add a Light Component before editing light settings." }
+        obj.light = light
+    }
+
+    /** Enables or disables this light without deactivating its GameObject. */
+    fun setLightEnabled(id: String, enabled: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val light = obj.light ?: error("Add a Light Component first.")
+        obj.light = light.copy(enabled = enabled)
     }
 
     /** Updates camera optics and optionally makes this the sole active scene camera. */

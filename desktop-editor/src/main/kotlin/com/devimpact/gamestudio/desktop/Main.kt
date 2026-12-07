@@ -163,7 +163,7 @@ fun main() {
                     isFullScreen = fullScreen,
                     onToggleFullScreen = {
                         fullScreen = !fullScreen
-                        windowState.placement = if (fullScreen) WindowPlacement.Maximized else WindowPlacement.Floating
+                        windowState.placement = if (fullScreen) WindowPlacement.Fullscreen else WindowPlacement.Floating
                     }
                 )
             }

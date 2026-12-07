@@ -44,6 +44,9 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var animationIndex by remember { mutableStateOf("0") }
     var animationName by remember { mutableStateOf("") }
     var animationStatus by remember { mutableStateOf("No glTF animation file loaded.") }
+    var rigNodeIndex by remember { mutableStateOf("0") }
+    var rigNodeName by remember { mutableStateOf("") }
+    var riggingStatus by remember { mutableStateOf("No glTF rig loaded.") }
 
     fun chooseFile(): File? {
         val c = JFileChooser().apply { dialogTitle = "Select tool input"; isMultiSelectionEnabled = false }
@@ -462,6 +465,87 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return root
     }
 
+    fun inspectGltfRig(file: File): String {
+        val root = parseAnimationDocument(file)
+        val nodes = root["nodes"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val skins = root["skins"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val meshes = root["meshes"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val accessors = root["accessors"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val issues = mutableListOf<String>()
+        val jointNodeIds = mutableSetOf<Int>()
+        return buildString {
+            appendLine("GLTF RIGGING / SKELETON REPORT")
+            appendLine("File: ${file.name}")
+            appendLine("Nodes: ${nodes.size} | Skins: ${skins.size} | Meshes: ${meshes.size}")
+            skins.forEachIndexed { skinIndex, element ->
+                val skin = element as? kotlinx.serialization.json.JsonObject
+                val name = (skin?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Skin #$skinIndex"
+                val joints = skin?.get("joints") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                val skeleton = (skin?.get("skeleton") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                val ibm = (skin?.get("inverseBindMatrices") as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                appendLine()
+                appendLine("[$skinIndex] $name | joints=${joints.size} | skeleton=$skeleton | inverseBindMatrices=$ibm")
+                if (joints.isEmpty()) issues += "Skin[$skinIndex] has no joints."
+                if (skeleton != null && skeleton !in nodes.indices) issues += "Skin[$skinIndex] references missing skeleton node $skeleton."
+                if (ibm != null && ibm !in accessors.indices) issues += "Skin[$skinIndex] references missing inverseBindMatrices accessor $ibm."
+                if (ibm == null) issues += "Skin[$skinIndex] has no inverseBindMatrices accessor."
+                joints.forEachIndexed { jointIndex, joint ->
+                    val node = (joint as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull()
+                    if (node == null || node !in nodes.indices) {
+                        issues += "Skin[$skinIndex] joint[$jointIndex] references an invalid node."
+                    } else {
+                        jointNodeIds += node
+                        val obj = nodes[node] as? kotlinx.serialization.json.JsonObject
+                        val nodeName = (obj?.get("name") as? kotlinx.serialization.json.JsonPrimitive)?.content ?: "Node $node"
+                        appendLine("  Joint[$jointIndex]: node=$node ($nodeName)")
+                    }
+                }
+            }
+            var weightedPrimitives = 0
+            meshes.forEachIndexed { meshIndex, meshElement ->
+                val primitives = (meshElement as? kotlinx.serialization.json.JsonObject)?.get("primitives") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+                primitives.forEachIndexed { primitiveIndex, primitiveElement ->
+                    val attrs = (primitiveElement as? kotlinx.serialization.json.JsonObject)?.get("attributes") as? kotlinx.serialization.json.JsonObject
+                    val jointsAttr = attrs?.get("JOINTS_0")
+                    val weightsAttr = attrs?.get("WEIGHTS_0")
+                    if (jointsAttr != null || weightsAttr != null) {
+                        weightedPrimitives++
+                        if (jointsAttr == null || weightsAttr == null) issues += "Mesh[$meshIndex] primitive[$primitiveIndex] must provide both JOINTS_0 and WEIGHTS_0."
+                        if (jointsAttr != null && weightsAttr != null) appendLine("Skin attributes: mesh[$meshIndex] primitive[$primitiveIndex] JOINTS_0 + WEIGHTS_0 present.")
+                    }
+                }
+            }
+            appendLine()
+            appendLine("Unique referenced joint nodes: ${jointNodeIds.size}")
+            appendLine("Primitives with skin attributes: $weightedPrimitives")
+            appendLine("Validation issues: ${issues.size}")
+            if (issues.isEmpty()) appendLine("No missing skin/joint/accessor references detected.")
+            else issues.forEach { appendLine("ERROR: $it") }
+            appendLine("This checks glTF skin metadata and vertex attribute presence; it does not deform or animate the mesh.")
+        }
+    }
+
+    fun renameGltfJoint(file: File, nodeIndex: Int, newName: String): File {
+        require(newName.isNotBlank()) { "Bone name cannot be empty." }
+        val root = parseAnimationDocument(file)
+        val nodes = root["nodes"] as? kotlinx.serialization.json.JsonArray ?: error("The glTF file contains no nodes array.")
+        require(nodeIndex in nodes.indices) { "Node index is outside the nodes array." }
+        val node = nodes[nodeIndex] as? kotlinx.serialization.json.JsonObject ?: error("Selected node is invalid.")
+        val skins = root["skins"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        val isJoint = skins.any { skinElement ->
+            val joints = (skinElement as? kotlinx.serialization.json.JsonObject)?.get("joints") as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+            joints.any { (it as? kotlinx.serialization.json.JsonPrimitive)?.content?.toIntOrNull() == nodeIndex }
+        }
+        require(isJoint) { "Selected node is not referenced as a joint by any skin." }
+        val renamedNode = kotlinx.serialization.json.JsonObject(node.toMutableMap().apply { put("name", kotlinx.serialization.json.JsonPrimitive(newName.trim())) })
+        val updatedNodes = kotlinx.serialization.json.JsonArray(nodes.mapIndexed { i, item -> if (i == nodeIndex) renamedNode else item })
+        val updatedRoot = kotlinx.serialization.json.JsonObject(root.toMutableMap().apply { put("nodes", updatedNodes) })
+        val out = File(file.parentFile, file.nameWithoutExtension + "-rigging-edited.gltf")
+        require(out.canonicalFile != file.canonicalFile) { "Output must not overwrite the source file." }
+        out.writeText(updatedRoot.toString(), Charsets.UTF_8)
+        return out
+    }
+
     fun inspectGltfAnimations(file: File): String {
         val root = parseAnimationDocument(file)
         val animations = root["animations"] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
@@ -831,7 +915,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No glTF animation file selected."
             inspectGltfAnimations(f)
         }
-        "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
+        "Rigging Tools" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No glTF rig file selected."
+            inspectGltfRig(f)
+        }
+        "Skeletal Skinning Inspector", "Model Optimization" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
@@ -1049,6 +1137,38 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Animation rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Clip and Export") }
                         Text("Supported: glTF 2.0 .gltf. This workspace validates animation channel references and renames clip metadata without altering keyframe data. GLB rewriting, keyframe editing and playback are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Rigging Tools") {
+                        Text("GLTF SKELETON / RIGGING WORKSPACE", style=MaterialTheme.typography.titleSmall)
+                        Text(riggingStatus, style=MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(value=rigNodeIndex, onValueChange={ rigNodeIndex=it }, label={ Text("Joint node index") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        OutlinedTextField(value=rigNodeName, onValueChange={ rigNodeName=it }, label={ Text("New bone / joint name") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open glTF Rig Document"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF 2.0 JSON", "gltf")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    input = chooser.selectedFile
+                                    riggingStatus = "Loaded: " + input!!.name
+                                    output = inspectGltfRig(input!!)
+                                }.onFailure { output = "Rig file open failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Open Rig File") }
+                            OutlinedButton(onClick={
+                                output = runCatching { inspectGltfRig(input ?: error("Open a .gltf file first.")) }
+                                    .getOrElse { "Rig inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Inspect Skeleton") }
+                        }
+                        Button(onClick={
+                            output = runCatching {
+                                val source = input ?: error("Open a .gltf file first.")
+                                val saved = renameGltfJoint(source, rigNodeIndex.toInt(), rigNodeName)
+                                riggingStatus = "Saved edited rig: " + saved.name
+                                "BONE RENAMING EXPORTED\\nFile: ${saved.absolutePath}\\nOriginal preserved: ${source.absolutePath}\\n" + inspectGltfRig(saved)
+                            }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }) { Text("Rename Bone and Export") }
+                        Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Material Editor") {
                         Text("glTF PBR MATERIAL PROPERTIES", style=MaterialTheme.typography.titleSmall)

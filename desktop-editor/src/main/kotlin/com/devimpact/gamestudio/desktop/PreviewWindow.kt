@@ -1132,7 +1132,7 @@ private class EmbeddedGameCanvas(
                 obj.type in setOf(GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM) || obj.light != null) {
                 when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
-                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawPrimitive(filter?.primitive ?: m.primitive) }
+                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawPrimitive(filter?.primitive ?: m.primitive) }
                 }
                 GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
@@ -1294,6 +1294,19 @@ private class EmbeddedGameCanvas(
         }
         glLineWidth(1f)
         glEnable(GL_LIGHTING)
+    }
+
+    /** Draws the selected object's persisted editable triangle mesh using its live vertex positions. */
+    private fun drawEditableMesh(mesh: EditableMesh) {
+        val normals = MeshSculpting.vertexNormals(mesh)
+        glBegin(GL_TRIANGLES)
+        mesh.indices.forEach { index ->
+            val p = mesh.vertices[index]
+            val n = normals[index]
+            glNormal3f(n.x, n.y, n.z)
+            glVertex3f(p.x, p.y, p.z)
+        }
+        glEnd()
     }
 
     private fun drawPrimitive(type: GameObjectType) {

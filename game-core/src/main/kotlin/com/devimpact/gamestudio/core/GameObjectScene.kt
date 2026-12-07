@@ -308,13 +308,13 @@ data class GameObject(
     var meshRenderer: MeshRendererComponent? = null,
     var meshFilter: MeshFilterComponent? = null,
     var editableMesh: EditableMesh? = null,
-    var subdivisionModifier: SubdivisionModifierComponent? = null,
     var material: MaterialComponent? = null,
     var collider: ColliderComponent? = null,
     var rigidBody: RigidBodyComponent? = null,
     var audioSource: AudioSourceComponent? = null,
     var animator: AnimatorComponent? = null,
-    var script: ScriptComponent? = null
+    var script: ScriptComponent? = null,
+    var subdivisionModifier: SubdivisionModifierComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())

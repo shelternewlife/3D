@@ -281,7 +281,40 @@ internal fun GameObjectEditorPanel(
                                     .onFailure { componentError = it.message }
                             }) { Text("Reset All") }
                         }
-                        componentRow("Mesh Renderer", "MESH_RENDERER", selected.meshRenderer != null)
+                        selected.meshRenderer?.let { renderer ->
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Mesh Renderer", style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        if (renderer.enabled) "Enabled • mesh is drawn in the 3D viewport" else "Disabled • mesh is hidden in the 3D viewport",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (renderer.enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(
+                                        checked = renderer.enabled,
+                                        onCheckedChange = { enabled ->
+                                            runCatching { mutate { it.setMeshRendererEnabled(selected.id, enabled) } }
+                                                .onSuccess {
+                                                    componentError = null
+                                                    componentNotice = if (enabled) "Mesh Renderer enabled: the mesh is visible in the 3D viewport." else "Mesh Renderer disabled: the mesh is hidden in the 3D viewport."
+                                                }
+                                                .onFailure { componentError = it.message }
+                                        }
+                                    )
+                                    TextButton(onClick = {
+                                        runCatching { mutate { it.removeComponent(selected.id, "MESH_RENDERER") } }
+                                            .onSuccess { componentError = null; componentNotice = "Mesh Renderer removed. This object's mesh is no longer rendered." }
+                                            .onFailure { componentError = it.message }
+                                    }) { Text("Remove") }
+                                }
+                            }
+                        }
                         componentRow("Mesh Filter", "MESH_FILTER", selected.meshFilter != null)
                         componentRow("Material", "MATERIAL", selected.material != null)
                         componentRow("Collider", "COLLIDER", selected.collider != null)

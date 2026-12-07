@@ -351,22 +351,36 @@ internal fun ProjectSettingsDialog(
                                 style = MaterialTheme.typography.bodySmall
                             )
                         } else if (section == "Platform Settings") {
-                            @Composable
-                            fun platformToggle(key: String, title: String, description: String) {
-                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                                    Column(Modifier.weight(1f)) {
-                                        Text(title)
-                                        Text(description, style = MaterialTheme.typography.bodySmall)
-                                    }
-                                    Switch(
-                                        checked = (values[key] ?: "false").toBoolean(),
-                                        onCheckedChange = { values[key] = it.toString(); validation = null }
-                                    )
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Android target")
+                                    Text("Enables Android APK/AAB builds and applies Android orientation and SDK settings.", style = MaterialTheme.typography.bodySmall)
                                 }
+                                Switch(
+                                    checked = (values["platform.android"] ?: "true").toBoolean(),
+                                    onCheckedChange = { values["platform.android"] = it.toString(); validation = null }
+                                )
                             }
-                            platformToggle("platform.android", "Android target", "Enables Android APK/AAB builds and applies Android orientation and SDK settings.")
-                            platformToggle("platform.windows", "Windows desktop target", "Enables Windows EXE/MSI packaging using the Compose Desktop packaging tasks.")
-                            platformToggle("platform.linux", "Linux desktop target", "Enables Linux DEB/RPM packaging. A Linux build host is required.")
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Windows desktop target")
+                                    Text("Enables Windows EXE/MSI packaging using the Compose Desktop packaging tasks.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = (values["platform.windows"] ?: "true").toBoolean(),
+                                    onCheckedChange = { values["platform.windows"] = it.toString(); validation = null }
+                                )
+                            }
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Linux desktop target")
+                                    Text("Enables Linux DEB/RPM packaging. A Linux build host is required.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(
+                                    checked = (values["platform.linux"] ?: "false").toBoolean(),
+                                    onCheckedChange = { values["platform.linux"] = it.toString(); validation = null }
+                                )
+                            }
                             Divider()
                             Text("Web target: unavailable", style = MaterialTheme.typography.titleSmall)
                             Text("This repository has no Kotlin/JS or WebAssembly game runtime. Web is intentionally disabled and cannot be enabled by this setting.", style = MaterialTheme.typography.bodySmall)

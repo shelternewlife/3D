@@ -146,7 +146,12 @@ object MeshSculpting {
             val p=mesh.vertices[a]; val q=mesh.vertices[b]; val r=mesh.vertices[c]
             val cx=(p.x+q.x+r.x)/3f; val cy=(p.y+q.y+r.y)/3f; val cz=(p.z+q.z+r.z)/3f
             val distance=sqrt((cx-center.x).pow(2)+(cy-center.y).pow(2)+(cz-center.z).pow(2))
-            if(distance <= radius) {
+            val longestEdge = maxOf(
+                sqrt((p.x-q.x).pow(2)+(p.y-q.y).pow(2)+(p.z-q.z).pow(2)),
+                sqrt((q.x-r.x).pow(2)+(q.y-r.y).pow(2)+(q.z-r.z).pow(2)),
+                sqrt((r.x-p.x).pow(2)+(r.y-p.y).pow(2)+(r.z-p.z).pow(2))
+            )
+            if(distance <= radius && longestEdge > radius * 0.35f) {
                 val ab=midpoint(a,b); val bc=midpoint(b,c); val ca=midpoint(c,a)
                 indices.addAll(listOf(a,ab,ca,ab,b,bc,ca,bc,c,ab,bc,ca))
             } else indices.addAll(tri)
@@ -246,11 +251,11 @@ object MeshSculpting {
             val nb=vertices.size
             vertices.add(Float3(b.x+(c.x-b.x)*amount,b.y+(c.y-b.y)*amount,b.z+(c.z-b.z)*amount))
             sidePairs.add(na to nb)
-            replacement[tri.hashCode()] = listOf(na,nb,opposite, vertexA,na,nb, vertexA,nb,vertexB)
+            replacement[tri.joinToString(",")] = listOf(na,nb,opposite, vertexA,na,nb, vertexA,nb,vertexB)
         }
         val indices=mutableListOf<Int>()
         mesh.indices.chunked(3).forEach { tri ->
-            val repl=replacement[tri.hashCode()]
+            val repl=replacement[tri.joinToString(",")]
             if(repl==null) indices.addAll(tri) else indices.addAll(repl)
         }
         val (a1,b1)=sidePairs[0]; val (a2,b2)=sidePairs[1]

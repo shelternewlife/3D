@@ -398,6 +398,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { canvas.runTopologyOperation("BEVEL") }) { Text("Bevel Edge") }
                     Button(onClick = { canvas.runTopologyOperation("LOOP_CUT") }) { Text("Loop Cut") }
                     Button(onClick = { canvas.runTopologyOperation("MERGE") }) { Text("Merge Vertices") }
+                    Button(onClick = { canvas.runTopologyOperation("EDGE_LOOP") }) { Text("Select Edge Loop") }
+                    Button(onClick = { canvas.runTopologyOperation("DISSOLVE") }) { Text("Dissolve") }
+                    Button(onClick = { canvas.runTopologyOperation("INSET") }) { Text("Inset Face") }
+                    Button(onClick = { canvas.runTopologyOperation("BRIDGE") }) { Text("Bridge Loops") }
+                    Button(onClick = { canvas.runTopologyOperation("KNIFE") }) { Text("Knife") }
+                    Button(onClick = { canvas.runTopologyOperation("REMESH") }) { Text("Remesh") }
                 }
             }
         }
@@ -445,6 +451,7 @@ private class EmbeddedGameCanvas(
     private var selectedMeshObjectId: String? = null
     private val selectedVertexIndices = linkedSetOf<Int>()
     private var selectedEdge: Pair<Int, Int>? = null
+    private val selectedEdgeLoop = linkedSetOf<Pair<Int, Int>>()
     private var selectedFaceTriangle: Int? = null
     private var lastEditorCamera: Camera3D? = null
     private var dragStartX = 0
@@ -548,6 +555,7 @@ private class EmbeddedGameCanvas(
             selectedMeshObjectId = selectedObjectId
             selectedVertexIndices.clear()
             selectedEdge = null
+            selectedEdgeLoop.clear()
             selectedFaceTriangle = null
         }
     }
@@ -557,6 +565,7 @@ private class EmbeddedGameCanvas(
         editorTool.set(tool)
         selectedVertexIndices.clear()
         selectedEdge = null
+        selectedEdgeLoop.clear()
         selectedFaceTriangle = null
     }
 
@@ -577,6 +586,13 @@ private class EmbeddedGameCanvas(
             val graph = GameObjectScene(document)
             val obj = graph.find(id) ?: error("Selected object no longer exists.")
             val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
+            val quad = QuadMesh.fromEditableMesh(mesh)
+            if (operation == "EDGE_LOOP") {
+                val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
+                selectedEdgeLoop.clear()
+                selectedEdgeLoop.addAll(QuadTopology.selectEdgeLoop(quad, edge.first, edge.second))
+                return@runCatching
+            }
             val updated = when (operation) {
                 "EXTRUDE" -> MeshSculpting.extrudeFace(mesh, selectedFaceTriangle ?: error("Select a face in FACE mode first."), 0.2f)
                 "BEVEL" -> {
@@ -588,12 +604,43 @@ private class EmbeddedGameCanvas(
                     MeshSculpting.loopCut(mesh, edge.first, edge.second)
                 }
                 "MERGE" -> MeshSculpting.mergeVertices(mesh, selectedVertexIndices.toSet())
+                "DISSOLVE" -> {
+                    val edge = selectedEdge ?: error("Select an interior edge in EDGE mode first.")
+                    QuadTopology.dissolveEdge(quad, edge.first, edge.second).toEditableMesh()
+                }
+                "INSET" -> {
+                    val triangle = selectedFaceTriangle ?: error("Select a face in FACE mode first.")
+                    var cursor = 0
+                    val faceIndex = quad.faces.indexOfFirst { face ->
+                        val count = face.size - 2
+                        val matches = triangle in cursor until (cursor + count)
+                        cursor += count
+                        matches
+                    }
+                    require(faceIndex >= 0) { "Could not map the selected triangle to a polygon face." }
+                    QuadTopology.insetFace(quad, faceIndex, 0.18f).toEditableMesh()
+                }
+                "BRIDGE" -> {
+                    val ordered = selectedVertexIndices.toList()
+                    require(ordered.size >= 6 && ordered.size % 2 == 0) { "Ctrl+click both boundary loops in order: select 3+ vertices per loop." }
+                    val half = ordered.size / 2
+                    QuadTopology.bridgeLoops(quad, ordered.take(half), ordered.drop(half)).toEditableMesh()
+                }
+                "KNIFE" -> {
+                    val edge = selectedEdge ?: error("Select a cutting edge in EDGE mode first.")
+                    val a = mesh.vertices[edge.first]; val b = mesh.vertices[edge.second]
+                    val point = Float3((a.x+b.x)*0.5f,(a.y+b.y)*0.5f,(a.z+b.z)*0.5f)
+                    val normal = Float3(b.x-a.x,b.y-a.y,b.z-a.z)
+                    QuadTopology.knifeCut(quad, point, normal).toEditableMesh()
+                }
+                "REMESH" -> QuadTopology.remesh(quad, 0.35f, 2).toEditableMesh()
                 else -> error("Unsupported mesh operation.")
             }
             graph.setEditableMesh(id, updated)
             latestGameObjectScene.set(graph.document())
             selectedVertexIndices.clear()
             selectedEdge = null
+            selectedEdgeLoop.clear()
             selectedFaceTriangle = null
             pendingEditorSceneChange = true
             publishEditorScene()
@@ -871,6 +918,14 @@ private class EmbeddedGameCanvas(
                 repeat(3) { i -> val p=mesh.vertices[mesh.indices[offset+i]]; glVertex3f(p.x,p.y,p.z) }
                 glEnd()
             }
+        }
+        if(selectedEdgeLoop.isNotEmpty()) {
+            glColor3f(.95f,.25f,.95f); glBegin(GL_LINES)
+            selectedEdgeLoop.forEach { (a,b) -> if(a in mesh.vertices.indices && b in mesh.vertices.indices) {
+                val p=mesh.vertices[a]; val q=mesh.vertices[b]
+                glVertex3f(p.x,p.y,p.z); glVertex3f(q.x,q.y,q.z)
+            } }
+            glEnd()
         }
         selectedEdge?.let { (a,b) ->
             if(a in mesh.vertices.indices && b in mesh.vertices.indices) {

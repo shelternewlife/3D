@@ -21,7 +21,7 @@ internal fun BuildManagerDialog(
 ) {
     var configuration by remember(projectDirectory) { mutableStateOf(BuildManager.loadConfiguration(projectDirectory)) }
     var running by remember { mutableStateOf(false) }
-    var log by remember { mutableStateOf("Configure the target and Android settings, save them, then run a real Gradle build.") }
+    var log by remember { mutableStateOf("Choose a build target, save its settings, then run the corresponding platform export.") }
     var resultFile by remember { mutableStateOf<File?>(null) }
     var compileSdkText by remember(projectDirectory) { mutableStateOf(configuration.compileSdk.toString()) }
     var minSdkText by remember(projectDirectory) { mutableStateOf(configuration.minSdk.toString()) }

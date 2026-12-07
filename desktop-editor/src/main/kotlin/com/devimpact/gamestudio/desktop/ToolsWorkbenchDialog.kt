@@ -51,6 +51,72 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
         return "File: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
     }
+    fun inspectGltfModel(file: File): String {
+        require(file.isFile && file.canRead()) { "Select a readable glTF/GLB file." }
+        val bytes = file.readBytes()
+        require(bytes.size >= 20) { "Model file is empty or truncated." }
+        val jsonText = if (file.extension.equals("glb", true)) {
+            val h = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+            require(h.int == 0x46546C67) { "Invalid GLB magic." }
+            val version = h.int
+            require(version == 2) { "Only GLB version 2 is supported; found $version." }
+            require(h.int == bytes.size) { "GLB declared length does not match file size." }
+            var json: String? = null
+            var offset = 12
+            while (offset + 8 <= bytes.size) {
+                val chunk = ByteBuffer.wrap(bytes, offset, 8).order(ByteOrder.LITTLE_ENDIAN)
+                val length = chunk.int
+                val type = chunk.int
+                require(length >= 0 && offset.toLong() + 8L + length <= bytes.size) { "Invalid GLB chunk length." }
+                if (type == 0x4E4F534A && json == null) json = String(bytes, offset + 8, length, Charsets.UTF_8).trimEnd()
+                offset += 8 + length
+            }
+            require(offset == bytes.size) { "Incomplete GLB chunk." }
+            requireNotNull(json) { "GLB JSON chunk not found." }
+        } else {
+            require(file.extension.equals("gltf", true)) { "Supported formats are glTF 2.0 (.gltf) and GLB 2.0 (.glb)." }
+            bytes.toString(Charsets.UTF_8)
+        }
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(jsonText) as? kotlinx.serialization.json.JsonObject ?: error("Invalid glTF JSON root.")
+        fun arr(key: String) = root[key] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
+        fun obj(value: kotlinx.serialization.json.JsonElement?) = value as? kotlinx.serialization.json.JsonObject
+        fun value(element: kotlinx.serialization.json.JsonElement?, fallback: String = "n/a") = (element as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: fallback
+        val meshes = arr("meshes"); val nodes = arr("nodes"); val accessors = arr("accessors")
+        val materials = arr("materials"); val textures = arr("textures"); val images = arr("images")
+        val buffers = arr("buffers"); val animations = arr("animations"); val skins = arr("skins"); val scenes = arr("scenes")
+        val primitiveCount = meshes.sumOf { (obj(it)?.get("primitives") as? kotlinx.serialization.json.JsonArray)?.size ?: 0 }
+        val warnings = mutableListOf<String>()
+        if (value(obj(root["asset"])?.get("version")) != "2.0") warnings += "Asset version is not glTF 2.0."
+        val base = file.canonicalFile.parentFile
+        fun checkUri(uri: String, label: String) {
+            if (uri.startsWith("data:", true)) return
+            val target = runCatching { File(base, java.net.URI(uri).path ?: uri).canonicalFile }.getOrNull()
+            if (target == null || !target.toPath().startsWith(base.canonicalFile.toPath()) || !target.isFile) warnings += "$label missing or outside model folder: $uri"
+        }
+        buffers.forEachIndexed { i, item -> value(obj(item)?.get("uri"), "").takeIf { it.isNotBlank() }?.let { checkUri(it, "Buffer #$i") } }
+        images.forEachIndexed { i, item -> value(obj(item)?.get("uri"), "").takeIf { it.isNotBlank() }?.let { checkUri(it, "Image #$i") } }
+        return buildString {
+            appendLine("3D MODEL INSPECTION")
+            appendLine("File: ${file.name} | ${bytes.size} bytes | SHA-256: ${digest(bytes)}")
+            appendLine("glTF version: ${value(obj(root["asset"])?.get("version"))}; generator: ${value(obj(root["asset"])?.get("generator"))}")
+            appendLine("Meshes: ${meshes.size} | primitives: $primitiveCount | nodes: ${nodes.size} | scenes: ${scenes.size}")
+            appendLine("Accessors: ${accessors.size} | materials: ${materials.size} | textures: ${textures.size} | images: ${images.size}")
+            appendLine("Buffers: ${buffers.size} | skins: ${skins.size} | animations: ${animations.size}")
+            appendLine("MESHES")
+            meshes.forEachIndexed { i, item -> val m = obj(item); appendLine("[$i] ${value(m?.get("name"), "Mesh #$i")} — primitives: ${(m?.get("primitives") as? kotlinx.serialization.json.JsonArray)?.size ?: 0}") }
+            appendLine("NODES")
+            nodes.forEachIndexed { i, item -> val n = obj(item); appendLine("[$i] ${value(n?.get("name"), "Node #$i")} — mesh: ${value(n?.get("mesh"))}, children: ${n?.get("children") ?: "none"}") }
+            appendLine("ACCESSORS")
+            accessors.forEachIndexed { i, item -> val a = obj(item); appendLine("[$i] type=${value(a?.get("type"))}, count=${value(a?.get("count"))}, componentType=${value(a?.get("componentType"))}") }
+            appendLine("MATERIALS / ANIMATIONS")
+            materials.forEachIndexed { i, item -> appendLine("Material [$i]: ${value(obj(item)?.get("name"), "Material #$i")}") }
+            animations.forEachIndexed { i, item -> appendLine("Animation [$i]: ${value(obj(item)?.get("name"), "Animation #$i")}") }
+            appendLine("EXTERNAL RESOURCE CHECK")
+            if (warnings.isEmpty()) appendLine("No missing or out-of-folder external buffer/image resources found.") else warnings.distinct().forEach { appendLine("WARNING: $it") }
+            appendLine("Structural inspection only; this tool does not render the model or decode every payload.")
+        }
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -245,7 +311,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                 }.joinToString("\n") else lines.joinToString("\n")
             }
         }
-        "3D Model Inspector", "GLTF/GLB Inspector", "Mesh Tools", "UV Editor", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
+        "3D Model Inspector", "GLTF/GLB Inspector" -> {
+            val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
+            inspectGltfModel(f)
+        }
+        "Mesh Tools", "UV Editor", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Model Optimization" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectModel(f)
         }
@@ -352,7 +422,15 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                         Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(if (tool == "Asset Pipeline") "Scan Assets" else "Run / Inspect") }
-                        OutlinedButton(onClick={ input=chooseFile(); output=input?.absolutePath ?: "No file selected." }) { Text("Select File") }
+                        OutlinedButton(onClick={
+                            val chooser = JFileChooser().apply {
+                                dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"
+                                isMultiSelectionEnabled = false
+                                if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF / GLB models", "gltf", "glb")
+                            }
+                            input = if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+                            output = input?.absolutePath ?: "No file selected."
+                        }) { Text("Select File") }
                         OutlinedButton(onClick={ output="" }) { Text("Clear") }
                         OutlinedButton(
                             onClick = {

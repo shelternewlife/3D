@@ -328,6 +328,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
     var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var rigClipNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Idle") }
+    var rigClipDurationUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("2.0") }
+    var rigTimelineTimeUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var rigTransitionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.25") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -529,6 +533,19 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             }.onFailure { brushSettingsError = it.message }
                         }) { Text(chain.first.first) }
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = rigClipNameUi, onValueChange = { rigClipNameUi = it }, label = { Text("Clip name") }, singleLine = true, modifier = Modifier.width(120.dp))
+                    androidx.compose.material3.OutlinedTextField(value = rigClipDurationUi, onValueChange = { rigClipDurationUi = it }, label = { Text("Duration s") }, singleLine = true, modifier = Modifier.width(90.dp))
+                    androidx.compose.material3.OutlinedTextField(value = rigTimelineTimeUi, onValueChange = { rigTimelineTimeUi = it }, label = { Text("Key time s") }, singleLine = true, modifier = Modifier.width(90.dp))
+                    androidx.compose.material3.OutlinedTextField(value = rigTransitionUi, onValueChange = { rigTransitionUi = it }, label = { Text("Blend s") }, singleLine = true, modifier = Modifier.width(85.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { canvas.createRigAnimationClip(rigClipNameUi, rigClipDurationUi.toFloatOrNull() ?: error("Enter clip duration.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("New Clip") }
+                    Button(onClick = { runCatching { canvas.recordRigAnimationKeyframe(rigClipNameUi, rigTimelineTimeUi.toFloatOrNull() ?: error("Enter keyframe time.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Record All Bones") }
+                    Button(onClick = { runCatching { canvas.playRigAnimation(rigClipNameUi, rigTransitionUi.toFloatOrNull() ?: error("Enter blend duration.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Play / Blend") }
+                    Button(onClick = { runCatching { canvas.pauseRigAnimation(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Pause") }
+                    Button(onClick = { runCatching { canvas.stopRigAnimation(false); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Stop") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigNewBoneNameUi, onValueChange = { rigNewBoneNameUi = it }, label = { Text("New bone name") }, singleLine = true, modifier = Modifier.width(130.dp))
@@ -808,6 +825,46 @@ private class EmbeddedGameCanvas(
         graph.setBoneRotation(id, index, Float3(x, y, z))
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun createRigAnimationClip(name: String, durationSeconds: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.createRigAnimationClip(id, name, durationSeconds)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun recordRigAnimationKeyframe(name: String, timeSeconds: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.recordRigAnimationKeyframe(id, name, timeSeconds)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun playRigAnimation(name: String, transitionSeconds: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.playRigAnimation(id, name, transitionSeconds)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun pauseRigAnimation() {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.pauseRigAnimation(id)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun stopRigAnimation(restoreRestPose: Boolean) {
+        val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.stopRigAnimation(id, restoreRestPose)
+        latestGameObjectScene.set(graph.document())
         publishEditorScene()
     }
 
@@ -1755,7 +1812,14 @@ private class EmbeddedGameCanvas(
         elapsedSeconds += simulationDt
         val frame = if (simulationDt > 0f) engine.update(simulationDt) else engine.snapshot()
         val animated = runAnimation.update(simulationDt)
-        val objectScene = latestGameObjectScene.get()
+        var objectScene = latestGameObjectScene.get()
+        if (editorCameraControls && dt > 0f && objectScene.objects.any { it.rigAnimation?.playing == true }) {
+            val animationScene = GameObjectScene(objectScene)
+            animationScene.advanceRigAnimations(dt)
+            objectScene = animationScene.document()
+            latestGameObjectScene.set(objectScene)
+            sceneChangeListener.get().invoke(objectScene)
+        }
         frameCounter++
         if (dt > 0f) {
             val instantaneous = 1f / dt

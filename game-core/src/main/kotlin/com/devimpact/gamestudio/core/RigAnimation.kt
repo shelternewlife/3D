@@ -55,7 +55,7 @@ data class RigAnimationComponent(
         require(speed.isFinite() && speed in 0f..20f)
         require(transitionElapsedSeconds.isFinite() && transitionElapsedSeconds >= 0f)
         require(transitionDurationSeconds.isFinite() && transitionDurationSeconds >= 0f)
-        require(transitionSourcePose == null || transitionSourcePose.all { listOf(it.x,it.y,it.z).all(Float::isFinite) })
+        require(transitionSourcePose == null || transitionSourcePose.all { listOf(it.x,it.y,it.z).all { value -> value.isFinite() } })
     }
 }
 

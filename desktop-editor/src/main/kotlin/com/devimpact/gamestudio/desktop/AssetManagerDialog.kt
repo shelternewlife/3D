@@ -88,9 +88,9 @@ private data class PrefabAsset(
     val objects: List<GameObject>
 )
 
-private data class ReimportReport(val scanned: Int, val refreshed: Int, val failed: Int, val details: List<String>)
+internal data class ReimportReport(val scanned: Int, val refreshed: Int, val failed: Int, val details: List<String>)
 
-private object ProjectAssetPipeline {
+internal object ProjectAssetPipeline {
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
     private val supported = setOf("png", "jpg", "jpeg", "webp", "ktx", "ktx2", "wav", "ogg", "mp3", "glb", "gltf", "obj", "fbx", "dae", "mtl", "blend", "ttf", "otf", "vert", "frag", "glsl", "d3script", "json")
 

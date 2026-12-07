@@ -67,7 +67,7 @@ object MeshSculpting {
                 }
             }
         }
-        return if (brush == SculptBrush.SMOOTH) smooth(mesh, radius, strength, center) else mesh.copy(vertices = updated)
+        return if (brush == SculptBrush.SMOOTH) smooth(mesh, radius, strength.coerceAtMost(1f), center) else mesh.copy(vertices = updated)
     }
 
     fun smooth(mesh: EditableMesh, radius: Float = 100f, strength: Float = 0.5f, center: Float3? = null): EditableMesh {

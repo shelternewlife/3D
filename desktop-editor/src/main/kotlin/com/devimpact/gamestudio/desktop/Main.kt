@@ -2297,20 +2297,56 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
                 "Package Project" -> {
                     val current = projectDirectory
-                    if (current == null) status = "Open or create a project first."
-                    else try {
-                        DevImpactProjectStore.saveProject(current, source)
-                        GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene)
+                    if (current == null) {
+                        status = "Open or create a project before packaging it."
+                    } else try {
+                        val projectRoot = DevImpactProjectStore.validateProjectDirectory(current)
+                        DevImpactProjectStore.saveProject(projectRoot, source)
+                        val sceneRoot = File(projectRoot, "scenes").canonicalFile
+                        val sceneFile = (activeSceneFile ?: File(sceneRoot, "main.scene.json")).canonicalFile
+                        require(sceneFile.toPath().startsWith(sceneRoot.toPath())) {
+                            "The active scene is outside this project's scenes folder."
+                        }
+                        GameObjectSceneStore.saveTo(projectRoot, sceneFile, gameObjectScene)
+                        File(projectRoot, ".active-scene").writeText(
+                            sceneFile.relativeTo(projectRoot).invariantSeparatorsPath,
+                            Charsets.UTF_8
+                        )
+                        DevImpactProjectStore.recordRecentProject(projectRoot)
+
                         val chooser = JFileChooser().apply {
-                            dialogTitle = "Save packaged game project archive"
+                            dialogTitle = "Create a verified ZIP package of the game project"
                             dialogType = JFileChooser.SAVE_DIALOG
-                            selectedFile = File(current.parentFile, current.name + "-package.zip")
+                            isAcceptAllFileFilterUsed = false
+                            fileFilter = javax.swing.filechooser.FileNameExtensionFilter("ZIP package (*.zip)", "zip")
+                            selectedFile = File(projectRoot.parentFile, projectRoot.name + "-package.zip")
                         }
                         if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-                            ProjectFileOperations.archiveProject(current, chooser.selectedFile, true)
-                            status = "Packaged saved game data: ${chooser.selectedFile.absolutePath}"
+                            val chosen = chooser.selectedFile
+                            val archive = if (chosen.extension.equals("zip", true)) chosen
+                                else File(chosen.parentFile, chosen.name + ".zip")
+                            val overwrite = !archive.exists() || JOptionPane.showConfirmDialog(
+                                null,
+                                "The file already exists. Replace it only after the new package has been verified?\n${archive.absolutePath}",
+                                "Replace existing package",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.WARNING_MESSAGE
+                            ) == JOptionPane.YES_OPTION
+                            if (!overwrite) {
+                                status = "Packaging cancelled. The existing archive was not changed."
+                            } else {
+                                ProjectFileOperations.archiveProject(projectRoot, archive, true)
+                                val sizeKb = (archive.length() + 1023L) / 1024L
+                                status = "Project package created and verified: ${archive.absolutePath} ($sizeKb KB)."
+                                ConsoleLogStore.info("Project Packaging", "Created verified ZIP package for '${projectRoot.name}' at ${archive.absolutePath} ($sizeKb KB).")
+                            }
+                        } else {
+                            status = "Packaging cancelled. The project was saved; no archive was created."
                         }
-                    } catch (e: Exception) { status = "Package failed: ${e.message}" }
+                    } catch (e: Exception) {
+                        ConsoleLogStore.error("Project Packaging", "Package creation failed: " + e.stackTraceToString())
+                        status = "Project packaging failed: ${e.message}"
+                    }
                 }
                 "Build Settings" -> {
                     if (projectDirectory == null) status = "Open or create a game project before configuring or building it."

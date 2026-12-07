@@ -36,9 +36,10 @@ internal fun BuildManagerDialog(
     }
 
     fun saveConfiguration(targetOverride: BuildTarget? = null): Boolean {
-        val compile = compileSdkText.toIntOrNull()
-        val min = minSdkText.toIntOrNull()
-        val target = targetSdkText.toIntOrNull()
+        val effectiveTarget = targetOverride ?: configuration.target
+        val compile = if (effectiveTarget == BuildTarget.ANDROID) compileSdkText.toIntOrNull() else configuration.compileSdk
+        val min = if (effectiveTarget == BuildTarget.ANDROID) minSdkText.toIntOrNull() else configuration.minSdk
+        val target = if (effectiveTarget == BuildTarget.ANDROID) targetSdkText.toIntOrNull() else configuration.targetSdk
         if (compile == null || min == null || target == null) {
             onStatus("Compile SDK, Minimum SDK and Target SDK must be valid integers.")
             return false
@@ -47,7 +48,7 @@ internal fun BuildManagerDialog(
             compileSdk = compile,
             minSdk = min,
             targetSdk = target,
-            target = targetOverride ?: configuration.target
+            target = effectiveTarget
         )
         configuration = updatedConfiguration
         return try {

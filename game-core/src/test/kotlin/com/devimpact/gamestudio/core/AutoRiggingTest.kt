@@ -36,6 +36,38 @@ class AutoRiggingTest {
         assertEquals(mesh, scene.find(obj.id)?.editableMesh)
     }
 
+    @Test fun bonesCanBeAddedTranslatedReparentedAndRemoved() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
+        val rig = AutoRigging.generate(mesh)
+        val parent = 3
+        val added = AutoRigging.addBone(rig, "Accessory", parent, Float3(0f, 0.2f, 0f), Float3(0f, 0.4f, 0f))
+        val index = added.bones.lastIndex
+        assertEquals(parent, added.bones[index].parentIndex)
+
+        val moved = AutoRigging.translateBone(added, index, Float3(0.1f, 0f, 0f))
+        assertEquals(0.1f, moved.bones[index].head.x, 0.0001f)
+
+        val reparented = AutoRigging.reparentBone(moved, index, 1)
+        assertEquals(1, reparented.bones[index].parentIndex)
+
+        val removed = AutoRigging.removeBone(reparented, index)
+        assertEquals(rig.bones.size, removed.bones.size)
+        assertTrue(removed.vertexWeights.all { influences ->
+            kotlin.math.abs(influences.sumOf { it.weight.toDouble() } - 1.0) < 0.002
+        })
+    }
+
+    @Test fun reparentingRejectsDescendantCycles() {
+        val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
+        var failed = false
+        try {
+            AutoRigging.reparentBone(rig, 2, 5)
+        } catch (_: IllegalArgumentException) {
+            failed = true
+        }
+        assertTrue(failed)
+    }
+
     @Test fun topologyChangesRequireNewSkinWeights() {
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
         val rig = AutoRigging.generate(mesh)

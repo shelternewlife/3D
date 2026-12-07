@@ -647,28 +647,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                 else -> status = command + ": this command is not implemented yet."
             }
         }
-                Text("DevImpact 3D Game Studio", style = MaterialTheme.typography.headlineMedium)
-        Text("GAME SPECIFICATIONS → LIVE 3D PREVIEW → VERSIONED PROJECT")
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(onClick = { newProjectName = ""; showNewProjectDialog = true }) { Text("+ New Game Project") }
-            gameProjects.forEach { game ->
-                OutlinedButton(
-                    onClick = {
-                        try {
-                            projectDirectory?.let { current -> DevImpactProjectStore.saveWorkingCopy(current, source) }
-                            loadProjectFrom(game.directory)
-                            status = "Opened game project: ${game.name}"
-                        } catch (e: Exception) { status = "Could not switch game project: ${e.message}" }
-                    },
-                    enabled = game.directory != projectDirectory
-                ) { Text(game.name) }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().weight(1f),
+
             horizontalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Column(
@@ -713,46 +692,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     maxLines = 24
                 )
 
-                Text("SAVED SPECIFICATIONS", style = MaterialTheme.typography.labelLarge)
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    savedSpecifications.forEach { saved ->
-                        OutlinedButton(onClick = {
-                            snapshotText = runCatching { DevImpactProjectStore.read(saved) }.getOrElse {
-                                status = "Could not open specification: ${it.message}"
-                                ""
-                            }
-                            if (snapshotText.isNotEmpty()) selectedSnapshot = saved
-                        }) {
-                            Text(if (saved.original) "Original specifications" else saved.name)
-                        }
-                    }
-                }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Button(onClick = { saveProjectNow() }) { Text("Save project") }
-                    OutlinedButton(onClick = {
-                        val directory = DevImpactProjectStore.chooseDirectory("Open saved DevImpact 3D project", true)
-                        if (directory != null) loadProjectFrom(directory)
-                    }) { Text("Load project") }
-                    OutlinedButton(
-                        enabled = projectDirectory != null && source.isNotBlank(),
-                        onClick = {
-                            newVersionName = ""
-                            showVersionNameDialog = true
-                        }
-                    ) { Text("Save new version") }
-                }
-                Text(
-                    "Each saved version is an independent full specification. Editing one never overwrites the original or another version.",
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(0.52f).fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text("LIVE 3D PREVIEW", style = MaterialTheme.typography.titleMedium)
@@ -791,52 +731,7 @@ private fun EditorScreen(onExit: () -> Unit) {
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedButton(
-                enabled = source.isNotBlank(),
-                onClick = {
-                    try {
-                        val parsed = PromptParser.parse(source)
-                        val errors = parsed.validate()
-                        require(errors.isEmpty()) { errors.joinToString("\n") }
-                        val slug = parsed.title.lowercase().replace(Regex("[^a-z0-9]+"), "").ifBlank { "runner" }
-                        val projectSpec = RunnerProjectSpec(
-                            title = parsed.title,
-                            packageName = "com.devimpact.generated.$slug",
-                            theme = parsed.theme.name.lowercase(),
-                            laneCount = parsed.laneCount,
-                            startSpeed = parsed.startSpeed,
-                            obstacles = parsed.obstacles.map { ObstacleAsset(it) }
-                        )
-                        require(projectSpec.validate().isEmpty()) { projectSpec.validate().joinToString("\n") }
-                        val dialog = FileDialog(null as Frame?, "Select parent folder", FileDialog.SAVE)
-                        dialog.file = "Choose folder"
-                        dialog.isVisible = true
-                        val dir = dialog.directory
-                        if (dir != null) {
-                            val result = AndroidProjectGenerator.generate(projectSpec, File(dir), projectDirectory?.let { readProjectSettings(it) } ?: Properties())
-                            status = "Generated ${result.files.size} Android project files. Your saved specification versions remain unchanged."
-                        } else status = "Project generation cancelled."
-                    } catch (e: Exception) {
-                        status = "Generation failed: ${e.message}"
-                    }
-                }
-            ) { Text("Generate Android project") }
-            Text(
-                "Write naturally in English, Arabic, or French. The specification is saved as readable text files.",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-        Text(status, color = MaterialTheme.colorScheme.secondary)
-        spec?.let {
-            Text(
-                "${it.title} • ${it.theme} • ${it.laneCount} lanes • ${it.startSpeed} speed • ${it.obstacles.size} obstacle types",
-                style = MaterialTheme.typography.bodySmall
-            )
-        }
-    }
 
-    if (showBuildManager) {
         BuildManagerDialog(
             projectDirectory = projectDirectory,
             onDismiss = { showBuildManager = false },

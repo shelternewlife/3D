@@ -189,7 +189,26 @@ object BuildManager {
                 ?.maxByOrNull { it.lastModified() }
             return BuildResult(latest != null, latest?.readText(Charsets.UTF_8) ?: "No build report exists yet.", "", latest)
         }
-        if (target == BuildTarget.WEB && action in setOf("Build for Web", "Build Game", "Rebuild Project")) {
+        if (action == "Rebuild Project") {
+            val project = projectDirectory
+                ?: return report(null, action, false, "Open a game project before rebuilding it.")
+            val cleanResult = cleanBuildOutputs(root, project, configuration, onOutput)
+            if (!cleanResult.success) {
+                return report(project, action, false, "Rebuild stopped because the clean phase failed: ${cleanResult.message}", cleanResult.log)
+            }
+            if (target == BuildTarget.WEB) {
+                return try {
+                    onOutput("Starting Web export after successful clean...")
+                    val exported = WebBuildExporter.export(project, configuration.outputDirectory, configuration.version)
+                    report(project, action, true,
+                        "Rebuild completed. Web app: ${File(exported.directory, "index.html").absolutePath}. Archive: ${exported.archive.absolutePath}. Scenes: ${exported.sceneCount}; assets copied: ${exported.assetCount}.",
+                        cleanResult.log + "\\nWeb export directory: ${exported.directory.absolutePath}\\nZIP archive: ${exported.archive.absolutePath}")
+                } catch (e: Exception) {
+                    report(project, action, false, "Web rebuild failed after cleaning: ${e.message}", cleanResult.log + "\\n" + e.stackTraceToString())
+                }
+            }
+        }
+        if (target == BuildTarget.WEB && action in setOf("Build for Web", "Build Game")) {
             val project = projectDirectory
                 ?: return report(null, action, false, "Open a game project before exporting Web.")
             return try {
@@ -207,7 +226,7 @@ object BuildManager {
         }
         val androidVariant = if (action == "Export AAB") "release" else configuration.variant
         val tasks = when (action) {
-            "Rebuild Project" -> listOf("clean") + tasksFor(target, androidVariant)
+            "Rebuild Project" -> tasksFor(target, androidVariant)
             "Build for Windows" -> tasksFor(BuildTarget.WINDOWS)
             "Build for Android", "Export APK", "Export AAB" -> tasksFor(BuildTarget.ANDROID, androidVariant)
             "Build for Linux" -> tasksFor(BuildTarget.LINUX)

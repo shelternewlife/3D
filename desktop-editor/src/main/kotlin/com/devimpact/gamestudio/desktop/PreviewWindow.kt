@@ -423,19 +423,78 @@ private class EmbeddedGameCanvas(
         }
         val frameCommand = latestViewportCommand.get()
         if (frameCommand != null && frameCommand.third != lastViewportCommandSequence) {
-            val targets = if (frameCommand.first == "FRAME_SELECTED") objectScene.objects.filter { it.id == frameCommand.second && it.active }
-                else objectScene.objects.filter { it.active }
+            val targets = if (frameCommand.first == "FRAME_SELECTED") {
+                objectScene.objects.filter { it.id == frameCommand.second && it.active }
+            } else {
+                objectScene.objects.filter { it.active }
+            }
             if (targets.isNotEmpty()) {
-                val center = Float3(targets.map { it.transform.position.x }.average().toFloat(), targets.map { it.transform.position.y }.average().toFloat(), targets.map { it.transform.position.z }.average().toFloat())
-                val radius = targets.maxOf { obj -> val p=obj.transform.position; sqrt((p.x-center.x)*(p.x-center.x)+(p.y-center.y)*(p.y-center.y)+(p.z-center.z)*(p.z-center.z)) }.coerceAtLeast(1.5f) + 1.5f
+                // Resolve hierarchy-relative positions and inherited scale before fitting.
+                // This prevents Frame All from centering local coordinates when objects
+                // are nested beneath transformed parents.
+                val objectsById = objectScene.objects.associateBy { it.id }
+                val worldCache = mutableMapOf<String, Pair<Float3, Float3>>()
+                fun worldTransform(obj: GameObject, visiting: MutableSet<String> = mutableSetOf()): Pair<Float3, Float3> {
+                    worldCache[obj.id]?.let { return it }
+                    if (!visiting.add(obj.id)) return obj.transform.position to obj.transform.scale
+                    val parent = obj.parentId?.let(objectsById::get)
+                    val result = if (parent == null) {
+                        obj.transform.position to obj.transform.scale
+                    } else {
+                        val (parentPosition, parentScale) = worldTransform(parent, visiting)
+                        Float3(
+                            parentPosition.x + obj.transform.position.x * parentScale.x,
+                            parentPosition.y + obj.transform.position.y * parentScale.y,
+                            parentPosition.z + obj.transform.position.z * parentScale.z
+                        ) to Float3(
+                            parentScale.x * obj.transform.scale.x,
+                            parentScale.y * obj.transform.scale.y,
+                            parentScale.z * obj.transform.scale.z
+                        )
+                    }
+                    visiting.remove(obj.id)
+                    worldCache[obj.id] = result
+                    return result
+                }
+                val bounds = targets.map { obj ->
+                    val (position, scale) = worldTransform(obj)
+                    // A conservative spherical half-extent keeps cubes, spheres and
+                    // scaled primitives inside the view even when the camera is oblique.
+                    val halfExtent = sqrt(
+                        scale.x * scale.x + scale.y * scale.y + scale.z * scale.z
+                    ).coerceAtLeast(0.15f) * 0.58f
+                    Triple(position, halfExtent, obj)
+                }
+                val minX = bounds.minOf { it.first.x - it.second }
+                val minY = bounds.minOf { it.first.y - it.second }
+                val minZ = bounds.minOf { it.first.z - it.second }
+                val maxX = bounds.maxOf { it.first.x + it.second }
+                val maxY = bounds.maxOf { it.first.y + it.second }
+                val maxZ = bounds.maxOf { it.first.z + it.second }
+                val center = Float3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f)
+                val radius = sqrt(
+                    (maxX - center.x) * (maxX - center.x) +
+                    (maxY - center.y) * (maxY - center.y) +
+                    (maxZ - center.z) * (maxZ - center.z)
+                ).coerceAtLeast(0.75f) * 1.12f
+                val aspect = width.toFloat().coerceAtLeast(1f) / height.toFloat().coerceAtLeast(1f)
+                val verticalHalfFov = Math.toRadians(30.0)
+                val horizontalHalfFov = kotlin.math.atan(kotlin.math.tan(verticalHalfFov) * aspect.toDouble())
+                val limitingHalfFov = minOf(verticalHalfFov, horizontalHalfFov).coerceAtLeast(0.05)
+                val fitDistance = (radius / kotlin.math.sin(limitingHalfFov)).toFloat() * 1.12f
                 if (editorCameraControls) {
                     editorTarget = Vec3(center.x, center.y, center.z)
-                    editorDistance = (radius * 3.1f).coerceIn(3f, 500f)
+                    editorDistance = fitDistance.coerceIn(2f, 500f)
                     editorYaw = 0f
                     editorPitch = 18f
                     framedCamera = null
                 } else {
-                    framedCamera = Camera3D(Vec3(center.x, center.y + radius * 0.65f, center.z + radius * 2.8f), Vec3(center.x, center.y, center.z), 60f, 0.1f, 2000f)
+                    val distance = fitDistance.coerceIn(2f, 500f)
+                    framedCamera = Camera3D(
+                        Vec3(center.x, center.y + distance * 0.22f, center.z + distance),
+                        Vec3(center.x, center.y, center.z),
+                        60f, 0.1f, 2000f
+                    )
                 }
             }
             lastViewportCommandSequence = frameCommand.third

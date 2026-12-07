@@ -170,8 +170,8 @@ internal fun BuildManagerDialog(
                 Divider()
                 Text("Build operations", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { runBuild("Build Game") }, enabled = canBuild) { Text("Build Game") }
-                    OutlinedButton(onClick = { runBuild("Rebuild Project") }, enabled = canBuild) { Text("Rebuild") }
+                    Button(onClick = { runBuild("Build Game") }, enabled = canBuild && targetEnabled(configuration.target)) { Text("Build Game") }
+                    OutlinedButton(onClick = { runBuild("Rebuild Project") }, enabled = canBuild && targetEnabled(configuration.target)) { Text("Rebuild") }
                     OutlinedButton(onClick = { runBuild("Clean Build") }, enabled = canBuild) { Text("Clean") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -181,8 +181,8 @@ internal fun BuildManagerDialog(
                     OutlinedButton(onClick = { runBuild("Build for Web") }, enabled = false) { Text("Web unavailable") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { runBuild("Export APK") }, enabled = canBuild) { Text("Build + Export APK") }
-                    OutlinedButton(onClick = { runBuild("Export AAB") }, enabled = canBuild) { Text("Build + Export AAB") }
+                    OutlinedButton(onClick = { runBuild("Export APK") }, enabled = canBuild && targetEnabled(BuildTarget.ANDROID)) { Text("Build + Export APK") }
+                    OutlinedButton(onClick = { runBuild("Export AAB") }, enabled = canBuild && targetEnabled(BuildTarget.ANDROID)) { Text("Build + Export AAB") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Build report", style = MaterialTheme.typography.titleSmall)

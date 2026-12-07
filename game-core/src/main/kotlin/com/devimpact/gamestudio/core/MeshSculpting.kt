@@ -197,7 +197,7 @@ object MeshSculpting {
         }
         val bottom=vertices.size; vertices += Float3(0f,-0.5f,0f)
         val top=vertices.size; vertices += Float3(0f,0.5f,0f)
-        for(i in 0 until n) { indices.addAll(listOf(bottom,i+1,i)); indices.addAll(listOf(top,n+1+i,n+2+i)) }
+        for(i in 0 until n) { indices.addAll(listOf(bottom,i,i+1)); indices.addAll(listOf(top,n+2+i,n+1+i)) }
         return EditableMesh(vertices,indices)
     }
 }

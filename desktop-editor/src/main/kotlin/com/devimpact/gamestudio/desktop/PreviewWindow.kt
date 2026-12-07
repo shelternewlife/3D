@@ -603,7 +603,7 @@ private class EmbeddedGameCanvas(
                 }
                 "LOOP_CUT" -> {
                     val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
-                    MeshSculpting.loopCut(mesh, edge.first, edge.second)
+                    QuadTopology.cutEdgeLoop(quad, edge.first, edge.second).toEditableMesh()
                 }
                 "MERGE" -> MeshSculpting.mergeVertices(mesh, selectedVertexIndices.toSet())
                 "DISSOLVE" -> {

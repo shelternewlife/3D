@@ -886,8 +886,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     val collider = obstacle.collider!!
                     val halfX = (if (collider.shape == ColliderShape.SPHERE) collider.radius else collider.radius)*obstacle.transform.scale.x
                     val halfZ = (if (collider.shape == ColliderShape.SPHERE) collider.radius else collider.radius)*obstacle.transform.scale.z
-                    val bottom = obstacle.transform.position.y
-                    val top = bottom+collider.height*obstacle.transform.scale.y
+                    val centerY = obstacle.transform.position.y
+                    val halfHeight = collider.height*obstacle.transform.scale.y*0.5f
+                    val bottom = centerY-halfHeight
+                    val top = if (obstacle.type == GameObjectType.PLANE || obstacle.type == GameObjectType.TERRAIN) centerY else centerY+halfHeight
                     val verticalOverlap = y < top && y+settings.height > bottom
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
@@ -927,7 +929,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 val halfX = collider.radius*surface.transform.scale.x
                 val halfZ = collider.radius*surface.transform.scale.z
                 if (abs(x-surface.transform.position.x) <= halfX && abs(z-surface.transform.position.z) <= halfZ) {
-                    val top = surface.transform.position.y+collider.height*surface.transform.scale.y
+                    val centerY = surface.transform.position.y
+                    val top = if (surface.type == GameObjectType.PLANE || surface.type == GameObjectType.TERRAIN) centerY else centerY+collider.height*surface.transform.scale.y*0.5f
                     if (top <= height+2f) height=max(height,top)
                 }
             }

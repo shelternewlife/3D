@@ -897,7 +897,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
             if (!blocked(candidateX,current.z)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=candidateX)) else vx=0f
             if (!blocked(obj.transform.position.x,candidateZ)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(z=candidateZ)) else vz=0f
-            val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id)
+            val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id,y)
             val nextY = y+vertical*dt
             if (nextY <= ground && vertical <= 0f) {
                 y = ground; vertical = 0f; grounded = true
@@ -920,7 +920,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
-    private fun sampleGroundHeight(x: Float,z: Float,ignoreId: String): Float {
+    private fun sampleGroundHeight(x: Float,z: Float,ignoreId: String,referenceY: Float = 0f): Float {
         var height = 0f
         entries.values.forEach { surface ->
             if (surface.id == ignoreId) return@forEach
@@ -931,7 +931,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 if (abs(x-surface.transform.position.x) <= halfX && abs(z-surface.transform.position.z) <= halfZ) {
                     val centerY = surface.transform.position.y
                     val top = if (surface.type == GameObjectType.PLANE || surface.type == GameObjectType.TERRAIN) centerY else centerY+collider.height*surface.transform.scale.y*0.5f
-                    if (top <= height+2f) height=max(height,top)
+                    if (top <= referenceY+0.35f) height=max(height,top)
                 }
             }
         }
@@ -966,7 +966,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val footIndex = indices.last()
             val currentLocal = AutoRigging.posedTail(rig,footIndex)
             val currentWorld = Float3(root.x+currentLocal.x,root.y+currentLocal.y,root.z+currentLocal.z)
-            val ground = sampleGroundHeight(currentWorld.x,currentWorld.z,obj.id)
+            val ground = sampleGroundHeight(currentWorld.x,currentWorld.z,obj.id,currentWorld.y)
             val locked = if (previous && anchor != null) anchor else Float3(currentWorld.x,ground+settings.soleOffset,currentWorld.z)
             val localTarget = Float3(locked.x-root.x,locked.y-root.y,locked.z-root.z)
             val currentFootY = currentWorld.y

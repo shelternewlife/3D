@@ -501,16 +501,74 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 else -> "No frame-rate threshold warning detected."
                             })
                         }
-                        kind == "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleMedium)
-                            Text("State: ${runtimeMetrics.state}")
-                            Text("FPS: ${runtimeMetrics.fps}")
-                            Text("Frame time: ${runtimeMetrics.frameTimeMs} ms")
-                            Text("Elapsed: ${runtimeMetrics.elapsedSeconds} s")
-                            Text("Objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
-                            Text("Renderer: ${runtimeMetrics.renderer}")
-                            Text("Diagnostics: ${runtimeMetrics.diagnostics}")
-                            Text("JVM heap: ${(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576} MiB")
+                        kind == "Profiler Window" -> {
+                            data class Sample(val time: String, val fps: Float, val frameMs: Float, val heapMb: Long, val cpuPercent: Float?, val threads: Int, val gcCount: Long, val gcMs: Long)
+                            val samples = remember { mutableStateListOf<Sample>() }
+                            val runtime = Runtime.getRuntime()
+                            val memoryBean = java.lang.management.ManagementFactory.getMemoryMXBean()
+                            val threadBean = java.lang.management.ManagementFactory.getThreadMXBean()
+                            val gcBeans = java.lang.management.ManagementFactory.getGarbageCollectorMXBeans()
+                            val usedHeapMb = (runtime.totalMemory() - runtime.freeMemory()) / 1048576
+                            val committedHeapMb = runtime.totalMemory() / 1048576
+                            val maxHeapMb = runtime.maxMemory() / 1048576
+                            val cpuPercent = runCatching {
+                                val bean = java.lang.management.ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean
+                                bean?.processCpuLoad?.takeIf { it >= 0.0 }?.times(100.0)?.toFloat()
+                            }.getOrNull()
+                            val validFps = samples.map { it.fps }.filter { it > 0f }
+                            val averageFps = validFps.average().takeIf { !it.isNaN() } ?: 0.0
+                            val peakFps = validFps.maxOrNull() ?: 0f
+                            val averageFrame = samples.map { it.frameMs }.filter { it > 0f }.average().takeIf { !it.isNaN() } ?: 0.0
+                            LaunchedEffect(Unit) {
+                                while (true) {
+                                    val used = (runtime.totalMemory() - runtime.freeMemory()) / 1048576
+                                    val cpu = runCatching {
+                                        val bean = java.lang.management.ManagementFactory.getOperatingSystemMXBean() as? com.sun.management.OperatingSystemMXBean
+                                        bean?.processCpuLoad?.takeIf { it >= 0.0 }?.times(100.0)?.toFloat()
+                                    }.getOrNull()
+                                    samples.add(Sample(java.time.LocalTime.now().toString().take(8), runtimeMetrics.fps, runtimeMetrics.frameTimeMs, used, cpu, threadBean.threadCount, gcBeans.sumOf { it.collectionCount.coerceAtLeast(0) }, gcBeans.sumOf { it.collectionTime.coerceAtLeast(0) }))
+                                    while (samples.size > 120) samples.removeAt(0)
+                                    kotlinx.coroutines.delay(1000)
+                                }
+                            }
+                            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleLarge)
+                                    Text("${samples.size}/120 samples", style = MaterialTheme.typography.labelMedium)
+                                }
+                                Text("Runtime: ${runtimeMetrics.state}  •  Renderer: ${runtimeMetrics.renderer}")
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("FPS", style = MaterialTheme.typography.labelMedium); Text(if (runtimeMetrics.fps > 0f) "%.1f".format(runtimeMetrics.fps) else "--", style = MaterialTheme.typography.headlineSmall); Text("Avg %.1f • Peak %.1f".format(averageFps, peakFps), style = MaterialTheme.typography.bodySmall) } }
+                                    Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Frame time", style = MaterialTheme.typography.labelMedium); Text("%.2f ms".format(runtimeMetrics.frameTimeMs), style = MaterialTheme.typography.headlineSmall); Text("Avg %.2f ms".format(averageFrame), style = MaterialTheme.typography.bodySmall) } }
+                                }
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Heap used", style = MaterialTheme.typography.labelMedium); Text("$usedHeapMb MiB", style = MaterialTheme.typography.headlineSmall); Text("Committed $committedHeapMb / $maxHeapMb MiB", style = MaterialTheme.typography.bodySmall) } }
+                                    Card(Modifier.weight(1f)) { Column(Modifier.padding(10.dp)) { Text("Process CPU", style = MaterialTheme.typography.labelMedium); Text(cpuPercent?.let { "%.1f%%".format(it) } ?: "N/A", style = MaterialTheme.typography.headlineSmall); Text("Threads: ${threadBean.threadCount}", style = MaterialTheme.typography.bodySmall) } }
+                                }
+                                Text("SCENE / RENDER", style = MaterialTheme.typography.titleMedium)
+                                Text("Elapsed: %.2f s  •  Active objects: %d/%d".format(runtimeMetrics.elapsedSeconds, runtimeMetrics.activeObjectCount, runtimeMetrics.objectCount))
+                                Text("Graphics: ${runtimeMetrics.diagnostics}")
+                                Text("GARBAGE COLLECTION", style = MaterialTheme.typography.titleMedium)
+                                Text("Collections: ${gcBeans.sumOf { it.collectionCount.coerceAtLeast(0) }}  •  Time: ${gcBeans.sumOf { it.collectionTime.coerceAtLeast(0) }} ms")
+                                Text("FPS HISTORY (1 sample / second)", style = MaterialTheme.typography.titleMedium)
+                                if (samples.isEmpty()) Text("Collecting first performance sample…")
+                                samples.takeLast(40).forEach { sample ->
+                                    val bars = "▮".repeat((sample.fps / 3f).toInt().coerceIn(0, 30))
+                                    Text("${sample.time}  ${bars.ifBlank { "—" }}  ${"%.1f".format(sample.fps)} FPS  •  ${sample.heapMb} MiB", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = { samples.clear() }) { Text("Clear Samples") }
+                                    Button(onClick = {
+                                        val header = "time,fps,frame_ms,heap_mb,cpu_percent,threads,gc_count,gc_ms"
+                                        val rows = samples.map { "${it.time},${it.fps},${it.frameMs},${it.heapMb},${it.cpuPercent ?: ""},${it.threads},${it.gcCount},${it.gcMs}" }
+                                        val chooser = JFileChooser().apply { dialogTitle = "Export profiler samples"; selectedFile = File("devimpact-profiler.csv"); fileFilter = FileNameExtensionFilter("CSV files", "csv") }
+                                        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching { chooser.selectedFile.writeText((listOf(header) + rows).joinToString("\n"), Charsets.UTF_8) }
+                                            .onSuccess { ConsoleLogStore.info("Profiler", "Exported ${samples.size} profiler samples to ${chooser.selectedFile.absolutePath}") }
+                                            .onFailure { ConsoleLogStore.error("Profiler", "Profiler export failed: ${it.message}") }
+                                    }) { Text("Export CSV") }
+                                }
+                                Text("Sampling uses live renderer metrics and JVM management beans. Process CPU is shown only when the current JVM exposes it.", style = MaterialTheme.typography.bodySmall)
+                            }
                         }
                         kind == "Asset Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
                             Text("PROJECT ASSETS", style = MaterialTheme.typography.titleMedium)

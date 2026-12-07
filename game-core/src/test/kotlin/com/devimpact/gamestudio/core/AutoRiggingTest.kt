@@ -79,6 +79,22 @@ class AutoRiggingTest {
         assertTrue(failed)
     }
 
+    @Test fun twoBoneIkMovesTheHandTowardItsRequestedTarget() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
+        val rig = AutoRigging.generate(mesh)
+        val root = rig.bones.indexOfFirst { it.name == "UpperArm_L" }
+        val middle = rig.bones.indexOfFirst { it.name == "Forearm_L" }
+        val hand = rig.bones.indexOfFirst { it.name == "Hand_L" }
+        val initial = AutoRigging.posedTail(rig, hand)
+        val target = Float3(initial.x + 0.035f, initial.y - 0.025f, initial.z)
+        val beforeError = kotlin.math.hypot(initial.x - target.x, initial.y - target.y)
+        val solved = AutoRigging.solveTwoBoneIk(rig, root, middle, hand, target)
+        val finalHand = AutoRigging.posedTail(solved, hand)
+        val afterError = kotlin.math.hypot(finalHand.x - target.x, finalHand.y - target.y)
+        assertTrue("IK must reduce end-effector error", afterError < beforeError)
+        assertNotEquals(rig.bones[root].rotationDegrees, solved.bones[root].rotationDegrees)
+    }
+
     @Test fun topologyChangesRequireNewSkinWeights() {
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
         val rig = AutoRigging.generate(mesh)

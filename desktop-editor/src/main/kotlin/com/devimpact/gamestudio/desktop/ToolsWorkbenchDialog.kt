@@ -1916,6 +1916,41 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                         }) { Text("Run Physics Analysis") }
                         Text("Runs against an isolated scene copy; the editor scene is not modified. Limitations: axis-aligned solver only, no rotated SAT, no continuous collision detection, and no live viewport contact overlay.", style=MaterialTheme.typography.bodySmall)
                     }
+                    if (tool == "KTX2/BasisU Inspector") {
+                        Text("KTX2 / BASIS UNIVERSAL INSPECTOR", style=MaterialTheme.typography.titleSmall)
+                        Text("Open KTX2 files and inspect container metadata, Basis Universal DFD color model, supercompression, metadata ranges and mip-level payload index.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Open KTX2 Texture"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("KTX2 textures", "ktx2")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                    input = chooser.selectedFile
+                                    output = runCatching { inspectKtx2(chooser.selectedFile) }
+                                        .getOrElse { "KTX2 inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                                }
+                            }) { Text("Open & Inspect KTX2") }
+                            OutlinedButton(onClick={
+                                output = runCatching { inspectKtx2(input ?: error("Open a .ktx2 file first.")) }
+                                    .getOrElse { "KTX2 inspection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=input?.extension.equals("ktx2", true)) { Text("Re-inspect") }
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Export KTX2 Inspection Report"
+                                    selectedFile = File(projectDirectory ?: File("."), "ktx2-inspection.txt")
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                                }
+                                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    var target = chooser.selectedFile
+                                    if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                    target.writeText(output, Charsets.UTF_8)
+                                    onStatus("KTX2 inspection report exported: " + target.absolutePath)
+                                }.onFailure { output = "Report export failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("KTX2 / BASIS UNIVERSAL INSPECTION")) { Text("Export Report") }
+                        }
+                        Text("This is a structural inspector, not a Basis transcoder or texture compressor. It checks declared file ranges but does not decode pixel payloads or verify GPU upload.", style=MaterialTheme.typography.bodySmall)
+                    }
                     if (tool == "GLTF/GLB Inspector") {
                         Text("GLTF / GLB STRUCTURAL INSPECTOR", style=MaterialTheme.typography.titleSmall)
                         Text("Open a glTF 2.0 JSON or GLB 2.0 file, inspect its inventory, validate references between nodes, meshes, accessors, buffers, textures, skins and animation channels, and check external resource paths.", style=MaterialTheme.typography.bodySmall)

@@ -222,6 +222,14 @@ private class EmbeddedGameCanvas(
     private var lastViewportCommandSequence = -1L
     private var framedCamera: Camera3D? = null
     private val characterControllers = mutableMapOf<String, CharacterController3D>()
+    private val characterControllerSettings = mutableMapOf<String, CharacterComponent>()
+    private fun characterController(id: String, settings: CharacterComponent): CharacterController3D {
+        if (characterControllerSettings[id] != settings) {
+            characterControllers[id] = CharacterController3D(settings)
+            characterControllerSettings[id] = settings
+        }
+        return characterControllers.getValue(id)
+    }
     private val sceneRuntime = GameObjectRuntime3D()
     private val audioClips = mutableMapOf<String, Clip>()
     private val startedAudioSources = mutableSetOf<String>()
@@ -283,6 +291,7 @@ private class EmbeddedGameCanvas(
         particles.clear()
         sceneRuntime.reset()
         characterControllers.clear()
+        characterControllerSettings.clear()
         elapsedSeconds = 0f
         lastCoinCount = 0
         framedCamera = null
@@ -637,11 +646,12 @@ private class EmbeddedGameCanvas(
         sceneParticleEmission.keys.retainAll(activeParticleIds)
         val characterIds = runtimeDocument.objects.filter { it.type == GameObjectType.CHARACTER }.map { it.id }.toSet()
         characterControllers.keys.retainAll(characterIds)
+        characterControllerSettings.keys.retainAll(characterIds)
         val command = latestCharacterCommand.get()
         if (command != null && command.third != lastCharacterCommandSequence) {
             val target = runtimeDocument.objects.firstOrNull { it.id == command.first && it.type == GameObjectType.CHARACTER }
             if (target != null) {
-                val controller = characterControllers.getOrPut(target.id) { CharacterController3D(target.character!!) }
+                val controller = characterController(target.id, target.character!!)
                 when (command.second) {
                     "LEFT" -> controller.move(-1f, 0f)
                     "RIGHT" -> controller.move(1f, 0f)
@@ -700,7 +710,7 @@ private class EmbeddedGameCanvas(
                 GameObjectType.CHARACTER -> {
                     val m = obj.mesh!!
                     val settings = obj.character!!
-                    val controller = characterControllers.getOrPut(obj.id) { CharacterController3D(settings) }
+                    val controller = characterController(obj.id, settings)
                     val motion = controller.update(deltaSeconds)
                     glTranslatef(motion.position.x, motion.position.y, motion.position.z)
                     setMaterial(Material3D(obj.name, Vec3(obj.material?.color?.x ?: m.color.x,obj.material?.color?.y ?: m.color.y,obj.material?.color?.z ?: m.color.z), metallic=obj.material?.metallic ?: 0f, roughness=obj.material?.roughness ?: .65f))

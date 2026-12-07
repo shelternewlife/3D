@@ -567,8 +567,6 @@ private class EmbeddedGameCanvas(
                 override fun mouseDragged(event: MouseEvent) {
                     val dx = event.x - lastMouseX
                     val dy = event.y - lastMouseY
-                    lastMouseX = event.x
-                    lastMouseY = event.y
                     when {
                         dragButton == MouseEvent.BUTTON1 && !event.isAltDown && !event.isShiftDown -> handleEditorDrag(event)
                         dragButton == MouseEvent.BUTTON1 && event.isAltDown -> {
@@ -588,6 +586,8 @@ private class EmbeddedGameCanvas(
                             framedCamera = null
                         }
                     }
+                    lastMouseX = event.x
+                    lastMouseY = event.y
                 }
             })
             addMouseWheelListener { event: MouseWheelEvent ->
@@ -637,6 +637,7 @@ private class EmbeddedGameCanvas(
             selectedEdge = null
             selectedEdgeLoop.clear()
             selectedFaceTriangle = null
+            selectBone(null)
         }
     }
 

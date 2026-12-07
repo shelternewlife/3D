@@ -50,7 +50,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
         return "File: " + f.name + "\nBytes: " + b.size + "\nSHA-256: " + digest(b)
     }
-    fun run(): String = when (tool) {
+    fun run(): String { return when (tool) {
         "Tool Manager" -> "Registered tools: " + toolsList.size + "\nChoose a tool to inspect assets, scene data, project structure, runtime and system information."
         "System Information" -> {
             val r = Runtime.getRuntime()
@@ -174,6 +174,8 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "Raster files found: " + imgs + "\nThis workbench does not yet batch-convert model or audio formats. Use the Asset Manager image optimization operation for safe raster re-encoding."
         }
         else -> "This tool has no destructive action enabled. Select an input file or inspect the current scene/project."
+    }
+
     }
 
     Dialog(onDismissRequest = onDismiss) {

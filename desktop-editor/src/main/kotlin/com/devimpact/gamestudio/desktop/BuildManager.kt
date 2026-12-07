@@ -21,7 +21,10 @@ data class BuildConfiguration(
     val inputScheme: String = "touch",
     val inputSensitivity: Double = 1.0,
     val inputInvertY: Boolean = false,
-    val inputDeadZone: Double = 0.15
+    val inputDeadZone: Double = 0.15,
+    val androidEnabled: Boolean = true,
+    val windowsEnabled: Boolean = true,
+    val linuxEnabled: Boolean = false
 )
 
 data class BuildResult(
@@ -65,7 +68,10 @@ object BuildManager {
             inputScheme = projectSettings.getProperty("input.scheme", "touch"),
             inputSensitivity = projectSettings.getProperty("input.sensitivity", "1.0").toDoubleOrNull() ?: 1.0,
             inputInvertY = projectSettings.getProperty("input.invertY", "false").toBoolean(),
-            inputDeadZone = projectSettings.getProperty("input.deadZone", "0.15").toDoubleOrNull() ?: 0.15
+            inputDeadZone = projectSettings.getProperty("input.deadZone", "0.15").toDoubleOrNull() ?: 0.15,
+            androidEnabled = projectSettings.getProperty("platform.android", "true").toBoolean(),
+            windowsEnabled = projectSettings.getProperty("platform.windows", "true").toBoolean(),
+            linuxEnabled = projectSettings.getProperty("platform.linux", "false").toBoolean()
         )
     }
 
@@ -81,6 +87,11 @@ object BuildManager {
         require(configuration.inputScheme in setOf("touch", "keyboard", "gamepad")) { "Input scheme must be touch, keyboard or gamepad." }
         require(configuration.inputSensitivity.isFinite() && configuration.inputSensitivity in 0.01..10.0) { "Input sensitivity must be between 0.01 and 10." }
         require(configuration.inputDeadZone.isFinite() && configuration.inputDeadZone in 0.0..0.9) { "Gamepad dead zone must be between 0 and 0.9." }
+        require(configuration.androidEnabled || configuration.windowsEnabled || configuration.linuxEnabled) { "Enable at least one supported platform in Platform Settings." }
+        require(configuration.target != BuildTarget.ANDROID || configuration.androidEnabled) { "Android target is disabled in Platform Settings." }
+        require(configuration.target != BuildTarget.WINDOWS || configuration.windowsEnabled) { "Windows target is disabled in Platform Settings." }
+        require(configuration.target != BuildTarget.LINUX || configuration.linuxEnabled) { "Linux target is disabled in Platform Settings." }
+        require(configuration.target != BuildTarget.WEB) { "Web target is not supported by the current game runtime." }
         require(configuration.outputDirectory.isNotBlank()) { "Build output directory cannot be blank." }
         val projectRoot = projectDirectory.canonicalFile.toPath()
         val outputPath = File(projectDirectory, configuration.outputDirectory).canonicalFile.toPath()
@@ -105,6 +116,10 @@ object BuildManager {
         settings.setProperty("input.sensitivity", configuration.inputSensitivity.toString())
         settings.setProperty("input.invertY", configuration.inputInvertY.toString())
         settings.setProperty("input.deadZone", configuration.inputDeadZone.toString())
+        settings.setProperty("platform.android", configuration.androidEnabled.toString())
+        settings.setProperty("platform.windows", configuration.windowsEnabled.toString())
+        settings.setProperty("platform.linux", configuration.linuxEnabled.toString())
+        settings.setProperty("platform.web", "false")
         require(settingsFile.parentFile.exists() || settingsFile.parentFile.mkdirs()) { "Cannot create project settings folder." }
         settings.store(settingsFile.outputStream(), "DevImpact 3D project configuration")
     }
@@ -128,6 +143,15 @@ object BuildManager {
             "Build for Web" -> BuildTarget.WEB
             else -> configuration.target
         }
+        val platformEnabled = when (target) {
+            BuildTarget.ANDROID -> configuration.androidEnabled
+            BuildTarget.WINDOWS -> configuration.windowsEnabled
+            BuildTarget.LINUX -> configuration.linuxEnabled
+            BuildTarget.WEB -> false
+        }
+        if (action !in setOf("Clean Build", "Build Report") && !platformEnabled) {
+            return report(projectDirectory, action, false, "${target.name} builds are disabled in Platform Settings. Enable this platform before building.")
+        }
         if (target == BuildTarget.ANDROID) {
             if (!configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
                 return report(projectDirectory, action, false, "Android application ID is invalid.")
@@ -148,7 +172,7 @@ object BuildManager {
                 ?.maxByOrNull { it.lastModified() }
             return BuildResult(latest != null, latest?.readText(Charsets.UTF_8) ?: "No build report exists yet.", "", latest)
         }
-        if (target == BuildTarget.WEB && action != "Clean Build") {
+        if (target == BuildTarget.WEB && action != "Clean Build" && action != "Build Report") {
             return report(projectDirectory, action, false,
                 "Web export is not implemented: this project currently uses Compose Desktop and Android Gradle plugins, with no Kotlin/JS or WebAssembly runtime target. No fake HTML/ZIP was generated.")
         }

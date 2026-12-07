@@ -2365,7 +2365,93 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     if (projectDirectory == null) status = "Open a project before viewing project information."
                     else projectSettingsSection = "Project Information"
                 }
-                "Close Project" -> { val current = projectDirectory; if (current == null) status = "No project is open." else try { DevImpactProjectStore.saveWorkingCopy(current, source); GameObjectSceneStore.saveTo(current, activeSceneFile ?: File(current, "scenes/main.scene.json"), gameObjectScene); projectDirectory = null; activeSceneFile = null; savedSpecifications.clear(); resetEditorHistory(""); spec = null; gameObjectScene = GameObjectSceneDocument(); selectedGameObjectId = null; status = "Project closed after saving its working copy and scene." } catch (e: Exception) { status = "Close failed: " + e.message } }
+                "Close Project" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        status = "No project is open."
+                    } else {
+                        val choice = JOptionPane.showOptionDialog(
+                            null,
+                            "Close '${current.name}'? Save writes the current specification, active scene and active-scene marker before closing. Discard closes without saving the current editor state. Cancel keeps the project open.",
+                            "Close Project",
+                            JOptionPane.DEFAULT_OPTION,
+                            JOptionPane.WARNING_MESSAGE,
+                            null,
+                            arrayOf("Save and Close", "Discard Changes", "Cancel"),
+                            "Save and Close"
+                        )
+                        if (choice == 0 || choice == 1) {
+                            try {
+                                val projectRoot = DevImpactProjectStore.validateProjectDirectory(current)
+                                if (choice == 0) {
+                                    require(projectRoot.canWrite()) { "The project folder is not writable; it cannot be closed safely after saving." }
+                                    val scenesRoot = File(projectRoot, "scenes").canonicalFile
+                                    val targetScene = (activeSceneFile ?: File(scenesRoot, "main.scene.json")).canonicalFile
+                                    require(targetScene.toPath().startsWith(scenesRoot.toPath())) {
+                                        "The active scene is outside this project's scenes folder."
+                                    }
+                                    require(targetScene.parentFile.exists() || targetScene.parentFile.mkdirs()) {
+                                        "Could not create the active scene folder."
+                                    }
+                                    DevImpactProjectStore.saveProject(projectRoot, source)
+                                    GameObjectSceneStore.saveTo(projectRoot, targetScene, gameObjectScene)
+                                    File(projectRoot, ".active-scene").writeText(
+                                        targetScene.relativeTo(projectRoot.canonicalFile).invariantSeparatorsPath,
+                                        Charsets.UTF_8
+                                    )
+                                    DevImpactProjectStore.recordRecentProject(projectRoot)
+                                }
+                                projectDirectory = null
+                                activeSceneFile = null
+                                savedSpecifications.clear()
+                                resetEditorHistory("")
+                                source = ""
+                                spec = null
+                                gameObjectScene = GameObjectSceneDocument()
+                                selectedGameObjectId = null
+                                sceneUndoHistory.clear()
+                                sceneUndoHistory.add(gameObjectScene)
+                                sceneUndoIndex = 0
+                                sceneClipboard = null
+                                showGameObjectEditor = false
+                                showAssetManager = false
+                                showAssetBrowser = false
+                                showAnimationTimeline = false
+                                showProjectBrowser = false
+                                showToolsWorkbench = false
+                                showSceneManager = false
+                                showLightingDialog = false
+                                showEnvironmentDialog = false
+                                showGridSettingsDialog = false
+                                showBuildManager = false
+                                showRunPreviewDialog = false
+                                showGameViewDialog = false
+                                showSceneView = false
+                                show3DViewportDialog = false
+                                showCreate3DObjectDialog = false
+                                showVersionNameDialog = false
+                                runCatching {
+                                    projectPreferences.remove("lastProjectDirectory")
+                                    projectPreferences.flush()
+                                }.onFailure {
+                                    ConsoleLogStore.warning("Project", "Project closed, but the last-opened project preference could not be cleared: ${it.message}")
+                                }
+                                val message = if (choice == 0) {
+                                    "Project '${projectRoot.name}' saved and closed. Its files remain on disk and it is available in Open Recent."
+                                } else {
+                                    "Project '${projectRoot.name}' closed without saving the current editor state. Project files were not deleted."
+                                }
+                                status = message
+                                ConsoleLogStore.info("Project", message)
+                            } catch (e: Exception) {
+                                ConsoleLogStore.error("Project", "Close Project failed: " + e.stackTraceToString())
+                                status = "Close failed; the project remains open so no unsaved work is lost: ${e.message}"
+                            }
+                        } else {
+                            status = "Close Project cancelled. The current project remains open."
+                        }
+                    }
+                }
                 "Save new version" -> { if (projectDirectory == null) status = "Save the project first." else { newVersionName = ""; showVersionNameDialog = true } }
                 "Project Information" -> {
                     if (projectDirectory == null) status = "Open a project before viewing project information."

@@ -224,6 +224,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showEnvironmentDialog by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
+    var buildManagerInitialAction by remember { mutableStateOf<String?>(null) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
     var viewportCommandSequence by remember { mutableStateOf(0L) }
@@ -1111,9 +1112,29 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         }
                     } else showSceneManager = true
                 }
-                "Build Game", "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
+                "Build Game" -> {
+                    val current = projectDirectory
+                    if (current == null) {
+                        status = "Open or create a game project before building."
+                    } else try {
+                        // Persist the exact editor state before invoking the Gradle build.
+                        DevImpactProjectStore.saveProject(current, source)
+                        val sceneFile = activeSceneFile ?: File(current, "scenes/main.scene.json")
+                        GameObjectSceneStore.saveTo(current, sceneFile, gameObjectScene)
+                        activeSceneFile = sceneFile
+                        buildManagerInitialAction = "Build Game"
+                        showBuildManager = true
+                        status = "Project and active scene saved. Starting the configured game build."
+                    } catch (e: Exception) {
+                        status = "Build cancelled because the project could not be saved: ${e.message}"
+                    }
+                }
+                "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
-                    else showBuildManager = true
+                    else {
+                        buildManagerInitialAction = null
+                        showBuildManager = true
+                    }
                 }
                 "New Window", "Scene Window", "Game Window", "Inspector Window", "Console Window", "Profiler Window" -> {
                     if (command == "Asset Window" && projectDirectory == null) status = "Open a project before browsing project assets."
@@ -1453,7 +1474,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     if (showBuildManager) {
         BuildManagerDialog(
             projectDirectory = projectDirectory,
-            onDismiss = { showBuildManager = false },
+            initialAction = buildManagerInitialAction,
+            onInitialActionConsumed = { buildManagerInitialAction = null },
+            onDismiss = { showBuildManager = false; buildManagerInitialAction = null },
             onStatus = { status = it }
         )
     }

@@ -257,6 +257,74 @@ private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords
 
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
 
+private fun optimizeGltfContainer(source: File, target: File): String {
+    require(source.isFile && source.canRead()) { "Choose a readable .gltf or .glb model." }
+    require(source.extension.equals("gltf", true) || source.extension.equals("glb", true)) { "Supported input formats are .gltf and .glb." }
+    require(target.absoluteFile != source.absoluteFile) { "Output must not overwrite the original model." }
+    val original = source.readBytes()
+    require(original.isNotEmpty()) { "Model file is empty." }
+    val compactJson: (ByteArray) -> ByteArray = { jsonBytes ->
+        val parsed = kotlinx.serialization.json.Json.parseToJsonElement(jsonBytes.toString(Charsets.UTF_8).trimEnd(' ', '\u0000', '\r', '\n', '\t'))
+        parsed.toString().toByteArray(Charsets.UTF_8)
+    }
+    val optimized = if (source.extension.equals("gltf", true)) {
+        compactJson(original)
+    } else {
+        require(original.size >= 20) { "GLB file is truncated." }
+        val header = ByteBuffer.wrap(original).order(ByteOrder.LITTLE_ENDIAN)
+        require(header.int == 0x46546C67) { "Invalid GLB magic." }
+        require(header.int == 2) { "Only GLB 2.0 is supported." }
+        require(header.int == original.size) { "GLB declared length does not match file size." }
+        data class Chunk(val type: Int, val bytes: ByteArray)
+        val chunks = mutableListOf<Chunk>()
+        var offset = 12
+        var jsonSeen = false
+        while (offset < original.size) {
+            require(offset + 8 <= original.size) { "Truncated GLB chunk header." }
+            val chunkHeader = ByteBuffer.wrap(original, offset, 8).order(ByteOrder.LITTLE_ENDIAN)
+            val length = chunkHeader.int
+            val type = chunkHeader.int
+            require(length >= 0 && offset.toLong() + 8L + length <= original.size) { "Invalid GLB chunk length." }
+            val payload = original.copyOfRange(offset + 8, offset + 8 + length)
+            if (type == 0x4E4F534A) {
+                require(!jsonSeen && chunks.isEmpty()) { "GLB JSON chunk must appear once and first." }
+                jsonSeen = true
+                var json = compactJson(payload)
+                val paddedLength = (json.size + 3) and -4
+                if (paddedLength != json.size) json = json + ByteArray(paddedLength - json.size) { 0x20 }
+                chunks += Chunk(type, json)
+            } else {
+                require(jsonSeen) { "GLB JSON chunk is missing or not first." }
+                chunks += Chunk(type, payload)
+            }
+            offset += 8 + length
+        }
+        require(jsonSeen) { "GLB JSON chunk not found." }
+        val totalLength = 12L + chunks.sumOf { 8L + it.bytes.size }
+        require(totalLength <= Int.MAX_VALUE) { "Optimized GLB exceeds the supported 2 GB container limit." }
+        val buffer = ByteBuffer.allocate(totalLength.toInt()).order(ByteOrder.LITTLE_ENDIAN)
+        buffer.putInt(0x46546C67); buffer.putInt(2); buffer.putInt(totalLength.toInt())
+        chunks.forEach { chunk -> buffer.putInt(chunk.bytes.size); buffer.putInt(chunk.type); buffer.put(chunk.bytes) }
+        buffer.array()
+    }
+    target.parentFile?.mkdirs()
+    target.writeBytes(optimized)
+    val reduction = if (original.isNotEmpty()) 100.0 * (original.size - optimized.size) / original.size else 0.0
+    return buildString {
+        appendLine("MODEL OPTIMIZATION REPORT")
+        appendLine("Input: ${source.absolutePath}")
+        appendLine("Output: ${target.absolutePath}")
+        appendLine("Format: ${source.extension.uppercase()}")
+        appendLine("Original size: ${original.size} bytes")
+        appendLine("Optimized size: ${optimized.size} bytes")
+        appendLine("Size reduction: ${"%.2f".format(reduction)}%")
+        appendLine("Original preserved: true")
+        appendLine("Optimization performed: compacted glTF JSON by removing insignificant whitespace; GLB binary and non-JSON chunks were preserved.")
+        appendLine("Geometry, textures, materials, animation data and external resources were not recompressed or altered.")
+        if (reduction <= 0.0) appendLine("No size reduction was achieved for this input; the output is still a valid compact-JSON rewrite.")
+    }
+}
+
 @Composable
 internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectSceneDocument, initialTool: String, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
     var tool by remember(initialTool) { mutableStateOf(initialTool) }
@@ -276,6 +344,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var textureHeight by remember { mutableStateOf("512") }
     var textureStatus by remember { mutableStateOf("No image texture loaded.") }
     var textureCompressionQuality by remember { mutableStateOf("0.82") }
+    var modelOptimizationStatus by remember { mutableStateOf("No model selected.") }
     var animationIndex by remember { mutableStateOf("0") }
     var animationName by remember { mutableStateOf("") }
     var animationStatus by remember { mutableStateOf("No glTF animation file loaded.") }
@@ -1583,10 +1652,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No glTF skinning file selected."
             inspectGltfSkinning(f)
         }
-        "Model Optimization" -> {
-            val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
-            inspectModel(f)
-        }
+        "Model Optimization" -> "Open the Model Optimization workspace, select a glTF/GLB file and export a compact-JSON copy."
         "KTX2/BasisU Inspector" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No KTX2 file selected."
             inspectKtx2(f)
@@ -1715,6 +1781,37 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 }.getOrElse { "Shader save failed: " + it.message }
                             }) { Text("Save Edited Shader") }
                         }
+                    }
+                    if (tool == "Model Optimization") {
+                        Text("GLTF / GLB MODEL OPTIMIZATION", style=MaterialTheme.typography.titleSmall)
+                        Text("Create a smaller, separate model file by compacting glTF JSON. GLB binary payloads and other chunks are retained byte-for-byte. The source model is never overwritten.", style=MaterialTheme.typography.bodySmall)
+                        Text(modelOptimizationStatus, style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply { dialogTitle = "Open glTF / GLB Model"; fileFilter = javax.swing.filechooser.FileNameExtensionFilter("glTF 2.0 / GLB 2.0", "gltf", "glb") }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                    input = chooser.selectedFile
+                                    modelOptimizationStatus = "Selected: " + chooser.selectedFile.name
+                                    output = runCatching { inspectGltfModel(chooser.selectedFile) }.getOrElse { "Model validation failed: " + (it.message ?: it.javaClass.simpleName) }
+                                }
+                            }) { Text("Open Model") }
+                            Button(onClick={
+                                output = runCatching {
+                                    val source = input ?: error("Open a .gltf or .glb model first.")
+                                    require(source.extension.equals("gltf", true) || source.extension.equals("glb", true)) { "Only .gltf and .glb are supported." }
+                                    val suffix = if (source.extension.equals("glb", true)) "glb" else "gltf"
+                                    val chooser = JFileChooser().apply { dialogTitle = "Export Optimized Model"; selectedFile = File(source.parentFile, source.nameWithoutExtension + "-optimized." + suffix); fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Optimized $suffix model", suffix) }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        var target = chooser.selectedFile
+                                        if (!target.name.endsWith("." + suffix, true)) target = File(target.parentFile, target.name + "." + suffix)
+                                        val report = optimizeGltfContainer(source, target)
+                                        modelOptimizationStatus = "Optimized copy created: " + target.name
+                                        report
+                                    } else "Optimization cancelled."
+                                }.getOrElse { "Model optimization failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=input?.extension?.lowercase() in setOf("gltf", "glb")) { Text("Optimize & Export Copy") }
+                        }
+                        Text("This operation performs container-level JSON compaction only. It does not simplify meshes, merge draw calls, quantize vertices, compress textures, or transcode KTX2/Basis. External .bin and image files are not modified.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Texture Compression") {
                         Text("RASTER TEXTURE COMPRESSION", style=MaterialTheme.typography.titleSmall)

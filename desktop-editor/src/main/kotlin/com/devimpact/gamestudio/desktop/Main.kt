@@ -531,7 +531,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CAMERA)) {
+            if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CAMERA, GameObjectType.LIGHT)) {
                 // Scene objects with a visible mesh or editor gizmo open the viewport
                 // and frame the newly created object so creation has an immediate result.
                 viewportCommandSequence += 1
@@ -548,6 +548,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         "Created Capsule in the active scene. A Capsule Mesh Filter, Mesh Renderer, Material and Capsule Collider are attached; the 3D Viewport is focused on the new capsule and it is selected in the Inspector. Edit its Transform, Material and Capsule Collider dimensions in the Inspector."
                     GameObjectType.CAMERA ->
                         "Created Camera in the active scene. Its Camera Component is enabled as the Primary Camera; the camera gizmo is visible and framed in the 3D Viewport. Edit Transform, Field of View and clipping planes in the Inspector. Game View now uses this camera."
+                    GameObjectType.LIGHT ->
+                        "Created Light in the active scene. Its Light Component is active and contributes to scene illumination; the light gizmo is framed in the 3D Viewport. Edit Directional / Point / Spot type, color, intensity, range and Transform in the Inspector. The renderer applies active scene lights (up to the GPU-supported limit)."
                     else ->
                         "Created Cube in the active scene. Mesh Filter, Mesh Renderer, Material and Box Collider are attached; the 3D Viewport is focused on the new cube and it is selected in the Inspector."
                 }

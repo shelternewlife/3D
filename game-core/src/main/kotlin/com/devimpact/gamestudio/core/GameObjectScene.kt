@@ -416,6 +416,25 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.meshRenderer = renderer.copy(enabled = enabled)
     }
 
+    /** Changes the mesh source selected by Mesh Filter; the viewport consumes this value when drawing. */
+    fun setMeshFilterPrimitive(id: String, primitive: GameObjectType) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Mesh Filter requires a mesh." }
+        val filter = obj.meshFilter ?: error("Add a Mesh Filter component first.")
+        require(primitive in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) {
+            "Mesh Filter supports Cube, Sphere, Plane, Cylinder and Capsule geometry."
+        }
+        obj.meshFilter = filter.copy(primitive = primitive)
+    }
+
+    /** Controls whether Mesh Filter supplies geometry to the renderer. */
+    fun setMeshFilterVisible(id: String, visible: Boolean) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Mesh Filter requires a mesh." }
+        val filter = obj.meshFilter ?: error("Add a Mesh Filter component first.")
+        obj.meshFilter = filter.copy(visible = visible)
+    }
+
     fun setParent(id: String, parentId: String?) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }

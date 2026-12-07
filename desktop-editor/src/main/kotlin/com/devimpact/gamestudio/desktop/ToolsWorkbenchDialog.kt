@@ -80,7 +80,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         val root = kotlinx.serialization.json.Json.parseToJsonElement(jsonText) as? kotlinx.serialization.json.JsonObject ?: error("Invalid glTF JSON root.")
         fun arr(key: String) = root[key] as? kotlinx.serialization.json.JsonArray ?: kotlinx.serialization.json.JsonArray(emptyList())
         fun obj(value: kotlinx.serialization.json.JsonElement?) = value as? kotlinx.serialization.json.JsonObject
-        fun value(element: kotlinx.serialization.json.JsonElement?, fallback: String = "n/a") = (element as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull ?: fallback
+        fun value(element: kotlinx.serialization.json.JsonElement?, fallback: String = "n/a") = (element as? kotlinx.serialization.json.JsonPrimitive)?.content ?: fallback
         val meshes = arr("meshes"); val nodes = arr("nodes"); val accessors = arr("accessors")
         val materials = arr("materials"); val textures = arr("textures"); val images = arr("images")
         val buffers = arr("buffers"); val animations = arr("animations"); val skins = arr("skins"); val scenes = arr("scenes")

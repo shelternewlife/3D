@@ -636,6 +636,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         if (previous != null && (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices)) {
             obj.autoRig = null
             obj.rigAnimation = null
+            obj.animationStateMachine = null
         }
         obj.editableMesh = geometry
     }
@@ -660,6 +661,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
         obj.editableMesh = mesh
         obj.rigAnimation = null
+        obj.animationStateMachine = null
         return AutoRigging.generate(mesh).also { obj.autoRig = it }
     }
 
@@ -667,12 +669,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         obj.autoRig = null
         obj.rigAnimation = null
+        obj.animationStateMachine = null
     }
 
     fun addBone(id: String, name: String, parentIndex: Int, head: Float3, tail: Float3): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         obj.rigAnimation = null
+        obj.animationStateMachine = null
         return AutoRigging.addBone(rig, name, parentIndex, head, tail).also { obj.autoRig = it }
     }
 
@@ -680,12 +684,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         obj.rigAnimation = null
+        obj.animationStateMachine = null
         return AutoRigging.removeBone(rig, boneIndex).also { obj.autoRig = it }
     }
 
     fun reparentBone(id: String, boneIndex: Int, parentIndex: Int): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        obj.animationStateMachine = null
         return AutoRigging.reparentBone(rig, boneIndex, parentIndex).also { obj.autoRig = it }
     }
 
@@ -842,7 +848,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
             machine = obj.animationStateMachine
             animation = obj.rigAnimation
-            val rig = obj.autoRig
+            var rig = obj.autoRig
             if (machine != null && machine.enabled && obj.autoRig != null && machine.layers.isNotEmpty()) {
                 var layeredRig = obj.autoRig!!
                 val updatedLayers = machine.layers.map { layer ->
@@ -862,6 +868,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 obj.autoRig = layeredRig
                 obj.animationStateMachine = machine.copy(layers = updatedLayers)
             }
+            machine = obj.animationStateMachine
+            rig = obj.autoRig
             if (machine != null && machine.enabled && rig != null && machine.ikBindings.isNotEmpty()) {
                 val clipTime = animation?.playbackTimeSeconds ?: 0f
                 var solved = rig

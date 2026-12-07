@@ -54,6 +54,17 @@ class SubdivisionSurfaceTest {
         assertTrue(creased.creaseWeights.isEmpty())
     }
 
+    @Test fun semiSharpCreasesDecayGraduallyAcrossSubdivisionLevels() {
+        val source = SubdivisionSurface.setCrease(cube(), 0, 1, 2.5f)
+        val first = SubdivisionSurface.subdivide(source, 1)
+        assertEquals(2, first.creaseWeights.size)
+        assertTrue(first.creaseWeights.values.all { kotlin.math.abs(it - 1.5f) < 0.0001f })
+        val second = SubdivisionSurface.subdivide(first, 1)
+        assertTrue(second.creaseWeights.values.all { kotlin.math.abs(it - 0.5f) < 0.0001f })
+        val third = SubdivisionSurface.subdivide(second, 1)
+        assertTrue(third.creaseWeights.isEmpty())
+    }
+
     @Test fun smoothnessZeroKeepsOriginalControlVertices() {
         val source = cube()
         val result = SubdivisionSurface.subdivide(source, 1, 0f)

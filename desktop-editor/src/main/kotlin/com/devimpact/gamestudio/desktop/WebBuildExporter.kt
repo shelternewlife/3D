@@ -22,7 +22,7 @@ internal object WebBuildExporter {
         val webRoot = File(output, "web").apply { if (!exists()) require(mkdirs()) { "Cannot create Web output folder." } }
         val scenesSource = File(projectRoot, "scenes")
         require(scenesSource.isDirectory) { "The project has no scenes folder. Save a scene before exporting Web." }
-        val scenes = scenesSource.walkTopDown().filter { it.isFile && it.extension.equals("json", true) }.toList()
+        val scenes = scenesSource.walkTopDown().filter { it.isFile && it.name.endsWith(".scene.json", true) }.toList()
         require(scenes.isNotEmpty()) { "No .scene.json files were found in the project's scenes folder." }
         val activeScene = File(projectRoot, ".active-scene").takeIf { it.isFile }
             ?.readText(Charsets.UTF_8)?.trim()?.replace('\\', '/')
@@ -36,7 +36,8 @@ internal object WebBuildExporter {
             copyTree(assetsSource, File(webRoot, "assets"))
             File(webRoot, "assets").walkTopDown().count { it.isFile }
         } else 0
-        File(webRoot, "index.html").writeText(html(activeScene), Charsets.UTF_8)
+        val safeActiveScene = activeScene.replace("\\", "\\\\").replace("\"", "\\\"").replace("<", "\\u003c").replace("\n", "")
+        File(webRoot, "index.html").writeText(html(safeActiveScene), Charsets.UTF_8)
         File(webRoot, "README.txt").writeText(
             "DevImpact 3D Web Build\n" +
                 "Version: $version\n" +
@@ -107,7 +108,7 @@ function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);g
 const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vs));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);
 if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
 gl.useProgram(program);const pLoc=gl.getAttribLocation(program,"p"),mLoc=gl.getUniformLocation(program,"mvp"),cLoc=gl.getUniformLocation(program,"color");
-gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);
+gl.enable(gl.DEPTH_TEST);
 function mul(a,b){const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)o[c*4+r]=a[r]*b[c*4]+a[4+r]*b[c*4+1]+a[8+r]*b[c*4+2]+a[12+r]*b[c*4+3];return o;}
 function ident(){return new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]);}
 function trans(x,y,z){const m=ident();m[12]=x;m[13]=y;m[14]=z;return m;}

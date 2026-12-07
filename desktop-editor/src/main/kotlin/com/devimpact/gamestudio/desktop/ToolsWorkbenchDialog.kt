@@ -19,6 +19,43 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.swing.JFileChooser
 
+private fun captureCpuProfileReport(): String {
+    val snapshot = CpuProfilerRuntime.latestSnapshot
+        ?: return "CPU PROFILER: No preview CPU sample is available yet. Open the 3D Preview and let it render for several seconds, then capture again."
+    fun percent(value: Double): String = if (value < 0.0) "N/A" else "%.2f%%".format(value)
+    return buildString {
+        appendLine("CPU PROFILER SNAPSHOT")
+        appendLine("Captured: \${snapshot.capturedAt}")
+        appendLine("Sample interval: " + "%.1f".format(snapshot.sampledIntervalMillis) + " ms")
+        appendLine()
+        appendLine("PROCESS / SYSTEM CPU")
+        appendLine("Application process CPU load: " + percent(snapshot.processCpuPercent))
+        appendLine("System CPU load: " + percent(snapshot.systemCpuPercent))
+        appendLine("Cumulative process CPU time: " + if (snapshot.processCpuTimeMillis >= 0L) snapshot.processCpuTimeMillis.toString() + " ms" else "N/A")
+        appendLine("Available logical processors: " + snapshot.availableProcessors)
+        appendLine()
+        appendLine("JVM THREADS")
+        appendLine("Live threads: " + snapshot.threadCount)
+        appendLine("Peak live threads: " + snapshot.peakThreadCount)
+        appendLine("Daemon threads: " + snapshot.daemonThreadCount)
+        appendLine("Total threads started since JVM launch: " + snapshot.totalStartedThreadCount)
+        appendLine("Per-thread CPU time supported: " + snapshot.threadCpuSupported)
+        appendLine("Per-thread CPU time enabled: " + snapshot.threadCpuEnabled)
+        appendLine()
+        appendLine("TOP THREADS BY CPU TIME DURING LAST SAMPLE")
+        if (snapshot.topThreads.isEmpty()) appendLine("No per-thread CPU deltas available for this sample.")
+        snapshot.topThreads.forEach { thread ->
+            appendLine("#" + thread.id + " " + thread.name + ": " + "%.3f".format(thread.cpuMillis) + " ms CPU, " + "%.2f".format(thread.cpuPercentOfOneCore) + "% of one logical core")
+        }
+        appendLine()
+        appendLine("SCOPE AND LIMITS")
+        appendLine("Samples are collected from the running desktop editor JVM during OpenGL preview frames.")
+        appendLine("Per-thread values are CPU-time deltas between samples, not method-level call stacks or source-line profiles.")
+        appendLine("System CPU load and process CPU load depend on operating-system MXBean support; unavailable values are shown as N/A.")
+        appendLine("This is not a native profiler and does not attribute CPU time to individual functions, Kotlin source lines or GPU work.")
+    }
+}
+
 private fun captureGpuProfileReport(): String {
     val snapshot = GpuProfilerRuntime.latestSnapshot
         ?: return "GPU PROFILER: No active OpenGL preview telemetry is available. Open the 3D Preview and let it render at least 10 frames, then capture again."

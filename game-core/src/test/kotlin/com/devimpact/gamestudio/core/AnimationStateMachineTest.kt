@@ -77,6 +77,21 @@ class AnimationStateMachineTest {
         assertEquals(1,decoded.objects.single { it.id == id }.animationStateMachine!!.ikBindings.size)
     }
 
+    @Test fun maskedAnimationLayerBlendsOnlySelectedLimbBones() {
+        val (scene,id) = riggedScene()
+        scene.createAnimationStateMachine(id,mapOf("Idle" to "Idle","Walk" to "Walk","Run" to "Run","Jump" to "Jump"))
+        val rig = scene.find(id)!!.autoRig!!
+        val arm = rig.bones.indexOfFirst { it.name == "UpperArm_L" }
+        val leg = rig.bones.indexOfFirst { it.name == "Thigh_L" }
+        scene.addAnimationBlendLayer(id,AnimationBlendLayer("LeftArm","Walk",listOf("UpperArm_L"),1f))
+        scene.advanceRigAnimations(0.1f)
+        val posed = scene.find(id)!!.autoRig!!
+        assertTrue(kotlin.math.abs(posed.bones[arm].rotationDegrees.z) > 0.1f)
+        assertEquals(0f,posed.bones[leg].rotationDegrees.z,0.001f)
+        scene.setAnimationBlendLayerWeight(id,"LeftArm",0f)
+        assertEquals(0f,scene.find(id)!!.animationStateMachine!!.layers.single().weight,0.001f)
+    }
+
     @Test fun stateMachineAndParametersSurviveSceneSerialization() {
         val (scene,id) = riggedScene()
         scene.createAnimationStateMachine(id,mapOf("Idle" to "Idle","Walk" to "Walk","Run" to "Run","Jump" to "Jump"))

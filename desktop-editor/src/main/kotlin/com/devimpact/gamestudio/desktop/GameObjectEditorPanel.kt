@@ -342,8 +342,17 @@ internal fun GameObjectEditorPanel(
 
                             selected.type == GameObjectType.TERRAIN -> {
                                 val t = selected.terrain!!
+                                var width by remember(selected.id, t.width) { mutableStateOf(t.width.toString()) }
+                                OutlinedTextField(width, { width = it; it.toFloatOrNull()?.takeIf { v -> v in 1f..512f }?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(width = v) } } }, label = { Text("Terrain width (1–512)") })
+                                var depth by remember(selected.id, t.depth) { mutableStateOf(t.depth.toString()) }
+                                OutlinedTextField(depth, { depth = it; it.toFloatOrNull()?.takeIf { v -> v in 1f..512f }?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(depth = v) } } }, label = { Text("Terrain depth (1–512)") })
                                 var resolution by remember(selected.id, t.resolution) { mutableStateOf(t.resolution.toString()) }
-                                OutlinedTextField(resolution, { resolution = it; it.toIntOrNull()?.takeIf { v -> v in 2..256 }?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(resolution = v) } } }, label = { Text("Terrain resolution (2–256)") })
+                                OutlinedTextField(resolution, { resolution = it; it.toIntOrNull()?.takeIf { v -> v in 2..96 }?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(resolution = v) } } }, label = { Text("Terrain mesh resolution (2–96)") })
+                                var amplitude by remember(selected.id, t.amplitude) { mutableStateOf(t.amplitude.toString()) }
+                                OutlinedTextField(amplitude, { amplitude = it; it.toFloatOrNull()?.takeIf { v -> v in 0f..64f }?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(amplitude = v) } } }, label = { Text("Height amplitude (0–64)") })
+                                var seed by remember(selected.id, t.seed) { mutableStateOf(t.seed.toString()) }
+                                OutlinedTextField(seed, { seed = it; it.toIntOrNull()?.let { v -> mutate { it.find(selected.id)?.terrain = t.copy(seed = v) } } }, label = { Text("Procedural seed") })
+                                Text("Terrain is a generated height-field surface. Changing these values regenerates its visible shape in the 3D Viewport.", style = MaterialTheme.typography.bodySmall)
                             }
                             selected.type == GameObjectType.CHARACTER -> {
                                 val c = selected.character!!

@@ -195,7 +195,7 @@ object BuildManager {
                     action,
                     true,
                     "Web export completed. Browser app: ${File(exported.directory, "index.html").absolutePath}. Archive: ${exported.archive.absolutePath}. Scenes: ${exported.sceneCount}; assets copied: ${exported.assetCount}.",
-                    "Output directory: ${exported.directory.absolutePath}\\nZIP archive: ${exported.archive.absolutePath}\\nActive scene and all scene JSON files copied. Assets folder copied when present."
+                    "Output directory: ${exported.directory.absolutePath}\nZIP archive: ${exported.archive.absolutePath}\nActive scene and all scene JSON files copied. Assets folder copied when present."
                 )
             } catch (e: Exception) {
                 report(project, action, false, "Web export failed: ${e.message}", e.stackTraceToString())

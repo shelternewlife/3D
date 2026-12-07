@@ -44,6 +44,38 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.pow
 
+data class GpuProfileSnapshot(
+    val capturedAt: String,
+    val vendor: String,
+    val renderer: String,
+    val version: String,
+    val shadingLanguage: String,
+    val maxTextureSize: Int,
+    val maxFixedFunctionLights: Int,
+    val maxTextureUnits: Int,
+    val maxVertexAttributes: Int,
+    val maxModelViewStackDepth: Int,
+    val maxProjectionStackDepth: Int,
+    val extensionCount: Int,
+    val hasTimerQuery: Boolean,
+    val hasDebugOutput: Boolean,
+    val frameIntervalMillis: Float,
+    val fps: Float,
+    val viewportWidth: Int,
+    val viewportHeight: Int,
+    val msaaSamples: Int
+)
+
+object GpuProfilerRuntime {
+    @Volatile
+    var latestSnapshot: GpuProfileSnapshot? = null
+        private set
+
+    fun publish(snapshot: GpuProfileSnapshot) {
+        latestSnapshot = snapshot
+    }
+}
+
 /** Real desktop renderer options applied to the AWT OpenGL preview. */
 data class DesktopGraphicsSettings(
     val frameLimit: Int = 60,
@@ -421,6 +453,32 @@ private class EmbeddedGameCanvas(
         if (frameCounter % 10 == 0) {
             val renderer = runCatching { glGetString(GL_RENDERER) ?: "Unknown GPU" }.getOrDefault("Unknown GPU")
             val version = runCatching { glGetString(GL_VERSION) ?: "Unknown OpenGL" }.getOrDefault("Unknown OpenGL")
+            val vendor = runCatching { glGetString(GL_VENDOR) ?: "Unknown vendor" }.getOrDefault("Unknown vendor")
+            val shadingLanguage = runCatching { glGetString(org.lwjgl.opengl.GL20.GL_SHADING_LANGUAGE_VERSION) ?: "Unavailable" }.getOrDefault("Unavailable")
+            val extensions = runCatching { glGetString(GL_EXTENSIONS).orEmpty() }.getOrDefault("")
+            val viewport = java.nio.IntBuffer.allocate(4)
+            runCatching { glGetIntegerv(GL_VIEWPORT, viewport) }
+            GpuProfilerRuntime.publish(GpuProfileSnapshot(
+                capturedAt = java.time.Instant.now().toString(),
+                vendor = vendor,
+                renderer = renderer,
+                version = version,
+                shadingLanguage = shadingLanguage,
+                maxTextureSize = runCatching { glGetInteger(GL_MAX_TEXTURE_SIZE) }.getOrDefault(-1),
+                maxFixedFunctionLights = runCatching { glGetInteger(GL_MAX_LIGHTS) }.getOrDefault(-1),
+                maxTextureUnits = runCatching { glGetInteger(GL_MAX_TEXTURE_UNITS) }.getOrDefault(-1),
+                maxVertexAttributes = runCatching { glGetInteger(org.lwjgl.opengl.GL20.GL_MAX_VERTEX_ATTRIBS) }.getOrDefault(-1),
+                maxModelViewStackDepth = runCatching { glGetInteger(GL_MAX_MODELVIEW_STACK_DEPTH) }.getOrDefault(-1),
+                maxProjectionStackDepth = runCatching { glGetInteger(GL_MAX_PROJECTION_STACK_DEPTH) }.getOrDefault(-1),
+                extensionCount = extensions.split(' ').count { it.isNotBlank() },
+                hasTimerQuery = extensions.contains("GL_ARB_timer_query") || extensions.contains("GL_EXT_timer_query"),
+                hasDebugOutput = extensions.contains("GL_KHR_debug") || extensions.contains("GL_ARB_debug_output"),
+                frameIntervalMillis = dt * 1000f,
+                fps = smoothedFps,
+                viewportWidth = viewport.get(2),
+                viewportHeight = viewport.get(3),
+                msaaSamples = activeGraphicsSettings.msaaSamples
+            ))
             val active = objectScene.objects.count { it.active }
             val diag = (if (debugMode) "DEBUG | " else "") + "GL=" + version + " | GPU=" + renderer + " | context=READY | frame=" + (dt * 1000f) + "ms"
             metricsListener.get().invoke(RuntimeMetrics(smoothedFps, dt * 1000f, elapsedSeconds, objectScene.objects.size, active, if (runtimeStopped) "STOPPED" else if (paused) "PAUSED" else if (!simulationEnabled) "SIMULATION DISABLED" else "PLAYING", renderer, diag))

@@ -204,6 +204,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
+    var assetManagerStartImport by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
@@ -389,6 +390,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         show3DViewportDialog = false
         showGameObjectEditor = false
         showAssetManager = false
+        assetManagerStartImport = false
         showAssetBrowser = false
         showAnimationTimeline = false
         showProjectBrowser = false
@@ -919,9 +921,19 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     if (projectDirectory == null) status = "Open or create a project before browsing assets."
                     else showAssetBrowser = true
                 }
-                "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
+                "Import Assets" -> {
+                    if (projectDirectory == null) status = "Open or create a project before importing assets."
+                    else {
+                        showAssetManager = true
+                        assetManagerStartImport = true
+                    }
+                }
+                "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing assets."
-                    else showAssetManager = true
+                    else {
+                        assetManagerStartImport = false
+                        showAssetManager = true
+                    }
                 }
                 "Import File" -> {
                     val current = projectDirectory
@@ -1396,7 +1408,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             AssetManagerDialog(
                 projectDirectory = currentProject,
                 scene = gameObjectScene,
-                onDismiss = { showAssetManager = false },
+                startWithImport = assetManagerStartImport,
+                onDismiss = {
+                    showAssetManager = false
+                    assetManagerStartImport = false
+                },
                 onStatus = { status = it }
             )
         } else showAssetManager = false

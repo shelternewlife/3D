@@ -119,7 +119,18 @@ internal object ProjectAssetPipeline {
 
     fun createMaterial(project: File, name: String, material: MaterialComponent): File {
         val shader = File(root(project), "shaders/standard.glsl")
-        if (!shader.exists()) createShader(project, "standard")
+        if (!shader.exists()) createShader(project, "standard", """
+            #stage vertex
+            #version 120
+            void main() {
+                gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+            }
+            #stage fragment
+            #version 120
+            void main() {
+                gl_FragColor = vec4(1.0);
+            }
+        """.trimIndent())
         val file = unique(File(root(project), "materials"), safeName(name) + ".material.json")
         file.parentFile.mkdirs()
         val asset = MaterialAsset(

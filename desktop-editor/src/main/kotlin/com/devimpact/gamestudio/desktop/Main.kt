@@ -485,6 +485,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             else "Debug Mode disabled. Normal filled rendering is restored and the debug overlay is hidden."
     }
 
+    fun openPerformanceMonitor() {
+        performanceMonitorEnabled = true
+        showRunPreviewDialog = true
+        openAuxiliaryWindow("Profiler Window")
+        status = "Performance Monitor opened. Live FPS, frame time, elapsed runtime, active scene objects, renderer diagnostics and JVM heap usage are displayed in the Profiler Window."
+    }
+
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
         source = value
@@ -1330,7 +1337,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Open 3D Preview" -> open3DPreview()
                 "Game Simulation" -> toggleGameSimulation()
                 "Debug Mode" -> toggleDebugMode()
-                "Performance Monitor" -> performanceMonitorEnabled = !performanceMonitorEnabled
+                "Performance Monitor" -> openPerformanceMonitor()
                 "Frame Rate Monitor" -> frameRateMonitorEnabled = !frameRateMonitorEnabled
                 "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
                 "Animation Timeline" -> {

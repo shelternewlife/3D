@@ -26,7 +26,8 @@ object MeshSculpting {
         val n = resolution.coerceIn(4, 32)
         return when (type) {
             GameObjectType.PLANE -> gridPlane(n)
-            GameObjectType.SPHERE, GameObjectType.CAPSULE, GameObjectType.CHARACTER -> uvSphere(n, n * 2)
+            GameObjectType.SPHERE -> uvSphere(n, n * 2)
+            GameObjectType.CAPSULE, GameObjectType.CHARACTER -> capsule(n, n * 2)
             GameObjectType.CYLINDER -> cylinder(n)
             else -> cube(n)
         }
@@ -147,6 +148,38 @@ object MeshSculpting {
             val a=r*(sectors+1)+s; val b=a+sectors+1
             if (r != 0) indices.addAll(listOf(a,b,a+1))
             if (r != rings-1) indices.addAll(listOf(a+1,b,b+1))
+        }
+        return EditableMesh(vertices, indices)
+    }
+
+    private fun capsule(hemisphereSteps: Int, sectors: Int): EditableMesh {
+        val radius = 0.35f
+        val halfCylinder = 0.5f
+        val rings = mutableListOf<Pair<Float, Float>>()
+        for (step in 0..hemisphereSteps) {
+            val angle = (PI.toFloat() * 0.5f) * step / hemisphereSteps
+            rings += (halfCylinder + radius * cos(angle)) to (radius * sin(angle))
+        }
+        for (step in 1..hemisphereSteps) {
+            val amount = step.toFloat() / hemisphereSteps
+            rings += (halfCylinder - 2f * halfCylinder * amount) to radius
+        }
+        for (step in 1..hemisphereSteps) {
+            val angle = (PI.toFloat() * 0.5f) + (PI.toFloat() * 0.5f) * step / hemisphereSteps
+            rings += (-halfCylinder + radius * cos(angle)) to (radius * sin(angle))
+        }
+        val vertices = mutableListOf<Float3>()
+        rings.forEach { (y, ringRadius) ->
+            for (sector in 0..sectors) {
+                val angle = 2f * PI.toFloat() * sector / sectors
+                vertices += Float3(ringRadius * cos(angle), y, ringRadius * sin(angle))
+            }
+        }
+        val indices = mutableListOf<Int>()
+        for (ring in 0 until rings.lastIndex) for (sector in 0 until sectors) {
+            val a = ring * (sectors + 1) + sector
+            val b = a + sectors + 1
+            indices.addAll(listOf(a, b, a + 1, a + 1, b, b + 1))
         }
         return EditableMesh(vertices, indices)
     }

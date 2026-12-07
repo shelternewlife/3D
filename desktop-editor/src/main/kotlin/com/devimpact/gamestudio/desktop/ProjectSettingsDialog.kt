@@ -54,9 +54,7 @@ private val projectSettingGroups = linkedMapOf(
         ProjectSettingField("audio.master", "Master volume", "1.0", "0.0 = mute, 1.0 = full volume")
     ),
     "Quality Settings" to listOf(
-        ProjectSettingField("quality.preset", "Quality preset", "high", "low, medium, high, ultra"),
-        ProjectSettingField("quality.texture", "Texture quality", "high"),
-        ProjectSettingField("quality.shadows", "Shadow quality", "high")
+        ProjectSettingField("quality.preset", "Render quality preset", "high", "low, medium, high, ultra; controls desktop OpenGL shading, fog, dithering and perspective-correction hints")
     ),
     "Platform Settings" to listOf(
         ProjectSettingField("platform.android", "Android enabled", "true", "true or false"),
@@ -133,8 +131,6 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("build.variant", "debug") !in setOf("debug", "release")) errors += "Build variant must be debug or release."
     if (values.getProperty("input.scheme", "touch") !in setOf("touch", "keyboard", "gamepad")) errors += "Input scheme must be touch, keyboard, or gamepad."
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
-    if (values.getProperty("quality.texture", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Texture quality must be low, medium, high, or ultra."
-    if (values.getProperty("quality.shadows", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Shadow quality must be low, medium, high, or ultra."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
     listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
@@ -281,6 +277,28 @@ internal fun ProjectSettingsDialog(
                             Text("Renderer: OpenGL 2.1 compatibility (LWJGL AWTGLCanvas)")
                             Text("Renderer selection is fixed by the current desktop backend; switching to OpenGL ES or Vulkan is not supported.", style = MaterialTheme.typography.bodySmall)
                             Text("HDR: Not supported by the current fixed-function renderer. The setting is intentionally unavailable rather than pretending to enable HDR.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Quality Settings") {
+                            val preset = values["quality.preset"] ?: "high"
+                            Text("Desktop render quality")
+                            listOf(
+                                "low" to "Low — flat shading, fog and dithering disabled; fastest perspective correction",
+                                "medium" to "Medium — smooth shading, fog, dithering and balanced perspective correction",
+                                "high" to "High — smooth shading, fog, dithering and best perspective-correction hint",
+                                "ultra" to "Ultra — high-quality shading with extended fog range"
+                            ).forEach { (value, description) ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = preset == value,
+                                        onClick = { values["quality.preset"] = value; validation = null }
+                                    )
+                                    Column {
+                                        Text(value.replaceFirstChar { it.uppercase() })
+                                        Text(description, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                }
+                            }
+                            Text("The preset changes OpenGL render state in the desktop preview: smooth/flat shading, fog distance, color dithering and perspective-correction hint. It is applied to the next rendered frame after saving.", style = MaterialTheme.typography.bodySmall)
+                            Text("Texture-resolution scaling and real-time shadow quality are not exposed because the current fixed-function renderer does not implement those quality pipelines.", style = MaterialTheme.typography.bodySmall)
                         } else if (section == "Audio Settings") {
                             val enabled = (values["audio.enabled"] ?: "true").toBoolean()
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
@@ -385,7 +403,10 @@ internal fun ProjectSettingsDialog(
                                         masterVolume = values.getValue("audio.master").toFloat()
                                     )
                                 )
-                                onStatus("Project settings saved. Audio enable/master volume are applied to desktop WAV preview playback; graphics settings are applied to the OpenGL preview.")
+                                QualitySettingsRuntime.apply(
+                                    DesktopQualitySettings(preset = values.getValue("quality.preset"))
+                                )
+                                onStatus("Project settings saved. Render quality preset is applied to desktop OpenGL preview shading, fog, dithering and perspective-correction state.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
                         } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")

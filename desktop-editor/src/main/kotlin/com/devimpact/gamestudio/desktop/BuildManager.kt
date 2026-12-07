@@ -137,7 +137,7 @@ object BuildManager {
         val root = locateSourceRoot()
             ?: return report(projectDirectory, action, false,
                 "Build source not found. Set DEVIMPACT_3D_SOURCE to the repository root or launch the editor from the repository checkout.")
-        if (!configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) {
+        if (action != "Clean Build" && !configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) {
             return report(projectDirectory, action, false, "Build version must use a numeric version format such as 1.2.3.")
         }
         val target = when (action) {

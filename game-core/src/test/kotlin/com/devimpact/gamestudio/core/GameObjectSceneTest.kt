@@ -167,4 +167,40 @@ class GameObjectSceneTest {
     }
 
 
+
+    @Test fun sceneFilesSaveLoadIndependentlyWithSettings() {
+        val directory = Files.createTempDirectory("devimpact-scenes").toFile()
+        try {
+            val scenes = File(directory, "scenes").apply { mkdirs() }
+            val scene = GameObjectScene()
+            val cube = scene.create(GameObjectType.CUBE)
+            val document = scene.document().copy(settings = SceneSettings(
+                gridVisible = false, gridSize = 0.5f, gridExtent = 40,
+                snapToGrid = true, ambientIntensity = 0.35f,
+                environmentColor = Float3(0.1f, 0.2f, 0.3f), environmentEnabled = true
+            ))
+            val first = File(scenes, "level-one.scene.json")
+            val second = File(scenes, "level-two.scene.json")
+            GameObjectSceneStore.saveTo(directory, first, document)
+            GameObjectSceneStore.saveTo(directory, second, GameObjectSceneDocument())
+            val loaded = GameObjectSceneStore.readDocument(first)
+            assertEquals(cube.id, loaded.objects.single().id)
+            assertEquals(0.5f, loaded.settings.gridSize)
+            assertFalse(loaded.settings.gridVisible)
+            assertEquals(0.35f, loaded.settings.ambientIntensity)
+            assertEquals(Float3(0.1f, 0.2f, 0.3f), loaded.settings.environmentColor)
+            assertEquals(0, GameObjectSceneStore.loadFrom(second).all().size)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun runtimeKeepsSceneSettingsWhenUpdatingObjects() {
+        val scene = GameObjectScene()
+        scene.create(GameObjectType.CUBE)
+        val document = scene.document().copy(settings = SceneSettings(gridVisible = false, snapToGrid = true))
+        val updated = GameObjectRuntime3D().update(document, 0.016f)
+        assertEquals(document.settings, updated.settings)
+    }
+
 }

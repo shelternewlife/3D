@@ -26,6 +26,90 @@ import java.util.logging.LogRecord
 import java.util.logging.Logger
 
 
+
+private fun analyzeCrashReports(projectRoot: File, selectedFile: File? = null): String {
+    val root = projectRoot.canonicalFile
+    val candidates = if (selectedFile != null) {
+        require(selectedFile.isFile) { "Selected crash report does not exist." }
+        listOf(selectedFile.canonicalFile)
+    } else root.walkTopDown()
+        .onEnter { dir -> dir == root || dir.name !in setOf(".git", ".gradle", "build", ".devimpact-cache") }
+        .filter { file -> file.isFile && (file.extension.lowercase() in setOf("log", "crash", "stacktrace", "dmp") ||
+            (file.extension.equals("txt", true) && (file.name.contains("crash", true) || file.name.contains("error", true) || file.name.contains("fatal", true))) ||
+            file.name.startsWith("hs_err_pid", true)) }.take(250).toList()
+    data class Finding(val file: String, val line: Int, val signature: String, val cause: String, val frames: List<String>, val fatal: Boolean)
+    val findings = mutableListOf<Finding>()
+    val unreadable = mutableListOf<String>()
+    var bytesScanned = 0L
+    candidates.forEach { file ->
+        runCatching {
+            val bytes = file.inputStream().use { it.readNBytes(2 * 1024 * 1024 + 1) }
+            bytesScanned += bytes.size
+            val lines = String(bytes.take(2 * 1024 * 1024).toByteArray(), Charsets.UTF_8).lines()
+            lines.forEachIndexed { index, line ->
+                val match = Regex("""(?:Caused by:\s*)?([\w.$]+(?:Exception|Error|Throwable))(?::\s*(.*))?""").find(line)
+                val androidFatal = line.contains("FATAL EXCEPTION", true)
+                val nativeFatal = line.contains("A fatal error has been detected", true) || line.contains("EXCEPTION_ACCESS_VIOLATION", true) || line.contains("SIGSEGV", true) || line.contains("SIGABRT", true)
+                val genericFatal = line.contains("fatal error", true) || line.contains("process crashed", true) || line.contains("application crashed", true)
+                if (match != null || androidFatal || nativeFatal || genericFatal) {
+                    val cause = if (match != null) match.groupValues[1] + if (match.groupValues[2].isBlank()) "" else ": " + match.groupValues[2] else line.trim()
+                    val rootCause = lines.drop(index).take(80).lastOrNull { it.trimStart().startsWith("Caused by:", true) } ?: cause
+                    val frames = lines.drop(index + 1).takeWhile { it.trimStart().startsWith("at ") || it.trimStart().startsWith("... ") || it.trimStart().startsWith("#") || it.contains("Native frames:", true) || it.contains("Java frames:", true) }.take(40)
+                    val relative = runCatching { file.relativeTo(root).invariantSeparatorsPath }.getOrElse { file.absolutePath }
+                    findings += Finding(relative, index + 1, rootCause.trim().replace(Regex("""0x[0-9a-fA-F]+"""), "0x…").take(240), cause.take(500), frames, androidFatal || nativeFatal || genericFatal)
+                }
+            }
+        }.onFailure { unreadable += file.absolutePath + ": " + (it.message ?: it.javaClass.simpleName) }
+    }
+    val groups = findings.groupBy { it.signature }.entries.sortedByDescending { it.value.size }
+    return buildString {
+        appendLine("DEVIMPACT CRASH ANALYSIS REPORT")
+        appendLine("Project: " + root.absolutePath)
+        appendLine("Generated: " + java.time.Instant.now())
+        appendLine("Files discovered: " + candidates.size)
+        appendLine("Data inspected: " + bytesScanned + " bytes (maximum 2 MiB per file)")
+        appendLine("Crash / exception findings: " + findings.size)
+        appendLine("Unique signatures: " + groups.size)
+        appendLine("Unreadable files: " + unreadable.size)
+        appendLine()
+        appendLine("FREQUENT ROOT CAUSES")
+        if (groups.isEmpty()) appendLine("No supported crash signatures were found in the scanned files.")
+        groups.take(50).forEachIndexed { index, entry ->
+            val samples = entry.value
+            appendLine((index + 1).toString() + ". " + entry.key)
+            appendLine("Occurrences: " + samples.size + " | Severity: " + if (samples.any { it.fatal }) "FATAL" else "ERROR")
+            samples.take(10).forEach { appendLine("  " + it.file + ":" + it.line + " — " + it.cause) }
+            val frames = samples.firstOrNull { it.frames.isNotEmpty() }?.frames.orEmpty()
+            if (frames.isNotEmpty()) {
+                appendLine("  Representative stack trace:")
+                frames.take(20).forEach { appendLine("    " + it) }
+            }
+            val type = entry.key.substringBefore(":").substringAfterLast('.')
+            val hint = when {
+                type.contains("NullPointer", true) -> "Check object initialization and lifecycle state before dereferencing."
+                type.contains("IndexOutOfBounds", true) -> "Validate collection indices and iteration bounds at the first application-owned frame."
+                type.contains("IllegalState", true) -> "Check lifecycle/state transitions and operation preconditions."
+                type.contains("OutOfMemory", true) -> "Inspect allocation growth, retained objects and large asset loads."
+                type.contains("ClassNotFound", true) || type.contains("NoClassDef", true) -> "Check runtime classpath, packaging and dependency availability."
+                type.contains("Security", true) || type.contains("Permission", true) -> "Check file, process and runtime permissions."
+                entry.key.contains("SIGSEGV", true) || entry.key.contains("ACCESS_VIOLATION", true) -> "Inspect native library boundaries, graphics drivers and JVM fatal-error details."
+                else -> "Inspect inputs and state at the first application-owned stack frame."
+            }
+            appendLine("  Diagnostic lead: " + hint)
+            appendLine()
+        }
+        appendLine("ALL FINDINGS")
+        findings.take(500).forEach { appendLine((if (it.fatal) "FATAL " else "ERROR ") + it.file + ":" + it.line + " " + it.cause) }
+        if (unreadable.isNotEmpty()) {
+            appendLine()
+            appendLine("FILES THAT COULD NOT BE READ")
+            unreadable.take(100).forEach { appendLine(it) }
+        }
+        appendLine()
+        appendLine("Scope and limitations: scans text logs, crash reports, stacktrace files, crash/error text files and JVM hs_err_pid reports. Each file is capped at 2 MiB; at most 250 project files are inspected. Binary .dmp files are not decoded. Signature grouping and diagnostic leads are heuristic; this report does not prove root cause or automatically fix crashes.")
+    }
+}
+
 private object EditorLogCapture {
     private val installed = mutableSetOf<String>()
     @Synchronized
@@ -1849,17 +1933,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             logContent = if (file.exists()) file.readText(Charsets.UTF_8) else ""
             "LIVE EDITOR LOG\nLog file: ${file.absolutePath}\nLines: ${logContent.lineSequence().count()}\n\n" + logContent.ifBlank { "No log entries yet. JVM logging and uncaught exceptions will appear here after capture starts." }
         }
-        "Crash Analyzer" -> {
-            val d = project()
-            val logs = d.walkTopDown().onEnter { it == d || it.name !in setOf(".git", ".gradle", "build", ".devimpact-cache") }
-                .filter { it.isFile && (it.extension.lowercase() in setOf("log", "crash", "stacktrace") || it.name.contains("crash", true)) }.take(100).toList()
-            val findings = logs.flatMap { f ->
-                runCatching { f.readLines().takeLast(500).mapIndexedNotNull { index, line ->
-                    if (line.contains("Exception", true) || line.contains("Error", true) || line.contains("Caused by", true) || line.trimStart().startsWith("at ")) f.relativeTo(d).invariantSeparatorsPath + ":" + (index + 1) + " " + line else null
-                } }.getOrDefault(emptyList())
-            }
-            "CRASH / ERROR SCAN\nFiles scanned: ${logs.size}\nFindings: ${findings.size}\n\n" + findings.joinToString("\n").ifBlank { "No exception/error patterns found in supported log files." }
-        }
+        "Crash Analyzer" -> analyzeCrashReports(project(), input)
         "3D Model Inspector", "GLTF/GLB Inspector" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No model selected."
             inspectGltfModel(f)
@@ -2477,6 +2551,31 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Material update failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Apply Material Changes") }
                     }
+                    if (tool == "Crash Analyzer") {
+                        Text("CRASH FORENSICS & ROOT-CAUSE TRIAGE", style=MaterialTheme.typography.titleSmall)
+                        Text("Scan project crash logs, JVM fatal-error reports and stack traces. Group repeated signatures, inspect representative stack frames, review diagnostic leads and export the full report. Use Select File to analyze one specific report instead of scanning the project.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            OutlinedButton(onClick={
+                                input = null
+                                output = runCatching { analyzeCrashReports(project()) }.getOrElse { "Crash analysis failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Scan Project Crashes") }
+                            OutlinedButton(onClick={
+                                output = runCatching { analyzeCrashReports(project(), input ?: error("Select a crash/log file first.")) }.getOrElse { "Crash analysis failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=input?.isFile == true) { Text("Analyze Selected File") }
+                            OutlinedButton(onClick={
+                                runCatching {
+                                    val chooser = JFileChooser().apply { dialogTitle = "Export Crash Analysis Report"; selectedFile = File("crash-analysis-report.txt") }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        var target = chooser.selectedFile
+                                        if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                        target.writeText(output, Charsets.UTF_8)
+                                        onStatus("Crash analysis report exported: " + target.absolutePath)
+                                    }
+                                }.onFailure { output += "\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("DEVIMPACT CRASH ANALYSIS REPORT")) { Text("Export Crash Report") }
+                        }
+                        Text("Read-only analysis. Source logs are never modified. Binary minidumps are not decoded.", style=MaterialTheme.typography.labelSmall)
+                    }
                     if (tool == "Log Viewer") {
                         Text("LIVE EDITOR LOG", style=MaterialTheme.typography.titleSmall)
                         Text("Captures java.util.logging records and uncaught JVM exceptions into the current project's .devimpact/logs/editor.log. Capture starts when this viewer is opened.", style=MaterialTheme.typography.bodySmall)
@@ -2523,7 +2622,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                         Text("Validate the currently open project without modifying it. The scan checks project structure, scene hierarchy and required components, audio references, asset files, glTF/GLB models, D3 script files, shader source structure and files that resolve outside the project directory.", style=MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(when (tool) { "Asset Pipeline" -> "Scan Assets"; "Project Validator" -> "Validate Project"; "Dependency Analyzer" -> "Analyze Dependencies"; else -> "Run / Inspect" }) }
+                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(when (tool) { "Asset Pipeline" -> "Scan Assets"; "Project Validator" -> "Validate Project"; "Dependency Analyzer" -> "Analyze Dependencies"; "Crash Analyzer" -> "Analyze Crashes"; else -> "Run / Inspect" }) }
                         OutlinedButton(onClick={
                             val chooser = JFileChooser().apply {
                                 dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"

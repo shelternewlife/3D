@@ -314,7 +314,8 @@ data class GameObject(
     var audioSource: AudioSourceComponent? = null,
     var animator: AnimatorComponent? = null,
     var script: ScriptComponent? = null,
-    var subdivisionModifier: SubdivisionModifierComponent? = null
+    var subdivisionModifier: SubdivisionModifierComponent? = null,
+    var autoRig: AutoRigComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -643,6 +644,26 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun clearSubdivisionModifier(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         obj.subdivisionModifier = null
+    }
+
+    /** Generates a persisted biped skeleton and normalized skin weights for this mesh. */
+    fun generateAutoRig(id: String): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Automatic rigging requires a mesh object." }
+        val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
+        obj.editableMesh = mesh
+        return AutoRigging.generate(mesh).also { obj.autoRig = it }
+    }
+
+    fun removeAutoRig(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.autoRig = null
+    }
+
+    fun setBoneRotation(id: String, boneIndex: Int, rotation: Float3): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        return AutoRigging.setBoneRotation(rig, boneIndex, rotation).also { obj.autoRig = it }
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */

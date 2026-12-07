@@ -580,7 +580,8 @@ private fun EditorScreen(onExit: () -> Unit) {
                         null, "Replace selected GameObject with:", "Replace GameObject",
                         JOptionPane.PLAIN_MESSAGE, null, options, selected.type.name.replace('_', ' ')
                     ) as? String
-                    val type = options.indexOf(choice).takeIf { it >= 0 }?.let { GameObjectType.values()[it] }
+                    val selectedIndex = choice?.let { options.indexOf(it) } ?: -1
+                    val type = selectedIndex.takeIf { it >= 0 }?.let { GameObjectType.values()[it] }
                     if (type != null) {
                         runCatching {
                             graph.replace(selected.id, type)

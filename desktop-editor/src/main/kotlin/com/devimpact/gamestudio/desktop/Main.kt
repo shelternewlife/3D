@@ -248,7 +248,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                 projectDirectory = directory
             }
             DevImpactProjectStore.saveProject(directory, source)
-            GameObjectSceneStore.save(directory, GameObjectScene(gameObjectScene))
+            GameObjectSceneStore.saveTo(directory, activeSceneFile ?: File(directory, "scenes/main.scene.json"), gameObjectScene)
             if (savedSpecifications.none { it.original }) {
                 val original = File(directory, "specifications/original.txt")
                 savedSpecifications.add(0, SavedSpecification("Original specifications", original, true))
@@ -262,8 +262,11 @@ private fun EditorScreen(onExit: () -> Unit) {
     fun loadProjectFrom(directory: File) {
         try {
             val (prompt, snapshots) = DevImpactProjectStore.loadProject(directory)
-            activeSceneFile = File(directory, "scenes/main.scene.json").takeIf { it.isFile }
-            gameObjectScene = GameObjectSceneStore.load(directory).document()
+            val scenesRoot = File(directory, "scenes").canonicalFile
+            val rememberedScene = File(directory, ".active-scene").takeIf { it.isFile }?.readText(Charsets.UTF_8)?.let { File(directory, it).canonicalFile }
+            activeSceneFile = rememberedScene?.takeIf { it.toPath().startsWith(scenesRoot.toPath()) && it.isFile }
+                ?: File(directory, "scenes/main.scene.json").takeIf { it.isFile }
+            gameObjectScene = activeSceneFile?.let { GameObjectSceneStore.readDocument(it) } ?: GameObjectScene().document()
             selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             projectDirectory = directory
             workspaceDirectory = directory.parentFile
@@ -349,8 +352,11 @@ private fun EditorScreen(onExit: () -> Unit) {
                 "New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All" -> {
                     if (projectDirectory == null) status = "Open or create a project before managing scenes."
                     else if (command == "Frame Selected" || command == "Frame All") {
-                        viewportCommandSequence += 1
-                        viewportCommand = Triple(if (command == "Frame All") "FRAME_ALL" else "FRAME_SELECTED", selectedGameObjectId, viewportCommandSequence)
+                        if (command == "Frame Selected" && selectedGameObjectId == null) status = "Select a GameObject before framing it."
+                        else {
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple(if (command == "Frame All") "FRAME_ALL" else "FRAME_SELECTED", selectedGameObjectId, viewportCommandSequence)
+                        }
                     } else showSceneManager = true
                 }
                 "Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization" -> {
@@ -587,8 +593,16 @@ private fun EditorScreen(onExit: () -> Unit) {
                 document = gameObjectScene,
                 activeFile = activeSceneFile,
                 selectedObjectId = selectedGameObjectId,
-                onDocumentChange = { updateGameObjectScene(it) },
-                onActiveFileChange = { activeSceneFile = it },
+                onDocumentChange = { gameObjectScene = it },
+                onActiveFileChange = { file ->
+                    activeSceneFile = file
+                    val marker = File(currentProject, ".active-scene")
+                    if (file == null) marker.delete() else {
+                        val root = File(currentProject, "scenes").canonicalFile
+                        val selected = file.canonicalFile
+                        if (selected.toPath().startsWith(root.toPath())) marker.writeText(selected.relativeTo(currentProject).invariantSeparatorsPath, Charsets.UTF_8)
+                    }
+                },
                 onFrame = { action, objectId ->
                     viewportCommandSequence += 1
                     viewportCommand = Triple(action, objectId, viewportCommandSequence)

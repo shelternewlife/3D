@@ -202,9 +202,9 @@ object BuildManager {
                     val exported = WebBuildExporter.export(project, configuration.outputDirectory, configuration.version)
                     report(project, action, true,
                         "Rebuild completed. Web app: ${File(exported.directory, "index.html").absolutePath}. Archive: ${exported.archive.absolutePath}. Scenes: ${exported.sceneCount}; assets copied: ${exported.assetCount}.",
-                        cleanResult.log + "\\nWeb export directory: ${exported.directory.absolutePath}\\nZIP archive: ${exported.archive.absolutePath}")
+                        cleanResult.log + "\nWeb export directory: ${exported.directory.absolutePath}\nZIP archive: ${exported.archive.absolutePath}")
                 } catch (e: Exception) {
-                    report(project, action, false, "Web rebuild failed after cleaning: ${e.message}", cleanResult.log + "\\n" + e.stackTraceToString())
+                    report(project, action, false, "Web rebuild failed after cleaning: ${e.message}", cleanResult.log + "\n" + e.stackTraceToString())
                 }
             }
         }

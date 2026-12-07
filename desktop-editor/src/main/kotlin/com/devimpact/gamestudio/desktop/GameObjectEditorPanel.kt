@@ -27,6 +27,7 @@ internal fun GameObjectEditorPanel(
     val graph = remember(scene) { GameObjectScene(scene) }
     var componentError by remember { mutableStateOf<String?>(null) }
     var componentNotice by remember { mutableStateOf<String?>(null) }
+    var transformExpanded by remember { mutableStateOf(true) }
     var sceneClipboard by remember { mutableStateOf<List<GameObject>?>(null) }
     var replaceMenuExpanded by remember { mutableStateOf(false) }
     var createMenuExpanded by remember { mutableStateOf(false) }
@@ -270,7 +271,16 @@ internal fun GameObjectEditorPanel(
                                 TextButton(onClick = { componentError = runCatching { mutate { it.removeComponent(selected.id, key) }; null }.exceptionOrNull()?.message }) { Text("Remove") }
                             }
                         }
-                        componentRow("Transform (mandatory)", "TRANSFORM", true)
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(onClick = { transformExpanded = !transformExpanded }) {
+                                Text((if (transformExpanded) "▾ " else "▸ ") + "Transform (mandatory)")
+                            }
+                            TextButton(onClick = {
+                                runCatching { mutate { it.resetTransform(selected.id) } }
+                                    .onSuccess { componentError = null; componentNotice = "Transform reset: position and rotation are zero; scale is one." }
+                                    .onFailure { componentError = it.message }
+                            }) { Text("Reset All") }
+                        }
                         componentRow("Mesh Renderer", "MESH_RENDERER", selected.meshRenderer != null)
                         componentRow("Mesh Filter", "MESH_FILTER", selected.meshFilter != null)
                         componentRow("Material", "MATERIAL", selected.material != null)
@@ -281,15 +291,31 @@ internal fun GameObjectEditorPanel(
                         componentRow("Audio Source", "AUDIO_SOURCE", selected.audioSource != null)
                         componentRow("Animator", "ANIMATOR", selected.animator != null)
                         componentRow("Script Component", "SCRIPT", selected.script != null)
-                        Text("Transform", style = MaterialTheme.typography.titleSmall)
-                        VectorEditor("Position", selected.transform.position.x, selected.transform.position.y, selected.transform.position.z) { x,y,z ->
-                            mutate { it.find(selected.id)?.transform = selected.transform.copy(position = Float3(x,y,z)) }
-                        }
-                        VectorEditor("Rotation °", selected.transform.rotationDegrees.x, selected.transform.rotationDegrees.y, selected.transform.rotationDegrees.z) { x,y,z ->
-                            mutate { it.find(selected.id)?.transform = selected.transform.copy(rotationDegrees = Float3(x,y,z)) }
-                        }
-                        VectorEditor("Scale", selected.transform.scale.x, selected.transform.scale.y, selected.transform.scale.z) { x,y,z ->
-                            if (x > 0f && y > 0f && z > 0f) mutate { it.find(selected.id)?.transform = selected.transform.copy(scale = Float3(x,y,z)) }
+                        if (transformExpanded) {
+                            Text("Local Transform • values are relative to the parent object", style = MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutlinedButton(onClick = {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(position = Float3())) }
+                                }) { Text("Reset Position") }
+                                OutlinedButton(onClick = {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(rotationDegrees = Float3())) }
+                                }) { Text("Reset Rotation") }
+                                OutlinedButton(onClick = {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(scale = Float3(1f, 1f, 1f))) }
+                                }) { Text("Reset Scale") }
+                            }
+                            VectorEditor("Position (X / Y / Z)", selected.transform.position.x, selected.transform.position.y, selected.transform.position.z) { x,y,z ->
+                                mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(position = Float3(x,y,z))) }
+                            }
+                            VectorEditor("Rotation in degrees (X / Y / Z)", selected.transform.rotationDegrees.x, selected.transform.rotationDegrees.y, selected.transform.rotationDegrees.z) { x,y,z ->
+                                mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(rotationDegrees = Float3(x,y,z))) }
+                            }
+                            VectorEditor("Scale (positive values)", selected.transform.scale.x, selected.transform.scale.y, selected.transform.scale.z) { x,y,z ->
+                                if (x > 0f && y > 0f && z > 0f) {
+                                    mutate { graph -> graph.setTransform(selected.id, selected.transform.copy(scale = Float3(x,y,z))) }
+                                }
+                            }
+                            Text("Changes are applied to the selected object in the 3D preview. Parent transforms are inherited by child objects.", style = MaterialTheme.typography.bodySmall)
                         }
 
                         selected.material?.let { material ->

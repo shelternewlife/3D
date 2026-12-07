@@ -8,6 +8,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.awt.Desktop
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
@@ -21,6 +23,47 @@ private const val STUDIO_VERSION = "0.1.0"
 internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
     var updateState by remember(topic) { mutableStateOf("Not checked yet.") }
     var checking by remember(topic) { mutableStateOf(false) }
+    var documentationQuery by remember(topic) { mutableStateOf("") }
+    var selectedDocumentationSection by remember(topic) { mutableStateOf("Overview") }
+    val documentationSections = listOf(
+        "Overview" to """GPlatform is a desktop game editor backed by a shared Kotlin game-core module. The repository is organized into :game-core (shared simulation and scene systems), :desktop-editor (desktop editor and preview), and :android-game (Android application and OpenGL ES renderer).
+
+Use the top menu bar to access project, editing, scene, asset, build, runtime, tools, window and help commands. This documentation describes repository-backed workflows and calls out current implementation boundaries rather than implying unsupported engine features.""",
+        "Create and manage projects" to """Create a project from File > New Project or + New Game Project. Choose a workspace folder and a project name. Use File > Open Project to open an existing project, File > Open Recent to reopen a recent one, and File > Save / Save As / Save All to persist your work.
+
+Before closing a project, use the save/discard/cancel choice presented by the editor. Project files include the project marker, specifications, scene documents and Assets directory. Package Project creates a project archive; Export Project creates a distributable project copy. Keep backups before moving or manually editing project files.""",
+        "Game specification editor" to """Write and edit the game's natural-language specification in the Game Specification editor. The parser validates supported specification content and the preview can refresh from successfully parsed changes. Use Edit > Find and Edit > Replace for text search and replacement. Undo and Redo track specification edits and scene edits in their respective histories.
+
+Keyboard shortcuts are active while the specification editor has focus: Ctrl+Z Undo, Ctrl+Shift+Z or Ctrl+Y Redo, Ctrl+X Cut, Ctrl+C Copy, Ctrl+V Paste, Ctrl+A Select All, Ctrl+F Find, Ctrl+H Replace and Ctrl+D Duplicate. Preferences controls automatic saving of specification edits.""",
+        "Scenes, objects and components" to """Use GameObject to create supported scene objects such as cubes, spheres, planes, cameras and lights. Select an object in the hierarchy to inspect its available properties. Use Component to attach supported component data. The Scene menu provides scene creation, opening, saving, duplication, settings, lighting, environment, grid, snapping and framing commands.
+
+Use the Inspector to edit the selected object's supported properties. Scene changes participate in the scene undo/redo history. Deleting an object can include its child subtree; the confirmation preference controls whether a confirmation prompt is shown.""",
+        "Assets and supported formats" to """Use Assets > Import Assets to bring supported files into the project. The editor includes asset inspection and authoring panels for supported material, texture, shader, script, animation, prefab and audio workflows. Use the GLTF/GLB Inspector and asset tools to inspect imported model data.
+
+The shared importer supports glTF 2.x JSON and GLB v2 with documented resource-resolution paths. Actual format support depends on the importer and renderer. Review the Current limitations section and README before relying on advanced material, animation, mesh or texture features. Do not assume every asset tool is a complete production conversion pipeline.""",
+        "Run, preview and diagnostics" to """Use Run > Play to start the desktop simulation. Pause, Stop and Restart control the active preview. Open 3D Preview or Game View to inspect the available rendering path. Tools and Window menus expose diagnostics, logs, profilers and auxiliary inspectors.
+
+Diagnostic panels report the measurements and scope implemented by each tool. A snapshot or CPU-side measurement is not equivalent to a full hardware GPU profiler. Use Console and Log Viewer to inspect reported errors and warnings.""",
+        "Build and export" to """Use Build > Build Game or a platform-specific build command to open the Build Manager and review available targets. The repository also provides a manual GitHub Actions workflow named GPlatform - Manual Build. It is manually dispatched from the Actions page on the main branch and is not started automatically by editor changes.
+
+The workflow can run repository tests and package Windows desktop and Android outputs. A successful source edit or commit does not prove that a build or device runtime test has passed. Review the build log and validate generated APK/AAB or desktop packages on their target platforms.""",
+        "Current implementation limits" to """GPlatform is an evolving engine foundation, not a finished AAA engine. The desktop renderer uses an OpenGL compatibility path; Android rendering uses OpenGL ES 3.0. The current desktop preview, Android runner, web export, physics, audio and scripting paths have different supported scopes.
+
+The repository README's Current implementation boundary section documents known glTF limitations, renderer differences and validation still required. In particular, do not assume full FBX support, arbitrary gameplay scripting, production-grade physics, every glTF extension, or identical rendering behavior across desktop, Android and Web. Check the implementation and test the exact asset and target you intend to ship.""",
+        "Source code and API" to """The shared engine API is in :game-core (platform-independent Kotlin). The desktop editor is in :desktop-editor. The Android app and renderer are in :android-game.
+
+Important source entry points include EndlessRunnerEngine, Scene3D, GltfImporter, GltfSkinning, Material3D, CameraRig, AnimationClip, Animator3D and ParticleEmitter3D. For exact declarations, parameter types and visibility, inspect the current Kotlin source rather than relying on copied signatures that may change.
+
+Repository: $HELP_REPOSITORY
+Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
+"""
+    )
+    val visibleDocumentationSections = documentationSections.filter { (title, body) ->
+        documentationQuery.isBlank() || title.contains(documentationQuery, ignoreCase = true) ||
+            body.contains(documentationQuery, ignoreCase = true)
+    }
+    val currentDocumentation = documentationSections.firstOrNull { it.first == selectedDocumentationSection }
+        ?: documentationSections.first()
     val paragraphs = when (topic) {
         "Getting Started" -> listOf(
             "1. Create a game project with + New Game Project, or use File > New Project. Choose a workspace folder and a project name.",
@@ -84,6 +127,35 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
                         Text("Installed editor version: $STUDIO_VERSION")
                         Text(updateState)
                     }
+                    "Documentation" -> {
+                        Text("Search the built-in GPlatform manual, select a topic, and read its instructions below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = documentationQuery,
+                            onValueChange = { documentationQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            label = { Text("Search documentation") },
+                            placeholder = { Text("Try: scene, assets, build, shortcuts…") }
+                        )
+                        Text("Topics (\${visibleDocumentationSections.size}/\${documentationSections.size})", style = MaterialTheme.typography.labelLarge)
+                        if (visibleDocumentationSections.isEmpty()) {
+                            Text("No documentation topics match this search. Try a different word.")
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                visibleDocumentationSections.forEach { (title, _) ->
+                                    TextButton(
+                                        onClick = { selectedDocumentationSection = title },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(if (selectedDocumentationSection == title) "●  $title" else title, modifier = Modifier.fillMaxWidth())
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                            Text(currentDocumentation.first, style = MaterialTheme.typography.titleMedium)
+                            Text(currentDocumentation.second, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                     "About GPlatform" -> {
                         Text("GPlatform")
                         Text("Version $STUDIO_VERSION")
@@ -98,7 +170,23 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (topic) {
-                    "Documentation", "Getting Started", "User Manual", "API Reference", "Tutorials", "About GPlatform" -> {
+                    "Documentation" -> {
+                        OutlinedButton(onClick = {
+                            try {
+                                Toolkit.getDefaultToolkit().systemClipboard.setContents(
+                                    StringSelection(currentDocumentation.first + "\n\n" + currentDocumentation.second),
+                                    null
+                                )
+                                onStatus("Copied the '\${currentDocumentation.first}' documentation section to the system clipboard.")
+                            } catch (error: Exception) {
+                                onStatus("Could not copy documentation: \${error.message}")
+                            }
+                        }) { Text("Copy section") }
+                        OutlinedButton(onClick = {
+                            onStatus(if (openHelpUrl("$HELP_REPOSITORY/blob/main/README.md")) "Opened the GPlatform repository documentation." else "Could not open a browser on this computer.")
+                        }) { Text("Open repository docs") }
+                    }
+                    "Getting Started", "User Manual", "API Reference", "Tutorials", "About GPlatform" -> {
                         val onlineUrl = if (topic == "API Reference") "$HELP_REPOSITORY/tree/main/game-core/src/main/kotlin" else "$HELP_REPOSITORY/blob/main/README.md"
                         OutlinedButton(onClick = {
                             onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")

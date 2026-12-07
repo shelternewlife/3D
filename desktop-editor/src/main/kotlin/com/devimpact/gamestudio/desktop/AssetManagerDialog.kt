@@ -241,7 +241,7 @@ void main() {
 # set-rotation x y z
 # set-scale x y z
 # set-active true|false
-move 0 0 0
+rotate 0 45 0
 """
 
     fun validateScript(source: String): String {

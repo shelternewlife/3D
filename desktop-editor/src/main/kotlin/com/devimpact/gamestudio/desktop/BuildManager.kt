@@ -9,8 +9,14 @@ enum class BuildTarget { WINDOWS, ANDROID, LINUX, WEB }
 
 data class BuildConfiguration(
     val target: BuildTarget = BuildTarget.ANDROID,
-    val version: String = "0.1.0",
-    val outputDirectory: String = "release-artifacts"
+    val version: String = "1.0.0",
+    val outputDirectory: String = "build/outputs",
+    val applicationId: String = "com.devimpact.generated.game",
+    val compileSdk: Int = 35,
+    val minSdk: Int = 26,
+    val targetSdk: Int = 35,
+    val variant: String = "debug",
+    val orientation: String = "portrait"
 )
 
 data class BuildResult(
@@ -44,7 +50,13 @@ object BuildManager {
         return BuildConfiguration(
             target = runCatching { BuildTarget.valueOf(legacy.getProperty("target", "ANDROID")) }.getOrDefault(BuildTarget.ANDROID),
             version = projectSettings.getProperty("project.version", legacy.getProperty("version", "0.1.0")),
-            outputDirectory = projectSettings.getProperty("build.outputDirectory", legacy.getProperty("outputDirectory", "release-artifacts"))
+            outputDirectory = projectSettings.getProperty("build.outputDirectory", legacy.getProperty("outputDirectory", "build/outputs")),
+            applicationId = projectSettings.getProperty("build.applicationId", "com.devimpact.generated.game"),
+            compileSdk = projectSettings.getProperty("build.compileSdk", "35").toIntOrNull() ?: 35,
+            minSdk = projectSettings.getProperty("build.minSdk", "26").toIntOrNull() ?: 26,
+            targetSdk = projectSettings.getProperty("build.targetSdk", "35").toIntOrNull() ?: 35,
+            variant = projectSettings.getProperty("build.variant", "debug"),
+            orientation = projectSettings.getProperty("platform.orientation", "portrait")
         )
     }
 
@@ -60,6 +72,12 @@ object BuildManager {
         val settings = readProjectSettings(projectDirectory)
         settings.setProperty("project.version", configuration.version)
         settings.setProperty("build.outputDirectory", configuration.outputDirectory)
+        settings.setProperty("build.applicationId", configuration.applicationId)
+        settings.setProperty("build.compileSdk", configuration.compileSdk.toString())
+        settings.setProperty("build.minSdk", configuration.minSdk.toString())
+        settings.setProperty("build.targetSdk", configuration.targetSdk.toString())
+        settings.setProperty("build.variant", configuration.variant)
+        settings.setProperty("platform.orientation", configuration.orientation)
         require(settingsFile.parentFile.exists() || settingsFile.parentFile.mkdirs()) { "Cannot create project settings folder." }
         settings.store(settingsFile.outputStream(), "DevImpact 3D project configuration")
     }
@@ -93,14 +111,15 @@ object BuildManager {
             return report(projectDirectory, action, false,
                 "Web export is not implemented: this project currently uses Compose Desktop and Android Gradle plugins, with no Kotlin/JS or WebAssembly runtime target. No fake HTML/ZIP was generated.")
         }
+        val androidVariant = if (action == "Export AAB") "release" else configuration.variant
         val tasks = when (action) {
             "Clean Build" -> listOf("clean")
-            "Rebuild Project" -> listOf("clean") + tasksFor(target)
+            "Rebuild Project" -> listOf("clean") + tasksFor(target, androidVariant)
             "Build for Windows" -> tasksFor(BuildTarget.WINDOWS)
-            "Build for Android", "Export APK", "Export AAB" -> tasksFor(BuildTarget.ANDROID)
+            "Build for Android", "Export APK", "Export AAB" -> tasksFor(BuildTarget.ANDROID, androidVariant)
             "Build for Linux" -> tasksFor(BuildTarget.LINUX)
             "Build for Web" -> tasksFor(BuildTarget.WEB)
-            "Build Game" -> tasksFor(configuration.target)
+            "Build Game" -> tasksFor(configuration.target, androidVariant)
             else -> return report(projectDirectory, action, false, "Unknown build operation: $action")
         }
         if (configuration.target == BuildTarget.WEB && action == "Clean Build") {
@@ -114,7 +133,15 @@ object BuildManager {
             for (task in tasks) {
                 val command = (if (System.getProperty("os.name").startsWith("Windows", true) && executable.endsWith(".bat", true))
                 listOf("cmd.exe", "/c", executable) else listOf(executable)) +
-                listOf("-PdevimpactVersion=${configuration.version}", task)
+                listOf(
+                    "-PdevimpactVersion=" + configuration.version,
+                    "-PdevimpactApplicationId=" + configuration.applicationId,
+                    "-PdevimpactCompileSdk=" + configuration.compileSdk,
+                    "-PdevimpactMinSdk=" + configuration.minSdk,
+                    "-PdevimpactTargetSdk=" + configuration.targetSdk,
+                    "-PdevimpactScreenOrientation=" + configuration.orientation,
+                    task
+                )
                 onOutput("> " + command.joinToString(" "))
                 val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
                 process.inputStream.bufferedReader().useLines { lines ->
@@ -124,11 +151,11 @@ object BuildManager {
                 if (exit != 0) return report(projectDirectory, action, false,
                     "Gradle task '$task' failed with exit code $exit.", log.toString())
             }
-            val artifacts = collectArtifacts(root, target)
+            val artifacts = collectArtifacts(root, target, androidVariant)
             val staged = if (action == "Clean Build" || artifacts.isEmpty()) emptyList() else stageArtifacts(root, projectDirectory, configuration, artifacts)
             val exported = when (action) {
-                "Export APK" -> exportAndroidArtifact(projectDirectory, configuration, "APK")
-                "Export AAB" -> exportAndroidArtifact(projectDirectory, configuration, "AAB")
+                "Export APK" -> exportAndroidArtifact(projectDirectory, configuration, "APK", androidVariant)
+                "Export AAB" -> exportAndroidArtifact(projectDirectory, configuration, "AAB", "release")
                 else -> null
             }
             if (action != "Clean Build" && artifacts.isEmpty()) {
@@ -143,9 +170,9 @@ object BuildManager {
         }
     }
 
-    private fun tasksFor(target: BuildTarget): List<String> = when (target) {
+    private fun tasksFor(target: BuildTarget, androidVariant: String = "debug"): List<String> = when (target) {
         BuildTarget.WINDOWS -> listOf(":desktop-editor:packageExe", ":desktop-editor:packageMsi", ":desktop-editor:createDistributable")
-        BuildTarget.ANDROID -> listOf(":android-game:assembleDebug", ":android-game:bundleRelease")
+        BuildTarget.ANDROID -> if (androidVariant == "release") listOf(":android-game:assembleRelease", ":android-game:bundleRelease") else listOf(":android-game:assembleDebug")
         BuildTarget.LINUX -> listOf(":desktop-editor:packageDeb", ":desktop-editor:packageRpm", ":desktop-editor:createDistributable")
         BuildTarget.WEB -> emptyList()
     }
@@ -164,10 +191,10 @@ object BuildManager {
         }
     }
 
-    private fun collectArtifacts(root: File, target: BuildTarget): List<File> {
+    private fun collectArtifacts(root: File, target: BuildTarget, androidVariant: String = "debug"): List<File> {
         val dirs = when (target) {
             BuildTarget.WINDOWS -> listOf("desktop-editor/build/compose/binaries/main/exe", "desktop-editor/build/compose/binaries/main/msi", "desktop-editor/build/compose/binaries/main/app")
-            BuildTarget.ANDROID -> listOf("android-game/build/outputs/apk/debug", "android-game/build/outputs/bundle/release")
+            BuildTarget.ANDROID -> if (androidVariant == "release") listOf("android-game/build/outputs/apk/release", "android-game/build/outputs/bundle/release") else listOf("android-game/build/outputs/apk/debug")
             BuildTarget.LINUX -> listOf("desktop-editor/build/compose/binaries/main/deb", "desktop-editor/build/compose/binaries/main/rpm", "desktop-editor/build/compose/binaries/main/app")
             BuildTarget.WEB -> emptyList()
         }
@@ -189,10 +216,11 @@ object BuildManager {
         return BuildResult(success, message, log, reportFile)
     }
 
-    fun exportAndroidArtifact(projectDirectory: File?, configuration: BuildConfiguration, type: String): String {
+    fun exportAndroidArtifact(projectDirectory: File?, configuration: BuildConfiguration, type: String, variant: String? = null): String {
         val root = locateSourceRoot() ?: error("Build source repository not found.")
+        val selectedVariant = variant ?: configuration.variant
         val source = if (type == "APK")
-            File(root, "android-game/build/outputs/apk/debug").walkTopDown().firstOrNull { it.isFile && it.extension.equals("apk", true) }
+            File(root, "android-game/build/outputs/apk/" + selectedVariant).walkTopDown().firstOrNull { it.isFile && it.extension.equals("apk", true) }
         else File(root, "android-game/build/outputs/bundle/release").walkTopDown().firstOrNull { it.isFile && it.extension.equals("aab", true) }
         require(source?.isFile == true) { "No $type file found. Run Build for Android first." }
         val chooser = JFileChooser().apply {

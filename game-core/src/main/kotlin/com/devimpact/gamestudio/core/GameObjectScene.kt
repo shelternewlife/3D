@@ -933,10 +933,44 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
+    private fun groundWorldPoint(obj: GameObject, point: Float3): Float3 {
+        val scaled = Float3(point.x*obj.transform.scale.x,point.y*obj.transform.scale.y,point.z*obj.transform.scale.z)
+        val rx=Math.toRadians(obj.transform.rotationDegrees.x.toDouble()).toFloat()
+        val ry=Math.toRadians(obj.transform.rotationDegrees.y.toDouble()).toFloat()
+        val rz=Math.toRadians(obj.transform.rotationDegrees.z.toDouble()).toFloat()
+        val cz=kotlin.math.cos(rz); val sz=kotlin.math.sin(rz)
+        val zRot=Float3(scaled.x*cz-scaled.y*sz,scaled.x*sz+scaled.y*cz,scaled.z)
+        val cy=kotlin.math.cos(ry); val sy=kotlin.math.sin(ry)
+        val yRot=Float3(zRot.x*cy+zRot.z*sy,zRot.y,-zRot.x*sy+zRot.z*cy)
+        val cx=kotlin.math.cos(rx); val sx=kotlin.math.sin(rx)
+        val rotated=Float3(yRot.x,yRot.y*cx-yRot.z*sx,yRot.y*sx+yRot.z*cx)
+        return Float3(rotated.x+obj.transform.position.x,rotated.y+obj.transform.position.y,rotated.z+obj.transform.position.z)
+    }
+
+    private fun sampleTriangleHeight(x: Float,z: Float,a: Float3,b: Float3,c: Float3): Float? {
+        val denominator=(b.z-c.z)*(a.x-c.x)+(c.x-b.x)*(a.z-c.z)
+        if (abs(denominator)<0.000001f) return null
+        val u=((b.z-c.z)*(x-c.x)+(c.x-b.x)*(z-c.z))/denominator
+        val v=((c.z-a.z)*(x-c.x)+(a.x-c.x)*(z-c.z))/denominator
+        val w=1f-u-v
+        if (u < -0.0001f || v < -0.0001f || w < -0.0001f) return null
+        return u*a.y+v*b.y+w*c.y
+    }
+
     private fun sampleGroundHeight(x: Float,z: Float,ignoreId: String,referenceY: Float = 0f): Float {
         var height = 0f
         entries.values.forEach { surface ->
             if (surface.id == ignoreId) return@forEach
+            val mesh = surface.editableMesh
+            if (mesh != null && (surface.type == GameObjectType.TERRAIN || surface.collider?.enabled == true)) {
+                for (index in mesh.indices.indices step 3) {
+                    val a=groundWorldPoint(surface,mesh.vertices[mesh.indices[index]])
+                    val b=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+1]])
+                    val c=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+2]])
+                    val triangleHeight=sampleTriangleHeight(x,z,a,b,c)
+                    if (triangleHeight != null && triangleHeight <= referenceY+0.35f) height=max(height,triangleHeight)
+                }
+            }
             val collider = surface.collider
             if (collider != null && collider.enabled && !collider.isTrigger) {
                 val halfX = collider.radius*surface.transform.scale.x

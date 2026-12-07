@@ -2,6 +2,8 @@ package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -304,7 +306,7 @@ object AudioSettingsRuntime {
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false, selectedObjectId: String? = null, onSceneChange: (GameObjectSceneDocument) -> Unit = {}, onSelectObject: (String?) -> Unit = {}) {
     val graphicsSettings = GraphicsSettingsRuntime.current
     val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {
         EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
@@ -312,6 +314,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
+        canvas.updateEditorCallbacks(onSceneChange, onSelectObject, selectedObjectId)
         canvas.updateCharacterCommand(characterCommand)
         canvas.updateAudioCommand(audioCommand)
         canvas.updateViewportCommand(viewportCommand)
@@ -331,6 +334,21 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 },
                 modifier = Modifier.fillMaxSize()
             )
+        }
+        if (editorCameraControls) {
+            Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE").forEach { tool ->
+                        Button(onClick = { canvas.setEditorTool(tool) }) { Text(tool) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { canvas.runTopologyOperation("EXTRUDE") }) { Text("Extrude Face") }
+                    Button(onClick = { canvas.runTopologyOperation("BEVEL") }) { Text("Bevel Edge") }
+                    Button(onClick = { canvas.runTopologyOperation("LOOP_CUT") }) { Text("Loop Cut") }
+                    Button(onClick = { canvas.runTopologyOperation("MERGE") }) { Text("Merge Vertices") }
+                }
+            }
         }
         if (!sceneOnly) {
             Column(Modifier.align(Alignment.TopStart).padding(12.dp)) {

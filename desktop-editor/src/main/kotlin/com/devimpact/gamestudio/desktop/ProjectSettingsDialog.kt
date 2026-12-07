@@ -9,6 +9,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.devimpact.gamestudio.core.PromptParser
+import com.devimpact.gamestudio.core.PhysicsSettings
+import com.devimpact.gamestudio.core.PhysicsSettingsRuntime
 import java.io.File
 import java.util.Properties
 
@@ -241,6 +243,33 @@ internal fun ProjectSettingsDialog(
                                 valueRange = 0f..0.9f
                             )
                             Text("The selected input settings are embedded into Android builds and read by the game at runtime.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Physics Settings") {
+                            fun physicsValue(key: String, fallback: String): Float =
+                                (values[key] ?: fallback).toFloatOrNull()?.takeIf { it.isFinite() } ?: fallback.toFloat()
+                            val gravityX = physicsValue("physics.gravityX", "0").coerceIn(-50f, 50f)
+                            Text("Gravity X: ${"%.2f".format(gravityX)} m/s²")
+                            Slider(value = gravityX, onValueChange = { values["physics.gravityX"] = it.toString(); validation = null }, valueRange = -50f..50f)
+                            val gravityY = physicsValue("physics.gravityY", "-9.81").coerceIn(-50f, 50f)
+                            Text("Gravity Y: ${"%.2f".format(gravityY)} m/s²")
+                            Slider(value = gravityY, onValueChange = { values["physics.gravityY"] = it.toString(); validation = null }, valueRange = -50f..50f)
+                            val gravityZ = physicsValue("physics.gravityZ", "0").coerceIn(-50f, 50f)
+                            Text("Gravity Z: ${"%.2f".format(gravityZ)} m/s²")
+                            Slider(value = gravityZ, onValueChange = { values["physics.gravityZ"] = it.toString(); validation = null }, valueRange = -50f..50f)
+                            val fixedDelta = physicsValue("physics.fixedDelta", "0.02").coerceIn(0.001f, 0.1f)
+                            Text("Fixed timestep: ${"%.3f".format(fixedDelta)} seconds (${"%.1f".format(1f / fixedDelta)} steps/sec)")
+                            Slider(value = fixedDelta, onValueChange = { values["physics.fixedDelta"] = it.toString(); validation = null }, valueRange = 0.001f..0.1f)
+                            val solverIterations = (values["physics.solverIterations"] ?: "8").toIntOrNull()?.coerceIn(1, 128) ?: 8
+                            Text("Collision solver iterations: $solverIterations")
+                            Slider(
+                                value = solverIterations.toFloat(),
+                                onValueChange = { values["physics.solverIterations"] = it.toInt().coerceIn(1, 128).toString(); validation = null },
+                                valueRange = 1f..128f,
+                                steps = 126
+                            )
+                            Text(
+                                "These values are applied to the desktop scene simulation after saving: gravity accelerates rigid bodies on all three axes, fixed timestep controls simulation substeps, and solver iterations control repeated collision resolution.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         } else {
                             projectSettingGroups[section].orEmpty().forEach { field ->
                                 OutlinedTextField(
@@ -274,7 +303,16 @@ internal fun ProjectSettingsDialog(
                         if (errors.isEmpty()) {
                             try {
                                 writeProjectSettings(projectDirectory, settingsToProperties(values))
-                                onStatus("Project settings saved. Input scheme, sensitivity, Y inversion and gamepad dead zone are embedded into Android builds and consumed by the runtime.")
+                                PhysicsSettingsRuntime.apply(
+                                    PhysicsSettings(
+                                        gravityX = values.getValue("physics.gravityX").toFloat(),
+                                        gravityY = values.getValue("physics.gravityY").toFloat(),
+                                        gravityZ = values.getValue("physics.gravityZ").toFloat(),
+                                        fixedDelta = values.getValue("physics.fixedDelta").toFloat(),
+                                        solverIterations = values.getValue("physics.solverIterations").toInt()
+                                    )
+                                )
+                                onStatus("Project settings saved. Physics gravity, fixed timestep and collision solver iterations are now active in the desktop scene simulation.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }
                         } else onStatus("Settings were not saved: fix ${errors.size} validation issue(s) first.")

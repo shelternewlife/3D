@@ -646,13 +646,17 @@ private class EmbeddedGameCanvas(
         return distance.takeIf { it>0.001f }
     }
 
+    private fun sourcePrimitive(obj: GameObject): GameObjectType =
+        if (obj.type == GameObjectType.TERRAIN) GameObjectType.PLANE
+        else obj.meshFilter?.primitive ?: obj.mesh?.primitive ?: obj.type
+
     private fun raycast(x: Int,y: Int): EditorMeshHit? {
         val ray=screenRay(x,y) ?: return null
         val doc=latestGameObjectScene.get()
         val objects=doc.objects.associateBy { it.id }
         var best: EditorMeshHit?=null
         doc.objects.filter { it.active && it.mesh!=null && it.meshRenderer?.enabled==true && it.meshFilter?.visible!=false }.forEach { obj ->
-            val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh!!.primitive)
+            val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
             mesh.indices.chunked(3).forEachIndexed { triangle,indices ->
                 val a=worldPoint(obj.id,mesh.vertices[indices[0]],objects)
                 val b=worldPoint(obj.id,mesh.vertices[indices[1]],objects)
@@ -733,7 +737,7 @@ private class EmbeddedGameCanvas(
         val graph=GameObjectScene(doc)
         val obj=graph.find(hit.objectId) ?: return
         if(obj.editableMesh==null) {
-            val primitive=obj.meshFilter?.primitive ?: obj.mesh!!.primitive
+            val primitive=sourcePrimitive(obj)
             graph.setEditableMesh(obj.id,MeshSculpting.createFromPrimitive(primitive))
             latestGameObjectScene.set(graph.document())
             pendingEditorSceneChange=true
@@ -761,7 +765,7 @@ private class EmbeddedGameCanvas(
         val doc=latestGameObjectScene.get()
         val graph=GameObjectScene(doc)
         val obj=graph.find(hit.objectId) ?: return
-        val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.meshFilter?.primitive ?: obj.mesh!!.primitive)
+        val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
         val updated=if(dynamicTopologyEnabled.get()) MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get()) else MeshSculpting.applyBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get())
         graph.setEditableMesh(obj.id,updated)
         latestGameObjectScene.set(graph.document())

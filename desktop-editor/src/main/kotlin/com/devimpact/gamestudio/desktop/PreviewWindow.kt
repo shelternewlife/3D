@@ -128,7 +128,7 @@ object RenderDiagnosticsRuntime {
 }
 
 /** GPU capability snapshot populated from the active OpenGL context. */
-
+data class GpuProfileSnapshot(
     val capturedAt: String,
     val vendor: String,
     val renderer: String,
@@ -642,7 +642,7 @@ private class EmbeddedGameCanvas(
                 shadingLanguage = shadingLanguage,
                 maxTextureSize = runCatching { glGetInteger(GL_MAX_TEXTURE_SIZE) }.getOrDefault(-1),
                 maxFixedFunctionLights = runCatching { glGetInteger(GL_MAX_LIGHTS) }.getOrDefault(-1),
-                maxTextureUnits = runCatching { glGetInteger(GL_MAX_TEXTURE_UNITS) }.getOrDefault(-1),
+                maxTextureUnits = runCatching { glGetInteger(org.lwjgl.opengl.GL13.GL_MAX_TEXTURE_UNITS) }.getOrDefault(-1),
                 maxVertexAttributes = runCatching { glGetInteger(org.lwjgl.opengl.GL20.GL_MAX_VERTEX_ATTRIBS) }.getOrDefault(-1),
                 maxModelViewStackDepth = runCatching { glGetInteger(GL_MAX_MODELVIEW_STACK_DEPTH) }.getOrDefault(-1),
                 maxProjectionStackDepth = runCatching { glGetInteger(GL_MAX_PROJECTION_STACK_DEPTH) }.getOrDefault(-1),
@@ -946,7 +946,7 @@ private class EmbeddedGameCanvas(
             lastAudioCommandSequence = audioCommand.third
         }
         if (!paused && simulationEnabled) {
-        if (audioSettings.enabled) runtimeDocument.objects.filter { it.active && it.audioSource?.enabled == true && it.audioSource.playOnStart && it.id !in suppressedAudioSources }.forEach { obj ->
+        if (audioSettings.enabled) runtimeDocument.objects.filter { obj -> obj.active && obj.audioSource?.let { audio -> audio.enabled && audio.playOnStart } == true && obj.id !in suppressedAudioSources }.forEach { obj ->
             val audio = obj.audioSource!!
             if (obj.id !in startedAudioSources && audio.filePath.isNotBlank()) runCatching {
                 val clip = AudioSystem.getClip()

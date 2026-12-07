@@ -634,7 +634,14 @@ private fun EditorScreen(onExit: () -> Unit) {
     }
 
         LaunchedEffect(status) {
-        ConsoleLogStore.info("Editor", status)
+        val message = status.lowercase()
+        when {
+            listOf("failed", "could not", "exception", "error", "crash").any(message::contains) ->
+                ConsoleLogStore.error("Editor", status)
+            listOf("warning", "requires", "not found", "cancelled", "no ").any(message::contains) ->
+                ConsoleLogStore.warning("Editor", status)
+            else -> ConsoleLogStore.info("Editor", status)
+        }
     }
     LaunchedEffect(runtimeMetrics.state, runtimeMetrics.diagnostics) {
         if (runtimeMetrics.state.isNotBlank()) ConsoleLogStore.info("Runtime", "State: ${runtimeMetrics.state}")

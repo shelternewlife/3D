@@ -44,6 +44,52 @@ class MeshSculptingTest {
     }
 
     @Test
+    fun dynamicTopologyRefinesOnlyBrushRegion() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 2)
+        val refined = MeshSculpting.subdivideNear(source, Float3(), 1f)
+        assertTrue(refined.triangleCount > source.triangleCount)
+        assertTrue(refined.vertices.size > source.vertices.size)
+    }
+
+    @Test
+    fun extrudeAddsTopAndSideFaces() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 3)
+        val extruded = MeshSculpting.extrudeFace(source, 0, 0.2f)
+        assertEquals(source.triangleCount + 7, extruded.triangleCount)
+        assertEquals(source.vertices.size + 3, extruded.vertices.size)
+    }
+
+    @Test
+    fun loopCutSplitsTrianglesAlongSelectedEdge() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 3)
+        val edge = source.indices.take(3).let { it[0] to it[1] }
+        val cut = MeshSculpting.loopCut(source, edge.first, edge.second)
+        assertTrue(cut.triangleCount > source.triangleCount)
+        assertTrue(cut.indices.all { it in cut.vertices.indices })
+    }
+
+    @Test
+    fun mergeVerticesCreatesCompactValidTopology() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 4)
+        val merged = MeshSculpting.mergeVertices(source, setOf(0, 1, 2))
+        assertTrue(merged.vertices.size < source.vertices.size)
+        assertTrue(merged.indices.all { it in merged.vertices.indices })
+        assertTrue(merged.triangleCount > 0)
+    }
+
+    @Test
+    fun bevelInteriorEdgeAddsARealChamferStrip() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 3)
+        val edge = source.indices.chunked(3).flatMap { tri ->
+            listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0])
+        }.groupingBy { (a,b) -> if (a < b) "$a:$b" else "$b:$a" }.eachCount()
+            .entries.first { it.value == 2 }.key.split(":").map { it.toInt() }
+        val beveled = MeshSculpting.bevelEdge(source, edge[0], edge[1], 0.15f)
+        assertTrue(beveled.vertices.size > source.vertices.size)
+        assertTrue(beveled.triangleCount > source.triangleCount)
+    }
+
+    @Test
     fun meshGeometryIsPersistedOnSceneObjects() {
         val scene = GameObjectScene()
         val cube = scene.create(GameObjectType.CUBE)

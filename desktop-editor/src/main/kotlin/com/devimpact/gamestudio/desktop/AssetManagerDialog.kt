@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import com.devimpact.gamestudio.core.MaterialComponent
+import com.devimpact.gamestudio.core.ScriptComponent
 import com.devimpact.gamestudio.core.Float3
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
@@ -232,17 +233,46 @@ void main() {
         return file
     }
 
-    fun createScript(project: File, name: String): File {
-        val file = unique(File(root(project), "scripts"), safeName(name) + ".d3script")
-        file.parentFile.mkdirs()
-        file.writeText("""# DevImpact 3D per-frame script
-# Supported runtime commands:
+    fun defaultScriptSource(): String = """# DevImpact 3D scene script
+# Commands run during Play mode; values are per second.
 # move x y z
 # rotate x y z
+# set-position x y z
+# set-rotation x y z
+# set-scale x y z
 # set-active true|false
-# Values are applied per second.
 move 0 0 0
-""")
+"""
+
+    fun validateScript(source: String): String {
+        require(source.length <= 8192) { "Script is too long (maximum 8192 characters)." }
+        val lines = source.lineSequence().toList()
+        require(lines.size <= 128) { "A script may contain at most 128 lines." }
+        lines.forEachIndexed { index, raw ->
+            val line = raw.substringBefore("#").trim()
+            if (line.isEmpty()) return@forEachIndexed
+            val parts = line.split(Regex("\\s+"))
+            val command = parts.first().lowercase()
+            fun fail(reason: String): Nothing = error("Line ${index + 1}: $reason")
+            if (command == "set-active") {
+                if (parts.size != 2) fail("Use: set-active true|false")
+                if (parts[1].toBooleanStrictOrNull() == null) fail("set-active accepts only true or false.")
+            } else {
+                if (command !in setOf("move", "rotate", "set-position", "set-rotation", "set-scale")) fail("Unknown command '$command'.")
+                if (parts.size != 4) fail("Use: $command x y z")
+                val values = parts.drop(1).map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: fail("Coordinates must be finite numbers.") }
+                if (command == "set-scale" && values.any { it <= 0f }) fail("Scale values must be greater than zero.")
+            }
+        }
+        require(lines.any { it.substringBefore("#").trim().isNotEmpty() }) { "Add at least one executable command." }
+        return "Valid • ${lines.count { it.substringBefore("#").trim().isNotEmpty() }} executable command(s)."
+    }
+
+    fun createScript(project: File, name: String, source: String): File {
+        validateScript(source)
+        val file = unique(File(root(project), "scripts"), safeName(name) + ".d3script")
+        file.parentFile.mkdirs()
+        file.writeText(source.trimEnd() + "\n")
         return file
     }
 
@@ -391,6 +421,7 @@ internal fun AssetManagerDialog(
     startWithCreateMaterial: Boolean = false,
     startWithCreateTexture: Boolean = false,
     startWithCreateShader: Boolean = false,
+    startWithCreateScript: Boolean = false,
     selectedObjectId: String? = null,
     onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
@@ -412,6 +443,8 @@ internal fun AssetManagerDialog(
     var texturePreview by remember { mutableStateOf<BufferedImage?>(null) }
     var shaderSource by remember { mutableStateOf(ProjectAssetPipeline.defaultShaderSource()) }
     var shaderValidation by remember { mutableStateOf("") }
+    var scriptSource by remember { mutableStateOf(ProjectAssetPipeline.defaultScriptSource()) }
+    var scriptValidation by remember { mutableStateOf("") }
     val files = remember(projectDirectory, refresh) {
         runCatching { ProjectAssetPipeline.root(projectDirectory).walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
     }
@@ -468,7 +501,26 @@ internal fun AssetManagerDialog(
                     report = shaderValidation
                     message = "Shader validation completed."
                 }
-                "Create Script" -> message = "Created: " + ProjectAssetPipeline.createScript(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
+                "Validate Script" -> {
+                    scriptValidation = ProjectAssetPipeline.validateScript(scriptSource)
+                    report = scriptValidation
+                    message = "Script validation completed."
+                }
+                "Create Script" -> {
+                    scriptValidation = ProjectAssetPipeline.validateScript(scriptSource)
+                    val created = ProjectAssetPipeline.createScript(projectDirectory, assetName, scriptSource)
+                    val selected = selectedObjectId?.let { id -> scene.objects.firstOrNull { it.id == id } }
+                    if (selected != null) {
+                        val updated = scene.objects.map { obj ->
+                            if (obj.id == selected.id) obj.copy(script = ScriptComponent(enabled = true, source = scriptSource)) else obj
+                        }
+                        onSceneChange(scene.copy(objects = updated))
+                        message = "Created ${created.relativeTo(projectDirectory).invariantSeparatorsPath} and attached the enabled script to '${selected.name}'. Press Play to execute it."
+                    } else {
+                        message = "Created ${created.relativeTo(projectDirectory).invariantSeparatorsPath}. Select a GameObject and create again to attach it."
+                    }
+                    report = scriptValidation
+                }
                 "Create Animation" -> message = "Created: " + ProjectAssetPipeline.createAnimation(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Prefab" -> message = "Created: " + ProjectAssetPipeline.createPrefab(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Reimport All" -> {
@@ -484,13 +536,18 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript) {
         if (startWithImport) runAction("Import Assets")
         else if (startWithCreateMaterial) runAction("Create Material")
         else if (startWithCreateTexture) runAction("Create Texture")
         else if (startWithCreateShader) {
             shaderSource = ProjectAssetPipeline.defaultShaderSource()
             message = "Edit the GLSL 1.20 vertex and fragment stages, validate, then save your shader."
+        }
+        else if (startWithCreateScript) {
+            scriptSource = ProjectAssetPipeline.defaultScriptSource()
+            scriptValidation = ""
+            message = "Write a scene script, validate it, then save it. A selected GameObject will receive the script component."
         }
     }
 
@@ -500,6 +557,26 @@ internal fun AssetManagerDialog(
                 Text("Asset Manager", style = MaterialTheme.typography.titleLarge)
                 Text("ASSET LIBRARY • ${files.size} file(s)", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(assetName, { assetName = it }, label = { Text("New asset name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Script Editor • Safe Scene Command Language", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = scriptSource,
+                    onValueChange = { scriptSource = it; scriptValidation = "" },
+                    label = { Text("Script source (.d3script)") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 220.dp),
+                    minLines = 6,
+                    maxLines = 12
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { scriptSource = ProjectAssetPipeline.defaultScriptSource(); scriptValidation = "" }) { Text("Reset Template") }
+                    OutlinedButton(onClick = { runAction("Validate Script") }) { Text("Validate Script") }
+                    Button(onClick = { runAction("Create Script") }) { Text("Validate & Create Script") }
+                }
+                if (scriptValidation.isNotBlank()) Text(scriptValidation, style = MaterialTheme.typography.bodySmall)
+                Text(
+                    if (selectedObjectId != null) "Selected GameObject: script will be attached and run in Play mode."
+                    else "No GameObject selected: the script will be saved as an asset only.",
+                    style = MaterialTheme.typography.bodySmall
+                )
                 Text("Shader Editor • GLSL 1.20 / OpenGL 2.1", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(
                     value = shaderSource,

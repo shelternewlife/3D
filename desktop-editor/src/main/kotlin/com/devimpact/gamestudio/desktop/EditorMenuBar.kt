@@ -1,15 +1,20 @@
 package com.devimpact.gamestudio.desktop
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItemDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private data class EditorMenu(val title: String, val commands: List<String>)
@@ -42,20 +47,25 @@ private val editorMenus = listOf(
 internal fun EditorMenuBar(onCommand: (String) -> Unit) {
     var expandedMenu by remember { mutableStateOf<String?>(null) }
     Row(
-        modifier = Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 2.dp)
+        modifier = Modifier.fillMaxWidth().background(Color(0xFF101010)).horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp, vertical = 2.dp)
     ) {
         editorMenus.forEach { menu ->
             androidx.compose.foundation.layout.Box {
-                TextButton(onClick = { expandedMenu = if (expandedMenu == menu.title) null else menu.title }) {
-                    Text(menu.title)
+                TextButton(
+                    onClick = { expandedMenu = if (expandedMenu == menu.title) null else menu.title },
+                    colors = TextButtonDefaults.textButtonColors(contentColor = Color.White)
+                ) {
+                    Text(menu.title, color = Color.White)
                 }
                 DropdownMenu(
                     expanded = expandedMenu == menu.title,
-                    onDismissRequest = { expandedMenu = null }
+                    onDismissRequest = { expandedMenu = null },
+                    containerColor = Color(0xFF171717)
                 ) {
                     menu.commands.forEach { command ->
                         DropdownMenuItem(
-                            text = { Text(command) },
+                            text = { Text(command, color = Color.White) },
+                            colors = DropdownMenuItemDefaults.colors(textColor = Color.White),
                             onClick = {
                                 expandedMenu = null
                                 onCommand(command)

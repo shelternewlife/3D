@@ -19,6 +19,45 @@ import java.nio.ByteOrder
 import java.security.MessageDigest
 import javax.swing.JFileChooser
 
+private fun captureGpuProfileReport(): String {
+    val snapshot = GpuProfilerRuntime.latestSnapshot
+        ?: return "GPU PROFILER: No active OpenGL preview telemetry is available. Open the 3D Preview and let it render at least 10 frames, then capture again."
+    return buildString {
+        appendLine("GPU PROFILER SNAPSHOT")
+        appendLine("Captured: ${snapshot.capturedAt}")
+        appendLine()
+        appendLine("GPU / OPENGL DEVICE")
+        appendLine("Vendor: ${snapshot.vendor}")
+        appendLine("Renderer: ${snapshot.renderer}")
+        appendLine("OpenGL version: ${snapshot.version}")
+        appendLine("GLSL version: ${snapshot.shadingLanguage}")
+        appendLine()
+        appendLine("HARDWARE / DRIVER LIMITS")
+        appendLine("Maximum texture dimension: ${snapshot.maxTextureSize}")
+        appendLine("Fixed-function light slots: ${snapshot.maxFixedFunctionLights}")
+        appendLine("Fixed-function texture units: ${snapshot.maxTextureUnits}")
+        appendLine("Vertex attributes: ${snapshot.maxVertexAttributes}")
+        appendLine("Model-view stack depth: ${snapshot.maxModelViewStackDepth}")
+        appendLine("Projection stack depth: ${snapshot.maxProjectionStackDepth}")
+        appendLine("Reported OpenGL extensions: ${snapshot.extensionCount}")
+        appendLine()
+        appendLine("ACTIVE PREVIEW")
+        appendLine("Viewport: ${snapshot.viewportWidth} x ${snapshot.viewportHeight}")
+        appendLine("Configured MSAA samples: ${snapshot.msaaSamples}")
+        appendLine("Frame interval: ${"%.3f".format(snapshot.frameIntervalMillis)} ms")
+        appendLine("Smoothed frame rate: ${"%.2f".format(snapshot.fps)} FPS")
+        appendLine()
+        appendLine("FEATURE AVAILABILITY")
+        appendLine("GPU timer-query extension advertised: ${snapshot.hasTimerQuery}")
+        appendLine("OpenGL debug-output extension advertised: ${snapshot.hasDebugOutput}")
+        appendLine()
+        appendLine("MEASUREMENT LIMITS")
+        appendLine("Frame interval is measured by the preview loop; it is not GPU execution time.")
+        appendLine("This backend does not currently collect GPU utilization, VRAM usage, per-draw-call GPU timings or hardware performance counters.")
+        appendLine("Extension availability is a capability check only; it does not mean GPU timer queries are currently being executed.")
+    }
+}
+
 private fun captureMemoryProfile(): String {
     val runtime = Runtime.getRuntime()
     val memory = ManagementFactory.getMemoryMXBean()
@@ -1119,7 +1158,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nProcessors: " + Runtime.getRuntime().availableProcessors() +
             "\nThis is a JVM snapshot, not sampled per-method CPU profiling."
         }
-        "GPU Profiler" -> "GPU timing, utilization, VRAM and hardware counters are not exposed by the current preview backend. No fabricated GPU measurements are shown."
+        "GPU Profiler" -> captureGpuProfileReport()
         "Scene Profiler" -> profileScene(scene)
         "Physics Debugger" -> runPhysicsDebugger(scene)
         "Collision Visualizer" -> "Collision Visualizer workspace: use Export Collision Map to generate a PNG image of enabled scene colliders and overlap candidates."
@@ -1557,6 +1596,30 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "GPU Profiler") {
+                        Text("LIVE OPENGL GPU PROFILE", style=MaterialTheme.typography.titleSmall)
+                        Text("Reads hardware identity, OpenGL/GLSL versions, device limits, extension support and live preview frame metrics published by the active OpenGL context.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={
+                                output = runCatching { captureGpuProfileReport() }
+                                    .getOrElse { "GPU profiling failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Capture GPU Snapshot") }
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Export GPU Profile"
+                                    selectedFile = File(projectDirectory ?: File("."), "gpu-profile.txt")
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                                }
+                                if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                    var target = chooser.selectedFile
+                                    if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                    target.writeText(output, Charsets.UTF_8)
+                                    onStatus("GPU profile exported: " + target.absolutePath)
+                                }.onFailure { output += "\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("GPU PROFILER SNAPSHOT")) { Text("Export Report") }
+                        }
+                        Text("Open the 3D Preview first and allow it to render at least 10 frames. The current OpenGL 2.1 renderer does not expose GPU utilization, VRAM usage or GPU execution timings; extension support is reported without claiming those measurements.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Memory Profiler") {
                         Text("JVM MEMORY PROFILER", style=MaterialTheme.typography.titleSmall)

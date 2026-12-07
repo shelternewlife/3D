@@ -826,7 +826,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     private fun characterFootOffset(obj: GameObject): Float {
         val rig = obj.autoRig ?: return (obj.character?.height ?: 1f)*0.5f
-        val footBones = rig.bones.filter { it.name.equals("Foot_L",true) || it.name.equals("Foot_R",true) }\n        val lowest = if (footBones.isNotEmpty()) footBones.minOf { minOf(it.head.y,it.tail.y) }\n            else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
+        val footBones = rig.bones.filter { it.name.equals("Foot_L",true) || it.name.equals("Foot_R",true) }
+        val lowest = if (footBones.isNotEmpty()) footBones.minOf { minOf(it.head.y,it.tail.y) }
+            else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
         return (-lowest).coerceAtLeast(0f)
     }
 
@@ -900,7 +902,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     val halfHeight = collider.height*obstacle.transform.scale.y*0.5f
                     val bottom = centerY-halfHeight
                     val top = if (obstacle.type == GameObjectType.PLANE || obstacle.type == GameObjectType.TERRAIN) centerY else centerY+halfHeight
-                    val footOffset = characterFootOffset(obj)\n                    val verticalOverlap = y-footOffset < top && y-footOffset+settings.height > bottom
+                    val verticalOverlap = y-footOffset < top && y-footOffset+settings.height > bottom
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
                 }

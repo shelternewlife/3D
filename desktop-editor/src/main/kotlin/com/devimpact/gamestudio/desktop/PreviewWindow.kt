@@ -1134,7 +1134,7 @@ private class EmbeddedGameCanvas(
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
                     val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawPrimitive(filter?.primitive ?: m.primitive) }
                 }
-                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); drawTerrain(obj.terrain!!) } }
+                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); obj.editableMesh?.let(::drawEditableMesh) ?: drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
                     if (obj.meshFilter?.visible != false) {
                         val m = obj.mesh!!
@@ -1143,14 +1143,18 @@ private class EmbeddedGameCanvas(
                         val motion = controller.update(deltaSeconds)
                         glTranslatef(motion.position.x, motion.position.y, motion.position.z)
                         setMaterial(Material3D(obj.name, Vec3(obj.material?.color?.x ?: m.color.x,obj.material?.color?.y ?: m.color.y,obj.material?.color?.z ?: m.color.z), metallic=obj.material?.metallic ?: 0f, roughness=obj.material?.roughness ?: .65f))
-                        val radius = settings.radius
-                        val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
-                        drawCapsule(radius, halfCylinder)
-                        setMaterial(Material3D("character head", Vec3(.88f,.66f,.48f)))
-                        glPushMatrix()
-                        glTranslatef(0f, settings.height * 0.5f - radius * 0.2f, 0f)
-                        drawSphere(radius * 0.65f)
-                        glPopMatrix()
+                        if (obj.editableMesh != null) {
+                            drawEditableMesh(obj.editableMesh!!)
+                        } else {
+                            val radius = settings.radius
+                            val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
+                            drawCapsule(radius, halfCylinder)
+                            setMaterial(Material3D("character head", Vec3(.88f,.66f,.48f)))
+                            glPushMatrix()
+                            glTranslatef(0f, settings.height * 0.5f - radius * 0.2f, 0f)
+                            drawSphere(radius * 0.65f)
+                            glPopMatrix()
+                        }
                     }
                 }
                 GameObjectType.CAMERA -> drawCameraGizmo(obj.camera!!)

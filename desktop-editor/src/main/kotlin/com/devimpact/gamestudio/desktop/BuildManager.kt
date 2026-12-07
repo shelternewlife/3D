@@ -17,7 +17,11 @@ data class BuildConfiguration(
     val minSdk: Int = 26,
     val targetSdk: Int = 35,
     val variant: String = "debug",
-    val orientation: String = "portrait"
+    val orientation: String = "portrait",
+    val inputScheme: String = "touch",
+    val inputSensitivity: Double = 1.0,
+    val inputInvertY: Boolean = false,
+    val inputDeadZone: Double = 0.15
 )
 
 data class BuildResult(
@@ -57,7 +61,11 @@ object BuildManager {
             minSdk = projectSettings.getProperty("build.minSdk", "26").toIntOrNull() ?: 26,
             targetSdk = projectSettings.getProperty("build.targetSdk", "35").toIntOrNull() ?: 35,
             variant = projectSettings.getProperty("build.variant", "debug"),
-            orientation = projectSettings.getProperty("platform.orientation", "portrait")
+            orientation = projectSettings.getProperty("platform.orientation", "portrait"),
+            inputScheme = projectSettings.getProperty("input.scheme", "touch"),
+            inputSensitivity = projectSettings.getProperty("input.sensitivity", "1.0").toDoubleOrNull() ?: 1.0,
+            inputInvertY = projectSettings.getProperty("input.invertY", "false").toBoolean(),
+            inputDeadZone = projectSettings.getProperty("input.deadZone", "0.15").toDoubleOrNull() ?: 0.15
         )
     }
 
@@ -70,6 +78,9 @@ object BuildManager {
         }
         require(configuration.variant in setOf("debug", "release")) { "Build variant must be debug or release." }
         require(configuration.orientation in setOf("portrait", "landscape")) { "Android orientation must be portrait or landscape." }
+        require(configuration.inputScheme in setOf("touch", "keyboard", "gamepad")) { "Input scheme must be touch, keyboard or gamepad." }
+        require(configuration.inputSensitivity.isFinite() && configuration.inputSensitivity in 0.01..10.0) { "Input sensitivity must be between 0.01 and 10." }
+        require(configuration.inputDeadZone.isFinite() && configuration.inputDeadZone in 0.0..0.9) { "Gamepad dead zone must be between 0 and 0.9." }
         require(configuration.outputDirectory.isNotBlank()) { "Build output directory cannot be blank." }
         val projectRoot = projectDirectory.canonicalFile.toPath()
         val outputPath = File(projectDirectory, configuration.outputDirectory).canonicalFile.toPath()
@@ -90,6 +101,10 @@ object BuildManager {
         settings.setProperty("build.targetSdk", configuration.targetSdk.toString())
         settings.setProperty("build.variant", configuration.variant)
         settings.setProperty("platform.orientation", configuration.orientation)
+        settings.setProperty("input.scheme", configuration.inputScheme)
+        settings.setProperty("input.sensitivity", configuration.inputSensitivity.toString())
+        settings.setProperty("input.invertY", configuration.inputInvertY.toString())
+        settings.setProperty("input.deadZone", configuration.inputDeadZone.toString())
         require(settingsFile.parentFile.exists() || settingsFile.parentFile.mkdirs()) { "Cannot create project settings folder." }
         settings.store(settingsFile.outputStream(), "DevImpact 3D project configuration")
     }
@@ -122,6 +137,9 @@ object BuildManager {
             }
             if (configuration.variant !in setOf("debug", "release") || configuration.orientation !in setOf("portrait", "landscape")) {
                 return report(projectDirectory, action, false, "Build variant or Android orientation is invalid.")
+            }
+            if (configuration.inputScheme !in setOf("touch", "keyboard", "gamepad") || !configuration.inputSensitivity.isFinite() || configuration.inputSensitivity !in 0.01..10.0 || !configuration.inputDeadZone.isFinite() || configuration.inputDeadZone !in 0.0..0.9) {
+                return report(projectDirectory, action, false, "Input settings are invalid. Check scheme, sensitivity (0.01–10) and gamepad dead zone (0–0.9).")
             }
         }
         if (action == "Build Report") {
@@ -163,6 +181,10 @@ object BuildManager {
                     "-PdevimpactMinSdk=" + configuration.minSdk,
                     "-PdevimpactTargetSdk=" + configuration.targetSdk,
                     "-PdevimpactScreenOrientation=" + configuration.orientation,
+                    "-PdevimpactInputScheme=" + configuration.inputScheme,
+                    "-PdevimpactInputSensitivity=" + configuration.inputSensitivity,
+                    "-PdevimpactInputInvertY=" + configuration.inputInvertY,
+                    "-PdevimpactInputDeadZone=" + configuration.inputDeadZone,
                     task
                 )
                 onOutput("> " + command.joinToString(" "))

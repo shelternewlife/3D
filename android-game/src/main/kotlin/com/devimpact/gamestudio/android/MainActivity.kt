@@ -10,6 +10,8 @@ import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.KeyEvent
+import android.view.InputDevice
 import android.widget.FrameLayout
 import android.widget.Button
 import android.widget.LinearLayout
@@ -25,6 +27,12 @@ class MainActivity : Activity() {
     private lateinit var runnerRenderer: RunnerRenderer
     private val importRequestCode = 7312
     private val importFolderRequestCode = 7313
+    private val inputScheme get() = BuildConfig.DEVIMPACT_INPUT_SCHEME.lowercase()
+    private val inputSensitivity get() = BuildConfig.DEVIMPACT_INPUT_SENSITIVITY.coerceIn(0.01f, 10f)
+    private val invertInputY get() = BuildConfig.DEVIMPACT_INPUT_INVERT_Y
+    private val gamepadDeadZone get() = BuildConfig.DEVIMPACT_INPUT_DEAD_ZONE.coerceIn(0f, 0.9f)
+    private var lastGamepadHorizontal = 0
+    private var lastGamepadVertical = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,6 +41,7 @@ class MainActivity : Activity() {
             private var downY = 0f
 
             override fun onTouchEvent(event: MotionEvent): Boolean {
+                if (inputScheme != "touch") return true
                 when (event.action) {
                     MotionEvent.ACTION_DOWN -> {
                         downX = event.x
@@ -41,7 +50,10 @@ class MainActivity : Activity() {
                     }
                     MotionEvent.ACTION_UP -> {
                         val dx = event.x - downX
-                        val dy = event.y - downY
+                        val rawDy = event.y - downY
+                        val dy = if (invertInputY) -rawDy else rawDy
+                        val threshold = (48f / inputSensitivity).coerceIn(8f, 160f)
+                        if (abs(dx) < threshold && abs(dy) < threshold) return true
                         queueEvent {
                             if (engine.snapshot().isGameOver) {
                                 engine.reset()
@@ -58,8 +70,17 @@ class MainActivity : Activity() {
                 }
                 return true
             }
+
+            override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+                if (inputScheme == "gamepad" && event.action == MotionEvent.ACTION_MOVE &&
+                    event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+                ) return handleGamepadMotion(event)
+                return super.onGenericMotionEvent(event)
+            }
         }.apply {
             setEGLContextClientVersion(3)
+            isFocusable = true
+            isFocusableInTouchMode = true
             runnerRenderer = RunnerRenderer(engine) { frame: EngineSnapshot ->
                 runOnUiThread {
                     hud.text = if (frame.isGameOver) {
@@ -71,6 +92,7 @@ class MainActivity : Activity() {
             }
             setRenderer(runnerRenderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
+            requestFocus()
         }
 
         hud = TextView(this).apply {
@@ -81,7 +103,11 @@ class MainActivity : Activity() {
             setBackgroundColor(0x77081120)
         }
         val controls = TextView(this).apply {
-            text = "SWIPE LEFT / RIGHT TO MOVE     UP TO JUMP     DOWN TO SLIDE"
+            text = when (inputScheme) {
+                "keyboard" -> "KEYBOARD: A / LEFT  •  D / RIGHT  •  W / SPACE TO JUMP  •  S / DOWN TO SLIDE"
+                "gamepad" -> "GAMEPAD: LEFT STICK / D-PAD TO MOVE  •  UP TO JUMP  •  DOWN TO SLIDE"
+                else -> "SWIPE LEFT / RIGHT TO MOVE     UP TO JUMP     DOWN TO SLIDE"
+            }
             setTextColor(Color.WHITE)
             textSize = 11f
             gravity = Gravity.CENTER
@@ -123,6 +149,64 @@ class MainActivity : Activity() {
         setContentView(root)
     }
 
+
+    private fun submitGameAction(action: Int) {
+        surface.queueEvent {
+            if (engine.snapshot().isGameOver) {
+                engine.reset()
+            } else {
+                when (action) {
+                    -1 -> engine.moveLeft()
+                    1 -> engine.moveRight()
+                    -2 -> engine.jump()
+                    2 -> engine.slide()
+                }
+            }
+        }
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (inputScheme != "keyboard" && inputScheme != "gamepad") return super.onKeyDown(keyCode, event)
+        if (event.repeatCount > 0) return true
+        val action = when (keyCode) {
+            KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_DPAD_UP -> -2
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN -> 2
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        submitGameAction(action)
+        return true
+    }
+
+    private fun handleGamepadMotion(event: MotionEvent): Boolean {
+        val threshold = (gamepadDeadZone / inputSensitivity).coerceIn(0.05f, 0.95f)
+        val horizontalAxis = event.getAxisValue(MotionEvent.AXIS_X).coerceIn(-1f, 1f)
+        val rawVerticalAxis = event.getAxisValue(MotionEvent.AXIS_Y).coerceIn(-1f, 1f)
+        val verticalAxis = if (invertInputY) -rawVerticalAxis else rawVerticalAxis
+        val horizontal = when {
+            horizontalAxis <= -threshold -> -1
+            horizontalAxis >= threshold -> 1
+            else -> 0
+        }
+        val vertical = when {
+            verticalAxis <= -threshold -> -1
+            verticalAxis >= threshold -> 1
+            else -> 0
+        }
+        if (horizontal != lastGamepadHorizontal && horizontal != 0) submitGameAction(horizontal)
+        if (vertical != lastGamepadVertical && vertical != 0) submitGameAction(if (vertical < 0) -2 else 2)
+        lastGamepadHorizontal = horizontal
+        lastGamepadVertical = vertical
+        return true
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (inputScheme == "gamepad" && event.action == MotionEvent.ACTION_MOVE &&
+            event.isFromSource(InputDevice.SOURCE_JOYSTICK)
+        ) return handleGamepadMotion(event)
+        return super.onGenericMotionEvent(event)
+    }
 
     @Deprecated("Deprecated in Android API; retained for compatibility with the minSdk baseline")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {

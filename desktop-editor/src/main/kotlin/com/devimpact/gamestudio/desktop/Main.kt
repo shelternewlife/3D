@@ -287,13 +287,18 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                     Button(onClick = {
                                         val parsed = runCatching { PromptParser.parse(detachedSource) }
                                         parsed.onSuccess { document ->
-                                            source = detachedSource
-                                            spec = document
-                                            projectDirectory?.let { directory ->
-                                                runCatching { DevImpactProjectStore.saveWorkingCopy(directory, detachedSource) }
-                                                    .onFailure { status = "Detached editor applied, but autosave failed: " + (it.message ?: it.javaClass.simpleName) }
+                                            val validationIssues = document.validate()
+                                            if (validationIssues.isNotEmpty()) {
+                                                status = "Cannot apply detached editor text: " + validationIssues.joinToString("; ")
+                                            } else {
+                                                source = detachedSource
+                                                spec = document
+                                                projectDirectory?.let { directory ->
+                                                    runCatching { DevImpactProjectStore.saveWorkingCopy(directory, detachedSource) }
+                                                        .onFailure { status = "Detached editor applied, but autosave failed: " + (it.message ?: it.javaClass.simpleName) }
+                                                }
+                                                status = "Changes from $kind applied to the main editor and preview."
                                             }
-                                            status = "Changes from $kind applied to the main editor and preview."
                                         }.onFailure { status = "Cannot apply detached editor text: " + (it.message ?: it.javaClass.simpleName) }
                                     }) { Text("Apply to Main Editor") }
                                     OutlinedButton(onClick = { detachedSource = source }) { Text("Reload Main Text") }

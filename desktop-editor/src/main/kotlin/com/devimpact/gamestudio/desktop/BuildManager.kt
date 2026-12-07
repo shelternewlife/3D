@@ -78,15 +78,17 @@ object BuildManager {
     fun saveConfiguration(projectDirectory: File?, configuration: BuildConfiguration) {
         requireNotNull(projectDirectory) { "Save/open a game project before saving Build Configuration." }
         require(configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) { "Build version must use a numeric version format such as 1.2.3." }
-        require(configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "Android application ID is invalid." }
-        require(configuration.compileSdk >= 26 && configuration.minSdk >= 21 && configuration.targetSdk >= configuration.minSdk && configuration.compileSdk >= configuration.targetSdk) {
-            "SDK values are invalid: require minSdk >= 21, minSdk <= targetSdk <= compileSdk."
+        if (configuration.target == BuildTarget.ANDROID) {
+            require(configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "Android application ID is invalid." }
+            require(configuration.compileSdk >= 26 && configuration.minSdk >= 21 && configuration.targetSdk >= configuration.minSdk && configuration.compileSdk >= configuration.targetSdk) {
+                "SDK values are invalid: require minSdk >= 21, minSdk <= targetSdk <= compileSdk."
+            }
+            require(configuration.variant in setOf("debug", "release")) { "Build variant must be debug or release." }
+            require(configuration.orientation in setOf("portrait", "landscape")) { "Android orientation must be portrait or landscape." }
+            require(configuration.inputScheme in setOf("touch", "keyboard", "gamepad")) { "Input scheme must be touch, keyboard or gamepad." }
+            require(configuration.inputSensitivity.isFinite() && configuration.inputSensitivity in 0.01..10.0) { "Input sensitivity must be between 0.01 and 10." }
+            require(configuration.inputDeadZone.isFinite() && configuration.inputDeadZone in 0.0..0.9) { "Gamepad dead zone must be between 0 and 0.9." }
         }
-        require(configuration.variant in setOf("debug", "release")) { "Build variant must be debug or release." }
-        require(configuration.orientation in setOf("portrait", "landscape")) { "Android orientation must be portrait or landscape." }
-        require(configuration.inputScheme in setOf("touch", "keyboard", "gamepad")) { "Input scheme must be touch, keyboard or gamepad." }
-        require(configuration.inputSensitivity.isFinite() && configuration.inputSensitivity in 0.01..10.0) { "Input sensitivity must be between 0.01 and 10." }
-        require(configuration.inputDeadZone.isFinite() && configuration.inputDeadZone in 0.0..0.9) { "Gamepad dead zone must be between 0 and 0.9." }
         require(configuration.androidEnabled || configuration.windowsEnabled || configuration.linuxEnabled) { "Enable at least one supported platform in Platform Settings." }
         require(configuration.target != BuildTarget.ANDROID || configuration.androidEnabled) { "Android target is disabled in Platform Settings." }
         require(configuration.target != BuildTarget.WINDOWS || configuration.windowsEnabled) { "Windows target is disabled in Platform Settings." }

@@ -267,6 +267,115 @@ private fun captureGpuProfileReport(): String {
     }
 }
 
+private fun captureSystemInformation(projectRoot: File): String {
+    val runtime = Runtime.getRuntime()
+    val os = ManagementFactory.getOperatingSystemMXBean()
+    val memory = ManagementFactory.getMemoryMXBean()
+    val classLoading = ManagementFactory.getClassLoadingMXBean()
+    val threads = ManagementFactory.getThreadMXBean()
+    val compilation = ManagementFactory.getCompilationMXBean()
+    val gc = ManagementFactory.getGarbageCollectorMXBeans()
+    val root = projectRoot.canonicalFile
+    val extended = os as? com.sun.management.OperatingSystemMXBean
+    fun mib(bytes: Long): String = if (bytes < 0L) "Unavailable" else "%.2f MiB".format(bytes / 1048576.0)
+    fun percent(value: Double): String = if (!value.isFinite() || value < 0.0) "Unavailable" else "%.1f%%".format(value * 100.0)
+    val projectFiles = if (root.isDirectory) root.walkTopDown()
+        .onEnter { it == root || it.name !in setOf(".git", ".gradle", "build", ".devimpact-cache") }
+        .filter { it.isFile }.toList() else emptyList()
+    val projectBytes = projectFiles.sumOf { runCatching { it.length() }.getOrDefault(0L) }
+    val projectDirectories = if (root.isDirectory) root.walkTopDown()
+        .onEnter { it == root || it.name !in setOf(".git", ".gradle", "build", ".devimpact-cache") }
+        .count { it.isDirectory } else 0
+    val display = runCatching { java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().screenDevices.toList() }
+        .getOrDefault(emptyList())
+    val processName = runCatching { ManagementFactory.getRuntimeMXBean().name }.getOrDefault("Unavailable")
+    return buildString {
+        appendLine("DEVIMPACT — SYSTEM INFORMATION")
+        appendLine("Captured: " + java.time.Instant.now())
+        appendLine("PROCESS & JVM")
+        appendLine("Process identifier/name: " + processName)
+        appendLine("Java runtime: " + System.getProperty("java.runtime.name") + " " + System.getProperty("java.runtime.version"))
+        appendLine("Java vendor: " + System.getProperty("java.vendor"))
+        appendLine("JVM: " + System.getProperty("java.vm.name") + " " + System.getProperty("java.vm.version"))
+        appendLine("JVM uptime: " + ManagementFactory.getRuntimeMXBean().uptime + " ms")
+        appendLine("JVM input arguments: " + ManagementFactory.getRuntimeMXBean().inputArguments.joinToString(" ").ifBlank { "None reported" })
+        appendLine("Java home: " + System.getProperty("java.home"))
+        appendLine("Java class version: " + System.getProperty("java.class.version"))
+        appendLine()
+        appendLine("OPERATING SYSTEM")
+        appendLine("Name: " + os.name)
+        appendLine("Version: " + os.version)
+        appendLine("Architecture: " + os.arch)
+        appendLine("Available processors: " + runtime.availableProcessors())
+        appendLine("System load average (1 min): " + os.systemLoadAverage)
+        appendLine("System CPU load: " + (extended?.cpuLoad?.let { percent(it) } ?: "Unavailable on this JVM/OS"))
+        appendLine("Process CPU load: " + (extended?.processCpuLoad?.let { percent(it) } ?: "Unavailable on this JVM/OS"))
+        appendLine("Physical memory total: " + (extended?.totalMemorySize?.let { mib(it) } ?: "Unavailable"))
+        appendLine("Physical memory available: " + (extended?.freeMemorySize?.let { mib(it) } ?: "Unavailable"))
+        appendLine("Swap total: " + (extended?.totalSwapSpaceSize?.let { mib(it) } ?: "Unavailable"))
+        appendLine("Swap available: " + (extended?.freeSwapSpaceSize?.let { mib(it) } ?: "Unavailable"))
+        appendLine()
+        appendLine("JVM MEMORY")
+        appendLine("Heap used: " + mib(memory.heapMemoryUsage.used))
+        appendLine("Heap committed: " + mib(memory.heapMemoryUsage.committed))
+        appendLine("Heap maximum: " + mib(memory.heapMemoryUsage.max))
+        appendLine("Non-heap used: " + mib(memory.nonHeapMemoryUsage.used))
+        appendLine("Non-heap committed: " + mib(memory.nonHeapMemoryUsage.committed))
+        appendLine("Runtime free memory: " + mib(runtime.freeMemory()))
+        appendLine("Runtime total memory: " + mib(runtime.totalMemory()))
+        appendLine("Runtime maximum memory: " + mib(runtime.maxMemory()))
+        appendLine()
+        appendLine("JVM ACTIVITY")
+        appendLine("Live threads: " + threads.threadCount)
+        appendLine("Peak threads: " + threads.peakThreadCount)
+        appendLine("Daemon threads: " + threads.daemonThreadCount)
+        appendLine("Loaded classes: " + classLoading.loadedClassCount)
+        appendLine("Total classes loaded: " + classLoading.totalLoadedClassCount)
+        appendLine("Classes unloaded: " + classLoading.unloadedClassCount)
+        appendLine("JIT compiler: " + (compilation?.name ?: "Unavailable"))
+        appendLine("Garbage collectors:")
+        if (gc.isEmpty()) appendLine("  No collector beans reported.")
+        gc.forEach { appendLine("  " + it.name + ": " + it.collectionCount + " collections, " + it.collectionTime + " ms") }
+        appendLine()
+        appendLine("DISPLAY ENVIRONMENT")
+        appendLine("Headless mode: " + java.awt.GraphicsEnvironment.isHeadless())
+        appendLine("Detected displays: " + display.size)
+        display.forEachIndexed { index, device ->
+            val bounds = device.defaultConfiguration.bounds
+            appendLine("  Display " + (index + 1) + ": " + bounds.width + " x " + bounds.height + " pixels")
+        }
+        appendLine()
+        appendLine("PROJECT STORAGE")
+        appendLine("Project path: " + root.absolutePath)
+        appendLine("Project directory exists: " + root.isDirectory)
+        appendLine("Project readable: " + root.canRead())
+        appendLine("Project writable: " + root.canWrite())
+        appendLine("Files scanned: " + projectFiles.size)
+        appendLine("Directories scanned: " + projectDirectories)
+        appendLine("Approximate project file size: " + mib(projectBytes))
+        appendLine("Project filesystem usable space: " + mib(runCatching { root.usableSpace }.getOrDefault(-1L)))
+        appendLine()
+        appendLine("FILESYSTEM ROOTS")
+        File.listRoots().orEmpty().forEach { drive ->
+            appendLine("  " + drive.absolutePath + " | total=" + mib(drive.totalSpace) + " | free=" + mib(drive.freeSpace) + " | usable=" + mib(drive.usableSpace))
+        }
+        appendLine()
+        appendLine("RUNTIME CONFIGURATION")
+        appendLine("Default charset: " + java.nio.charset.Charset.defaultCharset())
+        appendLine("File encoding: " + System.getProperty("file.encoding"))
+        appendLine("User language: " + java.util.Locale.getDefault().toLanguageTag())
+        appendLine("User timezone: " + java.util.TimeZone.getDefault().id)
+        appendLine("Temporary directory: " + System.getProperty("java.io.tmpdir"))
+        appendLine("Working directory: " + System.getProperty("user.dir"))
+        appendLine()
+        appendLine("NOTES")
+        appendLine("Values are read from the current desktop editor process and operating-system/JVM management interfaces.")
+        appendLine("Some CPU and physical-memory values require com.sun.management support and may be unavailable on other JVMs or operating systems.")
+        appendLine("Project size is an approximate sum of readable file lengths; excluded build/cache/VCS folders are not counted.")
+        appendLine("No system settings or project files are changed. Environment variables and user secrets are intentionally not enumerated.")
+    }
+}
+
 private fun captureMemoryProfile(): String {
     val runtime = Runtime.getRuntime()
     val memory = ManagementFactory.getMemoryMXBean()
@@ -1661,14 +1770,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     }
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
-        "System Information" -> {
-            val r = Runtime.getRuntime()
-            val os = ManagementFactory.getOperatingSystemMXBean()
-            "OS: " + System.getProperty("os.name") + " " + System.getProperty("os.version") +
-            "\nArchitecture: " + System.getProperty("os.arch") + "\nJava: " + System.getProperty("java.version") +
-            "\nProcessors: " + r.availableProcessors() + "\nHeap used: " + (r.totalMemory()-r.freeMemory())/1048576 +
-            " MiB\nHeap max: " + r.maxMemory()/1048576 + " MiB\nSystem load: " + os.systemLoadAverage
-        }
+        "System Information" -> captureSystemInformation(project())
         "Memory Profiler" -> captureMemoryProfile()
         "CPU Profiler" -> captureCpuProfileReport()
         "GPU Profiler" -> captureGpuProfileReport()
@@ -2550,6 +2652,32 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 "MATERIAL UPDATE SAVED\\nFile: ${saved.absolutePath}\\nSource preserved: ${source.absolutePath}\\n" + inspectMaterialFile(saved)
                             }.getOrElse { "Material update failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Apply Material Changes") }
+                    }
+                    if (tool == "System Information") {
+                        Text("LIVE SYSTEM & RUNTIME INVENTORY", style=MaterialTheme.typography.titleSmall)
+                        Text("Collects operating-system, JVM, CPU/memory, thread/GC, display, filesystem and current-project storage details from the running editor. Values are captured on demand and can be exported.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                            Button(onClick={
+                                output = runCatching { captureSystemInformation(project()) }
+                                    .getOrElse { "System information collection failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Refresh System Information") }
+                            OutlinedButton(onClick={
+                                runCatching {
+                                    val chooser = JFileChooser().apply {
+                                        dialogTitle = "Export System Information"
+                                        selectedFile = File("devimpact-system-information.txt")
+                                        fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Text report", "txt")
+                                    }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        var target = chooser.selectedFile
+                                        if (!target.name.endsWith(".txt", true)) target = File(target.parentFile, target.name + ".txt")
+                                        target.writeText(output, Charsets.UTF_8)
+                                        onStatus("System information report exported: " + target.absolutePath)
+                                    }
+                                }.onFailure { output += "\\nExport failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }, enabled=output.startsWith("DEVIMPACT — SYSTEM INFORMATION")) { Text("Export Report") }
+                        }
+                        Text("Read-only snapshot. Unsupported hardware/OS metrics are clearly marked Unavailable; secrets and environment variables are not collected.", style=MaterialTheme.typography.labelSmall)
                     }
                     if (tool == "Crash Analyzer") {
                         Text("CRASH FORENSICS & ROOT-CAUSE TRIAGE", style=MaterialTheme.typography.titleSmall)

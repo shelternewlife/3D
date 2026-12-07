@@ -286,6 +286,7 @@ move 0 0 0
 internal fun AssetManagerDialog(
     projectDirectory: File,
     scene: GameObjectSceneDocument,
+    startWithImport: Boolean = false,
     onDismiss: () -> Unit,
     onStatus: (String) -> Unit
 ) {
@@ -330,6 +331,10 @@ internal fun AssetManagerDialog(
             refresh++
             onStatus(message)
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
+    }
+
+    LaunchedEffect(startWithImport) {
+        if (startWithImport) runAction("Import Assets")
     }
 
     Dialog(onDismissRequest = onDismiss) {

@@ -168,24 +168,62 @@ private object ProjectAssetPipeline {
         return imported
     }
 
-    fun createShader(project: File, name: String): File {
-        val file = unique(File(root(project), "shaders"), safeName(name) + ".glsl")
-        file.parentFile.mkdirs()
-        file.writeText("""// DevImpact 3D GLSL shader asset
-// Vertex and fragment stages are separated by the markers below.
-// The current desktop preview does not compile custom shaders yet.
+    fun defaultShaderSource(): String = """// DevImpact 3D shader • GLSL 1.20 / OpenGL 2.1 compatibility
+// Edit the vertex and fragment stages, then use Validate & Save.
 #stage vertex
-#version 330 core
-layout(location = 0) in vec3 aPosition;
-uniform mat4 uMvp;
-void main() { gl_Position = uMvp * vec4(aPosition, 1.0); }
+#version 120
+void main() {
+    gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+}
 
 #stage fragment
-#version 330 core
-out vec4 FragColor;
+#version 120
 uniform vec4 uColor;
-void main() { FragColor = uColor; }
-""")
+void main() {
+    gl_FragColor = uColor;
+}
+"""
+
+    fun validateShader(source: String): String {
+        require(source.isNotBlank()) { "Shader source cannot be empty." }
+        require(source.length <= 100_000) { "Shader source is limited to 100,000 characters." }
+        val vertex = Regex("(?m)^\\s*#stage\\s+vertex\\s*$").findAll(source).count()
+        val fragment = Regex("(?m)^\\s*#stage\\s+fragment\\s*$").findAll(source).count()
+        require(vertex == 1 && fragment == 1) { "Shader must contain exactly one #stage vertex and one #stage fragment section." }
+        val stages = source.split(Regex("(?m)^\\s*#stage\\s+(?:vertex|fragment)\\s*$"))
+        require(stages.size == 3) { "Could not separate shader stages." }
+        val vertexCode = stages[1]
+        val fragmentCode = stages[2]
+        listOf("vertex" to vertexCode, "fragment" to fragmentCode).forEach { (label, code) ->
+            require(Regex("(?m)^\\s*#version\\s+120\\s*$").containsMatchIn(code)) {
+                "$label stage must declare #version 120 for the current OpenGL 2.1 renderer."
+            }
+            require(Regex("\\bvoid\\s+main\\s*\\(").containsMatchIn(code)) { "$label stage is missing void main()." }
+            require(code.count { it == '{' } == code.count { it == '}' }) { "$label stage has unbalanced braces." }
+            require(code.count { it == '(' } == code.count { it == ')' }) { "$label stage has unbalanced parentheses." }
+        }
+        require(!Regex("(?m)^\\s*#version\\s+(?!120\\b)\\d+").containsMatchIn(source)) {
+            "Only GLSL 1.20 is supported by the current OpenGL 2.1 renderer."
+        }
+        return "Shader structure is valid for GLSL 1.20. GPU compilation is not performed by this editor."
+    }
+
+    fun createShader(project: File, name: String, source: String): File {
+        val validation = validateShader(source)
+        require(validation.isNotBlank())
+        val file = unique(File(root(project), "shaders"), safeName(name) + ".glsl")
+        file.parentFile.mkdirs()
+        file.writeText(source.trim() + "\\n")
+        File(file.parentFile, file.name + ".shader.json").writeText(
+            json.encodeToString(mapOf(
+                "name" to file.nameWithoutExtension,
+                "source" to "assets/shaders/${file.name}",
+                "language" to "GLSL",
+                "version" to "1.20",
+                "stages" to listOf("vertex", "fragment"),
+                "validated" to true
+            ))
+        )
         return file
     }
 
@@ -347,6 +385,7 @@ internal fun AssetManagerDialog(
     startWithImport: Boolean = false,
     startWithCreateMaterial: Boolean = false,
     startWithCreateTexture: Boolean = false,
+    startWithCreateShader: Boolean = false,
     selectedObjectId: String? = null,
     onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
@@ -366,6 +405,8 @@ internal fun AssetManagerDialog(
     var texturePrimary by remember { mutableStateOf("#3978C8") }
     var textureSecondary by remember { mutableStateOf("#E8F1FF") }
     var texturePreview by remember { mutableStateOf<BufferedImage?>(null) }
+    var shaderSource by remember { mutableStateOf(ProjectAssetPipeline.defaultShaderSource()) }
+    var shaderValidation by remember { mutableStateOf("") }
     val files = remember(projectDirectory, refresh) {
         runCatching { ProjectAssetPipeline.root(projectDirectory).walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
     }
@@ -411,7 +452,17 @@ internal fun AssetManagerDialog(
                     texturePreview = ImageIO.read(created)
                     message = "Created ${created.relativeTo(projectDirectory).invariantSeparatorsPath} (${width}×${height}, ${textureGenerator.lowercase()})."
                 }
-                "Create Shader" -> message = "Created: " + ProjectAssetPipeline.createShader(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
+                "Create Shader" -> {
+                    shaderValidation = ProjectAssetPipeline.validateShader(shaderSource)
+                    val created = ProjectAssetPipeline.createShader(projectDirectory, assetName, shaderSource)
+                    message = "Created and structurally validated: " + created.relativeTo(projectDirectory).invariantSeparatorsPath
+                    report = shaderValidation
+                }
+                "Validate Shader" -> {
+                    shaderValidation = ProjectAssetPipeline.validateShader(shaderSource)
+                    report = shaderValidation
+                    message = "Shader validation completed."
+                }
                 "Create Script" -> message = "Created: " + ProjectAssetPipeline.createScript(projectDirectory, assetName).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Animation" -> message = "Created: " + ProjectAssetPipeline.createAnimation(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
                 "Create Prefab" -> message = "Created: " + ProjectAssetPipeline.createPrefab(projectDirectory, assetName, scene).relativeTo(projectDirectory).invariantSeparatorsPath
@@ -428,10 +479,14 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader) {
         if (startWithImport) runAction("Import Assets")
         else if (startWithCreateMaterial) runAction("Create Material")
         else if (startWithCreateTexture) runAction("Create Texture")
+        else if (startWithCreateShader) {
+            shaderSource = ProjectAssetPipeline.defaultShaderSource()
+            message = "Edit the GLSL 1.20 vertex and fragment stages, validate, then save your shader."
+        }
     }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -440,6 +495,21 @@ internal fun AssetManagerDialog(
                 Text("Asset Manager", style = MaterialTheme.typography.titleLarge)
                 Text("ASSET LIBRARY • ${files.size} file(s)", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(assetName, { assetName = it }, label = { Text("New asset name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                Text("Shader Editor • GLSL 1.20 / OpenGL 2.1", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = shaderSource,
+                    onValueChange = { shaderSource = it; shaderValidation = "" },
+                    label = { Text("Vertex + Fragment GLSL source") },
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 260.dp),
+                    minLines = 8,
+                    maxLines = 16
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { shaderSource = ProjectAssetPipeline.defaultShaderSource(); shaderValidation = "" }) { Text("Reset Template") }
+                    OutlinedButton(onClick = { runAction("Validate Shader") }) { Text("Validate Shader") }
+                    Button(onClick = { runAction("Create Shader") }) { Text("Validate & Save Shader") }
+                }
+                if (shaderValidation.isNotBlank()) Text(shaderValidation, style = MaterialTheme.typography.bodySmall)
                 Text("Texture generator • creates a real PNG image and matching metadata", style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(textureWidth, { textureWidth = it }, label = { Text("Width (16–2048)") }, singleLine = true, modifier = Modifier.weight(1f))

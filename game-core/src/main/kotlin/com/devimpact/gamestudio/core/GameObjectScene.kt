@@ -816,9 +816,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun enableCharacterController(id: String, footIk: FootIkSettings = FootIkSettings()) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.character != null) { "Add a Character component before enabling its controller." }
+        val footOffset = characterFootOffset(obj)
+        val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id,obj.transform.position.y)
+        obj.transform = obj.transform.copy(position=obj.transform.position.copy(y=ground+footOffset))
         obj.characterControllerState = obj.characterControllerState ?: CharacterControllerState()
         obj.footIkSettings = footIk
         obj.footPlantState = obj.footPlantState ?: FootPlantState()
+    }
+
+    private fun characterFootOffset(obj: GameObject): Float {
+        val rig = obj.autoRig ?: return (obj.character?.height ?: 1f)*0.5f
+        val footIndices = listOf("Foot_L","Foot_R").map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }.filter { it >= 0 }
+        val lowest = if (footIndices.isNotEmpty()) footIndices.minOf { AutoRigging.posedTail(rig,it).y }
+            else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
+        return (-lowest).coerceAtLeast(0f)
     }
 
     fun setCharacterMoveInput(id: String, x: Float, z: Float) {
@@ -890,7 +901,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     val halfHeight = collider.height*obstacle.transform.scale.y*0.5f
                     val bottom = centerY-halfHeight
                     val top = if (obstacle.type == GameObjectType.PLANE || obstacle.type == GameObjectType.TERRAIN) centerY else centerY+halfHeight
-                    val verticalOverlap = y < top && y+settings.height > bottom
+                    val footOffset = characterFootOffset(obj)\n                    val verticalOverlap = y-footOffset < top && y-footOffset+settings.height > bottom
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
                 }
@@ -966,7 +977,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val footIndex = indices.last()
             val currentLocal = AutoRigging.posedTail(rig,footIndex)
             val currentWorld = Float3(root.x+currentLocal.x,root.y+currentLocal.y,root.z+currentLocal.z)
-            val ground = sampleGroundHeight(currentWorld.x,currentWorld.z,obj.id,currentWorld.y)
+            val ground = sampleGroundHeight(currentWorld.x,currentWorld.z,obj.id,root.y)
             val locked = if (previous && anchor != null) anchor else Float3(currentWorld.x,ground+settings.soleOffset,currentWorld.z)
             val localTarget = Float3(locked.x-root.x,locked.y-root.y,locked.z-root.z)
             val currentFootY = currentWorld.y

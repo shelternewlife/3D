@@ -447,16 +447,20 @@ object MeshSculpting {
     private fun gridPlane(n: Int): EditableMesh {
         val vertices = (0..n).flatMap { z -> (0..n).map { x -> Float3(x.toFloat()/n-0.5f,0f,z.toFloat()/n-0.5f) } }
         val indices = mutableListOf<Int>()
+        val quads = mutableListOf<List<Int>>()
         for (z in 0 until n) for (x in 0 until n) {
             val a=z*(n+1)+x; val b=a+n+1
-            indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
+            val aRight=a+1; val bRight=b+1
+            indices.addAll(listOf(a,b,aRight,aRight,b,bRight))
+            quads.add(listOf(a,aRight,bRight,b))
         }
-        return EditableMesh(vertices, indices)
+        return EditableMesh(vertices, indices, quads)
     }
 
     private fun cube(n: Int): EditableMesh {
         val vertices=mutableListOf<Float3>()
         val indices=mutableListOf<Int>()
+        val quadFaces=mutableListOf<List<Int>>()
         val shared=hashMapOf<Triple<Int,Int,Int>,Int>()
         fun vertex(point:Float3):Int {
             val key=Triple((point.x*n).roundToInt(),(point.y*n).roundToInt(),(point.z*n).roundToInt())
@@ -485,9 +489,10 @@ object MeshSculpting {
                 val aRight=faceIndices[y*(n+1)+x+1]
                 val bRight=faceIndices[(y+1)*(n+1)+x+1]
                 indices.addAll(listOf(a,aRight,b,aRight,bRight,b))
+                quadFaces.add(listOf(a,aRight,bRight,b))
             }
         }
-        return EditableMesh(vertices,indices)
+        return EditableMesh(vertices,indices,quadFaces)
     }
 
     private fun cylinder(n: Int): EditableMesh {

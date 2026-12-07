@@ -517,16 +517,17 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             // create it beneath that object so the new node has an immediate, visible
             // relationship in the Hierarchy instead of appearing as an unrelated root.
             val parentId = if (type == GameObjectType.EMPTY) previousSelection?.id else null
-            val created = graph.create(type, parentId = parentId)
+            val created = if (type == GameObjectType.EMPTY_PARENT && previousSelection != null) {
+                graph.createEmptyParentFor(previousSelection.id)
+            } else {
+                graph.create(type, parentId = parentId)
+            }
             if (type == GameObjectType.CAMERA) {
                 // A newly created camera becomes the active scene camera so Game View
                 // immediately renders from this camera instead of silently ignoring it.
                 graph.all().filter { it.id != created.id && it.camera?.primary == true }
                     .forEach { existing -> existing.camera = existing.camera?.copy(primary = false) }
                 graph.find(created.id)?.camera = created.camera?.copy(primary = true)
-            }
-            if (type == GameObjectType.EMPTY_PARENT && previousSelection != null) {
-                graph.setParent(previousSelection.id, created.id)
             }
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
@@ -565,8 +566,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         "Created Empty under ${previousSelection.name}. Its Transform can group and position child objects."
                     type == GameObjectType.EMPTY ->
                         "Created Empty as a root Transform object. It is ready for renaming, positioning, components and child objects."
+                    type == GameObjectType.EMPTY_PARENT ->
+                        "Created an Empty Parent at the scene root. Select objects and use this command to group them under a transform parent without changing their world-space placement."
                     type == GameObjectType.EMPTY_PARENT && previousSelection != null ->
-                        "Created an Empty Parent and moved ${previousSelection.name} under it."
+                        "Created an Empty Parent around ${previousSelection.name}. Its previous world-space transform is preserved; the selected object is now an identity-local child. Move, rotate or scale the parent to control the entire child hierarchy."
                     else -> "Created ${created.name} with ${created.type} component data in the active scene."
                 }
             }

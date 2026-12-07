@@ -20,6 +20,7 @@ private const val HELP_REPOSITORY = "https://github.com/shelternewlife/3D"
 private const val STUDIO_VERSION = "0.1.0"
 
 private data class ManualSection(val first: String, val second: String, val third: String, val fourth: Pair<String, String>)
+private data class TutorialLesson(val title: String, val goal: String, val instructions: String, val action: Pair<String, String>)
 
 @Composable
 internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (String) -> Unit, onAction: (String) -> Unit = {}) {
@@ -28,6 +29,7 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
     var documentationQuery by remember(topic) { mutableStateOf("") }
     var selectedDocumentationSection by remember(topic) { mutableStateOf("Overview") }
     var gettingStartedStep by remember(topic) { mutableIntStateOf(0) }
+    var tutorialIndex by remember(topic) { mutableIntStateOf(0) }
     val documentationSections = listOf(
         "Overview" to """GPlatform is a desktop game editor backed by a shared Kotlin game-core module. The repository is organized into :game-core (shared simulation and scene systems), :desktop-editor (desktop editor and preview), and :android-game (Android application and OpenGL ES renderer).
 
@@ -119,13 +121,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
             "BUILD — Use the Build Manager for available targets. The repository's manual-build.yml workflow is manually dispatched and is not started automatically by editor changes."
         )
         "API Reference" -> emptyList()
-        "Tutorials" -> listOf(
-            "TUTORIAL 1 — Create a project: choose + New Game Project, select a workspace, name the game, then write a short specification and save.",
-            "TUTORIAL 2 — Create a scene: open a project, choose GameObject > Cube (or another primitive), select it, adjust its Transform in the object editor, then use Scene > Save Scene.",
-            "TUTORIAL 3 — Import a model: choose Assets > Import Assets and select a supported glTF/GLB asset. For a JSON glTF file, keep its referenced buffers and textures alongside the source as required by the importer.",
-            "TUTORIAL 4 — Preview gameplay: use Run > Play, inspect FPS/runtime diagnostics, then Pause or Stop. Use Restart to reset the simulation.",
-            "TUTORIAL 5 — Build: open Build > Build Game, choose an available target and review the build manager output. Repository CI packaging is a separate manual GitHub Actions operation."
-        )
+        "Tutorials" -> emptyList()
         else -> listOf(
             "GPlatform is a desktop editor backed by a shared Kotlin game engine.",
             "This help center covers project setup, editing, scenes, objects/components, assets, runtime preview and build workflow.",

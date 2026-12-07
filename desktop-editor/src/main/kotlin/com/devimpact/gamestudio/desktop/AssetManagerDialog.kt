@@ -196,7 +196,7 @@ internal object ProjectAssetPipeline {
         return imported
     }
 
-    fun defaultShaderSource(): String = """// DevImpact 3D shader • GLSL 1.20 / OpenGL 2.1 compatibility
+    fun defaultShaderSource(): String = """// GPlatform shader • GLSL 1.20 / OpenGL 2.1 compatibility
 // Edit the vertex and fragment stages, then use Validate & Save.
 #stage vertex
 #version 120
@@ -250,7 +250,7 @@ void main() {
         return file
     }
 
-    fun defaultScriptSource(): String = """# DevImpact 3D scene script
+    fun defaultScriptSource(): String = """# GPlatform scene script
 # Commands run during Play mode; values are per second.
 # move x y z
 # rotate x y z
@@ -608,7 +608,7 @@ rotate 0 45 0
         }
         val savedBytes = originalBytes - optimizedBytes
         val report = buildString {
-            appendLine("DevImpact 3D Asset Optimization Report")
+            appendLine("GPlatform Asset Optimization Report")
             appendLine("Assets directory: ${assetRoot.relativeTo(project.canonicalFile).invariantSeparatorsPath}")
             appendLine("Files scanned: ${files.size}")
             appendLine("Total scanned size: ${files.sumOf { it.length() }} bytes")

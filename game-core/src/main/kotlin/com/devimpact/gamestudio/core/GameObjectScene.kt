@@ -857,6 +857,25 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 }
                 obj.autoRig = solved
             }
+            if (machine != null && machine.enabled && obj.autoRig != null && machine.layers.isNotEmpty()) {
+                var layeredRig = obj.autoRig!!
+                val updatedLayers = machine.layers.map { layer ->
+                    if (!layer.enabled || layer.weight <= 0f) layer else {
+                        val sourceClip = animation?.clips?.firstOrNull { it.name.equals(layer.clipName,true) }
+                            ?: error("Animation blend layer clip is missing: ${layer.clipName}")
+                        val maskedTracks = sourceClip.tracks.filter { track -> layer.boneNames.any { it.equals(track.boneName,true) } }
+                        require(maskedTracks.isNotEmpty()) { "Animation blend layer has no tracks for its bone mask." }
+                        val layerClip = sourceClip.copy(tracks = maskedTracks)
+                        val rawLayerTime = layer.timeSeconds + deltaSeconds * layer.speed
+                        val layerTime = if (layer.loop) rawLayerTime % sourceClip.durationSeconds else rawLayerTime.coerceAtMost(sourceClip.durationSeconds)
+                        layeredRig = RigAnimation.evaluate(layeredRig,layerClip,layerTime,
+                            layeredRig.bones.map { it.rotationDegrees },layer.weight)
+                        layer.copy(timeSeconds = layerTime)
+                    }
+                }
+                obj.autoRig = layeredRig
+                obj.animationStateMachine = machine.copy(layers = updatedLayers)
+            }
         }
     }
 
@@ -915,6 +934,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
         val binding = AnimatedIkBinding(boneNames,keyframes,iterations)
         obj.animationStateMachine = machine.copy(ikBindings = machine.ikBindings + binding)
+    }
+
+    fun addAnimationBlendLayer(id: String, layer: AnimationBlendLayer) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        val animation = obj.rigAnimation ?: error("Create rig animation clips first.")
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        require(animation.clips.any { it.name.equals(layer.clipName,true) }) { "Blend layer clip does not exist." }
+        require(layer.boneNames.all { name -> rig.bones.any { it.name.equals(name,true) } }) { "Blend layer references an unknown bone." }
+        require(machine.layers.none { it.name.equals(layer.name,true) }) { "A blend layer with this name already exists." }
+        obj.animationStateMachine = machine.copy(layers = machine.layers + layer)
+    }
+
+    fun setAnimationBlendLayerWeight(id: String, name: String, weight: Float) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val machine = obj.animationStateMachine ?: error("Create an Animation State Machine first.")
+        require(weight.isFinite() && weight in 0f..1f)
+        require(machine.layers.any { it.name.equals(name,true) }) { "Animation blend layer does not exist." }
+        obj.animationStateMachine = machine.copy(layers = machine.layers.map {
+            if (it.name.equals(name,true)) it.copy(weight = weight) else it
+        })
     }
 
     fun setAnimatedIkBindingEnabled(id: String, index: Int, enabled: Boolean) {

@@ -33,6 +33,7 @@ import java.io.File
 import java.util.Properties
 import java.util.prefs.Preferences
 import javax.swing.JFileChooser
+import javax.swing.filechooser.FileNameExtensionFilter
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
 import javax.swing.JOptionPane
@@ -297,8 +298,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             Text("State: ${runtimeMetrics.state}")
                             Text("FPS: ${runtimeMetrics.fps}")
                             Text("Frame time: ${runtimeMetrics.frameTimeMs} ms")
-                            Text("Elapsed: ${runtimeMetrics.elapsedSeconds} s")
-                            Text("Objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
+                            Text("Elapsed: ${runtimeMetrics.elapsedSeconds} s")                            Text("Objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
                             Text("Renderer: ${runtimeMetrics.renderer}")
                             Text("Diagnostics: ${runtimeMetrics.diagnostics}")
                             Text("JVM heap: ${(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576} MiB")
@@ -597,8 +597,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 projectDirectory = directory
             }
             DevImpactProjectStore.saveProject(directory, source)
-            GameObjectSceneStore.saveTo(directory, activeSceneFile ?: File(directory, "scenes/main.scene.json"), gameObjectScene)
-            if (savedSpecifications.none { it.original }) {
+            GameObjectSceneStore.saveTo(directory, activeSceneFile ?: File(directory, "scenes/main.scene.json"), gameObjectScene)            if (savedSpecifications.none { it.original }) {
                 val original = File(directory, "specifications/original.txt")
                 savedSpecifications.add(0, SavedSpecification("Original specifications", original, true))
             }
@@ -892,13 +891,55 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             showSceneManager = false
                             status = "Created and opened new scene: ${target.name}. Previous scene saved: ${previousFile.name}."
                         } catch (e: Exception) { status = "New Scene failed: ${e.message}" }
+                    } else if (command == "Open Scene") {
+                        try {
+                            val directory = projectDirectory!!
+                            val scenesRoot = File(directory, "scenes").apply { require(exists() || mkdirs()) { "Could not create scenes folder." } }
+                            val chooser = JFileChooser(scenesRoot).apply {
+                                dialogTitle = "Open DevImpact Scene"
+                                fileFilter = FileNameExtensionFilter("DevImpact Scene (*.scene.json)", "json")
+                                isAcceptAllFileFilterUsed = false
+                                isMultiSelectionEnabled = false
+                            }
+                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                val target = chooser.selectedFile.canonicalFile
+                                val canonicalRoot = scenesRoot.canonicalFile.toPath()
+                                require(target.toPath().startsWith(canonicalRoot) && target.isFile) {
+                                    "Choose an existing scene file inside this project's scenes folder."
+                                }
+                                require(target.name.endsWith(".scene.json", ignoreCase = true)) {
+                                    "Selected file must use the .scene.json extension."
+                                }
+                                val loadedScene = GameObjectSceneStore.readDocument(target)
+                                GameObjectScene(loadedScene)
+                                val previousFile = activeSceneFile ?: File(scenesRoot, "main.scene.json")
+                                GameObjectSceneStore.saveTo(directory, previousFile, gameObjectScene)
+                                gameObjectScene = loadedScene
+                                activeSceneFile = target
+                                File(directory, ".active-scene").writeText(
+                                    target.relativeTo(directory.canonicalFile).invariantSeparatorsPath,
+                                    Charsets.UTF_8
+                                )
+                                sceneUndoHistory.clear()
+                                sceneUndoHistory.add(loadedScene)
+                                sceneUndoIndex = 0
+                                selectedGameObjectId = loadedScene.objects.firstOrNull()?.id
+                                showSceneManager = false
+                                viewportCommandSequence += 1
+                                viewportCommand = Triple(
+                                    if (selectedGameObjectId != null) "FRAME_SELECTED" else "FRAME_ALL",
+                                    selectedGameObjectId,
+                                    viewportCommandSequence
+                                )
+                                status = "Opened scene: ${target.name}. Previous scene saved: ${previousFile.name}."
+                            }
+                        } catch (e: Exception) { status = "Open Scene failed: ${e.message}" }
                     }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->
                             val p = obj.transform.position
-                            obj.copy(transform = obj.transform.copy(position = Float3(
-                                kotlin.math.round(p.x / step) * step,
+                            obj.copy(transform = obj.transform.copy(position = Float3(                                kotlin.math.round(p.x / step) * step,
                                 kotlin.math.round(p.y / step) * step,
                                 kotlin.math.round(p.z / step) * step
                             )))
@@ -1197,8 +1238,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             Key.X -> { editCommand("Cut"); true }
                             Key.C -> { editCommand("Copy"); true }
                             Key.V -> { editCommand("Paste"); true }
-                            Key.A -> { editCommand("Select All"); true }
-                            Key.F -> { editCommand("Find"); true }
+                            Key.A -> { editCommand("Select All"); true }                            Key.F -> { editCommand("Find"); true }
                             Key.H -> { editCommand("Replace"); true }
                             Key.D -> { editCommand("Duplicate"); true }
                             else -> false
@@ -1498,262 +1538,3 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     if (showAnimationTimeline) {
         if (projectDirectory != null) {
             AnimationTimelineDialog(
-                scene = gameObjectScene,
-                selectedId = selectedGameObjectId,
-                onSelect = { selectedGameObjectId = it },
-                onSceneChange = { updateGameObjectScene(it) },
-                onDismiss = { showAnimationTimeline = false }
-            )
-        } else showAnimationTimeline = false
-    }
-
-    if (showAssetBrowser) {
-        val currentProject = projectDirectory
-        if (currentProject != null) {
-            AssetBrowserDialog(
-                projectDirectory = currentProject,
-                onDismiss = { showAssetBrowser = false },
-                onStatus = { status = it }
-            )
-        } else showAssetBrowser = false
-    }
-
-    if (showAssetManager) {
-        val currentProject = projectDirectory
-        if (currentProject != null) {
-            AssetManagerDialog(
-                projectDirectory = currentProject,
-                scene = gameObjectScene,
-                startWithImport = assetManagerStartImport,
-                startWithCreateMaterial = assetManagerStartCreateMaterial,
-                startWithCreateTexture = assetManagerStartCreateTexture,
-                startWithCreateShader = assetManagerStartCreateShader,
-                startWithCreateScript = assetManagerStartCreateScript,
-                startWithCreateAnimation = assetManagerStartCreateAnimation,
-                startWithCreatePrefab = assetManagerStartCreatePrefab,
-                startWithCreateAudio = assetManagerStartCreateAudio,
-                selectedObjectId = selectedGameObjectId,
-                onSceneChange = { updateGameObjectScene(it) },
-                onDismiss = {
-                    showAssetManager = false
-                    assetManagerStartImport = false
-                    assetManagerStartCreateMaterial = false
-                    assetManagerStartCreateTexture = false
-                    assetManagerStartCreateShader = false
-                    assetManagerStartCreateScript = false
-                    assetManagerStartCreateAnimation = false
-                    assetManagerStartCreatePrefab = false
-                    assetManagerStartCreateAudio = false
-                },
-                onStatus = { status = it }
-            )
-        } else showAssetManager = false
-    }
-
-    if (showGameObjectEditor) {
-        GameObjectEditorPanel(
-            scene = gameObjectScene,
-            selectedId = selectedGameObjectId,
-            onSelect = { selectedGameObjectId = it },
-            onSceneChange = { updateGameObjectScene(it) },
-            canUndoScene = sceneUndoIndex > 0,
-            canRedoScene = sceneUndoIndex < sceneUndoHistory.lastIndex,
-            onUndoScene = ::undoSceneEdit,
-            onRedoScene = ::redoSceneEdit,
-            onCharacterCommand = { id, command ->
-                characterCommandSequence += 1
-                characterPreviewCommand = Triple(id, command, characterCommandSequence)
-            },
-            onAudioCommand = { id, command ->
-                audioCommandSequence += 1
-                audioPreviewCommand = Triple(id, command, audioCommandSequence)
-            },
-            onClose = { showGameObjectEditor = false }
-        )
-    }
-    if (showCreate3DObjectDialog) {
-        val primitiveOptions = listOf(
-            GameObjectType.CUBE to ("Cube" to "Six-sided solid primitive for blocks, platforms and props."),
-            GameObjectType.SPHERE to ("Sphere" to "Round primitive for balls, planets and spherical props."),
-            GameObjectType.PLANE to ("Plane" to "Flat surface primitive for floors, walls and simple surfaces."),
-            GameObjectType.CYLINDER to ("Cylinder" to "Circular solid primitive for pillars, wheels and columns."),
-            GameObjectType.CAPSULE to ("Capsule" to "Rounded capsule primitive for props and character-shaped meshes.")
-        )
-        AlertDialog(
-            onDismissRequest = { showCreate3DObjectDialog = false },
-            title = { Text("Create 3D Object") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Choose a mesh primitive to add to the active scene.")
-                    primitiveOptions.forEach { (type, details) ->
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                            RadioButton(selected = selectedPrimitiveType == type, onClick = { selectedPrimitiveType = type })
-                            Column(Modifier.weight(1f)) {
-                                Text(details.first, style = MaterialTheme.typography.titleSmall)
-                                Text(details.second, style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    Divider()
-                    Text("The created object includes Mesh Filter, Mesh Renderer, Material and Collider components. You can edit its Transform, material and collider in Inspector.", style = MaterialTheme.typography.bodySmall)
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    createGameObject(selectedPrimitiveType)
-                    showCreate3DObjectDialog = false
-                }) { Text("Create in Scene") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreate3DObjectDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showPreferencesDialog) {
-        AlertDialog(onDismissRequest = { showPreferencesDialog = false }, title = { Text("Editor Preferences") },
-            text = { Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Checkbox(checked = autoSaveEdits, onCheckedChange = { enabled -> autoSaveEdits = enabled; projectPreferences.putBoolean("edit.autoSave", enabled); projectPreferences.flush() })
-                Text("Automatically save edits to the project working copy")
-            } }, confirmButton = { TextButton(onClick = { showPreferencesDialog = false }) { Text("Done") } })
-    }
-    if (showShortcutsDialog) {
-        AlertDialog(onDismissRequest = { showShortcutsDialog = false }, title = { Text("Keyboard Shortcuts") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf("Ctrl+Z — Undo", "Ctrl+Y — Redo", "Ctrl+X — Cut", "Ctrl+C — Copy", "Ctrl+V — Paste", "Ctrl+A — Select All", "Ctrl+F — Find", "Ctrl+H — Replace", "Ctrl+D — Duplicate").forEach { Text(it) }
-            } }, confirmButton = { TextButton(onClick = { showShortcutsDialog = false }) { Text("Close") } })
-    }
-    if (showNewProjectDialog) {
-        AlertDialog(
-            onDismissRequest = { showNewProjectDialog = false },
-            title = { Text("Create a completely new game project") },
-            text = {
-                OutlinedTextField(value = newProjectName, onValueChange = { newProjectName = it },
-                    label = { Text("Game name") }, placeholder = { Text("Example: Neon Drift") }, singleLine = true)
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        var workspace = workspaceDirectory
-                        if (workspace == null) {
-                            workspace = DevImpactProjectStore.chooseDirectory("Choose the games workspace folder")
-                            if (workspace == null) return@TextButton
-                            workspaceDirectory = workspace
-                        }
-                        projectDirectory?.let { current -> DevImpactProjectStore.saveWorkingCopy(current, source) }
-                        val game = DevImpactProjectStore.createProject(workspace, newProjectName)
-                        gameProjects.add(game)
-                        projectDirectory = game.directory
-                        GraphicsSettingsRuntime.apply(DesktopGraphicsSettings())
-                        QualitySettingsRuntime.apply(DesktopQualitySettings())
-                        AudioSettingsRuntime.apply(DesktopAudioSettings())
-                        projectPreferences.put("recentProject0", game.directory.absolutePath)
-                        projectPreferences.put("lastProjectDirectory", game.directory.absolutePath)
-                        projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)
-                        projectPreferences.flush()
-                        savedSpecifications.clear()
-                        resetEditorHistory("")
-                        spec = null
-                        gameObjectScene = GameObjectSceneDocument()
-                        activeSceneFile = null
-                        selectedGameObjectId = null
-                        status = "Created ${game.name}. Describe this new game; it is stored separately from every other game."
-                        showNewProjectDialog = false
-                    } catch (e: Exception) { status = "Could not create game project: ${e.message}" }
-                }, enabled = newProjectName.isNotBlank()) { Text("Create game") }
-            },
-            dismissButton = { TextButton(onClick = { showNewProjectDialog = false }) { Text("Cancel") } }
-        )
-    }
-
-    if (showVersionNameDialog) {
-        AlertDialog(
-            onDismissRequest = { showVersionNameDialog = false },
-            title = { Text("Save a separate specification version") },
-            text = {
-                OutlinedTextField(
-                    value = newVersionName,
-                    onValueChange = { newVersionName = it },
-                    label = { Text("Version name") },
-                    placeholder = { Text("Example: Add two new obstacles") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    try {
-                        val directory = requireNotNull(projectDirectory)
-                        val saved = DevImpactProjectStore.saveVersion(directory, newVersionName, source)
-                        savedSpecifications.add(saved)
-                        DevImpactProjectStore.saveWorkingCopy(directory, source)
-                        status = "Saved new independent version: ${saved.name}"
-                        showVersionNameDialog = false
-                    } catch (e: Exception) {
-                        status = "Could not save version: ${e.message}"
-                    }
-                }, enabled = newVersionName.isNotBlank()) { Text("Save version") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showVersionNameDialog = false }) { Text("Cancel") }
-            }
-        )
-    }
-
-    if (showAndroidToolchainManager) {
-        AndroidToolchainManagerDialog(projectDirectory = projectDirectory, onDismiss = { showAndroidToolchainManager = false })
-    }
-
-    projectSettingsSection?.let { section ->
-        val current = projectDirectory
-        if (current != null) {
-            ProjectSettingsDialog(
-                projectDirectory = current,
-                prompt = source,
-                initialSection = section,
-                onDismiss = { projectSettingsSection = null },
-                onStatus = { status = it }
-            )
-        } else projectSettingsSection = null
-    }
-
-    selectedSnapshot?.let { saved ->
-        Dialog(onDismissRequest = { selectedSnapshot = null }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth().fillMaxHeight(0.82f),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface
-            ) {
-                Column(Modifier.fillMaxSize().padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        if (saved.original) "Original game specifications" else saved.name,
-                        style = MaterialTheme.typography.titleLarge
-                    )
-                    OutlinedTextField(
-                        value = snapshotText,
-                        onValueChange = { snapshotText = it },
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        label = { Text("Saved specification") },
-                        minLines = 12
-                    )
-                    Text(
-                        "This window edits a copy. The saved version on disk is not overwritten.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            applyPrompt(snapshotText)
-                            selectedSnapshot = null
-                        }) { Text("Open in editor") }
-                        OutlinedButton(onClick = {
-                            selectedSnapshot = null
-                            newVersionName = if (saved.original) "Revision of original" else "Revision of ${saved.name}"
-                            showVersionNameDialog = true
-                        }) { Text("Save as new version") }
-                        TextButton(onClick = { selectedSnapshot = null }) { Text("Close") }
-                    }
-                }
-            }
-        }
-    }
-}
-}

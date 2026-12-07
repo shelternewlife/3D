@@ -42,7 +42,7 @@ compose.desktop {
         mainClass = "com.devimpact.gamestudio.desktop.MainKt"
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Rpm)
-            packageName = "DevImpact3DGameStudio"
+            packageName = "GPlatform"
             packageVersion = providers.gradleProperty("devimpactVersion").orElse("0.1.0").get()
             // LWJGL 3.4.x uses sun.misc.Unsafe for its default MemoryUtil backend
             // on Java 17. jlink cannot infer this reflective dependency, so the

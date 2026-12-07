@@ -1600,9 +1600,74 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Save", "Save All" -> saveProjectNow()
                 "Save As" -> {
                     val current = projectDirectory
-                    if (current == null) status = "Save the project once before using Save As." else {
-                        val target = DevImpactProjectStore.chooseDirectory("Choose a new or empty folder for Save As")
-                        if (target != null) try { DevImpactProjectStore.saveWorkingCopy(current, source); ProjectFileOperations.copyProject(current, target); projectDirectory = target; loadProjectFrom(target); status = "Save As completed; original project preserved." } catch (e: Exception) { status = "Save As failed: " + e.message }
+                    if (current == null) {
+                        status = "Save As requires an open project. Create or open a project first."
+                    } else {
+                        try {
+                            val sourceRoot = DevImpactProjectStore.validateProjectDirectory(current)
+                            require(sourceRoot.canRead() && sourceRoot.canWrite()) {
+                                "The current project folder must be readable and writable."
+                            }
+                            val targetParent = DevImpactProjectStore.chooseDirectory(
+                                "Choose the destination parent folder for Save As",
+                                existingOnly = true
+                            )
+                            if (targetParent == null) {
+                                status = "Save As cancelled. The current project remains open."
+                            } else {
+                                val suggestedName = sourceRoot.name + " Copy"
+                                val requestedName = JOptionPane.showInputDialog(
+                                    null,
+                                    "Enter a name for the copied project:",
+                                    "Save Project As",
+                                    JOptionPane.PLAIN_MESSAGE
+                                )?.trim()
+                                if (requestedName.isNullOrBlank()) {
+                                    status = "Save As cancelled. A project name is required."
+                                } else {
+                                    val safeName = requestedName
+                                        .replace(Regex("[\\\\/:*?\"<>|]+"), "-")
+                                        .replace(Regex("\\s+"), " ")
+                                        .trim()
+                                        .take(80)
+                                    require(safeName.isNotBlank()) { "Enter a valid project name." }
+                                    val parent = targetParent.canonicalFile
+                                    val destination = File(parent, safeName).canonicalFile
+                                    require(destination != sourceRoot) {
+                                        "Save As destination must be different from the current project folder."
+                                    }
+                                    require(!destination.exists()) {
+                                        "A folder with this project name already exists. Choose another name or destination."
+                                    }
+
+                                    val currentScenesRoot = File(sourceRoot, "scenes").canonicalFile
+                                    val currentScene = (activeSceneFile
+                                        ?: File(currentScenesRoot, "main.scene.json")).canonicalFile
+                                    require(currentScene.toPath().startsWith(currentScenesRoot.toPath())) {
+                                        "The active scene is outside the current project's scenes folder."
+                                    }
+                                    DevImpactProjectStore.saveProject(sourceRoot, source)
+                                    GameObjectSceneStore.saveTo(sourceRoot, currentScene, gameObjectScene)
+                                    File(sourceRoot, ".active-scene").writeText(
+                                        currentScene.relativeTo(sourceRoot).invariantSeparatorsPath,
+                                        Charsets.UTF_8
+                                    )
+
+                                    ProjectFileOperations.copyProject(sourceRoot, destination)
+                                    val copiedRoot = DevImpactProjectStore.validateProjectDirectory(destination)
+                                    val copiedScene = File(copiedRoot, currentScene.relativeTo(sourceRoot).invariantSeparatorsPath)
+                                    require(copiedScene.isFile) {
+                                        "The project copy was created but its active scene is missing."
+                                    }
+                                    DevImpactProjectStore.recordRecentProject(copiedRoot)
+                                    loadProjectFrom(copiedRoot)
+                                    status = "Save As completed: '${copiedRoot.name}'. The original project remains unchanged and available."
+                                }
+                            }
+                        } catch (e: Exception) {
+                            ConsoleLogStore.error("Project", "Save As failed: " + e.stackTraceToString())
+                            status = "Save As failed: " + e.message
+                        }
                     }
                 }
                 "New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All" -> {

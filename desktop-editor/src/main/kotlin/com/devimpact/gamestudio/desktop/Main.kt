@@ -204,6 +204,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var showRunPreviewDialog by remember { mutableStateOf(false) }
     var showGameViewDialog by remember { mutableStateOf(false) }
     var showSceneView by remember { mutableStateOf(false) }
+    var show3DViewportDialog by remember { mutableStateOf(false) }
     var simulationEnabled by remember { mutableStateOf(true) }
     var debugModeEnabled by remember { mutableStateOf(false) }
     var performanceMonitorEnabled by remember { mutableStateOf(true) }
@@ -831,7 +832,11 @@ private fun EditorScreen(onExit: () -> Unit) {
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
                 "Game View" -> { showGameViewDialog = true; sendRunCommand("PLAY") }
                 "Open 3D Preview" -> showRunPreviewDialog = true
-                "3D Viewport" -> showSceneView = true
+                "3D Viewport" -> {
+                    viewportCommandSequence += 1
+                    viewportCommand = Triple(if (selectedGameObjectId != null) "FRAME_SELECTED" else "FRAME_ALL", selectedGameObjectId, viewportCommandSequence)
+                    show3DViewportDialog = true
+                }
                 "Exit" -> { try { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } } catch (e: Exception) { status = "Exit cancelled: " + e.message; return@EditorMenuBar }; onExit() }
                 else -> status = command + ": this command is not implemented yet."
             }
@@ -982,6 +987,65 @@ private fun EditorScreen(onExit: () -> Unit) {
                     }
                     Text(
                         "Orbit: drag with left mouse • Pan: drag with right or middle mouse (or Shift + left) • Zoom: mouse wheel • Frame: use the toolbar",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
+    }
+
+    if (show3DViewportDialog) {
+        Dialog(onDismissRequest = { show3DViewportDialog = false }) {
+            Surface(Modifier.fillMaxWidth().fillMaxHeight(0.96f), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text("3D Viewport", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "${gameObjectScene.objects.count { it.active }} active / ${gameObjectScene.objects.size} objects",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(onClick = {
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple("FRAME_SELECTED", selectedGameObjectId, viewportCommandSequence)
+                        }, enabled = selectedGameObjectId != null) { Text("Focus Selected") }
+                        OutlinedButton(onClick = {
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+                        }) { Text("Frame All") }
+                        OutlinedButton(onClick = { showGameObjectEditor = true }) { Text("Hierarchy") }
+                        OutlinedButton(onClick = { createGameObject(GameObjectType.CUBE) }) { Text("Add Cube") }
+                        TextButton(onClick = { show3DViewportDialog = false }) { Text("Close") }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        EmbeddedPreview(
+                            spec = spec,
+                            gameObjectScene = gameObjectScene,
+                            characterCommand = characterPreviewCommand,
+                            audioCommand = null,
+                            viewportCommand = viewportCommand,
+                            runCommand = null,
+                            onRuntimeMetrics = { runtimeMetrics = it },
+                            showDebugOverlay = debugModeEnabled,
+                            sceneOnly = true,
+                            editorCameraControls = true
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        val selectedObject = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
+                        Text("Selected: ${selectedObject?.name ?: "None"}")
+                        Text("Total: ${gameObjectScene.objects.size}")
+                        Text("Active: ${gameObjectScene.objects.count { it.active }}")
+                    }
+                    Text(
+                        "Orbit: left-drag • Pan: right/middle-drag or Shift + left-drag • Zoom: mouse wheel • Select objects in Hierarchy • Focus Selected / Frame All",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }

@@ -45,6 +45,16 @@ private data class MaterialAsset(
 )
 
 @Serializable
+private data class ShaderAssetMetadata(
+    val name: String,
+    val source: String,
+    val language: String = "GLSL",
+    val version: String = "1.20",
+    val stages: List<String> = listOf("vertex", "fragment"),
+    val structurallyValidated: Boolean = true
+)
+
+@Serializable
 private data class TextureAsset(
     val name: String,
     val file: String,
@@ -213,17 +223,12 @@ void main() {
         require(validation.isNotBlank())
         val file = unique(File(root(project), "shaders"), safeName(name) + ".glsl")
         file.parentFile.mkdirs()
-        file.writeText(source.trim() + "\\n")
-        File(file.parentFile, file.name + ".shader.json").writeText(
-            json.encodeToString(mapOf(
-                "name" to file.nameWithoutExtension,
-                "source" to "assets/shaders/${file.name}",
-                "language" to "GLSL",
-                "version" to "1.20",
-                "stages" to listOf("vertex", "fragment"),
-                "validated" to true
-            ))
+        file.writeText(source.trim() + "\n")
+        val metadata = ShaderAssetMetadata(
+            name = file.nameWithoutExtension,
+            source = "assets/shaders/${file.name}"
         )
+        File(file.parentFile, file.name + ".shader.json").writeText(json.encodeToString(metadata))
         return file
     }
 

@@ -4,13 +4,15 @@ plugins {
 }
 android {
     namespace = "com.devimpact.gamestudio.android"
-    compileSdk = 35
+    compileSdk = providers.gradleProperty("devimpactCompileSdk").orElse("35").get().toInt()
     defaultConfig {
-        applicationId = "com.devimpact.gamestudio.runner"
-        minSdk = 26
-        targetSdk = 35
+        applicationId = providers.gradleProperty("devimpactApplicationId").orElse("com.devimpact.generated.game").get()
+        minSdk = providers.gradleProperty("devimpactMinSdk").orElse("26").get().toInt()
+        targetSdk = providers.gradleProperty("devimpactTargetSdk").orElse("35").get().toInt()
         versionCode = 1
-        versionName = providers.gradleProperty("devimpactVersion").orElse("0.1.0").get()
+        versionName = providers.gradleProperty("devimpactVersion").orElse("1.0.0").get()
+        manifestPlaceholders["devimpactScreenOrientation"] =
+            providers.gradleProperty("devimpactScreenOrientation").orElse("portrait").get()
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

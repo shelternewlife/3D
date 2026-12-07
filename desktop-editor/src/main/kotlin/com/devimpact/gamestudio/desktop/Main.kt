@@ -219,9 +219,16 @@ private fun EditorScreen(onExit: () -> Unit) {
                     when {
                         kind == "Scene Window" || kind == "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(kind, style = MaterialTheme.typography.titleMedium)
-                            EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                            }
                         }
-                        kind.startsWith("Window ") -> Column(Modifier.fillMaxSize().padding(8.dp)) { Text(kind); EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled) }
+                        kind.startsWith("Window ") -> Column(Modifier.fillMaxSize().padding(8.dp)) {
+                            Text(kind)
+                            Box(Modifier.weight(1f).fillMaxWidth()) {
+                                EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                            }
+                        }
                         kind == "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
                             val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }

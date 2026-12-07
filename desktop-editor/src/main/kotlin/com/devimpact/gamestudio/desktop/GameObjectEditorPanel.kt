@@ -1113,7 +1113,7 @@ internal fun GameObjectEditorPanel(
                                 var vertexPosition by remember(selected.id, editable) { mutableStateOf(editable.vertices.first()) }
                                 OutlinedTextField(
                                     vertexIndexText,
-                                    { vertexIndexText = it },
+                                    { value -> vertexIndexText = value; value.toIntOrNull()?.takeIf { index -> index in editable.vertices.indices }?.let { index -> vertexPosition = editable.vertices[index] } },
                                     label = { Text("Vertex index (0 to " + (editable.vertices.lastIndex) + ")") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()

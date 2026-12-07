@@ -756,7 +756,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else showBuildManager = true
                 }
-                "New Window", "Scene Window", "Game Window", "Inspector Window", "Console Window", "Profiler Window", "Asset Window" -> {
+                "New Window", "Scene Window", "Game Window", "Inspector Window", "Console Window", "Profiler Window" -> {
                     if (command == "Asset Window" && projectDirectory == null) status = "Open a project before browsing project assets."
                     else openAuxiliaryWindow(command)
                 }
@@ -779,7 +779,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                 "Performance Monitor" -> performanceMonitorEnabled = !performanceMonitorEnabled
                 "Frame Rate Monitor" -> frameRateMonitorEnabled = !frameRateMonitorEnabled
                 "Runtime Diagnostics" -> runtimeDiagnosticsEnabled = !runtimeDiagnosticsEnabled
-                "Asset Browser", "Browse Assets" -> {
+                "Asset Browser", "Browse Assets", "Asset Window" -> {
                     if (projectDirectory == null) status = "Open or create a project before browsing assets."
                     else showAssetBrowser = true
                 }

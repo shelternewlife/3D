@@ -280,6 +280,18 @@ private fun compileSceneScript(source: String): List<ScriptInstruction> {
 }
 
 @Serializable
+data class SubdivisionModifierComponent(
+    val enabled: Boolean = true,
+    val levels: Int = 1,
+    val smoothness: Float = 1f
+) {
+    init {
+        require(levels in 1..4) { "Subdivision modifier levels must be from 1 to 4." }
+        require(smoothness.isFinite() && smoothness in 0f..1f) { "Subdivision smoothness must be from 0 to 1." }
+    }
+}
+
+@Serializable
 data class GameObject(
     val id: String = UUID.randomUUID().toString(),
     var name: String,
@@ -296,6 +308,7 @@ data class GameObject(
     var meshRenderer: MeshRendererComponent? = null,
     var meshFilter: MeshFilterComponent? = null,
     var editableMesh: EditableMesh? = null,
+    var subdivisionModifier: SubdivisionModifierComponent? = null,
     var material: MaterialComponent? = null,
     var collider: ColliderComponent? = null,
     var rigidBody: RigidBodyComponent? = null,
@@ -617,6 +630,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.mesh != null) { "Editable geometry requires a mesh component." }
         obj.editableMesh = geometry
+    }
+
+    /** Adds or updates a non-destructive Catmull-Clark modifier without replacing control geometry. */
+    fun setSubdivisionModifier(id: String, modifier: SubdivisionModifierComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Subdivision requires a mesh component." }
+        obj.subdivisionModifier = modifier.copy()
+    }
+
+    /** Removes the modifier while leaving the original editable mesh untouched. */
+    fun clearSubdivisionModifier(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.subdivisionModifier = null
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */

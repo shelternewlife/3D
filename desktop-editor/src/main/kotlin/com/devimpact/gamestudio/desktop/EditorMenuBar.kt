@@ -9,11 +9,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItemDefaults
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextButtonDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -55,7 +53,6 @@ internal fun EditorMenuBar(onCommand: (String) -> Unit) {
             androidx.compose.foundation.layout.Box {
                 TextButton(
                     onClick = { expandedMenu = if (expandedMenu == menu.title) null else menu.title },
-                    colors = TextButtonDefaults.textButtonColors(contentColor = Color.White)
                 ) {
                     Text(menu.title, color = Color.White)
                 }
@@ -67,7 +64,6 @@ internal fun EditorMenuBar(onCommand: (String) -> Unit) {
                     menu.commands.forEach { command ->
                         DropdownMenuItem(
                             text = { Text(command, color = Color.White) },
-                            colors = DropdownMenuItemDefaults.colors(textColor = Color.White),
                             onClick = {
                                 expandedMenu = null
                                 onCommand(command)

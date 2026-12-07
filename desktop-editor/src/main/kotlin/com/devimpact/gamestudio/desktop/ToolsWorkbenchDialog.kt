@@ -1648,20 +1648,21 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     if (!asset.canRead()) add("ERROR", asset, "Asset file cannot be read.")
                 }
             }
-            val modelFiles = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("gltf", "glb") }.toList()
+            val projectFiles = d.walkTopDown().onEnter { it.name !in setOf(".git", ".gradle", "build", ".devimpact-cache") }.filter { it.isFile }.toList()
+            val modelFiles = projectFiles.filter { it.extension.lowercase() in setOf("gltf", "glb") }
             modelFiles.forEach { model ->
                 runCatching { inspectModel(model) }.onFailure { error ->
                     add("ERROR", model, "glTF/GLB model validation failed: " + (error.message ?: error.javaClass.simpleName))
                 }
             }
-            val scriptFiles = d.walkTopDown().filter { it.isFile && it.extension.equals("d3script", true) }.toList()
+            val scriptFiles = projectFiles.filter { it.extension.equals("d3script", true) }
             scriptFiles.forEach { script ->
                 runCatching {
                     require(script.canRead()) { "Script file cannot be read." }
                     require(script.readText(Charsets.UTF_8).isNotBlank()) { "Script file is empty." }
                 }.onFailure { error -> add("ERROR", script, "Script validation failed: " + (error.message ?: error.javaClass.simpleName)) }
             }
-            val shaderFiles = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("glsl", "vert", "frag") }.toList()
+            val shaderFiles = projectFiles.filter { it.extension.lowercase() in setOf("glsl", "vert", "frag") }
             shaderFiles.forEach { shader ->
                 runCatching {
                     val source = shader.readText(Charsets.UTF_8)
@@ -1672,7 +1673,6 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                     require(Regex("\\bvoid\\s+main\\s*\\(").containsMatchIn(source)) { "Shader has no void main() entry point." }
                 }.onFailure { error -> add("ERROR", shader, "Shader source validation failed: " + (error.message ?: error.javaClass.simpleName)) }
             }
-            val projectFiles = d.walkTopDown().filter { it.isFile }.toList()
             projectFiles.forEach { file ->
                 runCatching {
                     val canonical = file.canonicalFile.toPath()

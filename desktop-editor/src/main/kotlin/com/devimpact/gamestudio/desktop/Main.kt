@@ -202,6 +202,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var runCommandSequence by remember { mutableStateOf(0L) }
     var runtimeMetrics by remember { mutableStateOf(RuntimeMetrics()) }
     var showRunPreviewDialog by remember { mutableStateOf(false) }
+    var showGameViewDialog by remember { mutableStateOf(false) }
     var showSceneView by remember { mutableStateOf(false) }
     var simulationEnabled by remember { mutableStateOf(true) }
     var debugModeEnabled by remember { mutableStateOf(false) }
@@ -828,7 +829,9 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
-                "Open 3D Preview", "Game View", "3D Viewport" -> status = "The live 3D preview is embedded in the editor viewport."
+                "Game View" -> { showGameViewDialog = true; sendRunCommand("PLAY") }
+                "Open 3D Preview" -> showRunPreviewDialog = true
+                "3D Viewport" -> showSceneView = true
                 "Exit" -> { try { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } } catch (e: Exception) { status = "Exit cancelled: " + e.message; return@EditorMenuBar }; onExit() }
                 else -> status = command + ": this command is not implemented yet."
             }
@@ -981,6 +984,51 @@ private fun EditorScreen(onExit: () -> Unit) {
                         "Orbit: drag with left mouse • Pan: drag with right or middle mouse (or Shift + left) • Zoom: mouse wheel • Frame: use the toolbar",
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+            }
+        }
+    }
+
+    if (showGameViewDialog) {
+        Dialog(onDismissRequest = { showGameViewDialog = false }) {
+            Surface(Modifier.fillMaxWidth().fillMaxHeight(0.94f), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text("Game View", style = MaterialTheme.typography.titleLarge)
+                        Text("Live game output", style = MaterialTheme.typography.bodySmall)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
+                        TextButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                        TextButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                        TextButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
+                        TextButton(onClick = { showGameViewDialog = false }) { Text("Close") }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        EmbeddedPreview(
+                            spec = spec,
+                            gameObjectScene = gameObjectScene,
+                            characterCommand = characterPreviewCommand,
+                            audioCommand = audioPreviewCommand,
+                            viewportCommand = viewportCommand,
+                            runCommand = runCommand,
+                            onRuntimeMetrics = { runtimeMetrics = it },
+                            showDebugOverlay = debugModeEnabled
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Text("FPS: ${runtimeMetrics.fps}")
+                        Text("Frame: ${runtimeMetrics.frameTimeMs} ms")
+                        Text("Objects: ${runtimeMetrics.activeObjectCount}/${runtimeMetrics.objectCount}")
+                        Text("State: ${runtimeMetrics.state}")
+                    }
+                    Text(runtimeMetrics.diagnostics, style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

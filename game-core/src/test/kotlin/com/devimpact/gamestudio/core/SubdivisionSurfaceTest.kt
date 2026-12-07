@@ -83,4 +83,46 @@ class SubdivisionSurfaceTest {
         assertTrue(result.faces.all { it.size == 4 })
         assertTrue(result.vertices.take(4).all { it.y == 0f })
     }
+
+
+    @Test fun modifierSettingsAreStoredWithoutChangingTheControlMesh() {
+        val scene = GameObjectScene()
+        val obj = scene.create(GameObjectType.CUBE)
+        val original = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
+        scene.setEditableMesh(obj.id, original)
+        scene.setSubdivisionModifier(obj.id, SubdivisionModifierComponent(levels = 3, smoothness = 0.65f))
+
+        val stored = scene.find(obj.id)!!
+        assertEquals(original, stored.editableMesh)
+        assertEquals(3, stored.subdivisionModifier?.levels)
+        assertEquals(0.65f, stored.subdivisionModifier?.smoothness ?: -1f, 0.0001f)
+    }
+
+    @Test fun removingModifierKeepsOriginalControlMesh() {
+        val scene = GameObjectScene()
+        val obj = scene.create(GameObjectType.CUBE)
+        val original = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
+        scene.setEditableMesh(obj.id, original)
+        scene.setSubdivisionModifier(obj.id, SubdivisionModifierComponent(levels = 2))
+        scene.clearSubdivisionModifier(obj.id)
+
+        assertEquals(original, scene.find(obj.id)?.editableMesh)
+        assertEquals(null, scene.find(obj.id)?.subdivisionModifier)
+    }
+
+    @Test fun applyingModifierCanBakeEvaluatedGeometryAndClearModifier() {
+        val scene = GameObjectScene()
+        val obj = scene.create(GameObjectType.CUBE)
+        val original = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
+        val modifier = SubdivisionModifierComponent(levels = 1, smoothness = 1f)
+        scene.setEditableMesh(obj.id, original)
+        scene.setSubdivisionModifier(obj.id, modifier)
+
+        val baked = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(original), modifier.levels, modifier.smoothness).toEditableMesh()
+        scene.setEditableMesh(obj.id, baked)
+        scene.clearSubdivisionModifier(obj.id)
+
+        assertEquals(null, scene.find(obj.id)?.subdivisionModifier)
+        assertTrue(scene.find(obj.id)!!.editableMesh!!.vertices.size > original.vertices.size)
+    }
 }

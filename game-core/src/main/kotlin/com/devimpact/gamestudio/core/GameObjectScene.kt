@@ -630,6 +630,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun setEditableMesh(id: String, geometry: EditableMesh) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.mesh != null) { "Editable geometry requires a mesh component." }
+        val previous = obj.editableMesh
+        if (previous != null && (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices)) {
+            obj.autoRig = null
+        }
         obj.editableMesh = geometry
     }
 

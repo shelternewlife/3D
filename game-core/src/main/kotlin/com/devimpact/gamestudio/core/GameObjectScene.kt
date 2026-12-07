@@ -6,8 +6,7 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
 import kotlin.math.abs
-import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.floor
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -841,6 +840,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.autoRig != null) { "Generate a skeleton before configuring Foot IK." }
         obj.footIkSettings = settings
+    }
+
+    fun disableCharacterController(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.characterControllerState = obj.characterControllerState?.copy(enabled = false,moveInput = Float3())
+        obj.footPlantState = FootPlantState()
     }
 
     /** Integrates input, acceleration, gravity, ground contact and obstacle blocking for every enabled character. */

@@ -469,6 +469,14 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         status = "3D Preview opened with the current scene. The camera is framed to show all scene objects; use the preview controls to run or inspect the scene."
     }
 
+    fun toggleGameSimulation() {
+        simulationEnabled = !simulationEnabled
+        showRunPreviewDialog = true
+        sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
+        status = if (simulationEnabled) "Game simulation enabled. Runtime updates, animation and gameplay time will advance while the game is playing."
+            else "Game simulation disabled. Runtime updates, animation and gameplay time are frozen; the 3D preview remains visible."
+    }
+
     fun setEditorText(value: String, recordUndo: Boolean = true) {
         if (value == source) return
         source = value
@@ -1312,10 +1320,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Stop" -> stopGame()
                 "Restart" -> restartGame()
                 "Open 3D Preview" -> open3DPreview()
-                "Game Simulation" -> {
-                    simulationEnabled = !simulationEnabled
-                    sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
-                }
+                "Game Simulation" -> toggleGameSimulation()
                 "Debug Mode" -> {
                     debugModeEnabled = !debugModeEnabled
                     sendRunCommand(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF")
@@ -1607,7 +1612,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     OutlinedButton(onClick = { open3DPreview() }) { Text("Open 3D Preview") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { simulationEnabled = !simulationEnabled; sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF") }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
+                    TextButton(onClick = { toggleGameSimulation() }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
                     TextButton(onClick = { debugModeEnabled = !debugModeEnabled; sendRunCommand(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF") }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
                     TextButton(onClick = { performanceMonitorEnabled = !performanceMonitorEnabled }) { Text("Performance") }
                     TextButton(onClick = { frameRateMonitorEnabled = !frameRateMonitorEnabled }) { Text("FPS") }

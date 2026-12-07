@@ -30,6 +30,11 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
     var selectedDocumentationSection by remember(topic) { mutableStateOf("Overview") }
     var gettingStartedStep by remember(topic) { mutableIntStateOf(0) }
     var tutorialIndex by remember(topic) { mutableIntStateOf(0) }
+    var bugTitle by remember(topic) { mutableStateOf("") }
+    var bugSteps by remember(topic) { mutableStateOf("") }
+    var bugExpected by remember(topic) { mutableStateOf("") }
+    var bugActual by remember(topic) { mutableStateOf("") }
+    var bugLogs by remember(topic) { mutableStateOf("") }
     val documentationSections = listOf(
         "Overview" to """GPlatform is a desktop game editor backed by a shared Kotlin game-core module. The repository is organized into :game-core (shared simulation and scene systems), :desktop-editor (desktop editor and preview), and :android-game (Android application and OpenGL ES renderer).
 
@@ -136,8 +141,14 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
             Column(Modifier.fillMaxWidth().heightIn(max = 440.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (topic) {
                     "Report a Bug" -> {
-                        Text("Open a prefilled bug report in the official GitHub issue tracker. Include reproduction steps, expected and actual results, your operating system, and relevant logs. Review the text before submitting.")
-                        Text("No issue is created until you review and submit it on GitHub.")
+                        Text("Describe the problem below. GPlatform will prepare a complete issue draft in the official GitHub tracker; you can review and edit it before submitting.")
+                        OutlinedTextField(value = bugTitle, onValueChange = { bugTitle = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Problem title *") }, placeholder = { Text("Example: Scene does not save after editing") })
+                        OutlinedTextField(value = bugSteps, onValueChange = { bugSteps = it }, modifier = Modifier.fillMaxWidth(), minLines = 3, label = { Text("Steps to reproduce *") }, placeholder = { Text("1. Open a project\n2. Select an object\n3. ...") })
+                        OutlinedTextField(value = bugExpected, onValueChange = { bugExpected = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Expected result") })
+                        OutlinedTextField(value = bugActual, onValueChange = { bugActual = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Actual result *") })
+                        OutlinedTextField(value = bugLogs, onValueChange = { bugLogs = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Logs / additional details (optional)") })
+                        Text("Environment is added automatically: ${System.getProperty("os.name")} ${System.getProperty("os.version")} • GPlatform $STUDIO_VERSION", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Required: title, reproduction steps and actual result. No report is sent automatically.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     "Send Feedback" -> {
                         Text("Open a prefilled feature/feedback issue in the official repository. Describe the workflow, the problem it solves and the expected behavior.")
@@ -352,10 +363,26 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             onStatus(if (openHelpUrl(onlineUrl)) "Opened the online repository reference." else "Could not open a browser on this computer.")
                         }) { Text("Open online reference") }
                     }
-                    "Report a Bug" -> Button(onClick = {
-                        val opened = openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Bug] ") + "&body=" + enc("## Environment\nOS/version:\nStudio version: $STUDIO_VERSION\n\n## Steps to reproduce\n1. \n2. \n\n## Expected result\n\n## Actual result\n\n## Logs / screenshots\n"))
-                        onStatus(if (opened) "Opened a prefilled bug-report draft in the browser." else "Could not open a browser on this computer.")
-                    }) { Text("Open bug report") }
+                    "Report a Bug" -> {
+                        val environment = "${System.getProperty("os.name")} ${System.getProperty("os.version")}".replaceAll("$","$");
+                        val reportBody = "## Environment\nOS/version: $environment\nGPlatform version: $STUDIO_VERSION\n\n## Steps to reproduce\n$bugSteps\n\n## Expected result\n${bugExpected.ifBlank { "Not specified" }}\n\n## Actual result\n$bugActual\n\n## Logs / additional details\n${bugLogs.ifBlank { "Not provided" }}\n".replaceAll("$","$");
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(
+                                enabled = bugTitle.isNotBlank() && bugSteps.isNotBlank() && bugActual.isNotBlank(),
+                                onClick = {
+                                    val url = "$HELP_REPOSITORY/issues/new?title=" + enc("[Bug] ${bugTitle.trim()}") + "&body=" + enc(reportBody)
+                                    val opened = openHelpUrl(url)
+                                    onStatus(if (opened) "Opened your completed bug-report draft in GitHub. Review it and press Submit new issue there." else "Could not open a browser. Use Copy report to copy the complete report and paste it into GitHub Issues.")
+                                }
+                            ) { Text("Create GitHub draft") }
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection("[Bug] ${bugTitle.trim()}\n\n$reportBody"), null)
+                                    onStatus("Complete bug report copied to the system clipboard.")
+                                }.onFailure { onStatus("Could not copy bug report: ${it.message}") }
+                            }, enabled = bugTitle.isNotBlank() && bugSteps.isNotBlank() && bugActual.isNotBlank()) { Text("Copy report") }
+                        }
+                    }
                     "Send Feedback" -> Button(onClick = {
                         val opened = openHelpUrl("$HELP_REPOSITORY/issues/new?title=" + enc("[Feedback] ") + "&body=" + enc("## Problem / workflow\n\n## Proposed improvement\n\n## Expected behavior\n"))
                         onStatus(if (opened) "Opened a feedback draft in the browser." else "Could not open a browser on this computer.")

@@ -409,10 +409,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 
     fun duplicate(id: String): GameObject {
-        val source = entries[id] ?: error("GameObject does not exist.")
-        val copy = source.copy(id = UUID.randomUUID().toString(), name = source.name + " Copy", parentId = source.parentId)
-        entries[copy.id] = copy
-        return copy
+        val originals = subtree(id)
+        val newIds = originals.associate { it.id to UUID.randomUUID().toString() }
+        val rootId = originals.first().id
+        val copies = originals.map { source ->
+            source.copy(
+                id = newIds.getValue(source.id),
+                name = if (source.id == rootId) source.name + " Copy" else source.name,
+                parentId = if (source.id == rootId) source.parentId else source.parentId?.let { newIds[it] }
+            )
+        }
+        copies.forEach { entries[it.id] = it }
+        return entries.getValue(newIds.getValue(rootId))
     }
 
     /** Replaces an object in-place while retaining its identity, hierarchy and compatible components. */

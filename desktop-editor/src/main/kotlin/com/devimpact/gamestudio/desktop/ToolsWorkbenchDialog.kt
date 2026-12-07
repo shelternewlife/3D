@@ -529,10 +529,11 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                     if ((ja?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content != "VEC4") issues += "JOINTS_0 accessor must be VEC4."
                                     if ((wa?.get("type") as? kotlinx.serialization.json.JsonPrimitive)?.content != "VEC4") issues += "WEIGHTS_0 accessor must be VEC4."
                                     if (intField(ja, "count") != intField(wa, "count")) issues += "JOINTS_0 and WEIGHTS_0 accessor counts differ."
-                                    if (intField(ja, "componentType") !in setOf(5121, 5123)) issues += "JOINTS_0 componentType must be UNSIGNED_BYTE (5121) or UNSIGNED_SHORT (5123)."
+                                    val jointComponent = intField(ja, "componentType")
+                                    if (jointComponent == null || jointComponent !in setOf(5121, 5123)) issues += "JOINTS_0 componentType must be UNSIGNED_BYTE (5121) or UNSIGNED_SHORT (5123)."
                                     val weightComponent = intField(wa, "componentType")
                                     val weightNormalized = (wa?.get("normalized") as? kotlinx.serialization.json.JsonPrimitive)?.content == "true"
-                                    if (weightComponent != 5126 && !(weightComponent in setOf(5121,5123) && weightNormalized)) issues += "WEIGHTS_0 must use FLOAT or normalized unsigned integer components."
+                                    if (weightComponent == null || (weightComponent != 5126 && !(weightComponent in setOf(5121,5123) && weightNormalized))) issues += "WEIGHTS_0 must use FLOAT or normalized unsigned integer components."
                                 }
                             } else if (skinIndex != null) {
                                 issues += "Skinned node[$nodeIndex] mesh primitive[$primitiveIndex] has no JOINTS_0 / WEIGHTS_0 attributes."

@@ -52,7 +52,7 @@ private object EditorLogCapture {
             val previous = Thread.getDefaultUncaughtExceptionHandler()
             Thread.setDefaultUncaughtExceptionHandler { thread, error ->
                 runCatching { synchronized(logFile) { logFile.appendText(Date().toString() + " [SEVERE] uncaught:" + thread.name + " - " + error.stackTraceToString() + "\n", Charsets.UTF_8) } }
-                previous?.uncaughtException(thread, error)
+                if (previous != null) previous.uncaughtException(thread, error) else error.printStackTrace(System.err)
             }
             synchronized(logFile) { logFile.appendText(Date().toString() + " [INFO] Log Viewer - Live JVM log capture enabled\n", Charsets.UTF_8) }
         }

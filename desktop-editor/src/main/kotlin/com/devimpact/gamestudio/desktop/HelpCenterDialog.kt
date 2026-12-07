@@ -169,7 +169,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         OutlinedTextField(value = feedbackProblem, onValueChange = { feedbackProblem = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("What is difficult or missing? *") })
                         OutlinedTextField(value = feedbackProposal, onValueChange = { feedbackProposal = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("What would you like GPlatform to do? *") })
                         OutlinedTextField(value = feedbackImpact, onValueChange = { feedbackImpact = it }, modifier = Modifier.fillMaxWidth(), minLines = 2, label = { Text("Additional context / impact (optional)") })
-                        Text("Environment is added automatically: §{System.getProperty("os.name")} §{System.getProperty("os.version")} • GPlatform §STUDIO_VERSION".replaceAll("§","$"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Environment is added automatically: ${System.getProperty("os.name")} ${System.getProperty("os.version")} • GPlatform $STUDIO_VERSION", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text("Required: title, workflow, problem and proposed improvement. Nothing is submitted automatically.")
                     }
                     "Check for Updates" -> {
@@ -402,8 +402,8 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                         }
                     }
                     "Send Feedback" -> {
-                        val environment = "${System.getProperty("os.name")} ${System.getProperty("os.version")}".replaceAll("$","$");
-                        val feedbackBody = "## Feedback type\n$feedbackType\n\n## Environment\nOS/version: $environment\nGPlatform version: $STUDIO_VERSION\n\n## Workflow / goal\n$feedbackWorkflow\n\n## Problem or missing capability\n$feedbackProblem\n\n## Proposed improvement\n$feedbackProposal\n\n## Additional context / impact\n${feedbackImpact.ifBlank { "Not provided" }}\n".replaceAll("$","$");
+                        val environment = "${System.getProperty("os.name")} ${System.getProperty("os.version")}";
+                        val feedbackBody = "## Feedback type\n$feedbackType\n\n## Environment\nOS/version: $environment\nGPlatform version: $STUDIO_VERSION\n\n## Workflow / goal\n$feedbackWorkflow\n\n## Problem or missing capability\n$feedbackProblem\n\n## Proposed improvement\n$feedbackProposal\n\n## Additional context / impact\n${feedbackImpact.ifBlank { "Not provided" }}\n";
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(
                                 enabled = feedbackTitle.isNotBlank() && feedbackWorkflow.isNotBlank() && feedbackProblem.isNotBlank() && feedbackProposal.isNotBlank(),

@@ -711,6 +711,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return AutoRigging.solveTwoBoneIk(rig, root, middle, end, target, poleTarget = poleTarget).also { obj.autoRig = it }
     }
 
+    fun solveMultiTargetIk(id: String, targets: List<IkChainTarget>, passes: Int = 8): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        return AutoRigging.solveMultiTargetIk(rig, targets, passes).also { obj.autoRig = it }
+    }
+
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */
     fun setMeshRendererEnabled(id: String, enabled: Boolean) {
         val obj = entries[id] ?: error("GameObject does not exist.")

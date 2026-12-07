@@ -241,7 +241,43 @@ data class AnimatorComponent(
 }
 
 @Serializable
-data class ScriptComponent(val enabled: Boolean = true, val source: String = "# Commands: move x y z | rotate x y z | set-active true/false")
+data class ScriptComponent(
+    val enabled: Boolean = true,
+    val source: String = "# Per-frame commands: move x y z | rotate x y z | set-position x y z | set-rotation x y z | set-scale x y z | set-active true/false"
+)
+
+private data class ScriptInstruction(
+    val command: String,
+    val values: List<Float> = emptyList(),
+    val booleanValue: Boolean? = null
+)
+
+/** Parses a deliberately small, safe scene-script language; no arbitrary JVM code is executed. */
+private fun compileSceneScript(source: String): List<ScriptInstruction> {
+    require(source.length <= 8192) { "Script is too long (maximum 8192 characters)." }
+    val lines = source.lineSequence().toList()
+    require(lines.size <= 128) { "A script may contain at most 128 lines." }
+    return lines.mapIndexedNotNull { index, raw ->
+        val line = raw.substringBefore("#").trim()
+        if (line.isEmpty()) return@mapIndexedNotNull null
+        val parts = line.split(Regex("\\s+"))
+        val command = parts.first().lowercase()
+        fun fail(message: String): Nothing = error("Script line \${index + 1}: $message")
+        if (command == "set-active") {
+            if (parts.size != 2) fail("Use: set-active true|false")
+            val value = parts[1].toBooleanStrictOrNull() ?: fail("set-active accepts only true or false.")
+            ScriptInstruction(command, booleanValue = value)
+        } else {
+            if (command !in setOf("move", "rotate", "set-position", "set-rotation", "set-scale")) {
+                fail("Unknown command '$command'.")
+            }
+            if (parts.size != 4) fail("Use: $command x y z")
+            val values = parts.drop(1).map { it.toFloatOrNull()?.takeIf(Float::isFinite) ?: fail("Coordinates must be finite numbers.") }
+            if (command == "set-scale" && values.any { it <= 0f }) fail("Scale values must be greater than zero.")
+            ScriptInstruction(command, values)
+        }
+    }
+}
 
 @Serializable
 data class GameObject(
@@ -406,6 +442,21 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "SCRIPT" -> obj.script = obj.script ?: ScriptComponent()
             else -> error("Unsupported component: $component")
         }
+    }
+
+    /** Validates and stores a scene script; scripts use a safe command DSL, never arbitrary JVM execution. */
+    fun setScript(id: String, script: ScriptComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.script != null) { "Add a Script Component before editing its source." }
+        compileSceneScript(script.source)
+        obj.script = script
+    }
+
+    /** Returns a readable validation result for the script editor. */
+    fun validateScript(id: String, source: String): List<String> {
+        require(entries.containsKey(id)) { "GameObject does not exist." }
+        return runCatching { compileSceneScript(source); emptyList() }
+            .getOrElse { listOf(it.message ?: "Script validation failed.") }
     }
 
     /** Updates animator playback settings and its ordered transform keyframes. */
@@ -828,13 +879,26 @@ class GameObjectRuntime3D {
                 fun mix3(a: Float3,b: Float3) = Float3(mix(a.x,b.x),mix(a.y,b.y),mix(a.z,b.z))
                 transform = ObjectTransform(mix3(previous.position,next.position),mix3(previous.rotationDegrees,next.rotationDegrees),mix3(previous.scale,next.scale))
             }
-            obj.script?.takeIf { it.enabled }?.source?.lineSequence()?.map { it.substringBefore("#").trim() }?.filter { it.isNotEmpty() }?.forEach { line ->
-                val parts = line.split(Regex("\\s+"))
-                fun vector() = Float3(parts.getOrNull(1)?.toFloatOrNull() ?: 0f, parts.getOrNull(2)?.toFloatOrNull() ?: 0f, parts.getOrNull(3)?.toFloatOrNull() ?: 0f)
-                when (parts.first().lowercase()) {
-                    "move" -> { val v=vector(); transform=transform.copy(position=Float3(transform.position.x+v.x*dt,transform.position.y+v.y*dt,transform.position.z+v.z*dt)) }
-                    "rotate" -> { val v=vector(); transform=transform.copy(rotationDegrees=Float3(transform.rotationDegrees.x+v.x*dt,transform.rotationDegrees.y+v.y*dt,transform.rotationDegrees.z+v.z*dt)) }
-                    "set-active" -> if (parts.getOrNull(1)?.toBooleanStrictOrNull() != null) obj.active = parts[1].toBoolean()
+            obj.script?.takeIf { it.enabled }?.let { script ->
+                // Invalid legacy or externally edited scripts are safely skipped; the Inspector reports validation errors.
+                runCatching { compileSceneScript(script.source) }.getOrDefault(emptyList()).forEach { instruction ->
+                    val v = instruction.values
+                    when (instruction.command) {
+                        "move" -> transform = transform.copy(position = Float3(
+                            transform.position.x + v[0] * dt,
+                            transform.position.y + v[1] * dt,
+                            transform.position.z + v[2] * dt
+                        ))
+                        "rotate" -> transform = transform.copy(rotationDegrees = Float3(
+                            transform.rotationDegrees.x + v[0] * dt,
+                            transform.rotationDegrees.y + v[1] * dt,
+                            transform.rotationDegrees.z + v[2] * dt
+                        ))
+                        "set-position" -> transform = transform.copy(position = Float3(v[0], v[1], v[2]))
+                        "set-rotation" -> transform = transform.copy(rotationDegrees = Float3(v[0], v[1], v[2]))
+                        "set-scale" -> transform = transform.copy(scale = Float3(v[0], v[1], v[2]))
+                        "set-active" -> obj.active = instruction.booleanValue ?: obj.active
+                    }
                 }
             }
             obj.transform = transform

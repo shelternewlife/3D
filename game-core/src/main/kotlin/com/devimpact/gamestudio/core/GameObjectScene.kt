@@ -528,7 +528,7 @@ class GameObjectRuntime3D {
     /**
      * Advances the complete elapsed time in stable substeps. The public frame delta may
      * exceed one simulation step (for example, a paused debugger or test frame), but
-     * physics integration remains bounded to 50 ms per step. A one-second catch-up
+     * physics integration remains bounded to the configured fixed timestep. A one-second catch-up
      * ceiling prevents a stalled editor from causing an unbounded simulation loop.
      */
     fun update(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
@@ -546,7 +546,7 @@ class GameObjectRuntime3D {
         deltaSeconds: Float,
         physics: PhysicsSettings
     ): GameObjectSceneDocument {
-        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, MAX_STEP_SECONDS) else 0f
+        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, physics.fixedDelta) else 0f
         val objects = document.objects.map { it.copy() }.toMutableList()
         val liveIds = objects.map { it.id }.toSet()
         runtimeTransforms.keys.retainAll(liveIds); inputTransforms.keys.retainAll(liveIds)

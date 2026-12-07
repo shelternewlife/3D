@@ -64,9 +64,36 @@ object AutoRigging {
         }
         return AutoRigComponent(bones,weights,mesh.vertices.size)
     }
-    fun posedTail(bone: BonePose): Float3 {
-        val relative = rotate(Float3(bone.tail.x-bone.head.x,bone.tail.y-bone.head.y,bone.tail.z-bone.head.z),bone.rotationDegrees)
-        return Float3(bone.head.x+relative.x,bone.head.y+relative.y,bone.head.z+relative.z)
+    fun posedHead(rig: AutoRigComponent, index: Int): Float3 {
+        require(index in rig.bones.indices)
+        return transformThroughHierarchy(rig.bones[index].head, rig.bones, index, includeSelf = false)
+    }
+    fun posedTail(rig: AutoRigComponent, index: Int): Float3 {
+        require(index in rig.bones.indices)
+        return transformThroughHierarchy(rig.bones[index].tail, rig.bones, index, includeSelf = true)
+    }
+    private fun transformThroughHierarchy(point: Float3, bones: List<BonePose>, index: Int, includeSelf: Boolean): Float3 {
+        val chain = mutableListOf<Int>()
+        var current = if (includeSelf) index else bones[index].parentIndex
+        while (current >= 0) { chain.add(current); current = bones[current].parentIndex }
+        chain.reverse()
+        var result = point
+        val applied = mutableListOf<Int>()
+        chain.forEach { boneIndex ->
+            val bone = bones[boneIndex]
+            var pivot = bone.head
+            applied.forEach { parentIndex ->
+                val parent = bones[parentIndex]
+                val relative = Float3(pivot.x-parent.head.x,pivot.y-parent.head.y,pivot.z-parent.head.z)
+                val rotated = rotate(relative,parent.rotationDegrees)
+                pivot = Float3(parent.head.x+rotated.x,parent.head.y+rotated.y,parent.head.z+rotated.z)
+            }
+            val relative = Float3(result.x-pivot.x,result.y-pivot.y,result.z-pivot.z)
+            val rotated = rotate(relative,bone.rotationDegrees)
+            result = Float3(pivot.x+rotated.x,pivot.y+rotated.y,pivot.z+rotated.z)
+            applied.add(boneIndex)
+        }
+        return result
     }
     fun setBoneRotation(rig:AutoRigComponent,index:Int,rotation:Float3):AutoRigComponent {
         require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
@@ -76,8 +103,8 @@ object AutoRigging {
         require(mesh.vertices.size==rig.bindVertexCount) { "Mesh topology changed after rigging. Regenerate automatic weights." }
         val vertices=mesh.vertices.mapIndexed { i,p ->
             val delta=rig.vertexWeights[i].fold(Float3()) { sum,influence ->
-                val b=rig.bones[influence.boneIndex]; val q=rotate(Float3(p.x-b.head.x,p.y-b.head.y,p.z-b.head.z),b.rotationDegrees)
-                Float3(sum.x+(q.x+b.head.x-p.x)*influence.weight,sum.y+(q.y+b.head.y-p.y)*influence.weight,sum.z+(q.z+b.head.z-p.z)*influence.weight)
+                val transformed = transformThroughHierarchy(p, rig.bones, influence.boneIndex, includeSelf = true)
+                Float3(sum.x+(transformed.x-p.x)*influence.weight,sum.y+(transformed.y-p.y)*influence.weight,sum.z+(transformed.z-p.z)*influence.weight)
             }
             Float3(p.x+delta.x,p.y+delta.y,p.z+delta.z)
         }

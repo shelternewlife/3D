@@ -1085,7 +1085,7 @@ internal fun GameObjectEditorPanel(
                             if (editable == null) {
                                 Button(onClick = {
                                     runCatching {
-                                        val primitive = selected.meshFilter?.primitive ?: selected.mesh!!.primitive
+                                        val primitive = if (selected.type == GameObjectType.TERRAIN) GameObjectType.PLANE else selected.meshFilter?.primitive ?: selected.mesh!!.primitive
                                         val geometry = MeshSculpting.createFromPrimitive(primitive)
                                         mutate { it.setEditableMesh(selected.id, geometry) }
                                         componentError = null
@@ -1109,6 +1109,29 @@ internal fun GameObjectEditorPanel(
                                 )
                                 VectorEditor("Brush center (object-local X / Y / Z)", brushCenter.x, brushCenter.y, brushCenter.z) { x, y, z -> brushCenter = Float3(x, y, z) }
                                 Text("The radius falloff affects nearby vertices only. Move the brush center to sculpt different regions of the mesh.", style = MaterialTheme.typography.bodySmall)
+                                var vertexIndexText by remember(selected.id, editable.vertices.size) { mutableStateOf("0") }
+                                var vertexPosition by remember(selected.id, editable) { mutableStateOf(editable.vertices.first()) }
+                                OutlinedTextField(
+                                    vertexIndexText,
+                                    { vertexIndexText = it },
+                                    label = { Text("Vertex index (0 to " + (editable.vertices.lastIndex) + ")") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                VectorEditor("Selected vertex position", vertexPosition.x, vertexPosition.y, vertexPosition.z) { x, y, z ->
+                                    vertexPosition = Float3(x, y, z)
+                                }
+                                OutlinedButton(onClick = {
+                                    runCatching {
+                                        val index = vertexIndexText.toIntOrNull() ?: error("Enter a valid vertex index.")
+                                        require(index in editable.vertices.indices) { "Vertex index is outside the editable mesh." }
+                                        val vertices = editable.vertices.toMutableList()
+                                        vertices[index] = vertexPosition
+                                        mutate { it.setEditableMesh(selected.id, editable.copy(vertices = vertices)) }
+                                        componentError = null
+                                        componentNotice = "Vertex " + index + " position updated and rendered in the viewport."
+                                    }.onFailure { componentError = it.message }
+                                }) { Text("Apply Vertex Position") }
                                 fun applySculpt(brush: SculptBrush) {
                                     runCatching {
                                         val radius = brushRadius.toFloatOrNull() ?: error("Enter a valid brush radius.")
@@ -1145,7 +1168,7 @@ internal fun GameObjectEditorPanel(
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     OutlinedButton(onClick = {
                                         runCatching {
-                                            val primitive = selected.meshFilter?.primitive ?: selected.mesh!!.primitive
+                                            val primitive = if (selected.type == GameObjectType.TERRAIN) GameObjectType.PLANE else selected.meshFilter?.primitive ?: selected.mesh!!.primitive
                                             val reset = MeshSculpting.createFromPrimitive(primitive)
                                             mutate { it.setEditableMesh(selected.id, reset) }
                                             componentError = null

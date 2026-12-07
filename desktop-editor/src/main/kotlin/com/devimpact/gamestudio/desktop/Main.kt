@@ -644,24 +644,28 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     fun playGame() {
         showGameViewDialog = true
         sendRunCommand("PLAY")
+        ConsoleLogStore.info("Runtime", "Play command sent to the game preview.")
         status = "Game started in Game View. Use Pause, Stop or Restart to control the runtime."
     }
 
     fun pauseGame() {
         showGameViewDialog = true
         sendRunCommand("PAUSE")
+        ConsoleLogStore.info("Runtime", "Pause command sent to the game preview.")
         status = "Pause command sent. Game View will confirm PAUSED when the runtime processes it."
     }
 
     fun stopGame() {
         showGameViewDialog = true
         sendRunCommand("STOP")
+        ConsoleLogStore.info("Runtime", "Stop command sent to the game preview.")
         status = "Stop command sent. The runtime will stop audio and reset the game to its initial state."
     }
 
     fun restartGame() {
         showGameViewDialog = true
         sendRunCommand("RESTART")
+        ConsoleLogStore.info("Runtime", "Restart command sent to the game preview.")
         status = "Restart command sent. The runtime will reset the scene, animation, particles, controllers, audio and elapsed game time, then resume playback."
     }
 
@@ -760,13 +764,18 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             if (sceneUndoHistory.size > 100) sceneUndoHistory.removeAt(0)
             sceneUndoIndex = sceneUndoHistory.lastIndex
         }
+        val sceneChanged = next != gameObjectScene
         gameObjectScene = next
         val directory = projectDirectory
         if (directory != null) runCatching {
             val target = activeSceneFile ?: File(directory, "scenes/main.scene.json")
             GameObjectSceneStore.saveTo(directory, target, next)
             activeSceneFile = target
-        }.onFailure { status = "Scene save failed: ${it.message}" }
+            if (sceneChanged) ConsoleLogStore.info("Scene", "Scene saved to ${target.relativeTo(directory).invariantSeparatorsPath}.")
+        }.onFailure {
+            ConsoleLogStore.error("Scene", "Scene save failed: ${it.message}")
+            status = "Scene save failed: ${it.message}"
+        }
     }
     fun restoreSceneHistory(index: Int) {
         if (index !in sceneUndoHistory.indices) return

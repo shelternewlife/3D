@@ -346,6 +346,7 @@ internal fun AssetManagerDialog(
     scene: GameObjectSceneDocument,
     startWithImport: Boolean = false,
     startWithCreateMaterial: Boolean = false,
+    startWithCreateTexture: Boolean = false,
     selectedObjectId: String? = null,
     onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
@@ -427,9 +428,10 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport, startWithCreateMaterial) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture) {
         if (startWithImport) runAction("Import Assets")
         else if (startWithCreateMaterial) runAction("Create Material")
+        else if (startWithCreateTexture) runAction("Create Texture")
     }
 
     Dialog(onDismissRequest = onDismiss) {

@@ -315,7 +315,8 @@ data class GameObject(
     var animator: AnimatorComponent? = null,
     var script: ScriptComponent? = null,
     var subdivisionModifier: SubdivisionModifierComponent? = null,
-    var autoRig: AutoRigComponent? = null
+    var autoRig: AutoRigComponent? = null,
+    var rigAnimation: RigAnimationComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -715,6 +716,93 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         return AutoRigging.solveMultiTargetIk(rig, targets, passes).also { obj.autoRig = it }
+    }
+
+    /** Creates a persistent clip with a rest-pose key at time zero for every current bone. */
+    fun createRigAnimationClip(id: String, name: String, durationSeconds: Float, framesPerSecond: Int = 30): RigAnimationClip {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        require(obj.rigAnimation?.clips?.none { it.name.equals(name, true) } != false) { "An animation clip with this name already exists." }
+        val tracks = rig.bones.map { bone -> BoneAnimationTrack(bone.name, listOf(BoneAnimationKeyframe(0f, bone.rotationDegrees))) }
+        val clip = RigAnimationClip(name.trim(), durationSeconds, tracks, framesPerSecond)
+        val state = obj.rigAnimation ?: RigAnimationComponent()
+        obj.rigAnimation = state.copy(clips = state.clips + clip)
+        return clip
+    }
+
+    /** Records every current bone pose at the requested timeline time (including IK-solved poses). */
+    fun recordRigAnimationKeyframe(id: String, clipName: String, timeSeconds: Float): RigAnimationClip {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        val state = obj.rigAnimation ?: error("Create an animation clip first.")
+        val clip = state.clips.firstOrNull { it.name.equals(clipName, true) } ?: error("Animation clip does not exist.")
+        require(timeSeconds.isFinite() && timeSeconds in 0f..clip.durationSeconds)
+        val updated = rig.bones.fold(clip) { current, bone ->
+            RigAnimation.upsertKeyframe(current, bone.name, timeSeconds, bone.rotationDegrees)
+        }
+        obj.rigAnimation = state.copy(clips = state.clips.map { if (it.name == clip.name) updated else it })
+        return updated
+    }
+
+    /** Starts a clip and optionally blends from the current constrained rig pose. */
+    fun playRigAnimation(id: String, clipName: String, transitionSeconds: Float = 0f, loop: Boolean = true, speed: Float = 1f) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        val state = obj.rigAnimation ?: error("Create an animation clip first.")
+        require(transitionSeconds.isFinite() && transitionSeconds in 0f..30f)
+        require(speed.isFinite() && speed in 0f..20f)
+        val clip = state.clips.firstOrNull { it.name.equals(clipName, true) } ?: error("Animation clip does not exist.")
+        obj.rigAnimation = state.copy(
+            activeClip = clip.name, playbackTimeSeconds = 0f, playing = true, loop = loop, speed = speed,
+            transitionSourcePose = if (transitionSeconds > 0f) rig.bones.map { it.rotationDegrees } else null,
+            transitionElapsedSeconds = 0f, transitionDurationSeconds = transitionSeconds
+        )
+    }
+
+    fun pauseRigAnimation(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val state = obj.rigAnimation ?: error("This rig has no animation component.")
+        obj.rigAnimation = state.copy(playing = false)
+    }
+
+    fun stopRigAnimation(id: String, restoreRestPose: Boolean = false) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        val state = obj.rigAnimation ?: error("This rig has no animation component.")
+        obj.rigAnimation = state.copy(playing = false, playbackTimeSeconds = 0f, transitionSourcePose = null,
+            transitionElapsedSeconds = 0f, transitionDurationSeconds = 0f)
+        if (restoreRestPose) {
+            val clip = state.activeClip?.let { name -> state.clips.firstOrNull { it.name == name } }
+            if (clip != null) {
+                val restored = clip.tracks.fold(rig) { current, track ->
+                    val index = current.bones.indexOfFirst { it.name.equals(track.boneName, true) }
+                    if (index < 0) current else AutoRigging.setBoneRotation(current, index, track.keyframes.first().rotationDegrees)
+                }
+                obj.autoRig = restored
+            }
+        }
+    }
+
+    /** Advances playback deterministically; constraints are enforced for every evaluated bone. */
+    fun advanceRigAnimations(deltaSeconds: Float) {
+        require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
+        entries.values.forEach { obj ->
+            val state = obj.rigAnimation ?: return@forEach
+            if (!state.playing) return@forEach
+            val clip = state.activeClip?.let { name -> state.clips.firstOrNull { it.name == name } } ?: return@forEach
+            val rig = obj.autoRig ?: return@forEach
+            val rawTime = state.playbackTimeSeconds + deltaSeconds * state.speed
+            val time = if (state.loop) rawTime % clip.durationSeconds else rawTime.coerceAtMost(clip.durationSeconds)
+            val transitionElapsed = (state.transitionElapsedSeconds + deltaSeconds).coerceAtMost(state.transitionDurationSeconds)
+            val blend = if (state.transitionDurationSeconds <= 0f) 1f else (transitionElapsed / state.transitionDurationSeconds).coerceIn(0f, 1f)
+            obj.autoRig = RigAnimation.evaluate(rig, clip, time, state.transitionSourcePose, blend)
+            val finished = !state.loop && rawTime >= clip.durationSeconds
+            obj.rigAnimation = state.copy(
+                playbackTimeSeconds = time, playing = !finished,
+                transitionSourcePose = if (blend >= 1f) null else state.transitionSourcePose,
+                transitionElapsedSeconds = transitionElapsed
+            )
+        }
     }
 
     /** Enables or disables actual mesh drawing for an object in the 3D viewport. */

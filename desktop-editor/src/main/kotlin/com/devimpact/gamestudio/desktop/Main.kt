@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -345,6 +346,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     val auxiliaryWindows = remember { mutableStateMapOf<String, JFrame>() }
     var auxiliaryWindowSequence by remember { mutableIntStateOf(0) }
 
+    var sceneUndoAction by remember { mutableStateOf<() -> Unit>({}) }
+    var sceneRedoAction by remember { mutableStateOf<() -> Unit>({}) }
+    var playAction by remember { mutableStateOf<() -> Unit>({}) }
+    var pauseAction by remember { mutableStateOf<() -> Unit>({}) }
+    var stopAction by remember { mutableStateOf<() -> Unit>({}) }
+    var restartAction by remember { mutableStateOf<() -> Unit>({}) }
+    var runCommandAction by remember { mutableStateOf<(String) -> Unit>({}) }
+    var sceneUpdateAction by remember { mutableStateOf<(GameObjectSceneDocument) -> Unit>({}) }
+
     fun openAuxiliaryWindow(requestedKind: String) {
         val kind = if (requestedKind == "New Window") {
             auxiliaryWindowSequence += 1
@@ -374,8 +384,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 Button(onClick = { createGameObject(GameObjectType.CUBE) }) { Text("＋ Cube") }
                                 OutlinedButton(onClick = { createGameObject(GameObjectType.SPHERE) }) { Text("＋ Sphere") }
                                 OutlinedButton(onClick = { createGameObject(GameObjectType.LIGHT) }) { Text("＋ Light") }
-                                OutlinedButton(onClick = { undoSceneEdit() }, enabled = sceneUndoIndex > 0) { Text("Undo") }
-                                OutlinedButton(onClick = { redoSceneEdit() }, enabled = sceneUndoIndex < sceneUndoHistory.lastIndex) { Text("Redo") }
+                                OutlinedButton(onClick = { sceneUndoAction() }, enabled = sceneUndoIndex > 0) { Text("Undo") }
+                                OutlinedButton(onClick = { sceneRedoAction() }, enabled = sceneUndoIndex < sceneUndoHistory.lastIndex) { Text("Redo") }
                             }
                             Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Column(Modifier.width(250.dp).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -438,10 +448,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 Text(runtimeMetrics.state, color = stateColor, style = MaterialTheme.typography.titleMedium)
                             }
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Button(onClick = { playGame() }) { Text("Play") }
-                                OutlinedButton(onClick = { pauseGame() }) { Text("Pause") }
-                                OutlinedButton(onClick = { stopGame() }) { Text("Stop") }
-                                OutlinedButton(onClick = { restartGame() }) { Text("Restart") }
+                                Button(onClick = { playAction() }) { Text("Play") }
+                                OutlinedButton(onClick = { pauseAction() }) { Text("Pause") }
+                                OutlinedButton(onClick = { stopAction() }) { Text("Stop") }
+                                OutlinedButton(onClick = { restartAction() }) { Text("Restart") }
                                 OutlinedButton(onClick = {
                                     viewportCommandSequence += 1
                                     viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
@@ -450,11 +460,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedButton(onClick = {
                                     simulationEnabled = !simulationEnabled
-                                    sendRunCommand(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
+                                    runCommandAction(if (simulationEnabled) "SIMULATION_ON" else "SIMULATION_OFF")
                                 }) { Text(if (simulationEnabled) "Simulation: ON" else "Simulation: OFF") }
                                 OutlinedButton(onClick = {
                                     debugModeEnabled = !debugModeEnabled
-                                    sendRunCommand(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF")
+                                    runCommandAction(if (debugModeEnabled) "DEBUG_ON" else "DEBUG_OFF")
                                 }) { Text(if (debugModeEnabled) "Debug: ON" else "Debug: OFF") }
                                 Text("Objects: ${gameObjectScene.objects.size}", modifier = Modifier.align(Alignment.CenterVertically), style = MaterialTheme.typography.bodyMedium)
                             }
@@ -502,9 +512,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                         }.onFailure { status = "Cannot apply detached editor text: " + (it.message ?: it.javaClass.simpleName) }
                                     }) { Text("Apply to Main Editor") }
                                     OutlinedButton(onClick = { detachedSource = source }) { Text("Reload Main Text") }
-                                    OutlinedButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
-                                    OutlinedButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
-                                    OutlinedButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                                    OutlinedButton(onClick = { runCommandAction("PLAY") }) { Text("Play") }
+                                    OutlinedButton(onClick = { runCommandAction("PAUSE") }) { Text("Pause") }
+                                    OutlinedButton(onClick = { runCommandAction("STOP") }) { Text("Stop") }
                                 }
                                 Text("Game specification", style = MaterialTheme.typography.titleSmall)
                                 OutlinedTextField(value = detachedSource, onValueChange = { detachedSource = it }, modifier = Modifier.fillMaxWidth().weight(0.42f), label = { Text("Editable project specification") }, minLines = 5)
@@ -518,7 +528,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             scene = gameObjectScene,
                             selectedId = selectedGameObjectId,
                             onSelect = { selectedGameObjectId = it },
-                            onSceneChange = { updateGameObjectScene(it) },
+                            onSceneChange = { sceneUpdateAction(it) },
                             canUndoScene = sceneUndoIndex > 0,
                             canRedoScene = sceneUndoIndex < sceneUndoHistory.lastIndex,
                             onUndoScene = ::undoSceneEdit,
@@ -1238,6 +1248,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             }
         } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }
     }
+
+    sceneUndoAction = { undoSceneEdit() }
+    sceneRedoAction = { redoSceneEdit() }
+    playAction = { playGame() }
+    pauseAction = { pauseGame() }
+    stopAction = { stopGame() }
+    restartAction = { restartGame() }
+    runCommandAction = { sendRunCommand(it) }
+    sceneUpdateAction = { updateGameObjectScene(it) }
 
     fun saveProjectNow(saveAll: Boolean = false) {
         try {
@@ -3514,5 +3533,4 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             }
         }
     }
-}
 }

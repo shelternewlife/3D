@@ -28,6 +28,11 @@ import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import javax.swing.JFileChooser
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+import java.util.logging.Logger
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal data class ConsoleEntry(
     val time: String,
@@ -63,8 +68,53 @@ internal object ConsoleLogStore {
     }
 }
 
+internal object ConsoleLogCapture {
+    private val installed = AtomicBoolean(false)
+    private val handler = object : Handler() {
+        override fun publish(record: LogRecord?) {
+            if (record == null || !isLoggable(record)) return
+            val level = when {
+                record.level.intValue() >= Level.SEVERE.intValue() -> "ERROR"
+                record.level.intValue() >= Level.WARNING.intValue() -> "WARNING"
+                record.level.intValue() <= Level.FINE.intValue() -> "DEBUG"
+                else -> "INFO"
+            }
+            val detail = buildString {
+                append(record.message ?: "")
+                record.thrown?.let {
+                    if (isNotEmpty()) append('\n')
+                    append(it.stackTraceToString())
+                }
+            }
+            ConsoleLogStore.log(level, record.loggerName ?: "JVM", detail)
+        }
+        override fun flush() = Unit
+        override fun close() = Unit
+    }
+
+    fun install() {
+        if (!installed.compareAndSet(false, true)) return
+        runCatching {
+            handler.level = Level.ALL
+            Logger.getLogger("").apply {
+                level = Level.ALL
+                addHandler(handler)
+            }
+            val previous = Thread.getDefaultUncaughtExceptionHandler()
+            Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+                ConsoleLogStore.error("UncaughtException", "Thread '${'$'}{thread.name}': ${'$'}{error.stackTraceToString()}")
+                previous?.uncaughtException(thread, error)
+            }
+            ConsoleLogStore.info("Console", "Console capture attached to the JVM root logger and uncaught-exception handler.")
+        }.onFailure {
+            installed.set(false)
+            ConsoleLogStore.error("Console", "Could not install log capture: ${'$'}{it.message}")
+        }
+    }
+}
 @Composable
 internal fun ConsoleDialog() {
+    LaunchedEffect(Unit) { ConsoleLogCapture.install() }
     val entries by ConsoleLogStore.entries.collectAsState()
     var filter by remember { mutableStateOf("ALL") }
     var query by remember { mutableStateOf("") }
@@ -86,7 +136,7 @@ internal fun ConsoleDialog() {
         Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("CONSOLE", style = MaterialTheme.typography.titleLarge)
-                Text("${entries.size} / 5000 entries", style = MaterialTheme.typography.bodySmall)
+                Text("${entries.size} / 5000 entries • ${entries.count { it.level == "ERROR" }} errors • ${entries.count { it.level == "WARNING" }} warnings", style = MaterialTheme.typography.bodySmall)
                 TextButton(onClick = { autoScroll = !autoScroll }) {
                     Text(if (autoScroll) "Auto-scroll: ON" else "Auto-scroll: OFF")
                 }
@@ -122,7 +172,7 @@ internal fun ConsoleDialog() {
                 )
             }
             Text(
-                "Live editor events, runtime state changes and uncaught application errors. Latest 5,000 entries are retained.",
+                "Live JVM log records, uncaught exceptions, and editor/runtime events. Latest 5,000 entries are retained for this application session.",
                 style = MaterialTheme.typography.bodySmall
             )
             LazyColumn(

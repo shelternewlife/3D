@@ -863,6 +863,78 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         }
     }
 
+    fun exportCollisionVisualization(document: GameObjectSceneDocument, target: File): String {
+        require(target.extension.equals("png", true)) { "Choose a .png output file." }
+        val colliders = document.objects.filter { it.active && it.collider?.enabled == true }
+        require(colliders.isNotEmpty()) { "The current scene has no active enabled colliders to visualize." }
+        data class Shape(val obj: com.devimpact.gamestudio.core.GameObject, val hx: Float, val hz: Float)
+        val shapes = colliders.map { obj ->
+            val c = requireNotNull(obj.collider); val t = obj.transform
+            val extents = when (c.shape) {
+                com.devimpact.gamestudio.core.ColliderShape.BOX -> Pair(.5f*t.scale.x,.5f*t.scale.z)
+                com.devimpact.gamestudio.core.ColliderShape.SPHERE -> Pair(c.radius*t.scale.x,c.radius*t.scale.z)
+                com.devimpact.gamestudio.core.ColliderShape.CAPSULE -> Pair(c.radius*t.scale.x,c.radius*t.scale.z)
+            }
+            Shape(obj, extents.first.coerceAtLeast(.01f), extents.second.coerceAtLeast(.01f))
+        }
+        val overlaps = mutableSetOf<String>()
+        for(i in shapes.indices) for(j in i+1 until shapes.size) {
+            val a=shapes[i]; val b=shapes[j]
+            val dx=kotlin.math.abs(a.obj.transform.position.x-b.obj.transform.position.x)
+            val dz=kotlin.math.abs(a.obj.transform.position.z-b.obj.transform.position.z)
+            val dy=kotlin.math.abs(a.obj.transform.position.y-b.obj.transform.position.y)
+            val ay=a.obj.collider!!.let { if(it.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) it.radius*a.obj.transform.scale.y else it.height*.5f*a.obj.transform.scale.y }
+            val by=b.obj.collider!!.let { if(it.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) it.radius*b.obj.transform.scale.y else it.height*.5f*b.obj.transform.scale.y }
+            if(dx<a.hx+b.hx && dz<a.hz+b.hz && dy<ay+by) overlaps += listOf(a.obj.id,b.obj.id).sorted().joinToString("|")
+        }
+        val minX=shapes.minOf { it.obj.transform.position.x-it.hx }; val maxX=shapes.maxOf { it.obj.transform.position.x+it.hx }
+        val minZ=shapes.minOf { it.obj.transform.position.z-it.hz }; val maxZ=shapes.maxOf { it.obj.transform.position.z+it.hz }
+        val image=BufferedImage(1200,800,BufferedImage.TYPE_INT_ARGB)
+        val g=image.createGraphics()
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING,RenderingHints.VALUE_ANTIALIAS_ON)
+            g.color=java.awt.Color(250,250,252); g.fillRect(0,0,1200,800)
+            g.color=java.awt.Color(35,39,48); g.font=java.awt.Font("SansSerif",java.awt.Font.BOLD,24)
+            g.drawString("COLLISION VISUALIZER — TOP VIEW (X/Z)",32,42)
+            g.font=java.awt.Font("SansSerif",java.awt.Font.PLAIN,14)
+            g.drawString("Enabled colliders: ${shapes.size} | 3D overlap candidates: ${overlaps.size} | Red = overlap",32,68)
+            val left=80.0; val top=110.0; val width=1040.0; val height=600.0
+            val spanX=(maxX-minX).toDouble().coerceAtLeast(1.0); val spanZ=(maxZ-minZ).toDouble().coerceAtLeast(1.0)
+            val scale=minOf(width/spanX,height/spanZ)
+            fun px(x:Float)= (left+width/2.0+(x-(minX+maxX)/2f)*scale).toInt()
+            fun py(z:Float)= (top+height/2.0+(z-(minZ+maxZ)/2f)*scale).toInt()
+            g.color=java.awt.Color(225,228,234); g.stroke=java.awt.BasicStroke(1f)
+            for(k in 0..10) { val x=(left+k*width/10).toInt(); val y=(top+k*height/10).toInt(); g.drawLine(x,top.toInt(),x,(top+height).toInt()); g.drawLine(left.toInt(),y,(left+width).toInt(),y) }
+            g.color=java.awt.Color(100,105,115); g.drawRect(left.toInt(),top.toInt(),width.toInt(),height.toInt())
+            shapes.forEach { shape ->
+                val o=shape.obj; val c=o.collider!!
+                val x1=px(o.transform.position.x-shape.hx); val x2=px(o.transform.position.x+shape.hx)
+                val y1=py(o.transform.position.z-shape.hz); val y2=py(o.transform.position.z+shape.hz)
+                val x=minOf(x1,x2); val y=minOf(y1,y2); val w=kotlin.math.abs(x2-x1).coerceAtLeast(4); val h=kotlin.math.abs(y2-y1).coerceAtLeast(4)
+                val key=shapes.filter { it.obj.id!=o.id }.any { other ->
+                    val dx=kotlin.math.abs(o.transform.position.x-other.obj.transform.position.x)
+                    val dz=kotlin.math.abs(o.transform.position.z-other.obj.transform.position.z)
+                    val dy=kotlin.math.abs(o.transform.position.y-other.obj.transform.position.y)
+                    val oy=other.obj.collider!!.let { if(it.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) it.radius*other.obj.transform.scale.y else it.height*.5f*other.obj.transform.scale.y }
+                    val thisY=if(c.shape==com.devimpact.gamestudio.core.ColliderShape.SPHERE) c.radius*o.transform.scale.y else c.height*.5f*o.transform.scale.y
+                    dx<shape.hx+other.hx && dz<shape.hz+other.hz && dy<thisY+oy
+                }
+                g.color=when { key -> java.awt.Color(210,55,55,65); c.isTrigger -> java.awt.Color(35,130,210,45); else -> java.awt.Color(35,155,95,45) }
+                g.fillRect(x,y,w,h)
+                g.color=when { key -> java.awt.Color(190,35,35); c.isTrigger -> java.awt.Color(25,105,190); else -> java.awt.Color(25,125,75) }
+                g.stroke=java.awt.BasicStroke(2f,java.awt.BasicStroke.CAP_BUTT,java.awt.BasicStroke.JOIN_MITER,10f,if(c.isTrigger) floatArrayOf(7f,5f) else null,0f)
+                g.drawRect(x,y,w,h)
+                g.font=java.awt.Font("SansSerif",java.awt.Font.PLAIN,12)
+                g.drawString(o.name.take(28),x,y-5)
+            }
+            g.color=java.awt.Color(55,60,70); g.font=java.awt.Font("SansSerif",java.awt.Font.PLAIN,13)
+            g.drawString("Green: solid collider    Blue dashed: trigger    Red: 3D overlap candidate",32,755)
+            g.drawString("Top-down projection. Shapes are represented by their axis-aligned X/Z bounds.",32,777)
+        } finally { g.dispose() }
+        require(ImageIO.write(image,"png",target)) { "PNG encoder is unavailable." }
+        return "COLLISION VISUALIZATION EXPORTED\nFile: ${target.absolutePath}\nEnabled colliders: ${shapes.size}\n3D overlap candidates: ${overlaps.size}\nThe image shows top-down X/Z bounds; red outlines identify colliders participating in a 3D AABB overlap. Original scene data was not modified."
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -890,13 +962,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nAnimators: " + scene.objects.count { it.animator != null } + "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
             "\nHierarchy roots: " + scene.objects.count { it.parentId == null }
         "Physics Debugger" -> runPhysicsDebugger(scene)
-        "Collision Visualizer" -> {
-            val rows = scene.objects.filter { it.collider?.enabled == true }.joinToString("\\n") {
-                it.name + " [" + it.id + "] shape=" + it.collider!!.shape + " trigger=" + it.collider!!.isTrigger + " radius=" + it.collider!!.radius + " height=" + it.collider!!.height
-            }
-            "Enabled colliders: " + scene.objects.count { it.collider?.enabled == true } + "\\nTrigger colliders: " +
-            scene.objects.count { it.collider?.enabled == true && it.collider!!.isTrigger } + "\\n" + rows.ifBlank { "No enabled colliders in this scene." }
-        }
+        "Collision Visualizer" -> "Collision Visualizer workspace: use Export Collision Map to generate a PNG image of enabled scene colliders and overlap candidates."
         "Render Diagnostics" -> "Scene objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
             "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
             "\nMaterials: " + scene.objects.count { it.material != null } +
@@ -1331,6 +1397,23 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Collision Visualizer") {
+                        Text("COLLISION MAP WORKSPACE", style=MaterialTheme.typography.titleSmall)
+                        Text("Generate a real top-down collision map from the current scene. Solid colliders, triggers and 3D AABB overlap candidates are drawn with separate visual styles.", style=MaterialTheme.typography.bodySmall)
+                        Button(onClick={
+                            val chooser = JFileChooser().apply {
+                                dialogTitle = "Export Collision Visualization"
+                                selectedFile = File(projectDirectory ?: File("."), "collision-visualization.png")
+                                fileFilter = javax.swing.filechooser.FileNameExtensionFilter("PNG image", "png")
+                            }
+                            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                var target = chooser.selectedFile
+                                if (!target.name.endsWith(".png", true)) target = File(target.parentFile, target.name + ".png")
+                                output = exportCollisionVisualization(scene, target)
+                            }.onFailure { output = "Collision visualization failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }) { Text("Export Collision Map (PNG)") }
+                        Text("Exports a standalone image without modifying the scene. Projection: X/Z top view. Overlap classification uses the engine's current axis-aligned approximation; this is not a live viewport overlay or rotated-shape SAT.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Physics Debugger") {
                         Text("PHYSICS SIMULATION DEBUGGER", style=MaterialTheme.typography.titleSmall)

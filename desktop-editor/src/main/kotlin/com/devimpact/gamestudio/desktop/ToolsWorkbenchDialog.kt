@@ -328,7 +328,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                     val chooser = JFileChooser().apply { dialogTitle = "Import project assets"; isMultiSelectionEnabled = true }
                                     if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                                         val imported = ProjectAssetPipeline.importFiles(project(), chooser.selectedFiles.toList())
-                                        output = "ASSET IMPORT REPORT\\nImported: ${imported.size}\\n" + imported.joinToString("\\n") { it.relativeTo(project()).invariantSeparatorsPath }
+                                        output = "ASSET IMPORT REPORT\nImported: ${imported.size}\n" + imported.joinToString("\n") { it.relativeTo(project()).invariantSeparatorsPath }
                                         onStatus("Asset Pipeline imported ${imported.size} file(s).")
                                     } else output = "Import cancelled."
                                 }.onFailure { output = "Import failed: " + (it.message ?: it.javaClass.simpleName) }
@@ -336,12 +336,12 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             OutlinedButton(onClick = {
                                 output = runCatching {
                                     val report = ProjectAssetPipeline.reimportAll(project())
-                                    report.details.joinToString("\\n")
+                                    report.details.joinToString("\n")
                                 }.getOrElse { "Reimport failed: " + (it.message ?: it.javaClass.simpleName) }
                             }) { Text("Reimport All") }
                             OutlinedButton(onClick = {
                                 output = runCatching {
-                                    ProjectAssetPipeline.dependencies(project()).joinToString("\\n").ifBlank { "No asset dependencies found." }
+                                    ProjectAssetPipeline.dependencies(project()).joinToString("\n").ifBlank { "No asset dependencies found." }
                                 }.getOrElse { "Dependency scan failed: " + (it.message ?: it.javaClass.simpleName) }
                             }) { Text("Dependencies") }
                             OutlinedButton(onClick = {

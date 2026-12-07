@@ -202,6 +202,7 @@ private fun EditorScreen(onExit: () -> Unit) {
     var runCommandSequence by remember { mutableStateOf(0L) }
     var runtimeMetrics by remember { mutableStateOf(RuntimeMetrics()) }
     var showRunPreviewDialog by remember { mutableStateOf(false) }
+    var showSceneView by remember { mutableStateOf(false) }
     var simulationEnabled by remember { mutableStateOf(true) }
     var debugModeEnabled by remember { mutableStateOf(false) }
     var performanceMonitorEnabled by remember { mutableStateOf(true) }
@@ -662,6 +663,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                         val index = labels.indexOf(selected?.toString() ?: ""); if (index >= 0) loadProjectFrom(recent[index])
                     }
                 }
+                "Scene View" -> showSceneView = true
                 "Save", "Save All" -> saveProjectNow()
                 "Save As" -> {
                     val current = projectDirectory
@@ -918,6 +920,62 @@ private fun EditorScreen(onExit: () -> Unit) {
             onDismiss = { showBuildManager = false },
             onStatus = { status = it }
         )
+    }
+
+    if (showSceneView) {
+        Dialog(onDismissRequest = { showSceneView = false }) {
+            Surface(
+                Modifier.fillMaxWidth().fillMaxHeight(0.94f),
+                color = MaterialTheme.colorScheme.surface
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                    ) {
+                        Text("Scene View", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "${gameObjectScene.objects.count { it.active }} active / ${gameObjectScene.objects.size} objects",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.weight(1f))
+                        OutlinedButton(onClick = {
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple("FRAME_SELECTED", selectedGameObjectId, viewportCommandSequence)
+                        }, enabled = selectedGameObjectId != null) { Text("Frame Selected") }
+                        OutlinedButton(onClick = {
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+                        }) { Text("Frame All") }
+                        OutlinedButton(onClick = { showGameObjectEditor = true }) { Text("Hierarchy") }
+                        OutlinedButton(onClick = { showSceneManager = true }) { Text("Scene Settings") }
+                        TextButton(onClick = { showSceneView = false }) { Text("Close") }
+                    }
+                    Box(
+                        Modifier.fillMaxWidth().weight(1f)
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                    ) {
+                        EmbeddedPreview(
+                            spec = spec,
+                            gameObjectScene = gameObjectScene,
+                            characterCommand = characterPreviewCommand,
+                            audioCommand = null,
+                            viewportCommand = viewportCommand,
+                            runCommand = null,
+                            onRuntimeMetrics = { runtimeMetrics = it },
+                            showDebugOverlay = debugModeEnabled,
+                            sceneOnly = true,
+                            editorCameraControls = true
+                        )
+                    }
+                    Text(
+                        "Orbit: drag with left mouse • Pan: drag with right or middle mouse (or Shift + left) • Zoom: mouse wheel • Frame: use the toolbar",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        }
     }
 
     if (showRunPreviewDialog) {

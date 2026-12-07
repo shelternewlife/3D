@@ -663,7 +663,15 @@ private fun EditorScreen(onExit: () -> Unit) {
                         val index = labels.indexOf(selected?.toString() ?: ""); if (index >= 0) loadProjectFrom(recent[index])
                     }
                 }
-                "Scene View" -> showSceneView = true
+                "Scene View" -> {
+                    viewportCommandSequence += 1
+                    viewportCommand = Triple(
+                        if (selectedGameObjectId != null) "FRAME_SELECTED" else "FRAME_ALL",
+                        selectedGameObjectId,
+                        viewportCommandSequence
+                    )
+                    showSceneView = true
+                }
                 "Save", "Save All" -> saveProjectNow()
                 "Save As" -> {
                     val current = projectDirectory

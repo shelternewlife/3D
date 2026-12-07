@@ -144,7 +144,7 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             Text("\${((gettingStartedStep + 1) * 100 / steps.size)}% guide", style = MaterialTheme.typography.labelSmall)
                         }
                         LinearProgressIndicator(
-                            progress = { (gettingStartedStep + 1).toFloat() / steps.size.toFloat() },
+                            progress = (gettingStartedStep + 1).toFloat() / steps.size.toFloat(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Text(step.first, style = MaterialTheme.typography.titleMedium)

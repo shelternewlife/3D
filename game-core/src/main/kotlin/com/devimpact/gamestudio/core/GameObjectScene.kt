@@ -2,6 +2,7 @@ package com.devimpact.gamestudio.core
 
 import java.io.File
 import java.util.UUID
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
@@ -446,8 +447,23 @@ class GameObjectRuntime3D {
     private val runtimeActive = mutableMapOf<String, Boolean>()
     private val inputActive = mutableMapOf<String, Boolean>()
 
+    /**
+     * Advances the complete elapsed time in stable substeps. The public frame delta may
+     * exceed one simulation step (for example, a paused debugger or test frame), but
+     * physics integration remains bounded to 50 ms per step. A one-second catch-up
+     * ceiling prevents a stalled editor from causing an unbounded simulation loop.
+     */
     fun update(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
-        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 0.05f) else 0f
+        val totalDelta = if (deltaSeconds.isFinite() && deltaSeconds > 0f) deltaSeconds.coerceAtMost(1f) else 0f
+        val stepCount = ceil(totalDelta / MAX_STEP_SECONDS).toInt().coerceAtLeast(1)
+        val stepDelta = if (totalDelta == 0f) 0f else totalDelta / stepCount
+        var frame = document
+        repeat(stepCount) { frame = updateStep(frame, stepDelta) }
+        return frame
+    }
+
+    private fun updateStep(document: GameObjectSceneDocument, deltaSeconds: Float): GameObjectSceneDocument {
+        val dt = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, MAX_STEP_SECONDS) else 0f
         val objects = document.objects.map { it.copy() }.toMutableList()
         val liveIds = objects.map { it.id }.toSet()
         runtimeTransforms.keys.retainAll(liveIds); inputTransforms.keys.retainAll(liveIds)
@@ -528,6 +544,8 @@ class GameObjectRuntime3D {
     }
 
     fun reset() { velocities.clear(); clocks.clear(); runtimeTransforms.clear(); inputTransforms.clear(); runtimeActive.clear(); inputActive.clear() }
+
+    private companion object { const val MAX_STEP_SECONDS = 0.05f }
 }
 
 object GameObjectSceneStore {

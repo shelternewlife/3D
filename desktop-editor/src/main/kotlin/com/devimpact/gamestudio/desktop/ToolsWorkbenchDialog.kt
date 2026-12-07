@@ -13,6 +13,8 @@ import java.io.File
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import javax.imageio.ImageIO
+import javax.imageio.IIOImage
+import javax.imageio.ImageWriteParam
 import java.lang.management.ManagementFactory
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -206,6 +208,51 @@ private fun captureMemoryProfile(): String {
     }
 }
 
+private fun compressRasterTexture(source: File, target: File, format: String, quality: Float): String {
+    require(source.isFile && source.canRead()) { "Choose a readable raster texture." }
+    require(format == "jpg" || format == "png") { "Supported output formats are JPEG and PNG." }
+    require(quality in 0.1f..1.0f) { "JPEG quality must be between 0.10 and 1.00." }
+    require(target.absoluteFile != source.absoluteFile) { "Output must not overwrite the original texture." }
+    val decoded = ImageIO.read(source) ?: error("No installed ImageIO reader can decode this texture.")
+    val image = if (format == "jpg") {
+        BufferedImage(decoded.width, decoded.height, BufferedImage.TYPE_INT_RGB).also { rgb ->
+            val g = rgb.createGraphics()
+            try { g.color = java.awt.Color.WHITE; g.fillRect(0, 0, rgb.width, rgb.height); g.drawImage(decoded, 0, 0, null) } finally { g.dispose() }
+        }
+    } else decoded
+    val writer = ImageIO.getImageWritersByFormatName(format).asSequence().firstOrNull()
+        ?: error("No ImageIO $format encoder is installed in this runtime.")
+    target.parentFile?.mkdirs()
+    try {
+        ImageIO.createImageOutputStream(target).use { stream ->
+            requireNotNull(stream) { "Could not create output image stream." }
+            writer.output = stream
+            val params = writer.defaultWriteParam
+            if (format == "jpg" && params.canWriteCompressed()) {
+                params.compressionMode = ImageWriteParam.MODE_EXPLICIT
+                params.compressionQuality = quality
+            }
+            writer.write(null, IIOImage(image, null, null), params)
+            stream.flush()
+        }
+    } finally { writer.dispose() }
+    val before = source.length(); val after = target.length()
+    val saved = if (before > 0) (100.0 * (before - after) / before) else 0.0
+    return buildString {
+        appendLine("TEXTURE COMPRESSION REPORT")
+        appendLine("Source: ${source.absolutePath}")
+        appendLine("Output: ${target.absolutePath}")
+        appendLine("Format: ${format.uppercase()}")
+        appendLine("Dimensions: ${decoded.width} x ${decoded.height}")
+        if (format == "jpg") appendLine("JPEG quality: ${"%.2f".format(quality)}") else appendLine("PNG: lossless re-encoding (compression settings are encoder-default)")
+        appendLine("Original size: $before bytes")
+        appendLine("Output size: $after bytes")
+        appendLine("Size change: ${"%.2f".format(saved)}% ${if (saved >= 0) "smaller" else "larger"}")
+        appendLine("Original preserved: true")
+        appendLine("Note: JPEG is lossy and transparent pixels are composited onto white; PNG re-encoding is lossless and may not reduce size.")
+    }
+}
+
 private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords: List<Pair<Float, Float>>, val indices: List<Int>, val mode: Int)
 
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
@@ -228,6 +275,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var textureWidth by remember { mutableStateOf("512") }
     var textureHeight by remember { mutableStateOf("512") }
     var textureStatus by remember { mutableStateOf("No image texture loaded.") }
+    var textureCompressionQuality by remember { mutableStateOf("0.82") }
     var animationIndex by remember { mutableStateOf("0") }
     var animationName by remember { mutableStateOf("") }
     var animationStatus by remember { mutableStateOf("No glTF animation file loaded.") }
@@ -1543,11 +1591,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             val f = input ?: chooseFile()?.also { input = it } ?: return "No KTX2 file selected."
             inspectKtx2(f)
         }
-        "Texture Compression" -> {
-            val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."
-            val b = f.readBytes()
-            "Texture Compression input: ${f.name}\nBytes: ${b.size}\nSHA-256: ${digest(b)}\nCompression/transcoding is not implemented in this workspace."
-        }
+        "Texture Compression" -> "Open the Texture Compression workspace and choose JPEG or PNG output to create a compressed copy."
         "Texture Tools" -> {
             val f = input ?: chooseFile()?.also { input = it } ?: return "No texture selected."
             inspectRasterTexture(f)
@@ -1671,6 +1715,48 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 }.getOrElse { "Shader save failed: " + it.message }
                             }) { Text("Save Edited Shader") }
                         }
+                    }
+                    if (tool == "Texture Compression") {
+                        Text("RASTER TEXTURE COMPRESSION", style=MaterialTheme.typography.titleSmall)
+                        Text("Create a separate JPEG (lossy, adjustable quality) or PNG (lossless re-encode) copy. The source file is never overwritten. Actual before/after sizes are reported.", style=MaterialTheme.typography.bodySmall)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick={
+                                val chooser = JFileChooser().apply {
+                                    dialogTitle = "Select Raster Texture to Compress"
+                                    fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Raster images", "png", "jpg", "jpeg", "bmp", "gif")
+                                }
+                                if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) { input = chooser.selectedFile; textureStatus = "Selected: " + chooser.selectedFile.name; output = "Ready to compress: " + chooser.selectedFile.absolutePath }
+                            }) { Text("Choose Texture") }
+                            Text(textureStatus, style=MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedTextField(value=textureCompressionQuality, onValueChange={ textureCompressionQuality=it }, label={ Text("JPEG quality (0.10–1.00)") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            Button(onClick={
+                                output = runCatching {
+                                    val source = input ?: error("Choose a source texture first.")
+                                    val quality = textureCompressionQuality.toFloatOrNull() ?: error("Enter a numeric JPEG quality from 0.10 to 1.00.")
+                                    require(quality in 0.1f..1.0f) { "JPEG quality must be from 0.10 to 1.00." }
+                                    val base = source.nameWithoutExtension + "-compressed.jpg"
+                                    val chooser = JFileChooser().apply { dialogTitle = "Save Compressed JPEG"; selectedFile = File(source.parentFile, base); fileFilter = javax.swing.filechooser.FileNameExtensionFilter("JPEG image", "jpg") }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        var target = chooser.selectedFile; if (!target.name.endsWith(".jpg", true) && !target.name.endsWith(".jpeg", true)) target = File(target.parentFile, target.name + ".jpg")
+                                        compressRasterTexture(source, target, "jpg", quality)
+                                    } else "Compression cancelled."
+                                }.getOrElse { "JPEG compression failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Compress to JPEG") }
+                            OutlinedButton(onClick={
+                                output = runCatching {
+                                    val source = input ?: error("Choose a source texture first.")
+                                    val base = source.nameWithoutExtension + "-optimized.png"
+                                    val chooser = JFileChooser().apply { dialogTitle = "Save Lossless PNG"; selectedFile = File(source.parentFile, base); fileFilter = javax.swing.filechooser.FileNameExtensionFilter("PNG image", "png") }
+                                    if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                        var target = chooser.selectedFile; if (!target.name.endsWith(".png", true)) target = File(target.parentFile, target.name + ".png")
+                                        compressRasterTexture(source, target, "png", 1.0f)
+                                    } else "Compression cancelled."
+                                }.getOrElse { "PNG re-encoding failed: " + (it.message ?: it.javaClass.simpleName) }
+                            }) { Text("Re-encode PNG (Lossless)") }
+                        }
+                        Text("JPEG reduces file size through lossy compression and flattens transparency onto white. PNG preserves decoded pixels but re-encoding is not guaranteed to make the file smaller. KTX2/Basis GPU texture encoding is not implemented here.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Texture Tools") {
                         Text("RASTER TEXTURE WORKSPACE", style=MaterialTheme.typography.titleSmall)

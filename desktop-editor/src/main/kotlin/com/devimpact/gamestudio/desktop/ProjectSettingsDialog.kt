@@ -12,6 +12,8 @@ import com.devimpact.gamestudio.core.PromptParser
 import com.devimpact.gamestudio.core.PhysicsSettings
 import com.devimpact.gamestudio.core.PhysicsSettingsRuntime
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -80,9 +82,64 @@ internal fun readProjectSettings(project: File): Properties = Properties().apply
 }
 
 private fun writeProjectSettings(project: File, values: Properties) {
+    require(project.isDirectory && project.canWrite()) { "The project folder is not writable." }
     val file = File(project, ".devimpact/settings.properties")
-    require(file.parentFile.exists() || file.parentFile.mkdirs()) { "Cannot create .devimpact settings folder." }
-    file.outputStream().use { values.store(it, "DevImpact 3D project configuration") }
+    val parent = file.parentFile
+    require(parent.exists() || parent.mkdirs()) { "Cannot create .devimpact settings folder." }
+    val temporary = File.createTempFile(".settings-", ".tmp", parent)
+    try {
+        temporary.outputStream().buffered().use { output ->
+            values.store(output, "DevImpact 3D project configuration")
+            output.flush()
+        }
+        require(temporary.isFile && temporary.length() > 0L) { "The temporary settings file is empty." }
+        try {
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
+        require(file.isFile && file.length() > 0L) { "The project settings file was not saved." }
+    } catch (failure: Exception) {
+        throw IllegalStateException("Project settings were not committed: ${failure.message}", failure)
+    } finally {
+        if (temporary.exists()) temporary.delete()
+    }
+}
+
+private fun applyProjectRuntimeSettings(project: File) {
+    val settings = readProjectSettings(project)
+    fun decimal(key: String, fallback: Float): Float =
+        settings.getProperty(key)?.toFloatOrNull()?.takeIf { it.isFinite() } ?: fallback
+    fun integer(key: String, fallback: Int): Int =
+        settings.getProperty(key)?.toIntOrNull() ?: fallback
+
+    PhysicsSettingsRuntime.apply(
+        PhysicsSettings(
+            gravityX = decimal("physics.gravityX", 0f),
+            gravityY = decimal("physics.gravityY", -9.81f),
+            gravityZ = decimal("physics.gravityZ", 0f),
+            fixedDelta = decimal("physics.fixedDelta", 0.02f).coerceIn(0.001f, 0.1f),
+            solverIterations = integer("physics.solverIterations", 8).coerceIn(1, 128)
+        )
+    )
+    GraphicsSettingsRuntime.apply(
+        DesktopGraphicsSettings(
+            frameLimit = integer("graphics.frameLimit", 60).coerceIn(1, 1000),
+            softwareVsync = settings.getProperty("graphics.vsync", "true").toBoolean(),
+            msaaSamples = integer("graphics.msaaSamples", 4).takeIf { it in setOf(0, 2, 4, 8) } ?: 4
+        )
+    )
+    AudioSettingsRuntime.apply(
+        DesktopAudioSettings(
+            enabled = settings.getProperty("audio.enabled", "true").toBoolean(),
+            masterVolume = decimal("audio.master", 1f).coerceIn(0f, 1f)
+        )
+    )
+    QualitySettingsRuntime.apply(
+        DesktopQualitySettings(
+            preset = settings.getProperty("quality.preset", "high").takeIf { it in setOf("low", "medium", "high", "ultra") } ?: "high"
+        )
+    )
 }
 
 private fun settingsToProperties(values: Map<String, String>) = Properties().apply {
@@ -168,13 +225,8 @@ internal fun ProjectSettingsDialog(
     }
 
     LaunchedEffect(projectDirectory) {
-        val savedAudio = readProjectSettings(projectDirectory)
-        AudioSettingsRuntime.apply(
-            DesktopAudioSettings(
-                enabled = savedAudio.getProperty("audio.enabled", "true").toBoolean(),
-                masterVolume = savedAudio.getProperty("audio.master", "1.0").toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f
-            )
-        )
+        runCatching { applyProjectRuntimeSettings(projectDirectory) }
+            .onFailure { onStatus("Could not apply saved project settings: ${it.message}") }
     }
 
     AlertDialog(
@@ -497,31 +549,7 @@ internal fun ProjectSettingsDialog(
                         if (errors.isEmpty()) {
                             try {
                                 writeProjectSettings(projectDirectory, settingsToProperties(values))
-                                PhysicsSettingsRuntime.apply(
-                                    PhysicsSettings(
-                                        gravityX = values.getValue("physics.gravityX").toFloat(),
-                                        gravityY = values.getValue("physics.gravityY").toFloat(),
-                                        gravityZ = values.getValue("physics.gravityZ").toFloat(),
-                                        fixedDelta = values.getValue("physics.fixedDelta").toFloat(),
-                                        solverIterations = values.getValue("physics.solverIterations").toInt()
-                                    )
-                                )
-                                GraphicsSettingsRuntime.apply(
-                                    DesktopGraphicsSettings(
-                                        frameLimit = values.getValue("graphics.frameLimit").toInt(),
-                                        softwareVsync = values.getValue("graphics.vsync").toBoolean(),
-                                        msaaSamples = values.getValue("graphics.msaaSamples").toInt()
-                                    )
-                                )
-                                AudioSettingsRuntime.apply(
-                                    DesktopAudioSettings(
-                                        enabled = values.getValue("audio.enabled").toBoolean(),
-                                        masterVolume = values.getValue("audio.master").toFloat()
-                                    )
-                                )
-                                QualitySettingsRuntime.apply(
-                                    DesktopQualitySettings(preset = values.getValue("quality.preset"))
-                                )
+                                applyProjectRuntimeSettings(projectDirectory)
                                 onStatus("Project settings saved. Render quality preset is applied to desktop OpenGL preview shading, fog, dithering and perspective-correction state.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }

@@ -16,6 +16,7 @@ import com.devimpact.gamestudio.core.GameObjectScene
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import com.devimpact.gamestudio.core.MaterialComponent
 import com.devimpact.gamestudio.core.ScriptComponent
+import com.devimpact.gamestudio.core.AudioSourceComponent
 import com.devimpact.gamestudio.core.AnimatorComponent
 import com.devimpact.gamestudio.core.AnimationKeyframeComponent
 import com.devimpact.gamestudio.core.Float3
@@ -182,12 +183,13 @@ private object ProjectAssetPipeline {
     }
 
     fun importAudio(project: File, source: File): File {
-        require(source.extension.lowercase() in setOf("wav", "ogg", "mp3")) {
-            "Audio assets must be WAV, OGG, or MP3 files."
+        require(source.isFile && source.canRead()) { "Choose a readable audio file." }
+        require(source.extension.equals("wav", ignoreCase = true)) {
+            "The current desktop audio runtime supports WAV playback. Choose a .wav file."
         }
         val imported = importFiles(project, listOf(source)).single()
         val metadata = AudioAssetMetadata(imported.nameWithoutExtension,
-            imported.relativeTo(project).invariantSeparatorsPath, imported.extension.lowercase(), imported.lastModified())
+            imported.relativeTo(project).invariantSeparatorsPath, "wav", imported.lastModified())
         File(imported.parentFile, imported.name + ".audio.json").writeText(json.encodeToString(metadata))
         return imported
     }
@@ -507,6 +509,7 @@ internal fun AssetManagerDialog(
     startWithCreateScript: Boolean = false,
     startWithCreateAnimation: Boolean = false,
     startWithCreatePrefab: Boolean = false,
+    startWithCreateAudio: Boolean = false,
     selectedObjectId: String? = null,
     onSceneChange: (GameObjectSceneDocument) -> Unit = {},
     onDismiss: () -> Unit,
@@ -540,14 +543,31 @@ internal fun AssetManagerDialog(
                     val chooser = JFileChooser().apply {
                         dialogTitle = action
                         isMultiSelectionEnabled = action == "Import Assets"
-                        isAcceptAllFileFilterUsed = true
+                        if (action == "Create Audio Asset") {
+                            isAcceptAllFileFilterUsed = false
+                            fileFilter = javax.swing.filechooser.FileNameExtensionFilter("WAV audio (*.wav)", "wav")
+                        } else isAcceptAllFileFilterUsed = true
                     }
                     if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
                         val selected = if (action == "Import Assets") chooser.selectedFiles.toList() else listOf(chooser.selectedFile)
-                        val imported = if (action == "Create Audio Asset") {
-                            listOf(ProjectAssetPipeline.importAudio(projectDirectory, selected.single()))
-                        } else ProjectAssetPipeline.importFiles(projectDirectory, selected)
-                        message = "Imported ${imported.size} file(s): " + imported.joinToString { it.name }
+                        if (action == "Create Audio Asset") {
+                            val audioFile = ProjectAssetPipeline.importAudio(projectDirectory, selected.single())
+                            val target = selectedObjectId?.let { id -> scene.objects.firstOrNull { it.id == id } }
+                            if (target != null) {
+                                val audio = AudioSourceComponent(filePath = audioFile.absolutePath, enabled = true)
+                                onSceneChange(scene.copy(objects = scene.objects.map { obj ->
+                                    if (obj.id == target.id) obj.copy(audioSource = audio) else obj
+                                }))
+                                message = "Created ${audioFile.relativeTo(projectDirectory).invariantSeparatorsPath}, attached an enabled Audio Source to '${target.name}'. Use its Inspector Play/Stop controls or press Play with Play On Start enabled."
+                                report = "Audio: ${audioFile.name}\nFormat: WAV\nAttached GameObject: ${target.name}\nPlayback: supported by the desktop WAV runtime"
+                            } else {
+                                message = "Created ${audioFile.relativeTo(projectDirectory).invariantSeparatorsPath}. Select a GameObject and add an Audio Source component to use it in the scene."
+                                report = "Audio: ${audioFile.name}\nFormat: WAV\nImported successfully; not attached because no GameObject was selected."
+                            }
+                        } else {
+                            val imported = ProjectAssetPipeline.importFiles(projectDirectory, selected)
+                            message = "Imported ${imported.size} file(s): " + imported.joinToString { it.name }
+                        }
                     }
                 }
                 "Create Material" -> {
@@ -650,7 +670,7 @@ internal fun AssetManagerDialog(
         } catch (e: Exception) { message = "Asset operation failed: ${e.message}"; onStatus(message) }
     }
 
-    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript, startWithCreateAnimation, startWithCreatePrefab) {
+    LaunchedEffect(startWithImport, startWithCreateMaterial, startWithCreateTexture, startWithCreateShader, startWithCreateScript, startWithCreateAnimation, startWithCreatePrefab, startWithCreateAudio) {
         if (startWithImport) runAction("Import Assets")
         else if (startWithCreateMaterial) runAction("Create Material")
         else if (startWithCreateTexture) runAction("Create Texture")
@@ -672,6 +692,9 @@ internal fun AssetManagerDialog(
             assetName = scene.objects.firstOrNull { it.id == selectedObjectId }?.name
                 ?.let { "$it-Prefab" } ?: "NewPrefab"
             runAction("Create Prefab")
+        }
+        else if (startWithCreateAudio) {
+            runAction("Create Audio Asset")
         }
     }
 

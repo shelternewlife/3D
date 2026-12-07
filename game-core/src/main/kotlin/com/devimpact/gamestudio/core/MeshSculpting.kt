@@ -12,7 +12,7 @@ data class EditableMesh(
         require(vertices.size in 4..100_000) { "Editable mesh must contain 4–100,000 vertices." }
         require(indices.size >= 6 && indices.size % 3 == 0) { "Mesh indices must describe triangles." }
         require(indices.all { it in vertices.indices }) { "Mesh contains an out-of-range vertex index." }
-        require(vertices.all { listOf(it.x, it.y, it.z).all(Float::isFinite) }) { "Mesh vertices must be finite." }
+        require(vertices.all { listOf(it.x, it.y, it.z).all { value -> value.isFinite() } }) { "Mesh vertices must be finite." }
     }
 
     val triangleCount: Int get() = indices.size / 3

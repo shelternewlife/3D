@@ -502,26 +502,31 @@ object MeshSculpting {
     private fun cylinder(n: Int): EditableMesh {
         val vertices=mutableListOf<Float3>()
         val indices=mutableListOf<Int>()
-        val rings=Array(2) { IntArray(n+1) }
+        val polygonFaces=mutableListOf<List<Int>>()
+        val rings=Array(2){IntArray(n+1)}
         val shared=hashMapOf<Triple<Int,Int,Int>,Int>()
         fun vertex(point:Float3):Int {
             val key=Triple((point.x*1_000_000f).roundToInt(),(point.y*1_000_000f).roundToInt(),(point.z*1_000_000f).roundToInt())
-            return shared.getOrPut(key) { vertices.add(point); vertices.lastIndex }
+            return shared.getOrPut(key){vertices.add(point);vertices.lastIndex}
         }
-        for(y in 0..1) for(i in 0..n) {
+        for(y in 0..1)for(i in 0..n){
             val angle=2f*PI.toFloat()*i/n
             rings[y][i]=vertex(Float3(.5f*cos(angle),y.toFloat()-.5f,.5f*sin(angle)))
         }
-        for(i in 0 until n) {
-            val a=rings[0][i]; val b=rings[1][i]
-            val nextA=rings[0][i+1]; val nextB=rings[1][i+1]
+        for(i in 0 until n){
+            val a=rings[0][i];val b=rings[1][i]
+            val nextA=rings[0][i+1];val nextB=rings[1][i+1]
+            polygonFaces.add(listOf(a,b,nextB,nextA))
             indices.addAll(listOf(a,b,nextA,nextA,b,nextB))
         }
-        val bottom=vertices.size; vertices.add(Float3(0f,-.5f,0f))
-        val top=vertices.size; vertices.add(Float3(0f,.5f,0f))
-        for(i in 0 until n) {
+        polygonFaces.add((0 until n).map{rings[0][it]})
+        polygonFaces.add((0 until n).reversed().map{rings[1][it]})
+        val bottom=vertices.size;vertices.add(Float3(0f,-.5f,0f))
+        val top=vertices.size;vertices.add(Float3(0f,.5f,0f))
+        for(i in 0 until n){
             indices.addAll(listOf(bottom,rings[0][i],rings[0][i+1]))
             indices.addAll(listOf(top,rings[1][i+1],rings[1][i]))
         }
-        return EditableMesh(vertices,indices)
+        return EditableMesh(vertices,indices,polygonFaces)
     }
+}

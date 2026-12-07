@@ -1088,11 +1088,26 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                             ))
                             status = "Snap to Grid enabled. Snapped ${snapped.size} scene objects to ${step}-unit increments; future position edits will also snap."
                         }
-                    } else if (command == "Frame Selected" || command == "Frame All") {
-                        if (command == "Frame Selected" && selectedGameObjectId == null) status = "Select a GameObject before framing it."
-                        else {
+                    } else if (command == "Frame Selected") {
+                        val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
+                        if (selected == null) {
+                            status = "Frame Selected requires a valid GameObject selection. Select an object in the Hierarchy first."
+                        } else if (!selected.active) {
+                            status = "Cannot focus '${selected.name}' because it is inactive. Activate it first, then use Frame Selected."
+                        } else {
                             viewportCommandSequence += 1
-                            viewportCommand = Triple(if (command == "Frame All") "FRAME_ALL" else "FRAME_SELECTED", selectedGameObjectId, viewportCommandSequence)
+                            viewportCommand = Triple("FRAME_SELECTED", selected.id, viewportCommandSequence)
+                            show3DViewportDialog = true
+                            status = "Focusing 3D Viewport on '${selected.name}'."
+                        }
+                    } else if (command == "Frame All") {
+                        if (gameObjectScene.objects.none { it.active }) {
+                            status = "There are no active scene objects to frame."
+                        } else {
+                            viewportCommandSequence += 1
+                            viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+                            show3DViewportDialog = true
+                            status = "Framing all active objects in the 3D Viewport."
                         }
                     } else showSceneManager = true
                 }

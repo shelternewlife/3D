@@ -154,6 +154,14 @@ object BuildManager {
         if (action !in setOf("Clean Build", "Build Report") && !platformEnabled) {
             return report(projectDirectory, action, false, "${target.name} builds are disabled in Platform Settings. Enable this platform before building.")
         }
+        if (action == "Build for Linux" && !System.getProperty("os.name").startsWith("Linux", true)) {
+            return report(
+                projectDirectory,
+                action,
+                false,
+                "Linux packaging requires the editor/build process to run on a Linux host. Reopen this project on Linux and run Build for Linux again; no Windows or Android package was substituted."
+            )
+        }
         if (target == BuildTarget.ANDROID) {
             if (!configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
                 return report(projectDirectory, action, false, "Android application ID is invalid.")

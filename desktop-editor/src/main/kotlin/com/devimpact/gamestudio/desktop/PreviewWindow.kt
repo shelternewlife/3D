@@ -760,10 +760,78 @@ private class EmbeddedGameCanvas(
                 GameObjectType.EMPTY,GameObjectType.EMPTY_PARENT -> Unit
             }
             }
+            obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)
             children[obj.id].orEmpty().forEach(::drawObject)
             glPopMatrix()
         }
         runtimeDocument.objects.filter { it.parentId==null }.forEach(::drawObject)
+    }
+
+    /** Draws the collider's actual configured bounds as an editor-only wireframe. */
+    private fun drawColliderGizmo(collider: ColliderComponent) {
+        glDisable(GL_LIGHTING)
+        glLineWidth(1.6f)
+        glColor3f(0.18f, 0.95f, 0.52f)
+        when (collider.shape) {
+            ColliderShape.BOX -> {
+                val x = 0.5f; val y = 0.5f; val z = 0.5f
+                val corners = arrayOf(
+                    floatArrayOf(-x,-y,-z), floatArrayOf(x,-y,-z), floatArrayOf(x,y,-z), floatArrayOf(-x,y,-z),
+                    floatArrayOf(-x,-y,z), floatArrayOf(x,-y,z), floatArrayOf(x,y,z), floatArrayOf(-x,y,z)
+                )
+                val edges = arrayOf(0 to 1, 1 to 2, 2 to 3, 3 to 0, 4 to 5, 5 to 6, 6 to 7, 7 to 4, 0 to 4, 1 to 5, 2 to 6, 3 to 7)
+                glBegin(GL_LINES)
+                edges.forEach { (a,b) -> glVertex3f(corners[a][0],corners[a][1],corners[a][2]); glVertex3f(corners[b][0],corners[b][1],corners[b][2]) }
+                glEnd()
+            }
+            ColliderShape.SPHERE -> {
+                for (plane in 0..2) {
+                    glBegin(GL_LINE_LOOP)
+                    for (i in 0 until 48) {
+                        val angle = i * Math.PI * 2.0 / 48.0
+                        val a = (kotlin.math.cos(angle) * collider.radius).toFloat()
+                        val b = (kotlin.math.sin(angle) * collider.radius).toFloat()
+                        when (plane) {
+                            0 -> glVertex3f(a,b,0f)
+                            1 -> glVertex3f(a,0f,b)
+                            else -> glVertex3f(0f,a,b)
+                        }
+                    }
+                    glEnd()
+                }
+            }
+            ColliderShape.CAPSULE -> {
+                val half = (collider.height * 0.5f - collider.radius).coerceAtLeast(0f)
+                glBegin(GL_LINES)
+                for (i in 0 until 24) {
+                    val angle = i * Math.PI * 2.0 / 24.0
+                    val x = (kotlin.math.cos(angle) * collider.radius).toFloat()
+                    val z = (kotlin.math.sin(angle) * collider.radius).toFloat()
+                    glVertex3f(x,-half,z); glVertex3f(x,half,z)
+                }
+                glEnd()
+                for (centerY in listOf(-half, half)) {
+                    glPushMatrix(); glTranslatef(0f,centerY,0f)
+                    for (plane in 0..2) {
+                        glBegin(GL_LINE_LOOP)
+                        for (i in 0 until 32) {
+                            val angle = i * Math.PI * 2.0 / 32.0
+                            val a = (kotlin.math.cos(angle) * collider.radius).toFloat()
+                            val b = (kotlin.math.sin(angle) * collider.radius).toFloat()
+                            when (plane) {
+                                0 -> glVertex3f(a,b,0f)
+                                1 -> glVertex3f(a,0f,b)
+                                else -> glVertex3f(0f,a,b)
+                            }
+                        }
+                        glEnd()
+                    }
+                    glPopMatrix()
+                }
+            }
+        }
+        glLineWidth(1f)
+        glEnable(GL_LIGHTING)
     }
 
     private fun drawPrimitive(type: GameObjectType) {

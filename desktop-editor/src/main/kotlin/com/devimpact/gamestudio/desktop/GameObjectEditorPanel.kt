@@ -25,7 +25,8 @@ internal fun GameObjectEditorPanel(
     onRedoScene: () -> Unit,
     onCharacterCommand: (String, String) -> Unit,
     onAudioCommand: (String, String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    embedded: Boolean = false
 ) {
     val graph = remember(scene) { GameObjectScene(scene) }
     var componentError by remember { mutableStateOf<String?>(null) }
@@ -52,7 +53,7 @@ internal fun GameObjectEditorPanel(
         action(next)
         onSceneChange(next.document())
     }
-    Dialog(onCloseRequest = onClose, title = "GameObject Hierarchy and Inspector") {
+    val inspectorContent: @Composable () -> Unit = {
         Surface {
             Row(Modifier.fillMaxWidth().heightIn(min = 480.dp, max = 760.dp).widthIn(min = 760.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1151,6 +1152,7 @@ internal fun GameObjectEditorPanel(
             }
         }
     }
+    if (embedded) inspectorContent() else Dialog(onCloseRequest = onClose, title = "GameObject Hierarchy and Inspector") { inspectorContent() }
 }
 
 @Composable

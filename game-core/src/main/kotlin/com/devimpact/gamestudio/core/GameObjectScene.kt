@@ -435,6 +435,23 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.meshFilter = filter.copy(visible = visible)
     }
 
+    /** Applies validated material properties to the selected mesh; the viewport reads them on its next frame. */
+    fun setMaterial(id: String, material: MaterialComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Material requires a mesh." }
+        require(obj.material != null) { "Add a Material component first." }
+        // Constructing MaterialComponent validates all color and surface values.
+        obj.material = material.copy()
+    }
+
+    /** Restores the material to the object's source mesh color and neutral surface settings. */
+    fun resetMaterial(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Material requires a mesh." }
+        require(obj.material != null) { "Add a Material component first." }
+        obj.material = MaterialComponent(color = obj.mesh!!.color)
+    }
+
     fun setParent(id: String, parentId: String?) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }

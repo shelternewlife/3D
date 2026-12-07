@@ -180,6 +180,8 @@ private fun EditorScreen(onExit: () -> Unit) {
     var showAndroidToolchainManager by remember { mutableStateOf(false) }
     var projectSettingsSection by remember { mutableStateOf<String?>(null) }
     var gameObjectScene by remember { mutableStateOf(GameObjectSceneDocument()) }
+    val sceneUndoHistory = remember { mutableStateListOf(gameObjectScene) }
+    var sceneUndoIndex by remember { mutableIntStateOf(0) }
     var selectedGameObjectId by remember { mutableStateOf<String?>(null) }
     var showGameObjectEditor by remember { mutableStateOf(false) }
     var showAssetManager by remember { mutableStateOf(false) }
@@ -407,6 +409,12 @@ private fun EditorScreen(onExit: () -> Unit) {
                 } else obj
             })
         } else document
+        if (next != gameObjectScene) {
+            while (sceneUndoHistory.size > sceneUndoIndex + 1) sceneUndoHistory.removeAt(sceneUndoHistory.lastIndex)
+            sceneUndoHistory.add(next)
+            if (sceneUndoHistory.size > 100) sceneUndoHistory.removeAt(0)
+            sceneUndoIndex = sceneUndoHistory.lastIndex
+        }
         gameObjectScene = next
         val directory = projectDirectory
         if (directory != null) runCatching {
@@ -415,6 +423,34 @@ private fun EditorScreen(onExit: () -> Unit) {
             activeSceneFile = target
         }.onFailure { status = "Scene save failed: ${it.message}" }
     }
+    fun restoreSceneHistory(index: Int) {
+        if (index !in sceneUndoHistory.indices) return
+        sceneUndoIndex = index
+        gameObjectScene = sceneUndoHistory[index]
+        if (selectedGameObjectId !in gameObjectScene.objects.map { it.id }) {
+            selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
+        }
+        projectDirectory?.let { directory ->
+            runCatching {
+                val target = activeSceneFile ?: File(directory, "scenes/main.scene.json")
+                GameObjectSceneStore.saveTo(directory, target, gameObjectScene)
+                activeSceneFile = target
+            }.onFailure { status = "Scene history restore failed: ${it.message}" }
+        }
+    }
+    fun undoSceneEdit() {
+        if (sceneUndoIndex > 0) {
+            restoreSceneHistory(sceneUndoIndex - 1)
+            status = "Scene edit undone."
+        } else status = "No scene edit to undo."
+    }
+    fun redoSceneEdit() {
+        if (sceneUndoIndex < sceneUndoHistory.lastIndex) {
+            restoreSceneHistory(sceneUndoIndex + 1)
+            status = "Scene edit redone."
+        } else status = "No scene edit to redo."
+    }
+
     fun createGameObject(type: GameObjectType) {
         try {
             val graph = GameObjectScene(gameObjectScene)
@@ -460,6 +496,9 @@ private fun EditorScreen(onExit: () -> Unit) {
             activeSceneFile = rememberedScene?.takeIf { it.toPath().startsWith(scenesRoot.toPath()) && it.isFile }
                 ?: File(directory, "scenes/main.scene.json").takeIf { it.isFile }
             gameObjectScene = activeSceneFile?.let { GameObjectSceneStore.readDocument(it) } ?: GameObjectScene().document()
+            sceneUndoHistory.clear()
+            sceneUndoHistory.add(gameObjectScene)
+            sceneUndoIndex = 0
             selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             projectDirectory = directory
             workspaceDirectory = directory.parentFile
@@ -875,6 +914,10 @@ private fun EditorScreen(onExit: () -> Unit) {
             selectedId = selectedGameObjectId,
             onSelect = { selectedGameObjectId = it },
             onSceneChange = { updateGameObjectScene(it) },
+            canUndoScene = sceneUndoIndex > 0,
+            canRedoScene = sceneUndoIndex < sceneUndoHistory.lastIndex,
+            onUndoScene = ::undoSceneEdit,
+            onRedoScene = ::redoSceneEdit,
             onCharacterCommand = { id, command ->
                 characterCommandSequence += 1
                 characterPreviewCommand = Triple(id, command, characterCommandSequence)

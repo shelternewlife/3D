@@ -737,7 +737,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return if (c.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) c.selectedFile else null
     }
     fun project(): File = requireNotNull(projectDirectory) { "Open a project first." }
-    fun refreshManagedPlugins() { runCatching { listManagedPlugins(project()) }.onSuccess { managedPlugins = it; if (selectedPluginId !in it.map { p -> p.id }) selectedPluginId = it.firstOrNull()?.id }.onFailure { output = "Plugin scan failed: " + (it.message ?: it.javaClass.simpleName) } }
+    fun refreshManagedPlugins() { runCatching { listManagedPlugins(project()) }.onSuccess { managedPlugins = it; if (selectedPluginId == null || it.none { p -> p.id == selectedPluginId }) selectedPluginId = it.firstOrNull()?.id }.onFailure { output = "Plugin scan failed: " + (it.message ?: it.javaClass.simpleName) } }
     LaunchedEffect(tool) { if (tool == "Plugin Manager") refreshManagedPlugins() }
     fun digest(bytes: ByteArray) = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
     fun inspectModel(f: File): String {

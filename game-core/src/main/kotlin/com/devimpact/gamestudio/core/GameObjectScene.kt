@@ -316,6 +316,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 )
                 else -> null
             },
+            meshRenderer = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) MeshRendererComponent() else null,
+            meshFilter = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) MeshFilterComponent(type) else null,
+            material = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) MaterialComponent() else null,
+            collider = if (type in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE, GameObjectType.CYLINDER, GameObjectType.CAPSULE)) ColliderComponent() else null,
             camera = if (type == GameObjectType.CAMERA) CameraComponent() else null,
             light = if (type == GameObjectType.LIGHT) LightComponent() else null,
             terrain = if (type == GameObjectType.TERRAIN) TerrainComponent() else null,

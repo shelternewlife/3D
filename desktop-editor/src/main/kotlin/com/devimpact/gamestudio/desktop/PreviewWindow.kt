@@ -399,6 +399,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { canvas.runTopologyOperation("LOOP_CUT") }) { Text("Loop Cut") }
                     Button(onClick = { canvas.runTopologyOperation("MERGE") }) { Text("Merge Vertices") }
                     Button(onClick = { canvas.runTopologyOperation("EDGE_LOOP") }) { Text("Select Edge Loop") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = { canvas.runTopologyOperation("DISSOLVE") }) { Text("Dissolve") }
                     Button(onClick = { canvas.runTopologyOperation("INSET") }) { Text("Inset Face") }
                     Button(onClick = { canvas.runTopologyOperation("BRIDGE") }) { Text("Bridge Loops") }

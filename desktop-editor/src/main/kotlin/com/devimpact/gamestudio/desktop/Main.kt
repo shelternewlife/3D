@@ -810,13 +810,51 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     }
 
     fun restoreDefaultWindows() {
-        auxiliaryWindows.values.toList().forEach { it.dispose() }
-        auxiliaryWindows.clear()
-        openAuxiliaryWindow("Scene Window")
-        openAuxiliaryWindow("Game Window")
-        openAuxiliaryWindow("Inspector Window")
-        openAuxiliaryWindow("Console Window")
-        status = "Default auxiliary window layout restored."
+        runCatching {
+            // Dispose every detached/custom window first so the default workspace is deterministic.
+            auxiliaryWindows.values.toList().forEach { frame ->
+                runCatching { frame.isVisible = false }
+                runCatching { frame.dispose() }
+            }
+            auxiliaryWindows.clear()
+
+            val defaults = listOf("Scene Window", "Game Window", "Inspector Window", "Console Window")
+            defaults.forEach { openAuxiliaryWindow(it) }
+
+            val frames = defaults.mapNotNull { kind ->
+                auxiliaryWindows[kind]?.takeIf { it.isDisplayable }
+            }
+            require(frames.size == defaults.size) {
+                "Could not create all four default editor windows."
+            }
+
+            val device = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().defaultScreenDevice
+            val configuration = device.defaultConfiguration
+            val bounds = configuration.bounds
+            val insets = Toolkit.getDefaultToolkit().getScreenInsets(configuration)
+            val left = bounds.x + insets.left
+            val top = bounds.y + insets.top
+            val workWidth = (bounds.width - insets.left - insets.right).coerceAtLeast(2)
+            val workHeight = (bounds.height - insets.top - insets.bottom).coerceAtLeast(2)
+            val cellWidth = workWidth / 2
+            val cellHeight = workHeight / 2
+
+            frames.forEachIndexed { index, frame ->
+                val column = index % 2
+                val row = index / 2
+                val x = left + column * cellWidth
+                val y = top + row * cellHeight
+                val width = if (column == 0) cellWidth else workWidth - cellWidth
+                val height = if (row == 0) cellHeight else workHeight - cellHeight
+                frame.extendedState = Frame.NORMAL
+                frame.isVisible = true
+                frame.setBounds(x, y, width.coerceAtLeast(1), height.coerceAtLeast(1))
+            }
+            frames.firstOrNull()?.let { it.toFront(); it.requestFocus() }
+            status = "Restored the default workspace: Scene, Game, Inspector and Console in a 2 × 2 layout. Custom detached windows were closed."
+        }.onFailure { error ->
+            status = "Restoring default windows failed: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     fun resetEditorLayout() {

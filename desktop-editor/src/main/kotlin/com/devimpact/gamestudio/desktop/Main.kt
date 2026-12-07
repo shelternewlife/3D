@@ -220,6 +220,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var helpTopic by remember { mutableStateOf<String?>(null) }
     var activeToolsTool by remember { mutableStateOf("Tool Manager") }
     var showSceneManager by remember { mutableStateOf(false) }
+    var showLightingDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
@@ -1048,6 +1049,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         showSceneManager = true
                         status = "Scene Settings opened for the active scene. Changes are applied and saved as you edit."
                     }
+                    else if (command == "Lighting") {
+                        showLightingDialog = true
+                        status = "Lighting manager opened for the active scene."
+                    }
                     else if (command == "Snap to Grid") {
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->
@@ -1595,6 +1600,20 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
             }
         }
+    }
+
+    if (showLightingDialog) {
+        LightingDialog(
+            scene = gameObjectScene,
+            onSceneChange = { updateGameObjectScene(it) },
+            onSelectObject = { selectedGameObjectId = it },
+            onFrameObject = { objectId ->
+                viewportCommandSequence += 1
+                viewportCommand = Triple("FRAME_SELECTED", objectId, viewportCommandSequence)
+            },
+            onStatus = { status = it },
+            onDismiss = { showLightingDialog = false }
+        )
     }
 
     if (showSceneManager) {

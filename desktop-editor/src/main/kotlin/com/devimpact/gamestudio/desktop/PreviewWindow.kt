@@ -344,7 +344,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
         }
         if (editorCameraControls) {
             Text(
-                "Click mesh to select • VERTEX/EDGE/FACE modes select components • Ctrl+click adds vertices • Drag selected vertices to move • SCULPT drag paints the surface • Alt+left drag orbits • Shift+left / right drag pans",
+                "Click mesh to select • Ctrl+click adds vertices • Bridge: select both boundary loops in order • Knife: select a cutting edge • Alt+drag orbits • Shift+drag pans",
                 modifier = Modifier.align(Alignment.BottomStart).padding(10.dp),
                 color = Color.White,
                 style = MaterialTheme.typography.labelSmall

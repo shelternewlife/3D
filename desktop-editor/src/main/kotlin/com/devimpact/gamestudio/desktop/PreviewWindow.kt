@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.awt.SwingPanel
 import com.devimpact.gamestudio.core.*
@@ -67,7 +68,7 @@ object GraphicsSettingsRuntime {
 
 private fun frameIntervalMillis(settings: DesktopGraphicsSettings): Int {
     val effectiveLimit = if (settings.softwareVsync) minOf(settings.frameLimit, 60) else settings.frameLimit
-    return (1000f / effectiveLimit.coerceAtLeast(1)).toInt().coerceAtLeast(1)
+    return kotlin.math.ceil(1000.0 / effectiveLimit.coerceAtLeast(1)).toInt().coerceAtLeast(1)
 }
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
@@ -89,15 +90,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
     Box(Modifier.fillMaxSize()) {
-        SwingPanel(
-            factory = {
-                JPanel(BorderLayout()).apply {
-                    background = java.awt.Color(8, 12, 22)
-                    add(canvas, BorderLayout.CENTER)
-                }
-            },
-            modifier = Modifier.fillMaxSize()
-        )
+        key(graphicsSettings) {
+            SwingPanel(
+                factory = {
+                    JPanel(BorderLayout()).apply {
+                        background = java.awt.Color(8, 12, 22)
+                        add(canvas, BorderLayout.CENTER)
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
         if (!sceneOnly) {
             Column(Modifier.align(Alignment.TopStart).padding(12.dp)) {
                 Button(onClick = { canvas.chooseAndLoadModel() }) { Text("Import glTF / GLB") }

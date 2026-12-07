@@ -257,6 +257,77 @@ private data class UvPrimitiveData(val mesh: Int, val primitive: Int, val coords
 
 private val toolsList = listOf("Tool Manager","Asset Pipeline","3D Model Inspector","Mesh Tools","UV Editor","Material Editor","Shader Editor","Texture Tools","Animation Tools","Rigging Tools","Skeletal Skinning Inspector","Physics Debugger","Collision Visualizer","Scene Profiler","Memory Profiler","GPU Profiler","CPU Profiler","Render Diagnostics","GLTF/GLB Inspector","KTX2/BasisU Inspector","Texture Compression","Model Optimization","Batch Asset Converter","Project Validator","Dependency Analyzer","Log Viewer","Crash Analyzer","System Information","Plugin Manager","Reset Editor Cache")
 
+private fun batchConvertRasterFiles(sources: List<File>, outputDirectory: File, format: String, jpegQuality: Float): String {
+    require(sources.isNotEmpty()) { "Select one or more raster files first." }
+    require(format in setOf("png", "jpg", "bmp")) { "Output format must be PNG, JPEG or BMP." }
+    if (format == "jpg") require(jpegQuality in 0.1f..1.0f) { "JPEG quality must be between 0.10 and 1.00." }
+    require(outputDirectory.exists() || outputDirectory.mkdirs()) { "Could not create the output directory." }
+    require(outputDirectory.isDirectory && outputDirectory.canWrite()) { "Output location is not a writable directory." }
+    val supported = setOf("png", "jpg", "jpeg", "bmp", "gif")
+    var converted = 0
+    val failures = mutableListOf<String>()
+    val results = mutableListOf<String>()
+    sources.distinctBy { it.canonicalPath }.forEach { source ->
+        try {
+            require(source.isFile && source.canRead()) { "Not a readable file." }
+            require(source.extension.lowercase() in supported) { "Unsupported input extension: .${source.extension}" }
+            val decoded = ImageIO.read(source) ?: error("No installed ImageIO reader can decode this file.")
+            val image = when (format) {
+                "jpg", "bmp" -> BufferedImage(decoded.width, decoded.height, BufferedImage.TYPE_INT_RGB).also { rgb ->
+                    val g = rgb.createGraphics()
+                    try { g.color = java.awt.Color.WHITE; g.fillRect(0, 0, rgb.width, rgb.height); g.drawImage(decoded, 0, 0, null) } finally { g.dispose() }
+                }
+                else -> BufferedImage(decoded.width, decoded.height, BufferedImage.TYPE_INT_ARGB).also { argb ->
+                    val g = argb.createGraphics()
+                    try { g.drawImage(decoded, 0, 0, null) } finally { g.dispose() }
+                }
+            }
+            val base = source.nameWithoutExtension + "-" + source.extension.lowercase() + "-converted"
+            var target = File(outputDirectory, base + "." + format)
+            var suffix = 2
+            while (target.exists() || target.canonicalFile == source.canonicalFile) {
+                target = File(outputDirectory, base + "-" + suffix + "." + format)
+                suffix++
+            }
+            val writer = ImageIO.getImageWritersByFormatName(format).asSequence().firstOrNull() ?: error("No $format encoder is installed.")
+            try {
+                ImageIO.createImageOutputStream(target).use { stream ->
+                    requireNotNull(stream) { "Could not create output stream." }
+                    writer.output = stream
+                    val params = writer.defaultWriteParam
+                    if (format == "jpg" && params.canWriteCompressed()) {
+                        params.compressionMode = ImageWriteParam.MODE_EXPLICIT
+                        params.compressionQuality = jpegQuality
+                    }
+                    writer.write(null, IIOImage(image, null, null), params)
+                    stream.flush()
+                }
+            } finally { writer.dispose() }
+            converted++
+            val delta = if (source.length() > 0L) 100.0 * (source.length() - target.length()) / source.length() else 0.0
+            results += "${source.name} -> ${target.name} | ${decoded.width}x${decoded.height} | ${source.length()} -> ${target.length()} bytes | ${"%.2f".format(delta)}% size reduction"
+        } catch (error: Exception) {
+            failures += "${source.name}: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+    return buildString {
+        appendLine("BATCH ASSET CONVERSION REPORT")
+        appendLine("Input files: ${sources.distinctBy { it.absolutePath }.size}")
+        appendLine("Converted: $converted")
+        appendLine("Failed: ${failures.size}")
+        appendLine("Output format: ${format.uppercase()}")
+        appendLine("Output directory: ${outputDirectory.absolutePath}")
+        if (format == "jpg") appendLine("JPEG quality: ${"%.2f".format(jpegQuality)}")
+        appendLine()
+        appendLine("CONVERTED FILES")
+        if (results.isEmpty()) appendLine("No files were converted.") else results.forEach { appendLine(it) }
+        if (failures.isNotEmpty()) { appendLine(); appendLine("FAILED FILES"); failures.forEach { appendLine(it) } }
+        appendLine()
+        appendLine("Original files are not modified. Animated GIF inputs are decoded as a single image frame by ImageIO.")
+        appendLine("JPEG/BMP output composites transparent pixels onto white; PNG output retains alpha when available.")
+    }
+}
+
 private fun optimizeGltfContainer(source: File, target: File): String {
     require(source.isFile && source.canRead()) { "Choose a readable .gltf or .glb model." }
     require(source.extension.equals("gltf", true) || source.extension.equals("glb", true)) { "Supported input formats are .gltf and .glb." }
@@ -345,6 +416,10 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     var textureStatus by remember { mutableStateOf("No image texture loaded.") }
     var textureCompressionQuality by remember { mutableStateOf("0.82") }
     var modelOptimizationStatus by remember { mutableStateOf("No model selected.") }
+    var batchFiles by remember { mutableStateOf<List<File>>(emptyList()) }
+    var batchOutputDirectory by remember { mutableStateOf<File?>(null) }
+    var batchOutputFormat by remember { mutableStateOf("png") }
+    var batchJpegQuality by remember { mutableStateOf("0.85") }
     var animationIndex by remember { mutableStateOf("0") }
     var animationName by remember { mutableStateOf("") }
     var animationStatus by remember { mutableStateOf("No glTF animation file loaded.") }
@@ -1673,11 +1748,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             shaderStatus = "Loaded: " + f.name
             inspectShaderSource(shaderSource)
         }
-        "Batch Asset Converter" -> {
-            val d = project()
-            val imgs = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("png","jpg","jpeg") }.count()
-            "Raster files found: " + imgs + "\nThis workbench does not yet batch-convert model or audio formats. Use the Asset Manager image optimization operation for safe raster re-encoding."
-        }
+        "Batch Asset Converter" -> "Use the Batch Asset Converter workspace to select multiple raster files, choose an output folder and convert them together."
         else -> "This tool has no destructive action enabled. Select an input file or inspect the current scene/project."
     }
 
@@ -1781,6 +1852,44 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 }.getOrElse { "Shader save failed: " + it.message }
                             }) { Text("Save Edited Shader") }
                         }
+                    }
+                    if (tool == "Batch Asset Converter") {
+                        Text("BATCH RASTER ASSET CONVERTER", style=MaterialTheme.typography.titleSmall)
+                        Text("Select multiple PNG, JPEG, BMP or GIF images, convert them in one operation, and save all outputs into a separate folder. Each file is processed independently; failures do not stop the remaining batch.", style=MaterialTheme.typography.bodySmall)
+                        Text("Selected files: ${batchFiles.size}", style=MaterialTheme.typography.bodyMedium)
+                        OutlinedButton(onClick={
+                            val chooser = JFileChooser().apply {
+                                dialogTitle = "Select Raster Assets for Batch Conversion"
+                                isMultiSelectionEnabled = true
+                                fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Raster images", "png", "jpg", "jpeg", "bmp", "gif")
+                            }
+                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                                batchFiles = chooser.selectedFiles.toList().ifEmpty { listOfNotNull(chooser.selectedFile) }
+                                output = "Selected ${batchFiles.size} raster file(s). Choose an output folder and conversion format."
+                            }
+                        }) { Text("Choose Multiple Assets") }
+                        Text("Output folder: ${batchOutputDirectory?.absolutePath ?: "Not selected"}", style=MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick={
+                            val chooser = JFileChooser().apply { dialogTitle = "Choose Batch Output Folder"; fileSelectionMode = JFileChooser.DIRECTORIES_ONLY; isAcceptAllFileFilterUsed = false }
+                            if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) batchOutputDirectory = chooser.selectedFile
+                        }) { Text("Choose Output Folder") }
+                        Text("Output format", style=MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                            listOf("png", "jpg", "bmp").forEach { format ->
+                                FilterChip(selected=batchOutputFormat == format, onClick={ batchOutputFormat=format }, label={ Text(format.uppercase()) })
+                            }
+                        }
+                        if (batchOutputFormat == "jpg") {
+                            OutlinedTextField(value=batchJpegQuality, onValueChange={ batchJpegQuality=it }, label={ Text("JPEG quality (0.10–1.00)") }, singleLine=true, modifier=Modifier.fillMaxWidth())
+                        }
+                        Button(onClick={
+                            output = runCatching {
+                                val destination = batchOutputDirectory ?: error("Choose an output folder first.")
+                                val quality = batchJpegQuality.toFloatOrNull() ?: error("Enter a numeric JPEG quality between 0.10 and 1.00.")
+                                batchConvertRasterFiles(batchFiles, destination, batchOutputFormat, quality)
+                            }.getOrElse { "Batch conversion failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }, enabled=batchFiles.isNotEmpty() && batchOutputDirectory != null) { Text("Convert All Selected Assets") }
+                        Text("Supported inputs: PNG, JPEG, BMP and GIF. Outputs: PNG, JPEG and BMP. GIF animation is not retained (ImageIO decodes one frame). JPEG/BMP flatten transparency onto white. This converter does not batch-convert 3D models, audio or video.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Model Optimization") {
                         Text("GLTF / GLB MODEL OPTIMIZATION", style=MaterialTheme.typography.titleSmall)

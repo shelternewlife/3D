@@ -939,7 +939,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         val step = gameObjectScene.settings.gridSize
                         val snapped = gameObjectScene.objects.map { obj ->
                             val p = obj.transform.position
-                            obj.copy(transform = obj.transform.copy(position = Float3(                                kotlin.math.round(p.x / step) * step,
+                            obj.copy(transform = obj.transform.copy(position = Float3(
+                                kotlin.math.round(p.x / step) * step,
                                 kotlin.math.round(p.y / step) * step,
                                 kotlin.math.round(p.z / step) * step
                             )))
@@ -1498,43 +1499,3 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         val root = File(currentProject, "scenes").canonicalFile
                         val selected = file.canonicalFile
                         if (selected.toPath().startsWith(root.toPath())) marker.writeText(selected.relativeTo(currentProject).invariantSeparatorsPath, Charsets.UTF_8)
-                    }
-                },
-                onFrame = { action, objectId ->
-                    viewportCommandSequence += 1
-                    viewportCommand = Triple(action, objectId, viewportCommandSequence)
-                },
-                onStatus = { status = it },
-                onDismiss = { showSceneManager = false }
-            )
-        } else showSceneManager = false
-    }
-
-    helpTopic?.let { topic ->
-        HelpCenterDialog(topic = topic, onDismiss = { helpTopic = null }, onStatus = { status = it })
-    }
-
-    if (showToolsWorkbench) {
-        ToolsWorkbenchDialog(
-            projectDirectory = projectDirectory,
-            scene = gameObjectScene,
-            initialTool = activeToolsTool,
-            onDismiss = { showToolsWorkbench = false },
-            onStatus = { status = it }
-        )
-    }
-
-    if (showProjectBrowser) {
-        val currentProject = projectDirectory
-        if (currentProject != null) {
-            ProjectBrowserDialog(
-                projectDirectory = currentProject,
-                onDismiss = { showProjectBrowser = false },
-                onStatus = { status = it }
-            )
-        } else showProjectBrowser = false
-    }
-
-    if (showAnimationTimeline) {
-        if (projectDirectory != null) {
-            AnimationTimelineDialog(

@@ -58,8 +58,7 @@ private val projectSettingGroups = linkedMapOf(
     "Quality Settings" to listOf(
         ProjectSettingField("quality.preset", "Quality preset", "high", "low, medium, high, ultra"),
         ProjectSettingField("quality.texture", "Texture quality", "high"),
-        ProjectSettingField("quality.shadows", "Shadow quality", "high"),
-        ProjectSettingField("quality.antiAliasing", "MSAA samples", "4", "0, 2, 4, or 8")
+        ProjectSettingField("quality.shadows", "Shadow quality", "high")
     ),
     "Platform Settings" to listOf(
         ProjectSettingField("platform.android", "Android enabled", "true", "true or false"),
@@ -140,8 +139,6 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("quality.texture", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Texture quality must be low, medium, high, or ultra."
     if (values.getProperty("quality.shadows", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Shadow quality must be low, medium, high, or ultra."
-    int("quality.antiAliasing", 0, 8)
-    if (values.getProperty("quality.antiAliasing", "4") !in setOf("0", "2", "4", "8")) errors += "MSAA samples must be 0, 2, 4, or 8."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
     listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."

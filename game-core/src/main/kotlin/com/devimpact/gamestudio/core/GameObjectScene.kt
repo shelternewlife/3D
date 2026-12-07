@@ -928,6 +928,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 val speed = sqrt(actualVx*actualVx+actualVz*actualVz)
                 obj.animationStateMachine = machine.copy(parameters=machine.parameters +
                     ("speed" to speed) + ("grounded" to if (grounded) 1f else 0f) +
+                    ("directionX" to if (settings.moveSpeed > 0f) (actualVx/settings.moveSpeed).coerceIn(-1f,1f) else 0f) +
+                    ("directionZ" to if (settings.moveSpeed > 0f) (actualVz/settings.moveSpeed).coerceIn(-1f,1f) else 0f) +
+                    ("verticalSpeed" to vertical) + ("falling" to if (!grounded && vertical < -0.1f) 1f else 0f) +
                     ("jump" to if (state.jumpRequested && !grounded) 1f else 0f))
             }
         }
@@ -1136,11 +1139,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 "Missing animation clip for $state."
             }
         }
+        val runThreshold = ((obj.character?.moveSpeed ?: 5f)*0.9f).coerceAtLeast(0.5f)
         val transitions = listOf(
             AnimationStateTransition("Idle","Walk",listOf(AnimationTransitionCondition("speed","GTE",0.1f)),0.18f,10),
             AnimationStateTransition("Walk","Idle",listOf(AnimationTransitionCondition("speed","LT",0.1f)),0.18f,10),
-            AnimationStateTransition("Walk","Run",listOf(AnimationTransitionCondition("speed","GTE",4.5f)),0.16f,10),
-            AnimationStateTransition("Run","Walk",listOf(AnimationTransitionCondition("speed","LT",4.5f)),0.16f,10),
+            AnimationStateTransition("Walk","Run",listOf(AnimationTransitionCondition("speed","GTE",runThreshold)),0.16f,10),
+            AnimationStateTransition("Run","Walk",listOf(AnimationTransitionCondition("speed","LT",runThreshold)),0.16f,10),
             AnimationStateTransition("Idle","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
             AnimationStateTransition("Walk","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
             AnimationStateTransition("Run","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),

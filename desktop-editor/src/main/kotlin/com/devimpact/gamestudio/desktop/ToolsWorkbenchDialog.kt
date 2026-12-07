@@ -264,8 +264,9 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
     fun inspectGltfModel(file: File): String {
         require(file.isFile && file.canRead()) { "Select a readable glTF/GLB file." }
         val bytes = file.readBytes()
-        require(bytes.size >= 20) { "Model file is empty or truncated." }
+        require(bytes.isNotEmpty()) { "Model file is empty." }
         val jsonText = if (file.extension.equals("glb", true)) {
+            require(bytes.size >= 20) { "GLB file is truncated." }
             val h = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
             require(h.int == 0x46546C67) { "Invalid GLB magic." }
             val version = h.int

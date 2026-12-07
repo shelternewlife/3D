@@ -216,13 +216,13 @@ private fun EditorScreen(onExit: () -> Unit) {
         panel.setContent {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    when (kind) {
-                        "Scene Window", "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    when {
+                        kind == "Scene Window" || kind == "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(kind, style = MaterialTheme.typography.titleMedium)
                             EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
                         }
                         kind.startsWith("Window ") -> Column(Modifier.fillMaxSize().padding(8.dp)) { Text(kind); EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled) }
-                        "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        kind == "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
                             val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
                             if (selected == null) Text("No GameObject selected. Select an object in the Hierarchy to inspect it.")
@@ -240,13 +240,13 @@ private fun EditorScreen(onExit: () -> Unit) {
                             }
                             Text("Scene objects: ${gameObjectScene.objects.size}")
                         }
-                        "Console Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        kind == "Console Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
                             Text("EDITOR CONSOLE", style = MaterialTheme.typography.titleMedium)
                             Text(status)
                             Text("Project: ${projectDirectory?.absolutePath ?: "No project open"}")
                             Text("Scene: ${activeSceneFile?.name ?: "Unsaved scene"}")
                         }
-                        "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        kind == "Profiler Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("RUNTIME PROFILER", style = MaterialTheme.typography.titleMedium)
                             Text("State: ${runtimeMetrics.state}")
                             Text("FPS: ${runtimeMetrics.fps}")
@@ -257,7 +257,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                             Text("Diagnostics: ${runtimeMetrics.diagnostics}")
                             Text("JVM heap: ${(Runtime.getRuntime().totalMemory()-Runtime.getRuntime().freeMemory())/1048576} MiB")
                         }
-                        "Asset Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
+                        kind == "Asset Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp)) {
                             Text("PROJECT ASSETS", style = MaterialTheme.typography.titleMedium)
                             val assetRoot = projectDirectory?.let { File(it, "assets") }
                             val assets = assetRoot?.takeIf { it.isDirectory }?.walkTopDown()?.filter { it.isFile }?.toList().orEmpty()

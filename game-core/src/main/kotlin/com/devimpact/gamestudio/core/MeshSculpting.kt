@@ -476,18 +476,28 @@ object MeshSculpting {
     }
 
     private fun cylinder(n: Int): EditableMesh {
-        val vertices=mutableListOf<Float3>(); val indices=mutableListOf<Int>()
-        for (y in 0..1) for (i in 0..n) {
-            val a=2f*PI.toFloat()*i/n
-            vertices += Float3(0.5f*cos(a),y.toFloat()-0.5f,0.5f*sin(a))
+        val vertices=mutableListOf<Float3>()
+        val indices=mutableListOf<Int>()
+        val rings=Array(2) { IntArray(n+1) }
+        val shared=hashMapOf<Triple<Int,Int,Int>,Int>()
+        fun vertex(point:Float3):Int {
+            val key=Triple((point.x*1_000_000f).roundToInt(),(point.y*1_000_000f).roundToInt(),(point.z*1_000_000f).roundToInt())
+            return shared.getOrPut(key) { vertices.add(point); vertices.lastIndex }
         }
-        for (i in 0 until n) {
-            val a=i; val b=i+n+1
-            indices.addAll(listOf(a,b,a+1,a+1,b,b+1))
+        for(y in 0..1) for(i in 0..n) {
+            val angle=2f*PI.toFloat()*i/n
+            rings[y][i]=vertex(Float3(.5f*cos(angle),y.toFloat()-.5f,.5f*sin(angle)))
         }
-        val bottom=vertices.size; vertices += Float3(0f,-0.5f,0f)
-        val top=vertices.size; vertices += Float3(0f,0.5f,0f)
-        for(i in 0 until n) { indices.addAll(listOf(bottom,i,i+1)); indices.addAll(listOf(top,n+2+i,n+1+i)) }
+        for(i in 0 until n) {
+            val a=rings[0][i]; val b=rings[1][i]
+            val nextA=rings[0][i+1]; val nextB=rings[1][i+1]
+            indices.addAll(listOf(a,b,nextA,nextA,b,nextB))
+        }
+        val bottom=vertices.size; vertices.add(Float3(0f,-.5f,0f))
+        val top=vertices.size; vertices.add(Float3(0f,.5f,0f))
+        for(i in 0 until n) {
+            indices.addAll(listOf(bottom,rings[0][i],rings[0][i+1]))
+            indices.addAll(listOf(top,rings[1][i+1],rings[1][i]))
+        }
         return EditableMesh(vertices,indices)
     }
-}

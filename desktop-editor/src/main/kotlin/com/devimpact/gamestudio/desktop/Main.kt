@@ -679,7 +679,29 @@ private fun EditorScreen(onExit: () -> Unit) {
         }
     }
 
-    if (showBuildManager) {\n        BuildManagerDialog(\n            projectDirectory = projectDirectory,\n            onDismiss = { showBuildManager = false },\n            onStatus = { status = it }\n        )\n    }\n\n    if (showSceneManager) {
+    if (showBuildManager) {\n        BuildManagerDialog(\n            projectDirectory = projectDirectory,\n            onDismiss = { showBuildManager = false },\n            onStatus = { status = it }\n        )\n    }\n\n    if (showRunPreviewDialog) {
+        Dialog(onDismissRequest = { showRunPreviewDialog = false }) {
+            Surface(Modifier.fillMaxWidth().fillMaxHeight(0.92f), color = MaterialTheme.colorScheme.surface) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("3D Game Preview", style = MaterialTheme.typography.titleLarge)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = { sendRunCommand("PLAY") }) { Text("Play") }
+                        TextButton(onClick = { sendRunCommand("PAUSE") }) { Text("Pause") }
+                        TextButton(onClick = { sendRunCommand("STOP") }) { Text("Stop") }
+                        TextButton(onClick = { sendRunCommand("RESTART") }) { Text("Restart") }
+                        TextButton(onClick = { showRunPreviewDialog = false }) { Text("Close") }
+                    }
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
+                    }
+                    Text(runtimeMetrics.diagnostics, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+
+    if (showSceneManager) {
         val currentProject = projectDirectory
         if (currentProject != null) {
             SceneManagerDialog(

@@ -28,7 +28,20 @@ internal fun GameObjectEditorPanel(
     var componentError by remember { mutableStateOf<String?>(null) }
     var sceneClipboard by remember { mutableStateOf<List<GameObject>?>(null) }
     var replaceMenuExpanded by remember { mutableStateOf(false) }
+    var createMenuExpanded by remember { mutableStateOf(false) }
+    var expandedIds by remember(scene) { mutableStateOf(scene.objects.map { it.id }.toSet()) }
     val selected = selectedId?.let(graph::find)
+    val hierarchyRows = remember(scene, expandedIds) {
+        buildList {
+            fun appendChildren(parentId: String?, depth: Int) {
+                graph.children(parentId).forEach { item ->
+                    add(item to depth)
+                    if (item.id in expandedIds) appendChildren(item.id, depth + 1)
+                }
+            }
+            appendChildren(null, 0)
+        }
+    }
     fun mutate(action: (GameObjectScene) -> Unit) {
         val next = GameObjectScene(scene)
         action(next)
@@ -38,13 +51,71 @@ internal fun GameObjectEditorPanel(
         Surface {
             Row(Modifier.fillMaxWidth().heightIn(min = 480.dp, max = 760.dp).widthIn(min = 760.dp).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 Column(Modifier.weight(0.42f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("SCENE HIERARCHY", style = MaterialTheme.typography.titleMedium)
-                    Text("${scene.objects.size} GameObject(s)", style = MaterialTheme.typography.bodySmall)
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("SCENE HIERARCHY", style = MaterialTheme.typography.titleMedium)
+                            Text("${scene.objects.size} GameObject(s) • ${graph.roots().size} root(s)", style = MaterialTheme.typography.bodySmall)
+                        }
+                        Box {
+                            Button(onClick = { createMenuExpanded = true }) { Text("Add GameObject") }
+                            DropdownMenu(expanded = createMenuExpanded, onDismissRequest = { createMenuExpanded = false }) {
+                                GameObjectType.values().forEach { type ->
+                                    DropdownMenuItem(
+                                        text = { Text(type.name.replace('_', ' ') + if (selected != null) " (child)" else " (root)") },
+                                        onClick = {
+                                            var createdId: String? = null
+                                            runCatching {
+                                                mutate { target -> createdId = target.create(type, parentId = selected?.id).id }
+                                                createdId?.let {
+                                                    expandedIds = expandedIds + (selected?.id ?: "") + it
+                                                    onSelect(it)
+                                                }
+                                                componentError = null
+                                            }.onFailure { componentError = it.message }
+                                            createMenuExpanded = false
+                                        }
+                                    )
+                                    if (selected != null) {
+                                        DropdownMenuItem(
+                                            text = { Text("Root " + type.name.replace('_', ' ')) },
+                                            onClick = {
+                                                var createdId: String? = null
+                                                runCatching {
+                                                    mutate { target -> createdId = target.create(type).id }
+                                                    createdId?.let { onSelect(it) }
+                                                }.onFailure { componentError = it.message }
+                                                createMenuExpanded = false
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
                     LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-                        items(scene.objects, key = { it.id }) { item ->
-                            val depth = generateSequence(item.parentId) { parent -> graph.find(parent)?.parentId }.count()
-                            TextButton(onClick = { onSelect(item.id) }, modifier = Modifier.fillMaxWidth()) {
-                                Text((if (depth > 0) "   ".repeat(depth.coerceAtMost(5)) + "↳ " else "") + item.name + if (!item.active) " (inactive)" else "", maxLines = 1)
+                        items(hierarchyRows, key = { it.first.id }) { (item, depth) ->
+                            val hasChildren = graph.children(item.id).isNotEmpty()
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                if (hasChildren) {
+                                    TextButton(
+                                        onClick = {
+                                            expandedIds = if (item.id in expandedIds) expandedIds - item.id else expandedIds + item.id
+                                        },
+                                        modifier = Modifier.width(34.dp)
+                                    ) { Text(if (item.id in expandedIds) "▾" else "▸") }
+                                } else {
+                                    Spacer(Modifier.width(34.dp))
+                                }
+                                TextButton(
+                                    onClick = { onSelect(item.id) },
+                                    modifier = Modifier.weight(1f).padding(start = (depth * 12).dp)
+                                ) {
+                                    Text(
+                                        (if (selectedId == item.id) "● " else "") + item.name +
+                                            if (!item.active) " (inactive)" else "",
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

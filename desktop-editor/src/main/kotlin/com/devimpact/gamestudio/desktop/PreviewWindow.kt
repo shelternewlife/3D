@@ -149,7 +149,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
         val command = latestRunCommand.get() ?: return
         if (command.third == lastRunCommandSequence) return
         when (command.first) {
-            "PLAY" -> { paused = false; simulationEnabled = true }
+            "PLAY" -> { paused = false; simulationEnabled = true; audioClips.values.forEach { runCatching { it.start() } } }
             "PAUSE" -> {
                 paused = true
                 audioClips.values.forEach { runCatching { it.stop() } }
@@ -159,6 +159,7 @@ private class EmbeddedGameCanvas : AWTGLCanvas(createGlData()) {
                 audioClips.clear()
                 startedAudioSources.clear()
                 suppressedAudioSources.clear()
+                suppressedAudioSources.addAll(latestGameObjectScene.get().objects.filter { it.audioSource?.playOnStart == true }.map { it.id })
                 resetRuntime(false)
             }
             "RESTART" -> {

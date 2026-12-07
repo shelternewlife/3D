@@ -39,12 +39,12 @@ object BuildManager {
 
     fun loadConfiguration(projectDirectory: File?): BuildConfiguration {
         val file = projectDirectory?.let { File(it, ".devimpact-build.properties") }
-        if (file == null || !file.isFile) return BuildConfiguration()
-        val p = Properties().apply { file.inputStream().use(::load) }
+        val legacy = if (file != null && file.isFile) Properties().apply { file.inputStream().use(::load) } else Properties()
+        val projectSettings = projectDirectory?.let(::readProjectSettings) ?: Properties()
         return BuildConfiguration(
-            target = runCatching { BuildTarget.valueOf(p.getProperty("target", "ANDROID")) }.getOrDefault(BuildTarget.ANDROID),
-            version = p.getProperty("version", "0.1.0"),
-            outputDirectory = p.getProperty("outputDirectory", "release-artifacts")
+            target = runCatching { BuildTarget.valueOf(legacy.getProperty("target", "ANDROID")) }.getOrDefault(BuildTarget.ANDROID),
+            version = projectSettings.getProperty("project.version", legacy.getProperty("version", "0.1.0")),
+            outputDirectory = projectSettings.getProperty("build.outputDirectory", legacy.getProperty("outputDirectory", "release-artifacts"))
         )
     }
 
@@ -56,6 +56,12 @@ object BuildManager {
             setProperty("version", configuration.version)
             setProperty("outputDirectory", configuration.outputDirectory)
         }.store(file.outputStream(), "DevImpact 3D Build Configuration")
+        val settingsFile = File(projectDirectory, ".devimpact/settings.properties")
+        val settings = readProjectSettings(projectDirectory)
+        settings.setProperty("project.version", configuration.version)
+        settings.setProperty("build.outputDirectory", configuration.outputDirectory)
+        require(settingsFile.parentFile.exists() || settingsFile.parentFile.mkdirs()) { "Cannot create project settings folder." }
+        settings.store(settingsFile.outputStream(), "DevImpact 3D project configuration")
     }
 
     fun execute(

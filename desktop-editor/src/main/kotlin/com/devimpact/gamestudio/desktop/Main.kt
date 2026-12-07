@@ -511,16 +511,26 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         try {
             val graph = GameObjectScene(gameObjectScene)
             val previousSelection = selectedGameObjectId?.let(graph::find)
-            val created = graph.create(type)
+            // An Empty is a transform-only hierarchy node. When an object is selected,
+            // create it beneath that object so the new node has an immediate, visible
+            // relationship in the Hierarchy instead of appearing as an unrelated root.
+            val parentId = if (type == GameObjectType.EMPTY) previousSelection?.id else null
+            val created = graph.create(type, parentId = parentId)
             if (type == GameObjectType.EMPTY_PARENT && previousSelection != null) {
                 graph.setParent(previousSelection.id, created.id)
             }
             updateGameObjectScene(graph.document())
             selectedGameObjectId = created.id
             showGameObjectEditor = true
-            status = if (type == GameObjectType.EMPTY_PARENT && previousSelection != null)
-                "Created an Empty Parent and moved ${previousSelection.name} under it."
-            else "Created ${created.name} with ${created.type} component data in the active scene."
+            status = when {
+                type == GameObjectType.EMPTY && previousSelection != null ->
+                    "Created Empty under ${previousSelection.name}. Its Transform can group and position child objects."
+                type == GameObjectType.EMPTY ->
+                    "Created Empty as a root Transform object. It is ready for renaming, positioning, components and child objects."
+                type == GameObjectType.EMPTY_PARENT && previousSelection != null ->
+                    "Created an Empty Parent and moved ${previousSelection.name} under it."
+                else -> "Created ${created.name} with ${created.type} component data in the active scene."
+            }
         } catch (e: Exception) { status = "Could not create GameObject: ${e.message}" }
     }
 

@@ -1204,7 +1204,22 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         showBuildManager = true
                     }
                 }
-                "Build Configuration", "Rebuild Project", "Export APK", "Export AAB", "Build Report" -> {
+                "Rebuild Project" -> {
+                    val current = projectDirectory
+                    if (current == null) status = "Open or create a game project before rebuilding."
+                    else try {
+                        DevImpactProjectStore.saveProject(current, source)
+                        val sceneFile = activeSceneFile ?: File(current, "scenes/main.scene.json")
+                        GameObjectSceneStore.saveTo(current, sceneFile, gameObjectScene)
+                        activeSceneFile = sceneFile
+                        buildManagerInitialAction = "Rebuild Project"
+                        showBuildManager = true
+                        status = "Project and active scene saved. Starting a clean rebuild for the selected target."
+                    } catch (e: Exception) {
+                        status = "Rebuild cancelled because the project could not be saved: ${e.message}"
+                    }
+                }
+                "Build Configuration", "Export APK", "Export AAB", "Build Report" -> {
                     if (projectDirectory == null) status = "Open or create a game project before building."
                     else {
                         buildManagerInitialAction = null

@@ -1448,9 +1448,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         val sceneHistoryCanHandleCommand = when (command) {
             "Undo" -> sceneUndoIndex > 0
             "Redo" -> sceneUndoIndex < sceneUndoHistory.lastIndex
-            // Cut must act on the focused text selection when one exists. Otherwise it
-            // cuts the selected hierarchy subtree only when a real scene object is selected.
-            "Cut" -> !hasSelectedText && hasSelectedSceneObject
+            // Copy and Cut prefer a real text selection. Without one, they act on a selected
+            // scene object only when that object still exists in the active hierarchy.
+            "Copy", "Cut" -> !hasSelectedText && hasSelectedSceneObject
             else -> command in setOf("Copy", "Paste", "Duplicate", "Delete", "Replace")
         }
         val textHistoryCanHandleCommand = when (command) {

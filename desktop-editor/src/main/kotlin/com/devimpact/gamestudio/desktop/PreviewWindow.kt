@@ -337,6 +337,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var runClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Run") }
     var jumpClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Jump") }
     var motionSpeedUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var controllerMoveXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var controllerMoveZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var footIkWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var groundedUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var ikChainUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Thigh_L,Shin_L,Foot_L") }
     var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
@@ -562,6 +565,18 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { runCatching { canvas.seekRigAnimation(rigClipNameUi, rigTimelineTimeUi.toFloatOrNull() ?: error("Enter timeline time.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Preview Time") }
                     Button(onClick = { runCatching { canvas.pauseRigAnimation(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Pause") }
                     Button(onClick = { runCatching { canvas.stopRigAnimation(false); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Stop") }
+                }
+                Text("CHARACTER CONTROLLER — live input, gravity, collision and grounded state")
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { canvas.enableSelectedCharacterController(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Enable Character Controller") }
+                    androidx.compose.material3.OutlinedTextField(value = controllerMoveXUi, onValueChange = { controllerMoveXUi = it }, label = { Text("Move X -1..1") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    androidx.compose.material3.OutlinedTextField(value = controllerMoveZUi, onValueChange = { controllerMoveZUi = it }, label = { Text("Move Z -1..1") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    Button(onClick = { runCatching { canvas.setSelectedCharacterMoveInput(controllerMoveXUi.toFloatOrNull() ?: error("Move X required."),controllerMoveZUi.toFloatOrNull() ?: error("Move Z required.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Apply Move Input") }
+                    Button(onClick = { runCatching { canvas.requestSelectedCharacterJump(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Jump") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = footIkWeightUi, onValueChange = { footIkWeightUi = it }, label = { Text("Foot IK weight 0..1") }, singleLine = true, modifier = Modifier.width(145.dp))
+                    Button(onClick = { runCatching { canvas.configureSelectedFootIk(footIkWeightUi.toFloatOrNull() ?: error("Foot IK weight required.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Apply Foot IK") }
                 }
                 Text("ANIMATION STATE MACHINE — map clips for all four locomotion states")
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -925,6 +940,38 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.stopRigAnimation(id, restoreRestPose)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun enableSelectedCharacterController() {
+        val id = selectedMeshObjectId ?: error("Select a character object first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.enableCharacterController(id)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun setSelectedCharacterMoveInput(x: Float, z: Float) {
+        val id = selectedMeshObjectId ?: error("Select a character object first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.setCharacterMoveInput(id,x,z)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun requestSelectedCharacterJump() {
+        val id = selectedMeshObjectId ?: error("Select a character object first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        require(graph.requestCharacterJump(id)) { "Jump is available only while grounded." }
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
+    fun configureSelectedFootIk(weight: Float) {
+        val id = selectedMeshObjectId ?: error("Select a rigged character first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.setFootIkSettings(id,FootIkSettings(enabled=true,weight=weight))
         latestGameObjectScene.set(graph.document())
         publishEditorScene()
     }
@@ -1929,9 +1976,16 @@ private class EmbeddedGameCanvas(
         val frame = if (simulationDt > 0f) engine.update(simulationDt) else engine.snapshot()
         val animated = runAnimation.update(simulationDt)
         var objectScene = latestGameObjectScene.get()
-        if (editorCameraControls && dt > 0f && objectScene.objects.any { it.rigAnimation?.playing == true || it.animationStateMachine?.enabled == true }) {
+        val hasCharacterRuntime = simulationDt > 0f && objectScene.objects.any { it.characterControllerState?.enabled == true }
+        val hasAnimationRuntime = objectScene.objects.any {
+            it.rigAnimation?.playing == true || it.animationStateMachine?.enabled == true || it.footIkSettings?.enabled == true
+        }
+        val advanceEditorAnimation = editorCameraControls && dt > 0f && hasAnimationRuntime
+        if (hasCharacterRuntime || advanceEditorAnimation) {
             val animationScene = GameObjectScene(objectScene)
-            animationScene.advanceRigAnimations(dt)
+            if (hasCharacterRuntime) animationScene.advanceCharacterControllers(simulationDt)
+            val animationDelta = if (hasCharacterRuntime) simulationDt else dt
+            if (hasAnimationRuntime) animationScene.advanceRigAnimations(animationDelta)
             objectScene = animationScene.document()
             latestGameObjectScene.set(objectScene)
             sceneChangeListener.get().invoke(objectScene)

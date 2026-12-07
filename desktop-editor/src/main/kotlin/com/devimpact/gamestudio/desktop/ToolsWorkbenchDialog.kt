@@ -1700,18 +1700,90 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             }
         }
         "Dependency Analyzer" -> {
-            val d = project()
-            val known = d.walkTopDown().filter { it.isFile }.map { it.canonicalFile }.toSet()
-            val files = d.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("gltf","json","glsl","vert","frag","d3script") }
-            val refs = mutableListOf<String>()
-            val rx = Regex("""(?:uri|texture|shader|file|source)\s*["']?\s*[:=]\s*["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-            files.forEach { f -> runCatching { f.readText() }.getOrNull()?.let { txt ->
-                rx.findAll(txt).forEach { m ->
-                    val target = File(f.parentFile, m.groupValues[1]).canonicalFile
-                    refs.add(f.relativeTo(d).toString() + " -> " + m.groupValues[1] + " : " + if (target in known) "OK" else "MISSING")
+            val root = project().canonicalFile
+            data class Edge(val source: File, val raw: String, val target: File, val line: Int, val kind: String)
+            val ignored = setOf(".git", ".gradle", "build", ".devimpact-cache")
+            val files = root.walkTopDown().onEnter { it == root || it.name !in ignored }.filter { it.isFile }.toList()
+            val known = files.map { it.canonicalFile }.toSet()
+            val edges = mutableListOf<Edge>()
+            val outside = mutableListOf<String>()
+            val patterns = listOf(
+                "SHADER_INCLUDE" to Regex("""(?m)^\s*#\s*include\s*[<"]([^>"]+)[>"]"""),
+                "SCRIPT_IMPORT" to Regex("""(?im)^\s*(?:import|include|load|require)\s*\(?\s*["']([^"']+)["']"""),
+                "ASSET_REFERENCE" to Regex("""(?i)["'](?:uri|file|filepath|path|source|asset|shader)["']\s*:\s*["']([^"']+)["']""")
+            )
+            files.filter { it.extension.lowercase() in setOf("gltf", "json", "glsl", "vert", "frag", "d3script", "txt") && it.length() <= 8L * 1024 * 1024 }.forEach { source ->
+                val text = runCatching { source.readText(Charsets.UTF_8) }.getOrNull() ?: return@forEach
+                val candidates = mutableListOf<Triple<String, Int, String>>()
+                patterns.forEach { (kind, regex) -> regex.findAll(text).forEach { m ->
+                    candidates += Triple(m.groupValues[1], text.substring(0, m.range.first).count { it == '\n' } + 1, kind)
+                } }
+                if (source.extension.equals("gltf", true)) runCatching {
+                    fun collect(e: kotlinx.serialization.json.JsonElement) {
+                        when (e) {
+                            is kotlinx.serialization.json.JsonObject -> e.forEach { (k, v) ->
+                                if (k == "uri" && v is kotlinx.serialization.json.JsonPrimitive && v.isString) candidates += Triple(v.content, 1, "GLTF_URI")
+                                else collect(v)
+                            }
+                            is kotlinx.serialization.json.JsonArray -> e.forEach { collect(it) }
+                            else -> Unit
+                        }
+                    }
+                    collect(kotlinx.serialization.json.Json.parseToJsonElement(text))
                 }
-            } }
-            "References: " + refs.size + "\n" + refs.joinToString("\n").ifBlank { "No recognized file references." }
+                candidates.distinct().forEach candidate@{ (raw, line, kind) ->
+                    val value = raw.trim()
+                    if (value.isBlank() || value.startsWith("data:", true) || value.startsWith("http://", true) || value.startsWith("https://", true) || value.startsWith("//") || value.startsWith("#")) return@candidate
+                    val relative = runCatching { java.net.URLDecoder.decode(value.substringBefore('?').substringBefore('#'), "UTF-8") }.getOrDefault(value)
+                    val target = runCatching { File(source.parentFile, relative).canonicalFile }.getOrNull()
+                    if (target == null || !target.toPath().startsWith(root.toPath())) outside += "${source.relativeTo(root).invariantSeparatorsPath}:$line -> $value [OUTSIDE PROJECT]"
+                    else edges += Edge(source, value, target, line, kind)
+                }
+            }
+            val missing = edges.filter { it.target !in known }
+            val resolved = edges.filter { it.target in known }
+            val incoming = resolved.groupBy { it.target }
+            val orphans = files.filter { it.extension.lowercase() in setOf("gltf", "glb", "png", "jpg", "jpeg", "webp", "ktx2", "wav", "ogg", "mp3", "glsl", "vert", "frag", "d3script") && it.canonicalFile !in incoming.keys }
+            val adjacency = resolved.groupBy { it.source.canonicalFile }.mapValues { it.value.map { edge -> edge.target }.filter { it in known } }
+            val visited = mutableSetOf<File>(); val active = mutableSetOf<File>(); val cycles = mutableListOf<List<File>>()
+            fun visit(node: File, stack: MutableList<File>) {
+                if (node in active) { val index = stack.indexOf(node); if (index >= 0) cycles += stack.drop(index) + node; return }
+                if (!visited.add(node)) return
+                active += node; stack += node
+                adjacency[node].orEmpty().forEach { visit(it, stack) }
+                stack.removeAt(stack.lastIndex); active -= node
+            }
+            files.forEach { visit(it.canonicalFile, mutableListOf()) }
+            buildString {
+                appendLine("PROJECT DEPENDENCY ANALYSIS")
+                appendLine("Project: ${root.absolutePath}")
+                appendLine("Files indexed: ${files.size}")
+                appendLine("References discovered: ${edges.size}")
+                appendLine("Resolved references: ${resolved.size}")
+                appendLine("Missing references: ${missing.size}")
+                appendLine("Outside-project references: ${outside.size}")
+                appendLine("Potential unreferenced assets: ${orphans.size}")
+                appendLine("Dependency cycles: ${cycles.size}")
+                appendLine()
+                appendLine("MISSING DEPENDENCIES")
+                if (missing.isEmpty()) appendLine("None") else missing.forEach { appendLine("${it.source.relativeTo(root).invariantSeparatorsPath}:${it.line} -> ${it.raw} [MISSING]") }
+                appendLine()
+                appendLine("RESOLVED DEPENDENCIES")
+                if (resolved.isEmpty()) appendLine("No supported dependency references were recognized.") else resolved.forEach { appendLine("${it.source.relativeTo(root).invariantSeparatorsPath}:${it.line} -> ${it.target.relativeTo(root).invariantSeparatorsPath} [${it.kind}]") }
+                appendLine()
+                appendLine("MOST-REFERENCED FILES")
+                if (incoming.isEmpty()) appendLine("None") else incoming.entries.sortedByDescending { it.value.size }.take(30).forEach { (file, refs) -> appendLine("${file.relativeTo(root).invariantSeparatorsPath} <- ${refs.size} reference(s)") }
+                appendLine()
+                appendLine("POTENTIAL UNREFERENCED ASSETS (heuristic; not proof of unused)")
+                if (orphans.isEmpty()) appendLine("None") else orphans.take(100).forEach { appendLine(it.relativeTo(root).invariantSeparatorsPath) }
+                appendLine()
+                appendLine("DEPENDENCY CYCLES")
+                if (cycles.isEmpty()) appendLine("None detected") else cycles.distinctBy { it.joinToString("|") }.take(50).forEach { appendLine(it.joinToString(" -> ") { f -> f.relativeTo(root).invariantSeparatorsPath }) }
+                if (outside.isNotEmpty()) { appendLine(); appendLine("REFERENCES OUTSIDE PROJECT"); outside.forEach { appendLine(it) } }
+                appendLine()
+                appendLine("Discovery: glTF JSON uri fields, JSON path/file/source/asset/shader fields, GLSL #include and common D3 script import/include/load/require statements.")
+                appendLine("Limitations: dynamic/code-generated references, arbitrary plugin conventions and binary formats may be missed. Unreferenced classification is heuristic. No files are modified.")
+            }
         }
         "Plugin Manager" -> {
             val dir = File(project(), "plugins").apply { mkdirs() }
@@ -2355,12 +2427,16 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Material update failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Apply Material Changes") }
                     }
+                    if (tool == "Dependency Analyzer") {
+                        Text("PROJECT DEPENDENCY GRAPH", style=MaterialTheme.typography.titleSmall)
+                        Text("Read-only dependency inventory: resolved and missing references, likely orphan assets, highly referenced files, dependency cycles and paths outside the project root.", style=MaterialTheme.typography.bodySmall)
+                    }
                     if (tool == "Project Validator") {
                         Text("PROJECT INTEGRITY VALIDATION", style=MaterialTheme.typography.titleSmall)
                         Text("Validate the currently open project without modifying it. The scan checks project structure, scene hierarchy and required components, audio references, asset files, glTF/GLB models, D3 script files, shader source structure and files that resolve outside the project directory.", style=MaterialTheme.typography.bodySmall)
                     }
                     Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(when (tool) { "Asset Pipeline" -> "Scan Assets"; "Project Validator" -> "Validate Project"; else -> "Run / Inspect" }) }
+                        Button(onClick={ output=runCatching { run() }.fold({it},{ "Operation failed: " + it.message }) }) { Text(when (tool) { "Asset Pipeline" -> "Scan Assets"; "Project Validator" -> "Validate Project"; "Dependency Analyzer" -> "Analyze Dependencies"; else -> "Run / Inspect" }) }
                         OutlinedButton(onClick={
                             val chooser = JFileChooser().apply {
                                 dialogTitle = if (tool == "3D Model Inspector" || tool == "GLTF/GLB Inspector") "Select glTF / GLB model" else "Select tool input"
@@ -2379,6 +2455,13 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                                 onStatus("Mesh report exported: " + chooser.selectedFile.absolutePath)
                             }.onFailure { output += "\nExport failed: " + it.message }
                         }, enabled = tool == "Mesh Tools" && output.startsWith("MESH TOOLS")) { Text("Export Report") }
+                        OutlinedButton(onClick={
+                            val chooser = JFileChooser().apply { dialogTitle = "Export Dependency Analysis"; selectedFile = File("dependency-analysis.txt") }
+                            if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) runCatching {
+                                chooser.selectedFile.writeText(output, Charsets.UTF_8)
+                                onStatus("Dependency report exported: " + chooser.selectedFile.absolutePath)
+                            }.onFailure { output += "\nExport failed: " + it.message }
+                        }, enabled = tool == "Dependency Analyzer" && output.startsWith("PROJECT DEPENDENCY ANALYSIS")) { Text("Export Dependency Report") }
                         OutlinedButton(
                             onClick = {
                                 val chooser = JFileChooser().apply {

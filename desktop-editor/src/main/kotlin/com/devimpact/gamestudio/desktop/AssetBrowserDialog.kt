@@ -133,7 +133,7 @@ internal fun AssetBrowserDialog(projectDirectory: File, onDismiss: () -> Unit, o
                                 Button(onClick = { runCatching {
                                     check(Desktop.isDesktopSupported()) { "Desktop integration unavailable." }
                                     Desktop.getDesktop().open(file); status("Opened ${file.name}")
-                                }.onFailure { status("Open failed: ${it.message}") }, enabled = file.isFile) { Text("Open") }
+                                }.onFailure { status("Open failed: ${it.message}") } }, enabled = file.isFile) { Text("Open") }
                                 OutlinedButton(onClick = { rename = file.name; renameOpen = true }) { Text("Rename") }
                                 OutlinedButton(onClick = { deleteOpen = true }) { Text("Delete") }
                             }

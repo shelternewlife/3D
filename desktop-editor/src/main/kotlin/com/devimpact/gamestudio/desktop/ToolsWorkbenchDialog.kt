@@ -950,6 +950,94 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
         return "COLLISION VISUALIZATION EXPORTED\nFile: ${target.absolutePath}\nEnabled colliders: ${shapes.size}\n3D overlap candidates: ${overlaps.size}\nThe image shows top-down X/Z bounds; red outlines identify colliders participating in a 3D AABB overlap. Original scene data was not modified."
     }
 
+    fun profileScene(document: GameObjectSceneDocument): String {
+        val objects = document.objects
+        val ids = objects.map { it.id }.toSet()
+        val active = objects.filter { it.active }
+        val componentCounts = listOf(
+            "Meshes" to objects.count { it.mesh != null },
+            "Mesh filters" to objects.count { it.meshFilter != null },
+            "Mesh renderers" to objects.count { it.meshRenderer != null },
+            "Materials" to objects.count { it.material != null },
+            "Cameras" to objects.count { it.camera != null },
+            "Lights" to objects.count { it.light != null },
+            "Terrains" to objects.count { it.terrain != null },
+            "Colliders" to objects.count { it.collider != null },
+            "Rigid bodies" to objects.count { it.rigidBody != null },
+            "Animators" to objects.count { it.animator != null },
+            "Scripts" to objects.count { it.script != null },
+            "Audio sources" to objects.count { it.audioSource != null },
+            "Particle systems" to objects.count { it.particleSystem != null },
+            "Character controllers" to objects.count { it.character != null }
+        )
+        val dangling = objects.filter { it.parentId != null && it.parentId !in ids }
+        val duplicateNames = objects.groupBy { it.name }.filterValues { it.size > 1 }
+        fun depthOf(obj: com.devimpact.gamestudio.core.GameObject): Int {
+            var parent = obj.parentId
+            var depth = 0
+            val visited = mutableSetOf(obj.id)
+            while (parent != null && parent in ids && visited.add(parent) && depth <= objects.size) {
+                depth++
+                parent = objects.firstOrNull { it.id == parent }?.parentId
+            }
+            return depth
+        }
+        val depths = objects.map { depthOf(it) }
+        val activeRenderables = active.count { (it.mesh != null || it.meshFilter != null) && it.meshRenderer?.enabled != false }
+        val particleCapacity = active.sumOf { it.particleSystem?.capacity ?: 0 }
+        val emissionRate = active.sumOf { (it.particleSystem?.emissionRate ?: 0f).toDouble() }
+        val keyframes = objects.sumOf { it.animator?.keyframes?.size ?: 0 }
+        val disabledRenderers = objects.count { it.meshRenderer?.enabled == false }
+        val nonUnitScale = active.count {
+            kotlin.math.abs(it.transform.scale.x-1f)>0.001f ||
+            kotlin.math.abs(it.transform.scale.y-1f)>0.001f ||
+            kotlin.math.abs(it.transform.scale.z-1f)>0.001f
+        }
+        val typeCounts = objects.groupingBy { it.type.name }.eachCount().toSortedMap()
+        val minX = active.minOfOrNull { it.transform.position.x }
+        val maxX = active.maxOfOrNull { it.transform.position.x }
+        val minY = active.minOfOrNull { it.transform.position.y }
+        val maxY = active.maxOfOrNull { it.transform.position.y }
+        val minZ = active.minOfOrNull { it.transform.position.z }
+        val maxZ = active.maxOfOrNull { it.transform.position.z }
+        return buildString {
+            appendLine("SCENE PROFILER REPORT")
+            appendLine("Scene format version: ${document.formatVersion}")
+            appendLine("Total objects: ${objects.size} | Active: ${active.size} | Inactive: ${objects.size-active.size}")
+            appendLine("Estimated active renderable objects: $activeRenderables")
+            appendLine()
+            appendLine("OBJECT TYPE DISTRIBUTION")
+            if(typeCounts.isEmpty()) appendLine("No objects in scene.") else typeCounts.forEach { (name,n) -> appendLine("$name: $n") }
+            appendLine()
+            appendLine("COMPONENT INVENTORY")
+            componentCounts.forEach { (name,n) -> appendLine("$name: $n") }
+            appendLine()
+            appendLine("SCENE COMPLEXITY INDICATORS")
+            appendLine("Configured active particle capacity: $particleCapacity")
+            appendLine("Configured active particle emission/sec: ${"%.2f".format(emissionRate)}")
+            appendLine("Animator keyframes: $keyframes")
+            appendLine("Active objects with non-unit scale: $nonUnitScale")
+            appendLine("Disabled mesh renderers: $disabledRenderers")
+            appendLine()
+            appendLine("HIERARCHY")
+            appendLine("Root objects: ${objects.count { it.parentId == null }}")
+            appendLine("Maximum parent depth: ${depths.maxOrNull() ?: 0}")
+            appendLine("Missing parent references: ${dangling.size}")
+            dangling.forEach { appendLine("MISSING PARENT: ${it.name} -> ${it.parentId}") }
+            appendLine("Duplicate names: ${duplicateNames.size}")
+            duplicateNames.forEach { (name,items) -> appendLine("DUPLICATE NAME: $name (${items.size} objects)") }
+            appendLine()
+            appendLine("ACTIVE OBJECT POSITION BOUNDS")
+            if(minX == null) appendLine("No active objects.") else {
+                appendLine("X: ${"%.3f".format(minX)} .. ${"%.3f".format(maxX)}")
+                appendLine("Y: ${"%.3f".format(minY)} .. ${"%.3f".format(maxY)}")
+                appendLine("Z: ${"%.3f".format(minZ)} .. ${"%.3f".format(maxZ)}")
+            }
+            appendLine()
+            appendLine("These are scene-document metrics and workload indicators, not live FPS, CPU samples, GPU timings or VRAM measurements.")
+        }
+    }
+
     fun run(): String { return when (tool) {
         "Tool Manager" -> "TOOL MANAGER\nRegistered tools: " + toolsList.size + "\nProject: " + (projectDirectory?.name ?: "Not open") + "\nScene objects: " + scene.objects.size + "\nChoose a tool from the searchable catalog to open its workspace."
         "System Information" -> {
@@ -972,10 +1060,7 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
             "\nThis is a JVM snapshot, not sampled per-method CPU profiling."
         }
         "GPU Profiler" -> "GPU timing, utilization, VRAM and hardware counters are not exposed by the current preview backend. No fabricated GPU measurements are shown."
-        "Scene Profiler" -> "Objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
-            "\nColliders: " + scene.objects.count { it.collider != null } + "\nRigid bodies: " + scene.objects.count { it.rigidBody != null } +
-            "\nAnimators: " + scene.objects.count { it.animator != null } + "\nMesh renderers: " + scene.objects.count { it.meshRenderer != null } +
-            "\nHierarchy roots: " + scene.objects.count { it.parentId == null }
+        "Scene Profiler" -> profileScene(scene)
         "Physics Debugger" -> runPhysicsDebugger(scene)
         "Collision Visualizer" -> "Collision Visualizer workspace: use Export Collision Map to generate a PNG image of enabled scene colliders and overlap candidates."
         "Render Diagnostics" -> "Scene objects: " + scene.objects.size + "\nActive: " + scene.objects.count { it.active } +
@@ -1412,6 +1497,15 @@ internal fun ToolsWorkbenchDialog(projectDirectory: File?, scene: GameObjectScen
                             }.getOrElse { "Bone rename failed: " + (it.message ?: it.javaClass.simpleName) }
                         }) { Text("Rename Bone and Export") }
                         Text("Supported: glTF 2.0 .gltf. Inspects skins, joint node references, inverse bind-matrix accessor references and JOINTS_0 / WEIGHTS_0 attributes. Bone renaming writes a separate file. GLB rewriting, weight painting, bind-pose editing and live mesh deformation are not included.", style=MaterialTheme.typography.bodySmall)
+                    }
+                    if (tool == "Scene Profiler") {
+                        Text("SCENE PERFORMANCE PROFILE", style=MaterialTheme.typography.titleSmall)
+                        Text("Analyze the current scene: object and component distribution, renderable workload indicators, particle and animation configuration, hierarchy integrity and active-object position bounds.", style=MaterialTheme.typography.bodySmall)
+                        Button(onClick={
+                            output = runCatching { profileScene(scene) }
+                                .getOrElse { "Scene profiling failed: " + (it.message ?: it.javaClass.simpleName) }
+                        }) { Text("Analyze Current Scene") }
+                        Text("Reports scene-document measurements and workload indicators. Live FPS, CPU sampling, GPU timing and VRAM measurement are not claimed.", style=MaterialTheme.typography.bodySmall)
                     }
                     if (tool == "Collision Visualizer") {
                         Text("COLLISION MAP WORKSPACE", style=MaterialTheme.typography.titleSmall)

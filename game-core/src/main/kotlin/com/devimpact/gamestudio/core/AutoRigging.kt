@@ -16,11 +16,32 @@ data class VertexBoneWeight(val boneIndex: Int, val weight: Float) {
     init { require(boneIndex >= 0 && weight.isFinite() && weight in 0f..1f) }
 }
 @Serializable
-data class AutoRigComponent(val bones: List<BonePose>, val vertexWeights: List<List<VertexBoneWeight>>, val bindVertexCount: Int) {
+data class BoneJointLimit(val boneIndex: Int, val minRotationDegrees: Float3, val maxRotationDegrees: Float3) {
+    init {
+        require(boneIndex >= 0)
+        require(listOf(minRotationDegrees.x,minRotationDegrees.y,minRotationDegrees.z,maxRotationDegrees.x,maxRotationDegrees.y,maxRotationDegrees.z).all { it.isFinite() })
+        require(minRotationDegrees.x <= maxRotationDegrees.x && minRotationDegrees.y <= maxRotationDegrees.y && minRotationDegrees.z <= maxRotationDegrees.z)
+    }
+}
+data class IkChainTarget(val boneNames: List<String>, val target: Float3, val poleTarget: Float3? = null) {
+    init {
+        require(boneNames.size >= 2 && boneNames.all { it.isNotBlank() })
+        require(listOf(target.x,target.y,target.z).all { it.isFinite() })
+        require(poleTarget == null || listOf(poleTarget.x,poleTarget.y,poleTarget.z).all { it.isFinite() })
+    }
+}
+@Serializable
+data class AutoRigComponent(
+    val bones: List<BonePose>,
+    val vertexWeights: List<List<VertexBoneWeight>>,
+    val bindVertexCount: Int,
+    val jointLimits: List<BoneJointLimit> = emptyList()
+) {
     init {
         require(bones.size in 5..128 && bones.indices.all { bones[it].parentIndex < it })
         require(bindVertexCount >= 4 && vertexWeights.size == bindVertexCount)
         require(vertexWeights.all { w -> w.size in 1..4 && w.all { it.boneIndex in bones.indices } && abs(w.sumOf { it.weight.toDouble() }-1.0)<0.002 })
+        require(jointLimits.all { it.boneIndex in bones.indices } && jointLimits.map { it.boneIndex }.distinct().size == jointLimits.size)
     }
 }
 
@@ -62,7 +83,14 @@ object AutoRigging {
             val total=raw.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(.000001f)
             raw.map { VertexBoneWeight(it.first,it.second/total) }
         }
-        return AutoRigComponent(bones,weights,mesh.vertices.size)
+        val limits = bones.mapIndexedNotNull { index, bone ->
+            when (bone.name) {
+                "Forearm_L", "Forearm_R" -> BoneJointLimit(index,Float3(-12f,-12f,-150f),Float3(12f,12f,8f))
+                "Shin_L", "Shin_R" -> BoneJointLimit(index,Float3(-10f,-10f,-155f),Float3(10f,10f,10f))
+                else -> null
+            }
+        }
+        return AutoRigComponent(bones,weights,mesh.vertices.size,limits)
     }
     fun posedHead(rig: AutoRigComponent, index: Int): Float3 {
         require(index in rig.bones.indices)
@@ -91,74 +119,98 @@ object AutoRigging {
         return apply(point, chain.size)
     }
 
-    fun setBoneRotation(rig:AutoRigComponent,index:Int,rotation:Float3):AutoRigComponent {
-        require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
-        return rig.copy(bones=rig.bones.toMutableList().also { it[index]=it[index].copy(rotationDegrees=rotation) })
+    fun jointLimit(rig: AutoRigComponent, boneIndex: Int): BoneJointLimit? =
+        rig.jointLimits.firstOrNull { it.boneIndex == boneIndex }
+
+    fun setJointLimit(rig: AutoRigComponent, limit: BoneJointLimit?): AutoRigComponent {
+        require(limit == null || limit.boneIndex in rig.bones.indices)
+        val index = limit?.boneIndex
+        val updated = rig.jointLimits.filterNot { it.boneIndex == index }
+        return rig.copy(jointLimits = if (limit == null) updated else updated + limit)
     }
 
-    /**
-     * Solves a connected two-segment chain in 3D with cyclic coordinate descent.
-     * Euler rotations are composed as quaternions so joints can turn around arbitrary
-     * axes instead of being restricted to the XY plane. An optional pole target
-     * controls the elbow/knee bend plane without changing the end target.
-     */
-    fun solveTwoBoneIk(
-        source: AutoRigComponent,
-        rootIndex: Int,
-        middleIndex: Int,
-        endEffectorIndex: Int,
-        target: Float3,
-        iterations: Int = 32,
-        poleTarget: Float3? = null
-    ): AutoRigComponent {
-        require(rootIndex in source.bones.indices && middleIndex in source.bones.indices && endEffectorIndex in source.bones.indices)
-        require(source.bones[middleIndex].parentIndex == rootIndex && source.bones[endEffectorIndex].parentIndex == middleIndex) {
-            "IK requires a direct root, middle, and end-effector bone chain."
-        }
-        require(listOf(target.x, target.y, target.z).all { it.isFinite() })
-        require(poleTarget == null || listOf(poleTarget.x, poleTarget.y, poleTarget.z).all { it.isFinite() })
+    private fun clampJointRotation(rig: AutoRigComponent, index: Int, value: Float3): Float3 {
+        val limit = jointLimit(rig,index) ?: return value
+        return Float3(value.x.coerceIn(limit.minRotationDegrees.x,limit.maxRotationDegrees.x),
+            value.y.coerceIn(limit.minRotationDegrees.y,limit.maxRotationDegrees.y),
+            value.z.coerceIn(limit.minRotationDegrees.z,limit.maxRotationDegrees.z))
+    }
+
+    fun setBoneRotation(rig:AutoRigComponent,index:Int,rotation:Float3):AutoRigComponent {
+        require(index in rig.bones.indices && listOf(rotation.x,rotation.y,rotation.z).all { it.isFinite() })
+        val constrained = clampJointRotation(rig,index,rotation)
+        return rig.copy(bones=rig.bones.toMutableList().also { it[index]=it[index].copy(rotationDegrees=constrained) })
+    }
+
+    /** CCD solver for any connected chain, with per-joint limits and a pole vector. */
+    fun solveChainIk(source: AutoRigComponent, chainIndices: List<Int>, target: Float3, iterations: Int = 48, poleTarget: Float3? = null): AutoRigComponent {
+        require(chainIndices.size in 2..source.bones.size && chainIndices.distinct().size == chainIndices.size)
+        require(chainIndices.all { it in source.bones.indices })
+        require(chainIndices.zipWithNext().all { (a,b) -> source.bones[b].parentIndex == a }) { "IK chain must be a direct parent-child sequence." }
+        require(listOf(target.x,target.y,target.z).all { it.isFinite() })
+        require(poleTarget == null || listOf(poleTarget.x,poleTarget.y,poleTarget.z).all { it.isFinite() })
         require(iterations in 1..128)
-        var rig = source
-        fun distanceSquared(a: Float3, b: Float3): Float {
-            val d = subtract(a, b)
-            return dot3(d, d)
-        }
+        var rig=source
+        val endIndex=chainIndices.last()
         repeat(iterations) {
-            for (jointIndex in listOf(middleIndex, rootIndex)) {
-                val pivot = posedHead(rig, jointIndex)
-                val end = posedTail(rig, endEffectorIndex)
-                val from = subtract(end, pivot)
-                val to = subtract(target, pivot)
-                if (dot3(from, from) > 1e-10f && dot3(to, to) > 1e-10f) {
-                    val delta = shortestArc(from, to)
-                    val current = fromEuler(rig.bones[jointIndex].rotationDegrees)
-                    rig = setBoneRotation(rig, jointIndex, toEuler(multiply(delta, current)))
+            for (jointIndex in chainIndices.dropLast(1).asReversed()) {
+                val pivot=posedHead(rig,jointIndex)
+                val end=posedTail(rig,endIndex)
+                val from=subtract(end,pivot); val to=subtract(target,pivot)
+                if(dot3(from,from)>1e-10f && dot3(to,to)>1e-10f) {
+                    val delta=shortestArc(from,to)
+                    val current=fromEuler(rig.bones[jointIndex].rotationDegrees)
+                    rig=setBoneRotation(rig,jointIndex,toEuler(multiply(delta,current)))
                 }
             }
-            if (poleTarget != null) {
-                val root = posedHead(rig, rootIndex)
-                val end = posedTail(rig, endEffectorIndex)
-                val middle = posedTail(rig, middleIndex)
-                val axis = normalize3(subtract(end, root))
-                val middleOffset = subtract(middle, root)
-                val poleOffset = subtract(poleTarget, root)
-                val middlePlane = subtract(middleOffset, scale3(axis, dot3(middleOffset, axis)))
-                val polePlane = subtract(poleOffset, scale3(axis, dot3(poleOffset, axis)))
-                if (dot3(middlePlane, middlePlane) > 1e-9f && dot3(polePlane, polePlane) > 1e-9f) {
-                    val a = normalize3(middlePlane)
-                    val b = normalize3(polePlane)
-                    val signed = dot3(axis, cross3(a, b))
-                    val angle = atan2(signed.toDouble(), dot3(a, b).coerceIn(-1f, 1f).toDouble()).toFloat()
-                    if (abs(angle) > 0.0001f) {
-                        val current = fromEuler(rig.bones[rootIndex].rotationDegrees)
-                        val bendCorrection = axisAngle(axis, angle)
-                        rig = setBoneRotation(rig, rootIndex, toEuler(multiply(bendCorrection, current)))
+            if(poleTarget!=null && chainIndices.size>=3) {
+                val rootIndex=chainIndices.first(); val middleIndex=chainIndices[1]
+                val root=posedHead(rig,rootIndex); val end=posedTail(rig,endIndex); val middle=posedTail(rig,middleIndex)
+                val axis=normalize3(subtract(end,root))
+                val middleOffset=subtract(middle,root); val poleOffset=subtract(poleTarget,root)
+                val middlePlane=subtract(middleOffset,scale3(axis,dot3(middleOffset,axis)))
+                val polePlane=subtract(poleOffset,scale3(axis,dot3(poleOffset,axis)))
+                if(dot3(middlePlane,middlePlane)>1e-9f && dot3(polePlane,polePlane)>1e-9f) {
+                    val a=normalize3(middlePlane); val b=normalize3(polePlane)
+                    val angle=atan2(dot3(axis,cross3(a,b)).toDouble(),dot3(a,b).coerceIn(-1f,1f).toDouble()).toFloat()
+                    if(abs(angle)>0.0001f) {
+                        val current=fromEuler(rig.bones[rootIndex].rotationDegrees)
+                        rig=setBoneRotation(rig,rootIndex,toEuler(multiply(axisAngle(axis,angle),current)))
                     }
                 }
             }
-            if (distanceSquared(posedTail(rig, endEffectorIndex), target) < 1e-8f) return rig
+            val error=subtract(posedTail(rig,endIndex),target)
+            if(dot3(error,error)<1e-8f) return rig
         }
         return rig
+    }
+
+    /** Iteratively solves two or three connected end-effector goals against one shared rig. */
+    fun solveMultiTargetIk(source: AutoRigComponent, targets: List<IkChainTarget>, passes: Int = 8): AutoRigComponent {
+        require(targets.size in 2..3) { "Multi-target IK accepts two or three targets." }
+        require(passes in 1..32)
+        val resolved=targets.map { request ->
+            val indices=request.boneNames.map { name -> source.bones.indexOfFirst { it.name.equals(name,true) } }
+            require(indices.all { it>=0 }) { "A requested IK chain bone does not exist." }
+            require(indices.zipWithNext().all { (a,b) -> source.bones[b].parentIndex==a }) { "Each IK chain must be connected." }
+            request to indices
+        }
+        var rig=source
+        repeat(passes) {
+            resolved.forEach { (request,indices) ->
+                rig=solveChainIk(rig,indices,request.target,16,request.poleTarget)
+            }
+        }
+        return rig
+    }
+
+    /** Compatibility wrapper for existing two-segment limb controls. */
+    fun solveTwoBoneIk(source: AutoRigComponent, rootIndex: Int, middleIndex: Int, endEffectorIndex: Int, target: Float3, iterations: Int = 32, poleTarget: Float3? = null): AutoRigComponent {
+        require(rootIndex in source.bones.indices && middleIndex in source.bones.indices && endEffectorIndex in source.bones.indices)
+        require(source.bones[middleIndex].parentIndex==rootIndex && source.bones[endEffectorIndex].parentIndex==middleIndex) {
+            "IK requires a direct root, middle, and end-effector bone chain."
+        }
+        return solveChainIk(source,listOf(rootIndex,middleIndex,endEffectorIndex),target,iterations,poleTarget)
     }
 
     private data class Quaternion(val x: Float, val y: Float, val z: Float, val w: Float)

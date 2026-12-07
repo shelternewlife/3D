@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.GameObject
+import com.devimpact.gamestudio.core.GameObjectScene
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import com.devimpact.gamestudio.core.MaterialComponent
 import com.devimpact.gamestudio.core.ScriptComponent
@@ -19,6 +20,7 @@ import com.devimpact.gamestudio.core.AnimatorComponent
 import com.devimpact.gamestudio.core.AnimationKeyframeComponent
 import com.devimpact.gamestudio.core.Float3
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.awt.image.BufferedImage

@@ -189,20 +189,58 @@ object QuadTopology {
         return current
     }
     private fun splitLong(mesh:QuadMesh,limit:Float):QuadMesh {
-        val vertices=mesh.vertices.toMutableList();val mids=hashMapOf<Long,Int>()
-        fun mid(a:Int,b:Int)=mids.getOrPut(key(a,b)){vertices.add(lerp(mesh.vertices[a],mesh.vertices[b],0.5f));vertices.lastIndex}
-        val faces=mesh.faces.map{f->val out=mutableListOf<Int>();f.indices.forEach{i->val a=f[i];val b=f[(i+1)%f.size];out.add(a);if(dist(mesh.vertices[a],mesh.vertices[b])>limit)out.add(mid(a,b))};out}
-        return QuadMesh(vertices,faces)
+        val vertices=mesh.vertices.toMutableList()
+        val mids=hashMapOf<Long,Int>()
+        fun mid(a:Int,b:Int)=mids.getOrPut(key(a,b)){
+            vertices.add(lerp(mesh.vertices[a],mesh.vertices[b],0.5f));vertices.lastIndex
+        }
+        val output=mutableListOf<List<Int>>()
+        mesh.faces.forEach { face ->
+            val needsSplit=face.indices.any { i -> dist(mesh.vertices[face[i]],mesh.vertices[face[(i+1)%face.size]])>limit }
+            if(!needsSplit) { output.add(face); return@forEach }
+            // Split the entire polygon into a quad fan. Every perimeter edge receives
+            // a shared midpoint, so adjacent faces remain conforming without T-junctions.
+            val edgeMids=face.indices.map { i -> mid(face[i],face[(i+1)%face.size]) }
+            val centerPoint=Float3(
+                face.map{mesh.vertices[it].x}.average().toFloat(),
+                face.map{mesh.vertices[it].y}.average().toFloat(),
+                face.map{mesh.vertices[it].z}.average().toFloat()
+            )
+            vertices.add(centerPoint)
+            val center=vertices.lastIndex
+            face.indices.forEach { i ->
+                val previous=(i-1+face.size)%face.size
+                output.add(listOf(face[i],edgeMids[i],center,edgeMids[previous]))
+            }
+        }
+        return QuadMesh(vertices,output)
     }
     private fun collapseShort(mesh:QuadMesh,limit:Float):QuadMesh {
-        val uses=mesh.edgeUseCounts();val remap=IntArray(mesh.vertices.size){it};val vertices=mesh.vertices.toMutableList()
-        uses.keys.sorted().forEach{k->val a=remap[QuadMesh.edgeA(k)];val b=remap[QuadMesh.edgeB(k)]
-            if(a!=b&&dist(vertices[a],vertices[b])<limit&&(uses[k]?:0)==2){vertices[a]=lerp(vertices[a],vertices[b],0.5f);remap.indices.filter{remap[it]==b}.forEach{remap[it]=a}}
+        val uses=mesh.edgeUseCounts()
+        val remap=IntArray(mesh.vertices.size){it}
+        val vertices=mesh.vertices.toMutableList()
+        uses.keys.sorted().forEach { edge ->
+            val a=remap[QuadMesh.edgeA(edge)]
+            val b=remap[QuadMesh.edgeB(edge)]
+            if(a==b || (uses[edge]?:0)!=2 || dist(vertices[a],vertices[b])>=limit) return@forEach
+            // Do not collapse a short edge if any incident polygon would become degenerate.
+            val safe=mesh.faces.all { face ->
+                if(a !in face && b !in face) true
+                else face.map { v -> if(remap[v]==b) a else remap[v] }.distinct().size>=3
+            }
+            if(!safe) return@forEach
+            vertices[a]=lerp(vertices[a],vertices[b],0.5f)
+            remap.indices.filter { remap[it]==b }.forEach { remap[it]=a }
         }
-        val faces=mesh.faces.mapNotNull{f->val clean=f.map{remap[it]}.fold(mutableListOf<Int>()){acc,v->if(acc.lastOrNull()!=v)acc.add(v);acc}
-            .let{if(it.size>1&&it.first()==it.last())it.dropLast(1)else it}.distinct().takeIf{it.size>=3}}.distinct()
-        val used=faces.flatten().toSet();require(used.size>=4&&faces.isNotEmpty()){ "Remesh would collapse the mesh below its minimum topology." }
-        val compact=mutableListOf<Float3>();val map=IntArray(vertices.size){-1};used.sorted().forEach{map[it]=compact.size;compact.add(vertices[it])}
-        return QuadMesh(compact,faces.map{f->f.map{map[it]}})
-    }
-}
+        val faces=mesh.faces.mapNotNull { face ->
+            val clean=face.map { remap[it] }.fold(mutableListOf<Int>()) { acc,v -> if(acc.lastOrNull()!=v) acc.add(v);acc }
+                .let { if(it.size>1 && it.first()==it.last()) it.dropLast(1) else it }.distinct()
+            clean.takeIf { it.size>=3 }
+        }.distinct()
+        val used=faces.flatten().toSet()
+        require(used.size>=4 && faces.isNotEmpty()) { "Remesh would collapse the mesh below its minimum topology." }
+        val compact=mutableListOf<Float3>()
+        val map=IntArray(vertices.size){-1}
+        used.sorted().forEach { old -> map[old]=compact.size;compact.add(vertices[old]) }
+        return QuadMesh(compact,faces.map { face -> face.map { map[it] } })
+    }}

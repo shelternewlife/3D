@@ -26,6 +26,8 @@ import java.awt.BorderLayout
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseWheelEvent
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
@@ -34,6 +36,7 @@ import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.swing.JPanel
 import javax.swing.Timer
+import javax.swing.SwingUtilities
 import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.Clip
@@ -468,11 +471,56 @@ private class EmbeddedGameCanvas(
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
     private var lastCoinCount = 0
-    private val repaintTimer = Timer(frameIntervalMillis(initialGraphicsSettings)) { render() }.apply { isRepeats = true }
+    private val renderFailure = AtomicReference<String?>(null)
+    private val lastLoggedRenderFailure = AtomicReference<String?>(null)
+    private val repaintTimer = Timer(frameIntervalMillis(initialGraphicsSettings)) { renderSafely() }.apply { isRepeats = true }
+
+    init {
+        background = java.awt.Color(8, 12, 22)
+        isFocusable = true
+        addComponentListener(object : ComponentAdapter() {
+            override fun componentShown(event: ComponentEvent) {
+                requestInitialFrame()
+            }
+
+            override fun componentResized(event: ComponentEvent) {
+                requestInitialFrame()
+            }
+        })
+    }
+
+    private fun requestInitialFrame() {
+        if (!isDisplayable || !isShowing || width <= 0 || height <= 0) return
+        SwingUtilities.invokeLater { renderSafely() }
+    }
+
+    private fun renderSafely() {
+        if (!isDisplayable || !isShowing || width <= 0 || height <= 0) return
+        try {
+            render()
+            renderFailure.set(null)
+            lastLoggedRenderFailure.set(null)
+        } catch (failure: Throwable) {
+            val message = (failure.message ?: failure.javaClass.simpleName).take(500)
+            renderFailure.set(message)
+            if (lastLoggedRenderFailure.getAndSet(message) != message) {
+                ConsoleLogStore.error("3D Preview", "OpenGL preview failed: $message\\n" + failure.stackTraceToString())
+            }
+            metricsListener.get().invoke(
+                RuntimeMetrics(
+                    smoothedFps, 0f, elapsedSeconds,
+                    latestGameObjectScene.get().objects.size,
+                    latestGameObjectScene.get().objects.count { it.active },
+                    "RENDER ERROR", "OpenGL initialization/render failure", message
+                )
+            )
+        }
+    }
 
     override fun addNotify() {
         super.addNotify()
         if (!repaintTimer.isRunning) repaintTimer.start()
+        requestInitialFrame()
     }
 
     override fun removeNotify() {
@@ -573,6 +621,7 @@ private class EmbeddedGameCanvas(
 
     override fun initGL() {
         GL.createCapabilities()
+        ConsoleLogStore.info("3D Preview", "OpenGL context initialized: " + (glGetString(GL_VERSION) ?: "unknown version"))
         glEnable(GL_DEPTH_TEST)
         if (activeGraphicsSettings.msaaSamples > 0) glEnable(org.lwjgl.opengl.GL13.GL_MULTISAMPLE)
         else glDisable(org.lwjgl.opengl.GL13.GL_MULTISAMPLE)
@@ -878,6 +927,7 @@ private class EmbeddedGameCanvas(
             errors = glErrors
         )
         swapBuffers()
+        renderFailure.set(null)
     }
 
 

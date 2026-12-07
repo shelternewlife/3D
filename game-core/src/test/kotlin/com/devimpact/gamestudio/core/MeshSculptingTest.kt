@@ -62,8 +62,11 @@ class MeshSculptingTest {
     @Test
     fun loopCutSplitsTrianglesAlongSelectedEdge() {
         val source = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 3)
-        val edge = source.indices.take(3).let { it[0] to it[1] }
-        val cut = MeshSculpting.loopCut(source, edge.first, edge.second)
+        val edge = source.indices.chunked(3).flatMap { tri ->
+            listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0])
+        }.groupingBy { (a,b) -> if (a < b) "$a:$b" else "$b:$a" }.eachCount()
+            .entries.first { it.value == 2 }.key.split(":").map { it.toInt() }
+        val cut = MeshSculpting.loopCut(source, edge[0], edge[1])
         assertTrue(cut.triangleCount > source.triangleCount)
         assertTrue(cut.indices.all { it in cut.vertices.indices })
     }

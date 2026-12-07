@@ -126,6 +126,49 @@ private object DevImpactProjectStore {
         }
     }
 
+    fun recordRecentProject(directory: File) {
+        val canonicalPath = directory.canonicalPath
+        val previous = (0 until 20).mapNotNull { projectPreferences.get("recentProject" + it, null) }
+        val ordered = (listOf(canonicalPath) + previous).distinctBy { runCatching { File(it).canonicalPath }.getOrDefault(it) }
+            .filter { path ->
+                runCatching {
+                    val candidate = validateProjectDirectory(File(path))
+                    candidate.isDirectory
+                }.getOrDefault(false)
+            }.take(10)
+        for (index in 0 until 20) projectPreferences.remove("recentProject" + index)
+        ordered.forEachIndexed { index, path -> projectPreferences.put("recentProject" + index, path) }
+        projectPreferences.put("lastProjectDirectory", canonicalPath)
+        directory.parentFile?.let { projectPreferences.put("lastWorkspaceDirectory", it.canonicalPath) }
+        projectPreferences.flush()
+    }
+
+    fun recentProjects(): List<File> {
+        val stored = (0 until 20).mapNotNull { projectPreferences.get("recentProject" + it, null) }
+        val valid = stored.mapNotNull { path ->
+            runCatching { validateProjectDirectory(File(path)) }.getOrNull()
+        }.distinctBy { it.canonicalPath }.take(10)
+        for (index in 0 until 20) projectPreferences.remove("recentProject" + index)
+        valid.forEachIndexed { index, file -> projectPreferences.put("recentProject" + index, file.canonicalPath) }
+        projectPreferences.flush()
+        return valid
+    }
+
+    fun removeRecentProject(directory: File) {
+        val target = runCatching { directory.canonicalPath }.getOrDefault(directory.absolutePath)
+        val remaining = recentProjects().filterNot {
+            runCatching { it.canonicalPath }.getOrDefault(it.absolutePath) == target
+        }
+        for (index in 0 until 20) projectPreferences.remove("recentProject" + index)
+        remaining.forEachIndexed { index, file -> projectPreferences.put("recentProject" + index, file.canonicalPath) }
+        projectPreferences.flush()
+    }
+
+    fun clearRecentProjects() {
+        for (index in 0 until 20) projectPreferences.remove("recentProject" + index)
+        projectPreferences.flush()
+    }
+
     fun listProjects(workspace: File): List<GameProject> =
         workspace.listFiles { file -> file.isDirectory && File(file, ".devimpact-game-project").isFile }
             ?.mapNotNull { directory ->
@@ -182,13 +225,6 @@ private object DevImpactProjectStore {
             ?.forEach { versions += SavedSpecification(it.nameWithoutExtension, it, false) }
         val prompt = if (working.isFile) working.readText(Charsets.UTF_8)
             else if (original.isFile) original.readText(Charsets.UTF_8) else ""
-        projectPreferences.put("lastProjectDirectory", directory.absolutePath)
-        projectPreferences.put("lastWorkspaceDirectory", directory.parentFile.absolutePath)
-        for (i in 9 downTo 1) {
-            projectPreferences.get("recentProject" + (i - 1), null)?.let { projectPreferences.put("recentProject" + i, it) }
-        }
-        projectPreferences.put("recentProject0", directory.absolutePath)
-        projectPreferences.flush()
         return prompt to versions
     }
 
@@ -1260,6 +1296,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             savedSpecifications.clear()
             savedSpecifications.addAll(snapshots)
             applyPrompt(prompt)
+            DevImpactProjectStore.recordRecentProject(validatedDirectory)
             status = "Project loaded from ${validatedDirectory.name} with ${snapshots.size} saved specification version(s)."
         } catch (e: Exception) {
             status = "Could not load project: ${e.message}"
@@ -1439,11 +1476,32 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     }
                 }
                 "Open Recent" -> {
-                    val recent = (0 until 10).mapNotNull { projectPreferences.get("recentProject" + it, null) }.map { File(it) }.filter { it.isDirectory && File(it, "specifications").isDirectory }
-                    val labels = recent.map { it.name + " — " + it.absolutePath }.toTypedArray()
-                    if (labels.isEmpty()) status = "There are no recent projects yet." else {
-                        val selected = JOptionPane.showInputDialog(null, "Choose a recent project", "Open Recent", JOptionPane.PLAIN_MESSAGE, null, labels, null)
-                        val index = labels.indexOf(selected?.toString() ?: ""); if (index >= 0) loadProjectFrom(recent[index])
+                    try {
+                        val recent = DevImpactProjectStore.recentProjects()
+                        if (recent.isEmpty()) {
+                            status = "There are no recent projects. Create or open a project first."
+                        } else {
+                            val labels = recent.mapIndexed { index, file ->
+                                "${index + 1}. ${file.name}    —    ${file.absolutePath}"
+                            }.toTypedArray()
+                            val selected = JOptionPane.showInputDialog(
+                                null,
+                                "Select a project to reopen. Missing or invalid projects are removed from this list.",
+                                "Open Recent Projects",
+                                JOptionPane.PLAIN_MESSAGE,
+                                null,
+                                labels,
+                                labels.first()
+                            )
+                            val index = labels.indexOf(selected?.toString() ?: "")
+                            if (index >= 0) {
+                                loadProjectFrom(recent[index])
+                            } else {
+                                status = "Open Recent cancelled. The current project remains open."
+                            }
+                        }
+                    } catch (e: Exception) {
+                        status = "Could not display recent projects: ${e.message}"
                     }
                 }
                 "Project Browser" -> {
@@ -2669,10 +2727,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         GraphicsSettingsRuntime.apply(DesktopGraphicsSettings())
                         QualitySettingsRuntime.apply(DesktopQualitySettings())
                         AudioSettingsRuntime.apply(DesktopAudioSettings())
-                        projectPreferences.put("recentProject0", game.directory.absolutePath)
-                        projectPreferences.put("lastProjectDirectory", game.directory.absolutePath)
-                        projectPreferences.put("lastWorkspaceDirectory", workspace.absolutePath)
-                        projectPreferences.flush()
+                        DevImpactProjectStore.recordRecentProject(game.directory)
                         savedSpecifications.clear()
                         resetEditorHistory("")
                         spec = null

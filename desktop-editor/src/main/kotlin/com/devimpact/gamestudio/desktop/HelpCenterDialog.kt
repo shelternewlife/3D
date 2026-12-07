@@ -83,6 +83,22 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
     }
     val currentDocumentation = documentationSections.firstOrNull { it.first == selectedDocumentationSection }
         ?: documentationSections.first()
+    val shortcutEntries = listOf(
+        Triple("Ctrl+Z", "Undo the last specification edit", "UNDO"),
+        Triple("Ctrl+Shift+Z", "Redo the last specification edit", "REDO"),
+        Triple("Ctrl+Y", "Redo the last specification edit", "REDO"),
+        Triple("Ctrl+X", "Cut selected specification text", "CUT"),
+        Triple("Ctrl+C", "Copy selected specification text", "COPY"),
+        Triple("Ctrl+V", "Paste text at the cursor or replace the selection", "PASTE"),
+        Triple("Ctrl+A", "Select the entire game specification", "SELECT_ALL"),
+        Triple("Ctrl+F", "Find the next occurrence in the specification", "FIND"),
+        Triple("Ctrl+H", "Replace matching text after confirmation", "REPLACE"),
+        Triple("Ctrl+D", "Duplicate the selected specification text", "DUPLICATE")
+    )
+    var shortcutQuery by remember(topic) { mutableStateOf("") }
+    val visibleShortcutEntries = shortcutEntries.filter { (keys, description, _) ->
+        shortcutQuery.isBlank() || keys.contains(shortcutQuery, true) || description.contains(shortcutQuery, true)
+    }
     val paragraphs = when (topic) {
         "Getting Started" -> listOf(
             "1. Create a game project with + New Game Project, or use File > New Project. Choose a workspace folder and a project name.",
@@ -101,11 +117,6 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
             "RUN AND PREVIEW — Play, pause, stop and restart the desktop simulation. Runtime metrics are diagnostic snapshots, not a full GPU profiler.",
             "WINDOWS AND TOOLS — Open auxiliary editor windows and inspect available project/runtime data. A tool's scope is described in its own panel; unavailable engine capabilities are not simulated.",
             "BUILD — Use the Build Manager for available targets. The repository's manual-build.yml workflow is manually dispatched and is not started automatically by editor changes."
-        )
-        "Keyboard Shortcuts" -> listOf(
-            "Ctrl+Z — Undo", "Ctrl+Y — Redo", "Ctrl+X — Cut", "Ctrl+C — Copy", "Ctrl+V — Paste",
-            "Ctrl+A — Select All", "Ctrl+F — Find", "Ctrl+H — Replace", "Ctrl+D — Duplicate",
-            "Shortcuts are handled by the specification editor when it has keyboard focus. Menu commands remain available when a shortcut is not active."
         )
         "API Reference" -> listOf(
             "The shared engine API is in the :game-core Gradle module (platform-independent Kotlin). The desktop editor is in :desktop-editor; the Android renderer and app are in :android-game.",
@@ -145,6 +156,19 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                     "Check for Updates" -> {
                         Text("Installed editor version: $STUDIO_VERSION")
                         Text(updateState)
+                    }
+                    "Keyboard Shortcuts" -> {
+                        Text("Search available editor shortcuts. Select Run to invoke the matching command. Keyboard shortcuts are currently active while the Game Specification editor has keyboard focus.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(value = shortcutQuery, onValueChange = { shortcutQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Search shortcuts") }, placeholder = { Text("Try: Ctrl+Z, copy, find, duplicate…") })
+                        Text("Available shortcuts (${visibleShortcutEntries.size}/${shortcutEntries.size})", style = MaterialTheme.typography.labelLarge)
+                        if (visibleShortcutEntries.isEmpty()) Text("No shortcuts match this search.")
+                        else visibleShortcutEntries.forEach { (keys, description, action) ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) { Text(keys, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp), style = MaterialTheme.typography.labelMedium) }
+                                Text(description, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+                                TextButton(onClick = { onAction("SHORTCUT_${action}") }) { Text("Run") }
+                            }
+                        }
                     }
                     "Getting Started" -> {
                         val steps = listOf(
@@ -256,6 +280,16 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (topic) {
+                    "Keyboard Shortcuts" -> {
+                        OutlinedButton(onClick = {
+                            try {
+                                val text = shortcutEntries.joinToString("\n") { (keys, description, _) -> "$keys — $description" }
+                                Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+                                onStatus("Keyboard shortcut reference copied to the system clipboard.")
+                            } catch (error: Exception) { onStatus("Could not copy shortcuts: ${error.message}") }
+                        }) { Text("Copy Shortcuts") }
+                        OutlinedButton(onClick = { onAction("SHORTCUT_FOCUS_EDITOR") }) { Text("Focus Editor") }
+                    }
                     "Getting Started" -> {
                         OutlinedButton(onClick = { gettingStartedStep = 0 }) { Text("Restart Guide") }
                     }

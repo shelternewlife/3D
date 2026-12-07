@@ -217,10 +217,11 @@ private fun EditorScreen(onExit: () -> Unit) {
             MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     when (kind) {
-                        "Scene Window", "Game Window", "Window " + auxiliaryWindowSequence -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        "Scene Window", "Game Window" -> Column(Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(kind, style = MaterialTheme.typography.titleMedium)
                             EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
                         }
+                        kind.startsWith("Window ") -> Column(Modifier.fillMaxSize().padding(8.dp)) { Text(kind); EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled) }
                         "Inspector Window" -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                             Text("INSPECTOR", style = MaterialTheme.typography.titleMedium)
                             val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
@@ -231,7 +232,7 @@ private fun EditorScreen(onExit: () -> Unit) {
                                 Text("Type: ${selected.type}")
                                 Text("Active: ${selected.active}")
                                 Text("Position: ${selected.transform.position}")
-                                Text("Rotation: ${selected.transform.rotation}")
+                                Text("Rotation: ${selected.transform.rotationDegrees}")
                                 Text("Scale: ${selected.transform.scale}")
                                 Text("Mesh: ${selected.mesh != null} • Renderer: ${selected.meshRenderer != null}")
                                 Text("Material: ${selected.material != null} • Collider: ${selected.collider != null}")
@@ -272,16 +273,20 @@ private fun EditorScreen(onExit: () -> Unit) {
                 }
             }
         }
+        lateinit var createdFrame: JFrame
         val frame = JFrame(kind).apply {
             defaultCloseOperation = JFrame.DISPOSE_ON_CLOSE
             contentPane.add(panel)
             setSize(850, 620)
             setLocationRelativeTo(null)
             addWindowListener(object : java.awt.event.WindowAdapter() {
-                override fun windowClosed(e: java.awt.event.WindowEvent) { auxiliaryWindows.remove(kind) }
+                override fun windowClosed(e: java.awt.event.WindowEvent) {
+                    if (auxiliaryWindows[kind] === createdFrame) auxiliaryWindows.remove(kind)
+                }
             })
             isVisible = true
         }
+        createdFrame = frame
         auxiliaryWindows[kind] = frame
     }
 

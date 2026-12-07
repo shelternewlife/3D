@@ -166,6 +166,16 @@ internal fun ProjectSettingsDialog(
         validation = null
     }
 
+    LaunchedEffect(projectDirectory) {
+        val savedAudio = readProjectSettings(projectDirectory)
+        AudioSettingsRuntime.apply(
+            DesktopAudioSettings(
+                enabled = savedAudio.getProperty("audio.enabled", "true").toBoolean(),
+                masterVolume = savedAudio.getProperty("audio.master", "1.0").toFloatOrNull()?.coerceIn(0f, 1f) ?: 1f
+            )
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(if (info) "Project Information" else if (initialSection == "Project Validation") "Project Validation" else section) },

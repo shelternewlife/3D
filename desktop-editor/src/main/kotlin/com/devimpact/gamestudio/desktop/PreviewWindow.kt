@@ -351,6 +351,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var blendLayerClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Walk") }
     var blendLayerBonesUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Spine,Chest,Shoulder_L,UpperArm_L,Forearm_L,Hand_L,Shoulder_R,UpperArm_R,Forearm_R,Hand_R") }
     var blendLayerWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
+    var lipSyncTrackUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.00=MBP,0.12=AA,0.28=EE,0.42=OH,0.58=FV") }
+    var lipSyncStatusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No speech audio loaded") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -523,6 +525,22 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
                     }
                 }
+                Text("AUDIO LIP SYNC — WAV/AIFF playback clock, RMS jaw motion and time-coded viseme cues")
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { lipSyncStatusUi = canvas.loadLipSyncAudio(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Load Speech Audio") }
+                    Button(onClick = { runCatching { canvas.setLipSyncVisemeTrack(lipSyncTrackUi); canvas.playLipSyncAudio(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Play + Sync") }
+                    Button(onClick = { canvas.pauseLipSyncAudio(); lipSyncStatusUi = "Speech paused" }) { Text("Pause") }
+                    Button(onClick = { canvas.stopLipSyncAudio(); lipSyncStatusUi = "Speech stopped" }) { Text("Stop") }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = lipSyncTrackUi,
+                    onValueChange = { lipSyncTrackUi = it },
+                    label = { Text("Viseme cues: seconds=MBP/ FV/AA/EE/OH/OO/REST") },
+                    placeholder = { Text("0.00=MBP,0.12=AA,0.28=EE,0.42=OH") },
+                    singleLine = true,
+                    modifier = Modifier.width(620.dp)
+                )
+                Text(lipSyncStatusUi, color = Color(0xFF8BE9FD), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(rigSelectedBoneUi, color = Color(0xFF8BE9FD))
                     Button(onClick = { canvas.setRigTransformMode("MOVE") }) { Text("Move Gizmo") }
@@ -1013,6 +1031,62 @@ private class EmbeddedGameCanvas(
         latestGameObjectScene.set(graph.document())
         subdivisionPreviewCache.remove(id)
         publishEditorScene()
+    }
+
+    private val lipSyncAudio = LipSyncAudioController()
+    private var lipSyncTargetObjectId: String? = null
+
+    fun loadLipSyncAudio(): String {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Load speech audio for lip sync"
+            fileFilter = FileNameExtensionFilter("Speech audio (WAV, AIFF, AU)", "wav", "wave", "aif", "aiff", "au")
+        }
+        if (chooser.showOpenDialog(this) != JFileChooser.APPROVE_OPTION) return "Audio selection cancelled"
+        val file = chooser.selectedFile
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val obj = graph.find(id) ?: error("Selected character no longer exists.")
+        val previous = obj.facialBlendShapes
+        val requiredTargets = LipSyncAudioController.VISEME_TARGETS.values.toSet()
+        if (previous == null || !previous.targetDeltas.keys.containsAll(requiredTargets)) {
+            val regenerated = graph.generateFacialBlendShapes(id)
+            obj.facialBlendShapes = regenerated.copy(weights = previous?.weights?.filterKeys { it in regenerated.targetDeltas } ?: emptyMap())
+            latestGameObjectScene.set(graph.document())
+            publishEditorScene()
+        }
+        lipSyncAudio.load(file)
+        lipSyncTargetObjectId = id
+        return file.name + " • " + "%.2f".format(lipSyncAudio.durationSeconds()) + " s"
+    }
+
+    fun setLipSyncVisemeTrack(track: String) {
+        lipSyncAudio.setVisemeTrack(track)
+    }
+
+    fun playLipSyncAudio() {
+        val id = selectedMeshObjectId ?: error("Select the character that owns the lip-sync track.")
+        require(lipSyncTargetObjectId == id) { "Load the speech audio for the currently selected character." }
+        val component = GameObjectScene(latestGameObjectScene.get()).find(id)?.facialBlendShapes
+            ?: error("Generate facial blend shapes before starting lip sync.")
+        require(LipSyncAudioController.VISEME_TARGETS.values.all { it in component.targetDeltas }) {
+            "Regenerate facial blend shapes to include the speech viseme targets."
+        }
+        lipSyncAudio.play()
+    }
+
+    fun pauseLipSyncAudio() { lipSyncAudio.pause() }
+
+    fun stopLipSyncAudio() { lipSyncAudio.stop() }
+
+    private fun liveLipSyncWeights(objectId: String): Map<String, Float> {
+        if (objectId != lipSyncTargetObjectId) return emptyMap()
+        val frame = lipSyncAudio.currentFrame() ?: return emptyMap()
+        val weights = mutableMapOf<String, Float>()
+        weights["jaw_open"] = (frame.amplitude * 0.82f).coerceIn(0f, 1f)
+        frame.visemeWeights.forEach { (viseme, weight) ->
+            LipSyncAudioController.VISEME_TARGETS[viseme]?.let { target -> weights[target] = weight }
+        }
+        return weights
     }
 
     fun generateFacialBlendShapes() {
@@ -2126,7 +2200,7 @@ private class EmbeddedGameCanvas(
         }
     }
 
-    fun stop() { pressedGameKeys.clear(); repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear(); sceneRuntime.reset() }
+    fun stop() { pressedGameKeys.clear(); repaintTimer.stop(); lipSyncAudio.close(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear(); sceneRuntime.reset() }
 
     override fun initGL() {
         GL.createCapabilities()
@@ -2944,7 +3018,16 @@ private class EmbeddedGameCanvas(
         var result = base
         obj.autoRig?.let { result = AutoRigging.deform(result,it) }
         obj.facialRig?.let { result = FacialRigging.deform(result,it) }
-        obj.facialBlendShapes?.let { result = FacialBlendShapes.deform(result,it) }
+        obj.facialBlendShapes?.let { component ->
+            val liveWeights = liveLipSyncWeights(obj.id)
+            val combinedWeights = component.weights.toMutableMap()
+            liveWeights.forEach { (target, weight) ->
+                if (target in component.targetDeltas) {
+                    if (weight <= 0f) combinedWeights.remove(target) else combinedWeights[target] = weight
+                }
+            }
+            result = FacialBlendShapes.deform(result,component.copy(weights = combinedWeights))
+        }
         return result
     }
 

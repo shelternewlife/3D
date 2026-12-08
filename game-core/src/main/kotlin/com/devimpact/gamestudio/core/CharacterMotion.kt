@@ -27,6 +27,7 @@ data class FootIkSettings(
     val contactTolerance: Float = 0.055f,
     val releaseTolerance: Float = 0.11f,
     val probeDistance: Float = 0.22f,
+    val terrainProbeRadius: Float = 0.075f,
     val maximumSlopeDegrees: Float = 55f,
     val maximumPenetration: Float = 0.035f
 ) {
@@ -38,6 +39,7 @@ data class FootIkSettings(
         require(contactTolerance.isFinite() && contactTolerance in 0.001f..0.25f)
         require(releaseTolerance.isFinite() && releaseTolerance >= contactTolerance && releaseTolerance <= 0.4f)
         require(probeDistance.isFinite() && probeDistance in 0.02f..1f)
+        require(terrainProbeRadius.isFinite() && terrainProbeRadius in 0f..0.25f)
         require(maximumSlopeDegrees.isFinite() && maximumSlopeDegrees in 0f..89f)
         require(maximumPenetration.isFinite() && maximumPenetration in 0f..0.15f)
     }

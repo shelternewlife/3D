@@ -337,4 +337,50 @@ class CharacterControllerAnimationIntegrationTest {
         assertEquals(2f,updated.collider!!.height,0f)
     }
 
+    @Test fun gaitPhaseAdvancesFromActualGroundDistanceAndAlternatesFootStance() {
+        val (scene,id)=riggedCharacter()
+        val initial=scene.find(id)!!.characterControllerState!!.gaitPhase
+        scene.setCharacterMoveInput(id,1f,0f)
+        repeat(8) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        val character=scene.find(id)!!
+        val state=character.characterControllerState!!
+        assertTrue("Gait phase must advance from actual displacement.",state.gaitPhase>initial)
+        assertTrue("The animation graph must expose the distance-driven gait phase.",
+            (character.animationStateMachine!!.parameters["gaitPhase"] ?: 0f)>initial)
+        val left=character.animationStateMachine!!.parameters["leftFootStance"]!!
+        val right=character.animationStateMachine!!.parameters["rightFootStance"]!!
+        assertTrue("Walking must alternate stance and swing between the two feet.",left!=right)
+    }
+
+    @Test fun walkClipPlaybackRateTracksActualCharacterSpeed() {
+        val (scene,id)=riggedCharacter()
+        scene.setCharacterSettings(id,CharacterComponent(moveSpeed=3f,gaitReferenceSpeed=1.5f))
+        scene.setCharacterMoveInput(id,1f,0f)
+        repeat(24) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        val character=scene.find(id)!!
+        val actualSpeed=kotlin.math.sqrt(
+            character.characterControllerState!!.velocity.x*character.characterControllerState!!.velocity.x+
+                character.characterControllerState!!.velocity.z*character.characterControllerState!!.velocity.z
+        )
+        assertTrue(actualSpeed>1f)
+        assertEquals(actualSpeed/1.5f,character.rigAnimation!!.speed,0.08f)
+        assertEquals("Walk",character.animationStateMachine!!.currentState)
+    }
+
+    @Test fun gaitConfigurationRejectsInvalidStrideAndStanceValues() {
+        assertEquals(1.4f,CharacterComponent().strideLength,0f)
+        assertEquals(2f,CharacterComponent().gaitReferenceSpeed,0f)
+        assertEquals(0.62f,CharacterComponent().stanceRatio,0f)
+        assertThrows(IllegalArgumentException::class.java) { CharacterComponent(strideLength=0.1f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterComponent(gaitReferenceSpeed=0f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterComponent(stanceRatio=0.9f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterControllerState(gaitPhase=1.2f) }
+    }
+
 }

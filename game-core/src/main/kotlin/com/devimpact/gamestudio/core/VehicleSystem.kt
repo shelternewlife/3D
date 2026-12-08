@@ -23,9 +23,17 @@ import kotlinx.serialization.Serializable
 @Serializable data class VehiclePartComponent(val role: VehiclePartRole)
 @Serializable data class VehicleInput(
     val throttle: Float = 0f, val steering: Float = 0f, val brake: Float = 0f,
-    val vertical: Float = 0f, val pitch: Float = 0f, val roll: Float = 0f
+    val vertical: Float = 0f, val pitch: Float = 0f, val roll: Float = 0f,
+    val weaponMountId: String? = null,
+    val weaponTriggerHeld: Boolean = false,
+    val weaponAimDirection: Float3 = Float3(0f, 0f, 1f),
+    val weaponReloadRequested: Boolean = false
 ) {
-    init { require(listOf(throttle,steering,brake,vertical,pitch,roll).all { it.isFinite() && it in -1f..1f }) }
+    init {
+        require(listOf(throttle,steering,brake,vertical,pitch,roll).all { it.isFinite() && it in -1f..1f })
+        require(weaponMountId == null || weaponMountId.isNotBlank())
+        require(listOf(weaponAimDirection.x, weaponAimDirection.y, weaponAimDirection.z).all { it.isFinite() })
+    }
 }
 @Serializable data class VehicleDynamicsTuning(
     val suspensionStiffness: Float = 32f,
@@ -568,7 +576,10 @@ object VehicleSystem {
             }
         }
         v.rotorPartIds.forEach { id -> scene.find(id)?.let { it.transform=it.transform.copy(rotationDegrees=it.transform.rotationDegrees.copy(y=state.rotorAngleDegrees)) } }
-        if (root.vehicle?.weaponLoadout != null) VehicleWeaponSystem.advance(scene, rootId, dt)
+        if (root.vehicle?.weaponLoadout != null) {
+            VehicleWeaponSystem.applyInput(scene, rootId, input)
+            VehicleWeaponSystem.advance(scene, rootId, dt)
+        }
         return state
     }
     private fun sign(x:Float)=when { x>0.001f->1f;x< -0.001f->-1f;else->0f }

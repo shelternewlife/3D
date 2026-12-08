@@ -388,6 +388,22 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun find(id: String): GameObject? = entries[id]
     fun children(parentId: String): List<GameObject> = entries.values.filter { it.parentId == parentId }
 
+    private fun refreshBoundGarmentSkinning(characterId: String) {
+        val character = entries[characterId] ?: return
+        val rig = character.autoRig ?: return
+        entries.values.filter { it.garmentSkinning?.characterId == characterId }.forEach { garment ->
+            val mesh = garment.editableMesh
+            if (mesh == null) {
+                garment.garmentSkinning = null
+            } else {
+                garment.garmentSkinning = GarmentSkinning.bind(
+                    mesh, garment.transform, character.transform, character.id, rig
+                )
+            }
+        }
+    }
+
+
     fun create(type: GameObjectType, name: String = defaultName(type), parentId: String? = null): GameObject {
         require(parentId == null || entries.containsKey(parentId)) { "Parent GameObject does not exist." }
         val obj = GameObject(
@@ -790,7 +806,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.editableMesh = mesh
         obj.rigAnimation = null
         obj.animationStateMachine = null
-        return AutoRigging.generate(mesh).also { obj.autoRig = it }
+        return AutoRigging.generate(mesh).also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
     }
 
     fun removeAutoRig(id: String) {
@@ -798,6 +814,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.autoRig = null
         obj.rigAnimation = null
         obj.animationStateMachine = null
+        entries.values.filter { it.garmentSkinning?.characterId == id }.forEach { it.garmentSkinning = null }
     }
 
     /** Builds persistent per-vertex facial controls for the selected editable head mesh. */
@@ -874,7 +891,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         obj.rigAnimation = null
         obj.animationStateMachine = null
-        return AutoRigging.addBone(rig, name, parentIndex, head, tail).also { obj.autoRig = it }
+        return AutoRigging.addBone(rig, name, parentIndex, head, tail).also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
     }
 
     fun removeBone(id: String, boneIndex: Int): AutoRigComponent {
@@ -882,20 +899,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         obj.rigAnimation = null
         obj.animationStateMachine = null
-        return AutoRigging.removeBone(rig, boneIndex).also { obj.autoRig = it }
+        return AutoRigging.removeBone(rig, boneIndex).also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
     }
 
     fun reparentBone(id: String, boneIndex: Int, parentIndex: Int): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
         obj.animationStateMachine = null
-        return AutoRigging.reparentBone(rig, boneIndex, parentIndex).also { obj.autoRig = it }
+        return AutoRigging.reparentBone(rig, boneIndex, parentIndex).also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
     }
 
     fun translateBone(id: String, boneIndex: Int, delta: Float3): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
-        return AutoRigging.translateBone(rig, boneIndex, delta).also { obj.autoRig = it }
+        return AutoRigging.translateBone(rig, boneIndex, delta).also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
     }
 
     fun setBoneRotation(id: String, boneIndex: Int, rotation: Float3): AutoRigComponent {

@@ -65,6 +65,7 @@ data class ClothSimulationState internal constructor(
     val pinnedVertices: Set<Int>,
     internal val constraints: List<ClothDistanceConstraint>,
     internal val neighbors: List<Set<Int>>,
+    internal val triangles: List<Triple<Int, Int, Int>>,
     internal var accumulator: Float = 0f,
     internal val wrinkleOffsets: MutableList<Float> = MutableList(positions.size) { 0f },
     internal var elapsedSimulationTime: Float = 0f
@@ -207,7 +208,8 @@ object ClothSimulation {
             mesh.vertices.toMutableList(),
             pinned,
             constraints,
-            neighbors.map { it.toSet() }
+            neighbors.map { it.toSet() },
+            mesh.indices.chunked(3).map { Triple(it[0], it[1], it[2]) }
         )
     }
 
@@ -382,6 +384,59 @@ object ClothSimulation {
      * A nearest-surface query handles contact; odd/even +X ray crossings detect vertices
      * that have penetrated deeply enough to lie inside the closed character mesh.
      */
+
+    /** Compression-driven, time-varying fold displacement along actual mesh normals. */
+    private fun applyDynamicWrinkles(state: ClothSimulationState, settings: ClothSimulationSettings, dt: Float) {
+        state.elapsedSimulationTime += dt
+        val normals = vertexNormals(state)
+        val compression = FloatArray(state.positions.size)
+        val weights = FloatArray(state.positions.size)
+        state.constraints.forEach { constraint ->
+            if (constraint.kind != 0 && constraint.kind != 1) return@forEach
+            val rest = constraint.restLength.coerceAtLeast(EPSILON)
+            val strain = ((rest - distance(state.positions[constraint.a], state.positions[constraint.b])) / rest).coerceIn(0f, 0.45f)
+            if (strain > 0f) {
+                compression[constraint.a] += strain; compression[constraint.b] += strain
+                weights[constraint.a] += 1f; weights[constraint.b] += 1f
+            }
+        }
+        for (index in state.positions.indices) {
+            val old = state.wrinkleOffsets[index]
+            val next = if (index in state.pinnedVertices || settings.wrinkleIntensity <= EPSILON) {
+                old * (1f - settings.wrinkleStiffness.coerceIn(0f, 1f))
+            } else {
+                val localCompression = if (weights[index] > 0f) compression[index] / weights[index] else 0f
+                val amplitude = min(0.012f, localCompression * settings.wrinkleIntensity * 0.035f)
+                val point = state.positions[index]
+                val spatial = (point.x * 0.73f + point.y * 0.19f + point.z * 0.61f) * settings.wrinkleFrequency
+                val phase = spatial + state.elapsedSimulationTime * (2.2f + settings.wrinkleFrequency * 0.12f)
+                val target = amplitude * kotlin.math.sin(phase)
+                old + (target - old) * (settings.wrinkleStiffness * 0.35f).coerceIn(0f, 0.85f)
+            }
+            val delta = next - old
+            if (abs(delta) > EPSILON) {
+                val correction = mul(normals[index], delta)
+                state.positions[index] = add(state.positions[index], correction)
+                state.previous[index] = add(state.previous[index], correction)
+            }
+            state.wrinkleOffsets[index] = next
+        }
+    }
+
+    private fun vertexNormals(state: ClothSimulationState): List<Float3> {
+        val normals = MutableList(state.positions.size) { Float3() }
+        state.triangles.forEach { (a, b, c) ->
+            val face = cross(sub(state.positions[b], state.positions[a]), sub(state.positions[c], state.positions[a]))
+            normals[a] = add(normals[a], face)
+            normals[b] = add(normals[b], face)
+            normals[c] = add(normals[c], face)
+        }
+        return normals.map { normal ->
+            val magnitude = length(normal)
+            if (magnitude > EPSILON) mul(normal, 1f / magnitude) else Float3(0f, 1f, 0f)
+        }
+    }
+
     private fun solveBodyMeshCollision(state: ClothSimulationState, collider: ClothBodyCollider, radius: Float) {
         val triangles = collider.triangles
         state.positions.indices.forEach particleLoop@{ index ->

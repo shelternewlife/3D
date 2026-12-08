@@ -25,6 +25,10 @@ object ProceduralCharacterGenerator {
         val cartoon = style == CharacterStyle.CARTOON
         val bodyHeightScale = bodyProportions.height / 1.8f
         val headScale = (if (cartoon) 1.2f else 1f) * bodyHeightScale
+        val upperArmScale = bodyProportions.armLength * bodyProportions.upperArmLength
+        val forearmScale = bodyProportions.armLength * bodyProportions.forearmLength
+        val upperLegScale = bodyProportions.legLength * bodyProportions.upperLegLength
+        val lowerLegScale = bodyProportions.legLength * bodyProportions.lowerLegLength
         val skin = when (skinTone) {
             CharacterSkinTone.LIGHT -> Vec3(0.88f, 0.68f, 0.53f)
             CharacterSkinTone.MEDIUM -> Vec3(0.63f, 0.39f, 0.25f)
@@ -101,11 +105,11 @@ object ProceduralCharacterGenerator {
         anatomicalBody.indices.forEach { skinMesh.indices += anatomicalBase + it }
 
         // Garment base volumes.
-        sphere(clothesMesh, 0f, 1.225f * bodyHeightScale, 0f, 0.225f * bodyProportions.chestWidth * bodyProportions.shoulderWidth, 0.235f * bodyHeightScale, 0.145f * bodyProportions.chestDepth)
-        sphere(clothesMesh, 0f, 1.015f * bodyHeightScale, 0f, 0.17f * bodyProportions.waistWidth, 0.205f * bodyHeightScale, 0.12f * bodyProportions.chestDepth)
-        sphere(clothesMesh, 0f, 0.79f * bodyHeightScale, 0f, 0.205f * bodyProportions.hipWidth, 0.17f * bodyHeightScale, 0.13f * (1f + bodyProportions.bodyFat * 0.08f))
-        sphere(skinMesh, 0f, 1.42f * bodyHeightScale, 0f, 0.085f, 0.12f * bodyHeightScale, 0.085f)
-        sphere(skinMesh, 0f, 1.64f * headScale, 0f, 0.135f * headScale, 0.17f * headScale, 0.13f * headScale)
+        sphere(clothesMesh, 0f, 1.225f * bodyHeightScale, 0f, 0.225f * bodyProportions.chestWidth * bodyProportions.shoulderWidth, 0.235f * bodyHeightScale, 0.145f * bodyProportions.chestDepth * bodyProportions.shoulderDepth)
+        sphere(clothesMesh, 0f, 1.015f * bodyHeightScale, 0f, 0.17f * bodyProportions.waistWidth, 0.205f * bodyHeightScale, 0.12f * bodyProportions.waistDepth)
+        sphere(clothesMesh, 0f, 0.79f * bodyHeightScale, 0f, 0.205f * bodyProportions.hipWidth, 0.17f * bodyHeightScale, 0.13f * bodyProportions.hipDepth * (1f + bodyProportions.bodyFat * 0.08f))
+        sphere(skinMesh, 0f, 1.47f * bodyHeightScale * bodyProportions.neckLength, 0f, 0.071f * bodyProportions.neckWidth, 0.105f * bodyHeightScale * bodyProportions.neckLength, 0.068f * bodyProportions.neckWidth)
+        sphere(skinMesh, 0f, 1.64f * headScale, 0f, 0.135f * headScale * bodyProportions.headWidth, 0.17f * headScale * bodyProportions.headHeight, 0.13f * headScale * bodyProportions.headDepth)
 
         // Hair cap, temples and nape. Each selected style adds distinct volume geometry.
         sphere(hairMesh, 0f, 1.765f * headScale, 0.012f, 0.139f * headScale, 0.055f * headScale, 0.132f * headScale)
@@ -168,10 +172,12 @@ object ProceduralCharacterGenerator {
             sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.126f * headScale, 0.010f, 0.012f, 0.006f)
             sphere(hairMesh, side * 0.052f * headScale, 1.705f * headScale, -0.111f * headScale, 0.031f, 0.008f, 0.009f)
             // Upper sleeves and lower arms.
-            limb(clothesMesh, Vec3(side * 0.22f * bodyProportions.shoulderWidth, 1.36f * bodyHeightScale, 0f), Vec3(side * 0.34f * bodyProportions.shoulderWidth, (1.36f + (0.98f - 1.36f) * bodyProportions.armLength) * bodyHeightScale, -0.005f), 0.075f * bodyProportions.shoulderWidth)
+            limb(clothesMesh, Vec3(side * 0.22f * bodyProportions.shoulderWidth, 1.36f * bodyHeightScale, 0f), Vec3(side * 0.30f * bodyProportions.shoulderWidth, (1.36f - 0.32f * upperArmScale) * bodyHeightScale, -0.005f), 0.075f * bodyProportions.upperArmWidth)
+            limb(clothesMesh, Vec3(side * 0.30f * bodyProportions.shoulderWidth, (1.36f - 0.32f * upperArmScale) * bodyHeightScale, -0.005f), Vec3(side * 0.365f * bodyProportions.shoulderWidth, (1.045f - 0.21f * forearmScale) * bodyHeightScale, -0.012f), 0.055f * bodyProportions.forearmWidth)
             sphere(skinMesh, side * 0.37f, 0.81f, -0.018f, 0.052f, 0.07f, 0.035f)
             // Trousers, lower legs, footwear.
-            limb(clothesMesh, Vec3(side * 0.115f * bodyProportions.hipWidth, 0.78f * bodyHeightScale, 0f), Vec3(side * 0.14f * bodyProportions.hipWidth, (0.78f + (0.39f - 0.78f) * bodyProportions.legLength) * bodyHeightScale, 0f), 0.105f * bodyProportions.hipWidth)
+            limb(clothesMesh, Vec3(side * 0.115f * bodyProportions.hipWidth, 0.78f * bodyHeightScale, 0f), Vec3(side * 0.132f * bodyProportions.hipWidth, (0.78f - 0.39f * upperLegScale) * bodyHeightScale, 0f), 0.105f * bodyProportions.thighWidth)
+            limb(clothesMesh, Vec3(side * 0.132f * bodyProportions.hipWidth, (0.78f - 0.39f * upperLegScale) * bodyHeightScale, 0f), Vec3(side * 0.145f * bodyProportions.hipWidth, (0.39f - 0.295f * lowerLegScale) * bodyHeightScale, -0.004f), 0.065f * bodyProportions.calfWidth)
             sphere(shoesMesh, side * 0.145f, 0.055f, -0.065f, 0.085f, 0.052f, 0.15f)
             // Garment cuffs and shoe soles are separate, editable material geometry.
             limb(detailMesh, Vec3(side * 0.34f * bodyProportions.shoulderWidth, 1.36f + (1.01f - 1.36f) * bodyProportions.armLength, -0.005f), Vec3(side * 0.35f * bodyProportions.shoulderWidth, 1.36f + (0.96f - 1.36f) * bodyProportions.armLength, -0.005f), 0.078f * bodyProportions.shoulderWidth)

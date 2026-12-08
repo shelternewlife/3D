@@ -1853,7 +1853,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 initialPosition.x,initialPosition.y-initialFootOffset+settings.stepHeight,
                 initialPosition.z,obj.id,settings.stepHeight+settings.stepDownDistance
             )
-            val initialSurface=initialGround?.first?.let { entries[it]?.surfacePhysics }
+            val initialSurface=initialGround?.first?.let { surfacePhysicsFor(it) }
                 ?: SurfacePhysicsComponent()
             val desiredSpeed=settings.moveSpeed*initialSurface.movementSpeedMultiplier
             val desiredX = state.moveInput.x*inputScale*desiredSpeed
@@ -1922,6 +1922,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
                 }
+            } || environmentPhysicsColliders.any { collider ->
+                val targetFootY = rootY-footOffset
+                targetFootY < collider.center.y+collider.halfExtents.y-0.015f &&
+                    targetFootY+settings.height > collider.center.y-collider.halfExtents.y+0.015f &&
+                    abs(x-collider.center.x) < settings.radius+collider.halfExtents.x &&
+                    abs(z-collider.center.z) < settings.radius+collider.halfExtents.z
             }
 
             // Ground-aware horizontal movement: sample the destination before collision resolution.
@@ -1995,7 +2001,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 groundRise != null && groundRise <= settings.stepHeight+0.001f &&
                 groundRise >= -settings.stepDownDistance-0.001f
             val preContactVerticalSpeed=vertical
-            val contactSurface=groundHit?.first?.let { entries[it]?.surfacePhysics } ?: SurfacePhysicsComponent()
+            val contactSurface=groundHit?.first?.let { surfacePhysicsFor(it) } ?: SurfacePhysicsComponent()
             if (walkableGround && nextY <= groundRootY && vertical <= 0f) {
                 y = groundRootY
                 val bounceSpeed=if(preContactVerticalSpeed < -1.5f && contactSurface.restitution > 0.08f)
@@ -2065,7 +2071,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val finalSubmerged = ((environmentWater.height-finalBottom)/(finalTop-finalBottom).coerceAtLeast(0.001f)).coerceIn(0f,1f)
             obj.characterEnvironmentState=CharacterEnvironmentState(
                 surfaceId=activeSurface?.first,
-                surfacePreset=activeSurface?.first?.let { entries[it]?.surfacePhysics?.preset } ?: SurfaceMaterialPreset.DEFAULT,
+                surfacePreset=activeSurface?.first?.let { surfacePhysicsFor(it).preset } ?: SurfaceMaterialPreset.DEFAULT,
                 surfaceNormal=activeSurface?.third ?: Float3(0f,1f,0f),
                 friction=activeSurfacePhysics.friction,
                 traction=activeSurfacePhysics.traction,
@@ -2240,6 +2246,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     bestY=top
                     best=Triple(surface.id,top,Float3(0f,1f,0f))
                 }
+            }
+        }
+        environmentPhysicsColliders.forEachIndexed { index, collider ->
+            val top = collider.center.y + collider.halfExtents.y
+            if (x >= collider.center.x-collider.halfExtents.x &&
+                x <= collider.center.x+collider.halfExtents.x &&
+                z >= collider.center.z-collider.halfExtents.z &&
+                z <= collider.center.z+collider.halfExtents.z &&
+                top <= probeY+0.001f && top >= probeY-maximumDistance && top > bestY) {
+                bestY = top
+                best = Triple("environment-collider-$index",top,Float3(0f,1f,0f))
             }
         }
         // The editor's default world floor is y=0 even when no explicit floor object exists.

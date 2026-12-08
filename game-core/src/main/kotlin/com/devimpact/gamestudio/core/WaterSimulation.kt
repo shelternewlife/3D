@@ -118,7 +118,7 @@ class WaterSimulationRuntime(
     }
 
     /** Converts a body's entry/impact into a radial wave; shallow impacts generate stronger splash. */
-    fun interactWithBody(body: WaterBodyState): WaterBodyResponse {
+    fun interactWithBody(body: WaterBodyState, createImpactRipple: Boolean = true): WaterBodyResponse {
         val waterline = sample(body.center.x,body.center.z).height
         val bottom = body.center.y - body.halfExtents.y
         val top = body.center.y + body.halfExtents.y
@@ -132,7 +132,7 @@ class WaterSimulationRuntime(
             -body.velocity.y/relativeSpeed*dragScale,
             -body.velocity.z/relativeSpeed*dragScale
         ) else Float3(0f,0f,0f)
-        if (submerged > 0f && abs(body.velocity.y) > 0.15f) {
+        if (createImpactRipple && submerged > 0f && abs(body.velocity.y) > 0.15f) {
             val impact = (abs(body.velocity.y)*0.12f*submerged).coerceIn(0.04f,1.8f)
             addImpulse(body.center.x,body.center.z,max(body.halfExtents.x,body.halfExtents.z)*2.2f,impact)
         }

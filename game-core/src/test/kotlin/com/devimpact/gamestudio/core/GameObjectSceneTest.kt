@@ -239,7 +239,7 @@ class GameObjectSceneTest {
         val character = scene.create(GameObjectType.CHARACTER, "Player")
         character.transform = character.transform.copy(position = Float3(4f, 1.2f, 0f))
         scene.enableCharacterController(character.id)
-        scene.setCharacterMoveInput(character.id, Float3(1f, 0f, 0f))
+        scene.setCharacterMoveInput(character.id, 1f, 0f)
         scene.advanceWorldPhysics(0.2f)
         assertTrue(falling.transform.position.y < 3f)
         assertNotNull(scene.find(road.id)?.surfacePhysics)

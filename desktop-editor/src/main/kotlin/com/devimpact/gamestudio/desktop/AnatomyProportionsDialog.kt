@@ -46,7 +46,9 @@ fun AnatomyProportionsDialog(
         "Thigh length" to initial.upperLegLength,
         "Lower leg length" to initial.lowerLegLength,
         "Thigh width" to initial.thighWidth,
-        "Calf width" to initial.calfWidth
+        "Calf width" to initial.calfWidth,
+        "Muscle mass (0–1)" to initial.muscularity,
+        "Body fat (0–1)" to initial.bodyFat
     )
     var values by remember(initial) {
         mutableStateOf(initialValues.mapValues { it.value.toString() })
@@ -61,7 +63,7 @@ fun AnatomyProportionsDialog(
                 modifier = Modifier.heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Text("Each multiplier is independent. 1.00 is the neutral proportion; valid range is 0.55–1.60.")
+                Text("Each multiplier changes generated mesh geometry. Proportion range: 0.55–1.60. Muscle mass and body fat are independent normalized controls from 0.00 to 1.00.")
                 initialValues.keys.forEach { label ->
                     OutlinedTextField(
                         value = values[label].orEmpty(),
@@ -100,7 +102,9 @@ fun AnatomyProportionsDialog(
                         upperLegLength = value("Thigh length"),
                         lowerLegLength = value("Lower leg length"),
                         thighWidth = value("Thigh width"),
-                        calfWidth = value("Calf width")
+                        calfWidth = value("Calf width"),
+                        muscularity = value("Muscle mass (0–1)"),
+                        bodyFat = value("Body fat (0–1)")
                     )
                 }.onSuccess(onApply).onFailure { error = it.message ?: "Invalid body proportions" }
             }) { Text("Apply to 3D model") }

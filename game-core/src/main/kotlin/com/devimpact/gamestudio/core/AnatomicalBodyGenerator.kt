@@ -154,18 +154,22 @@ object AnatomicalBodyGenerator {
                 val angle = 2.0 * Math.PI * segment / radialSegments
                 val c = cos(angle).toFloat()
                 val s = sin(angle).toFloat()
-                val radial = right * c + forward * s
                 val position = ring.center + right * (c * ring.radiusX) + forward * (s * ring.radiusZ)
                 val normal = normalize(right * (c / ring.radiusX) + forward * (s / ring.radiusZ))
                 vertices += GltfVertex(position, normal, segment.toFloat() / radialSegments to (1f - ringIndex.toFloat() / sampled.size))
             }
         }
         val stride = radialSegments + 1
+        val windingUp = sampled.last().center.y >= sampled.first().center.y
         for (ring in 0 until sampled.lastIndex) {
             for (segment in 0 until radialSegments) {
                 val a = base + ring * stride + segment
                 val b = a + stride
-                indices += listOf(a, b, a + 1, a + 1, b, b + 1)
+                if (windingUp) {
+                    indices += listOf(a, b, a + 1, a + 1, b, b + 1)
+                } else {
+                    indices += listOf(a, a + 1, b, a + 1, b + 1, b)
+                }
             }
         }
     }

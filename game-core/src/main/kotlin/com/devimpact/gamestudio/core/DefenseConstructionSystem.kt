@@ -200,7 +200,7 @@ object DefenseConstructionSystem {
             val obj = scene.find(objectId) ?: error("Defensive object is missing.")
             if (health <= 0f) {
                 if (obj.active) {
-                    val fragment = scene.create(GameObjectType.CUBE, obj.name + "-debris")
+                    val fragment = scene.create(GameObjectType.CUBE, obj.name + "-debris", obj.parentId)
                     fragment.transform = obj.transform.copy(scale = Float3(
                         (obj.transform.scale.x * 0.42f).coerceAtLeast(0.08f),
                         (obj.transform.scale.y * 0.42f).coerceAtLeast(0.08f),

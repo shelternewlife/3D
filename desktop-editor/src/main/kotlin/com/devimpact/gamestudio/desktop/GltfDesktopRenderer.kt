@@ -19,6 +19,8 @@ import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL
 import org.lwjgl.opengl.GL12.GL_TEXTURE_WRAP_R
 import org.lwjgl.opengl.GL30.glGenerateMipmap
+import org.lwjgl.opengl.EXTTextureFilterAnisotropic.GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
+import org.lwjgl.opengl.EXTTextureFilterAnisotropic.GL_TEXTURE_MAX_ANISOTROPY_EXT
 import org.lwjgl.opengl.GL14.GL_MIRRORED_REPEAT
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -300,6 +302,7 @@ internal class GltfDesktopRenderer {
             val caps = GL.getCapabilities()
             if (caps.OpenGL43 || caps.GL_ARB_ES3_compatibility) {
                 val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
+                validateTextureSize(compressed.width, compressed.height)
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, compressed.levels.size - 1)
@@ -312,6 +315,7 @@ internal class GltfDesktopRenderer {
                 }
             } else {
                 val decoded = Ktx2BasisTranscoder.decode(bytes)
+                validateTextureSize(decoded.width, decoded.height)
                 val rgba = ByteBuffer.allocateDirect(decoded.pixels.size).put(decoded.pixels).apply { flip() }
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, glMinFilter(sampler.minFilter))
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, glMagFilter(sampler.magFilter))
@@ -320,6 +324,7 @@ internal class GltfDesktopRenderer {
             }
         } else {
             val image = ImageIO.read(ByteArrayInputStream(bytes)) ?: error("Unsupported glTF image format.")
+            validateTextureSize(image.width, image.height)
             val rgba = ByteBuffer.allocateDirect(image.width * image.height * 4).order(ByteOrder.nativeOrder())
             for (y in image.height - 1 downTo 0) for (x in 0 until image.width) {
                 val argb = image.getRGB(x, y)
@@ -334,7 +339,23 @@ internal class GltfDesktopRenderer {
             glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba)
             glGenerateMipmap(GL_TEXTURE_2D)
         }
+        applyTextureAnisotropy()
         glBindTexture(GL_TEXTURE_2D, 0)
         return textureId
+    }
+
+    private fun validateTextureSize(width: Int, height: Int) {
+        val maximum = IntArray(1)
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, maximum)
+        require(width > 0 && height > 0 && width <= maximum[0] && height <= maximum[0]) {
+            "PBR texture exceeds this GPU's GL_MAX_TEXTURE_SIZE (" + maximum[0] + ")."
+        }
+    }
+
+    private fun applyTextureAnisotropy() {
+        if (!GL.getCapabilities().GL_EXT_texture_filter_anisotropic) return
+        val maximum = FloatArray(1)
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, floatBuffer(maximum))
+        glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, maximum[0].coerceIn(1f, 8f))
     }
 }

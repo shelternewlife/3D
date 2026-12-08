@@ -520,6 +520,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 if (bytes == null) return 0
                 if (Ktx2BasisTranscoder.isKtx2(bytes)) {
                     val compressed = Ktx2BasisTranscoder.transcodeEtc2(bytes)
+                    validateTextureSize(compressed.width, compressed.height)
                     val texture = IntArray(1)
                     GLES30.glGenTextures(1, texture, 0)
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
@@ -535,9 +536,13 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                             mip.width, mip.height, 0, mip.blocks.size, blocks
                         )
                     }
+                    applyTextureAnisotropy()
                     GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
                     return texture[0]
                 }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                validateTextureSize(bounds.outWidth, bounds.outHeight)
                 val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
                     ?: error("Could not decode a glTF material texture image.")
                 val texture = IntArray(1)
@@ -549,6 +554,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, glWrap(binding.wrapT))
                 GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, bitmap, 0)
                 GLES30.glGenerateMipmap(GLES30.GL_TEXTURE_2D)
+                applyTextureAnisotropy()
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
                 bitmap.recycle()
                 return texture[0]
@@ -568,6 +574,22 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                     material.normalTextureBinding, material.occlusionTextureBinding, material.emissiveTextureBinding))
         }
         activeGltf = next
+    }
+
+    private fun validateTextureSize(width: Int, height: Int) {
+        val maximum = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maximum, 0)
+        require(width > 0 && height > 0 && width <= maximum[0] && height <= maximum[0]) {
+            "PBR texture exceeds this device's GL_MAX_TEXTURE_SIZE (" + maximum[0] + ")."
+        }
+    }
+
+    private fun applyTextureAnisotropy() {
+        val extensions = GLES30.glGetString(GLES30.GL_EXTENSIONS).orEmpty()
+        if (!extensions.contains("GL_EXT_texture_filter_anisotropic")) return
+        val maximum = FloatArray(1)
+        GLES30.glGetFloatv(0x84FF, maximum, 0)
+        GLES30.glTexParameterf(GLES30.GL_TEXTURE_2D, 0x84FE, maximum[0].coerceIn(1f, 8f))
     }
 
     private fun drawImportedPrimitive(mesh: GpuGltfPrimitive, transform: FloatArray, palette: List<FloatArray>) {

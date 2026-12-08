@@ -1481,8 +1481,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         z: Float,
         ignoreId: String,
         maximumDistance: Float
-    ): Pair<String,Float3>? {
-        var best: Pair<String,Float3>? = null
+    ): Triple<String,Float3,Float3>? {
+        var best: Triple<String,Float,Float3>? = null
         var bestY = Float.NEGATIVE_INFINITY
         entries.values.forEach { surface ->
             if (surface.id == ignoreId) return@forEach
@@ -1506,7 +1506,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     normal=Float3(normal.x/length,normal.y/length,normal.z/length)
                     if (normal.y < 0f) normal=Float3(-normal.x,-normal.y,-normal.z)
                     bestY=height
-                    best=surface.id to Float3(normal.x,normal.y,normal.z)
+                    best=Triple(surface.id,height,Float3(normal.x,normal.y,normal.z))
                 }
             }
             val collider=surface.collider
@@ -1520,49 +1520,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     abs(z-surface.transform.position.z)<=halfZ &&
                     top<=probeY+0.001f && top>=probeY-maximumDistance && top>bestY) {
                     bestY=top
-                    best=surface.id to Float3(0f,1f,0f)
+                    best=Triple(surface.id,top,Float3(0f,1f,0f))
                 }
             }
         }
         // The editor's default world floor is y=0 even when no explicit floor object exists.
         if (bestY < 0f && probeY >= -0.001f && probeY <= maximumDistance) {
             bestY=0f
-            best="world-ground" to Float3(0f,1f,0f)
+            best=Triple("world-ground",0f,Float3(0f,1f,0f))
         }
-        return best?.let { (surfaceId,normal) ->
-            surfaceId to Float3(x,bestY,z).let { point ->
-                // Encode the normal separately in the returned contact below via the scene cache.
-                point
-            }
-        }?.let { (surfaceId,point) ->
-            val normal = if (surfaceId == "world-ground") Float3(0f,1f,0f) else {
-                // Re-sample the winning surface triangle to obtain its actual normal.
-                var found: Float3? = null
-                val surface=entries[surfaceId]
-                val mesh=surface?.editableMesh
-                if (surface != null && mesh != null) {
-                    for (index in mesh.indices.indices step 3) {
-                        val a=groundWorldPoint(surface,mesh.vertices[mesh.indices[index]])
-                        val b=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+1]])
-                        val c=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+2]])
-                        if (sampleTriangleHeight(x,z,a,b,c) == null) continue
-                        val ab=Float3(b.x-a.x,b.y-a.y,b.z-a.z)
-                        val ac=Float3(c.x-a.x,c.y-a.y,c.z-a.z)
-                        var n=Float3(ab.y*ac.z-ab.z*ac.y,ab.z*ac.x-ab.x*ac.z,ab.x*ac.y-ab.y*ac.x)
-                        val length=sqrt(n.x*n.x+n.y*n.y+n.z*n.z)
-                        if (length>1e-8f) {
-                            n=Float3(n.x/length,n.y/length,n.z/length)
-                            if(n.y<0f)n=Float3(-n.x,-n.y,-n.z)
-                            found=n
-                            break
-                        }
-                    }
-                }
-                found ?: Float3(0f,1f,0f)
-            }
-            Triple(surfaceId,point,normal)
-        }?.let { (surfaceId,point,normal) ->
-            Triple(surfaceId,point,normal)
+        return best?.let { (surfaceId,height,normal) ->
+            Triple(surfaceId,Float3(x,height,z),normal)
         }
     }
 
@@ -1582,7 +1550,6 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val chainNames=listOf("Thigh_"+side,"Shin_"+side,"Foot_"+side)
             val indices=chainNames.map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }
             if(indices.any { it<0 }) return Triple(false,null,null)
-            val footBone=rig.bones[indices.last()]
             val headWorld=characterWorldPoint(obj,AutoRigging.posedHead(rig,indices.last()))
             val tailWorld=characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
             val solePoint=if(headWorld.y<tailWorld.y) headWorld else tailWorld

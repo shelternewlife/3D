@@ -135,6 +135,142 @@ object VehicleWeaponSystem {
         ))
     }
 
+    fun configureCombatAI(scene: GameObjectScene, vehicleId: String, configuration: VehicleCombatAIComponent) {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        require(vehicle.weaponLoadout != null) { "Install vehicle weapons before enabling combat AI." }
+        require(configuration.hostileTargetIds.all { it in vehicle.weaponLoadout!!.battleState.health }) {
+            "Every hostile target must be registered in this vehicle's weapon battle state."
+        }
+        root.vehicle = vehicle.copy(combatAI = configuration.copy(
+            currentTargetId = null, selectedMountId = null, decisionTimerSeconds = 0f,
+            status = if (configuration.enabled) VehicleCombatAIStatus.SEARCHING else VehicleCombatAIStatus.DISABLED
+        ))
+    }
+
+    fun setHostileTargets(scene: GameObjectScene, vehicleId: String, targetIds: List<String>) {
+        require(targetIds.size <= 128 && targetIds.distinct().size == targetIds.size && targetIds.all { it.isNotBlank() })
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: error("Vehicle has no installed weapon loadout.")
+        require(targetIds.all { it in loadout.battleState.health }) {
+            "Register each hostile target with registerTarget before assigning it to the AI."
+        }
+        val ai = vehicle.combatAI ?: VehicleCombatAIComponent()
+        root.vehicle = vehicle.copy(combatAI = ai.copy(hostileTargetIds = targetIds,
+            currentTargetId = null, status = if (ai.enabled) VehicleCombatAIStatus.SEARCHING else VehicleCombatAIStatus.DISABLED))
+    }
+
+    /** Deterministic target selection, line-of-fire checks, weapon choice, firing and reload decisions. */
+    fun updateCombatAI(scene: GameObjectScene, vehicleId: String, deltaSeconds: Float): List<WeaponEvent> {
+        require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: return emptyList()
+        val ai = vehicle.combatAI ?: return emptyList()
+        if (!ai.enabled) return emptyList()
+        val remaining = (ai.decisionTimerSeconds - deltaSeconds).coerceAtLeast(0f)
+        if (remaining > 0f) {
+            root.vehicle = vehicle.copy(combatAI = ai.copy(decisionTimerSeconds = remaining))
+            return emptyList()
+        }
+        var state = loadout.battleState
+        val events = mutableListOf<WeaponEvent>()
+        data class Candidate(val targetId: String, val mountId: String, val weaponId: String, val aim: Float3, val distance: Float, val score: Float)
+        val candidates = mutableListOf<Candidate>()
+        val reloadCandidates = mutableListOf<Pair<String, String>>()
+        ai.hostileTargetIds.forEach { targetId ->
+            val target = scene.find(targetId) ?: return@forEach
+            val health = state.health[targetId] ?: return@forEach
+            if (!target.active || health.eliminated) return@forEach
+            val dx = target.transform.position.x - root.transform.position.x
+            val dy = target.transform.position.y - root.transform.position.y
+            val dz = target.transform.position.z - root.transform.position.z
+            val distance = sqrt(dx * dx + dy * dy + dz * dz)
+            if (!distance.isFinite() || distance <= 0.001f || distance > ai.engagementRange) return@forEach
+            val aim = Float3(dx / distance, dy / distance, dz / distance)
+            loadout.mountIds.forEach { mountId ->
+                val mount = scene.find(mountId) ?: return@forEach
+                val component = mount.vehicleWeaponMount ?: return@forEach
+                val weapon = state.weapons[component.weaponId] ?: return@forEach
+                val definition = weapon.definition
+                if (distance > definition.maximumRange ||
+                    (!ai.allowMissiles && component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)) ||
+                    (!ai.allowExplosives && definition.damageType == WeaponDamageType.EXPLOSIVE) ||
+                    !isAimWithinMountLimits(root, mount, component, aim)) return@forEach
+                if (weapon.magazineAmmo <= 0) {
+                    if (weapon.reserveAmmo > 0 && weapon.reloadRemainingSeconds <= 0f) reloadCandidates += mountId to targetId
+                    return@forEach
+                }
+                if (!WeaponSystem.canHitTarget(scene, state, component.weaponId, targetId)) return@forEach
+                val preferredRole = when {
+                    distance > 80f -> component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)
+                    distance > 25f -> component.role in setOf(VehicleWeaponRole.CANNON, VehicleWeaponRole.ROCKET_POD, VehicleWeaponRole.PULSE_CANNON)
+                    else -> component.role == VehicleWeaponRole.MACHINE_GUN || component.role == VehicleWeaponRole.CANNON
+                }
+                val rolePenalty = if (preferredRole) 0f else 0.18f
+                val ammoPenalty = if (weapon.magazineAmmo <= 1) 0.12f else 0f
+                candidates += Candidate(targetId, mountId, component.weaponId, aim, distance,
+                    distance / ai.engagementRange + rolePenalty + ammoPenalty)
+            }
+        }
+        val selected = candidates.minByOrNull { it.score }
+        if (selected == null) {
+            val reload = reloadCandidates.minByOrNull { pair ->
+                val target = scene.find(pair.second)!!
+                val dx = target.transform.position.x - root.transform.position.x
+                val dy = target.transform.position.y - root.transform.position.y
+                val dz = target.transform.position.z - root.transform.position.z
+                dx * dx + dy * dy + dz * dz
+            }
+            if (reload != null) {
+                val component = scene.find(reload.first)!!.vehicleWeaponMount!!
+                val operation = WeaponSystem.reload(state, component.weaponId)
+                state = operation.state
+                events += operation.events
+                releaseAITriggers(scene, loadout.mountIds, state).also { state = it }
+                root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = state),
+                    combatAI = ai.copy(currentTargetId = reload.second, selectedMountId = reload.first,
+                        decisionTimerSeconds = ai.decisionIntervalSeconds, status = VehicleCombatAIStatus.RELOADING))
+                return events
+            }
+            state = releaseAITriggers(scene, loadout.mountIds, state)
+            val status = if (ai.hostileTargetIds.isEmpty()) VehicleCombatAIStatus.NO_TARGET
+                else if (candidates.isEmpty()) VehicleCombatAIStatus.SEARCHING
+                else VehicleCombatAIStatus.NO_USABLE_WEAPON
+            root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = state),
+                combatAI = ai.copy(currentTargetId = null, selectedMountId = null,
+                    decisionTimerSeconds = ai.decisionIntervalSeconds, status = status))
+            return events
+        }
+        val mount = scene.find(selected.mountId)!!
+        val component = mount.vehicleWeaponMount!!
+        val weapon = state.weapons[selected.weaponId]!!
+        if (weapon.definition.fireMode == WeaponFireMode.SINGLE) {
+            val operation = WeaponSystem.fire(scene, state, selected.weaponId, selected.aim)
+            state = operation.state
+            events += operation.events
+        } else {
+            state = WeaponSystem.setTrigger(state, selected.weaponId, false, selected.aim)
+            state = WeaponSystem.setTrigger(state, selected.weaponId, true, selected.aim)
+        }
+        state = releaseAITriggers(scene, loadout.mountIds.filter { it != selected.mountId }, state)
+        root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = state),
+            combatAI = ai.copy(currentTargetId = selected.targetId, selectedMountId = selected.mountId,
+                decisionTimerSeconds = ai.decisionIntervalSeconds, status = VehicleCombatAIStatus.ENGAGING))
+        return events
+    }
+
+    private fun releaseAITriggers(scene: GameObjectScene, mountIds: List<String>, initial: WeaponBattleState): WeaponBattleState {
+        var state = initial
+        mountIds.forEach { mountId ->
+            val component = scene.find(mountId)?.vehicleWeaponMount ?: return@forEach
+            val weapon = state.weapons[component.weaponId] ?: return@forEach
+            if (weapon.triggerHeld) state = WeaponSystem.setTrigger(state, component.weaponId, false, weapon.aimDirection)
+        }
+        return state
+    }
+
     fun setTrigger(scene: GameObjectScene, vehicleId: String, mountId: String, held: Boolean, aimDirection: Float3) {
         val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
         val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")

@@ -534,6 +534,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching { canvas.detachSelectedAccessory(); brushSettingsError = null }
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Detach") }
+                    Button(onClick = {
+                        runCatching {
+                            canvas.reattachSelectedAccessory(accessoryBoneUi.ifBlank { null })
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Reattach") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = accessoryRotationXUi, onValueChange = { accessoryRotationXUi = it }, label = { Text("Rotate X") }, singleLine = true, modifier = Modifier.width(84.dp))
@@ -553,7 +559,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                 accessoryOffsetZUi.toFloatOrNull() ?: error("Accessory Z offset must be numeric."),
                                 accessoryRotationXUi.toFloatOrNull() ?: error("Accessory X rotation must be numeric."),
                                 accessoryRotationYUi.toFloatOrNull() ?: error("Accessory Y rotation must be numeric."),
-                                accessoryRotationZUi.toFloatOrNull() ?: error("Accessory Z rotation must be numeric.")
+                                accessoryRotationZUi.toFloatOrNull() ?: error("Accessory Z rotation must be numeric."),
+                                accessoryBoneUi
                             )
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
@@ -1563,12 +1570,12 @@ private class EmbeddedGameCanvas(
         return accessory
     }
 
-    fun setSelectedAccessoryOffset(x: Float, y: Float, z: Float, rotationX: Float, rotationY: Float, rotationZ: Float) {
+    fun setSelectedAccessoryOffset(x: Float, y: Float, z: Float, rotationX: Float, rotationY: Float, rotationZ: Float, boneName: String) {
         val id = selectedMeshObjectId ?: error("Select an accessory first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         val accessory = graph.find(id) ?: error("Selected accessory no longer exists.")
         accessory.accessory ?: error("Selected object is not an accessory.")
-        graph.setAccessoryAttachment(id, Float3(x, y, z), Float3(rotationX, rotationY, rotationZ))
+        graph.setAccessoryAttachment(id, Float3(x, y, z), Float3(rotationX, rotationY, rotationZ), boneName.takeIf { it.isNotBlank() })
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()
@@ -1578,6 +1585,25 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select an attached accessory first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.detachAccessory(id)
+        latestGameObjectScene.set(graph.document())
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun reattachSelectedAccessory(boneName: String? = null) {
+        val id = selectedMeshObjectId ?: error("Select an accessory first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val accessory = graph.find(id) ?: error("Selected accessory no longer exists.")
+        val component = accessory.accessory ?: error("Selected object is not an accessory.")
+        val character = latestGameObjectScene.get().objects.asSequence()
+            .filter { it.active && it.type == GameObjectType.CHARACTER && it.autoRig != null }
+            .minByOrNull { candidate ->
+                val dx = candidate.transform.position.x - accessory.transform.position.x
+                val dy = candidate.transform.position.y - accessory.transform.position.y
+                val dz = candidate.transform.position.z - accessory.transform.position.z
+                dx * dx + dy * dy + dz * dz
+            } ?: error("No active rigged character is available for attachment.")
+        graph.attachAccessory(id, character.id, boneName?.takeIf { it.isNotBlank() } ?: component.boneName)
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()

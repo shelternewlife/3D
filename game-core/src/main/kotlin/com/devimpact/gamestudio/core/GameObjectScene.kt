@@ -1510,7 +1510,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 }
             }
             val collider=surface.collider
-            if (collider != null && collider.enabled && !collider.isTrigger) {
+            if (collider != null && collider.enabled && !collider.isTrigger && mesh == null) {
                 val halfX=collider.radius*surface.transform.scale.x
                 val halfZ=collider.radius*surface.transform.scale.z
                 val centerY=surface.transform.position.y

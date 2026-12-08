@@ -136,21 +136,37 @@ class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
         private set
     var elapsedSeconds: Float = 0f
         private set
+    var waterSimulation: WaterSimulationRuntime = WaterSimulationRuntime(settings)
+        private set
 
-    fun reconfigure(next: EnvironmentWorldSettings) { settings = next }
+    fun reconfigure(next: EnvironmentWorldSettings) {
+        settings = next
+        waterSimulation = WaterSimulationRuntime(next)
+    }
     fun setTimeOfDay(hours: Float) {
         require(hours.isFinite() && hours in 0f..24f)
         settings = settings.copy(timeOfDayHours = hours)
         elapsedSeconds = 0f
+        waterSimulation = WaterSimulationRuntime(settings)
     }
     fun advance(deltaSeconds: Float): EnvironmentLightingSnapshot {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
-        elapsedSeconds = (elapsedSeconds + deltaSeconds.coerceAtMost(10f)) % settings.dayLengthSeconds
+        val step = deltaSeconds.coerceAtMost(10f)
+        elapsedSeconds = (elapsedSeconds + step) % settings.dayLengthSeconds
+        waterSimulation.advance(step)
         return EnvironmentWorldSystem.lighting(settings, elapsedSeconds)
     }
     fun lighting(): EnvironmentLightingSnapshot = EnvironmentWorldSystem.lighting(settings, elapsedSeconds)
     fun waterHeight(x: Float, z: Float): Float = EnvironmentWorldSystem.waterHeight(settings, x, z, elapsedSeconds)
-    fun reset() { elapsedSeconds = 0f }
+    fun waterSample(x: Float, z: Float): WaterSurfaceSample = waterSimulation.sample(x,z)
+    fun waterSurfaceFrame(width: Float, depth: Float): WaterSurfaceFrame = waterSimulation.buildSurfaceFrame(width,depth)
+    fun addWaterImpulse(x: Float, z: Float, radius: Float, amplitude: Float): Long =
+        waterSimulation.addImpulse(x,z,radius,amplitude)
+    fun interactWithWaterBody(body: WaterBodyState): WaterBodyResponse = waterSimulation.interactWithBody(body)
+    fun reset() {
+        elapsedSeconds = 0f
+        waterSimulation = WaterSimulationRuntime(settings)
+    }
 }
 
 /** Versioned project persistence, independent from a particular game's scene graph. */

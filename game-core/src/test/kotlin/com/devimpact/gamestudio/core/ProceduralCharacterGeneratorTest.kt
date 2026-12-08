@@ -102,4 +102,19 @@ class ProceduralCharacterGeneratorTest {
         }
     }
 
+    @Test fun skinSurfaceHasSeparateFacialDetailAndToneSpecificMaterials() {
+        val light = ProceduralCharacterGenerator.create(skinTone = CharacterSkinTone.LIGHT)
+        val dark = ProceduralCharacterGenerator.create(skinTone = CharacterSkinTone.DARK)
+        val lightSkin = light.primitives.first { it.name == "skin" }
+        val darkSkin = dark.primitives.first { it.name == "skin" }
+        val lightDetails = light.primitives.first { it.name == "skin-details" }
+        val lips = light.primitives.first { it.name == "lips" }
+        assertEquals(0.48f, lightSkin.material.roughness, 0.0001f)
+        assertNotEquals(lightSkin.material.baseColor, darkSkin.material.baseColor)
+        assertNotEquals(lightDetails.material.baseColor, dark.primitives.first { it.name == "skin-details" }.material.baseColor)
+        assertTrue(lightDetails.vertices.size > 100)
+        assertTrue(lips.vertices.isNotEmpty() && lips.indices.isNotEmpty())
+        assertTrue(lightDetails.indices.all { it in lightDetails.vertices.indices })
+    }
+
 }

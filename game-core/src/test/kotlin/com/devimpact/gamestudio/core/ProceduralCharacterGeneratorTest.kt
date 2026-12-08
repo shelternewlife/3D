@@ -78,6 +78,23 @@ class ProceduralCharacterGeneratorTest {
         assertEquals(CharacterHairStyle.CURLY, arabic.characterHairStyle)
         assertEquals(CharacterHairColor.BROWN, arabic.characterHairColor)
         assertEquals(CharacterOutfitStyle.SPORT, arabic.characterOutfitStyle)
+        val serialized = arabic.toJson()
+        assertTrue(serialized.contains("\"characterHairStyle\""))
+        assertTrue(serialized.contains("\"characterHairColor\""))
+        assertTrue(serialized.contains("\"characterOutfitStyle\""))
+    }
+
+    @Test fun everySupportedHairAndOutfitStyleProducesRenderableGeometry() {
+        CharacterHairStyle.values().forEach { hair ->
+            CharacterOutfitStyle.values().forEach { outfit ->
+                val model = ProceduralCharacterGenerator.create(hairStyle = hair, outfitStyle = outfit)
+                assertEquals(8, model.primitives.size)
+                assertTrue(model.primitives.all { primitive ->
+                    primitive.vertices.isNotEmpty() && primitive.indices.isNotEmpty() &&
+                        primitive.indices.all { it in primitive.vertices.indices }
+                })
+            }
+        }
     }
 
 }

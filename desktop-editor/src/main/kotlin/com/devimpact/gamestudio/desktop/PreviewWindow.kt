@@ -527,6 +527,21 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
                     }
                 }
+                Text("EYE GAZE + EYELID COORDINATION — independent left/right gaze with linked upper/lower lid response")
+                listOf("LEFT" to "left", "RIGHT" to "right").forEach { (label, side) ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text("$label EYE", modifier = Modifier.width(72.dp))
+                        Button(onClick = { runCatching { canvas.adjustEyeGaze(side, -1f, 0f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Look L") }
+                        Button(onClick = { runCatching { canvas.adjustEyeGaze(side, 1f, 0f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Look R") }
+                        Button(onClick = { runCatching { canvas.adjustEyeGaze(side, 0f, 1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Look Up") }
+                        Button(onClick = { runCatching { canvas.adjustEyeGaze(side, 0f, -1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Look Down") }
+                        Button(onClick = { runCatching { canvas.setEyeBlink(side, 1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Blink") }
+                        Button(onClick = { runCatching { canvas.setEyeBlink(side, 0f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Open") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { canvas.resetEyeGaze(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Reset Eye Direction") }
+                }
                 Text("HUMAN EXPRESSION LIBRARY — 20 composable expressions with asymmetric facial controls and timed transitions")
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     androidx.compose.material3.OutlinedTextField(
@@ -1144,6 +1159,76 @@ private class EmbeddedGameCanvas(
         facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.generateFacialBlendShapes(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun adjustEyeGaze(side: String, horizontal: Float, vertical: Float) {
+        require(side == "left" || side == "right")
+        require(horizontal.isFinite() && horizontal in -1f..1f && vertical.isFinite() && vertical in -1f..1f)
+        require(kotlin.math.abs(horizontal) + kotlin.math.abs(vertical) <= 1.001f) {
+            "Choose one gaze direction at a time; gaze magnitude must not exceed 1."
+        }
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        var component = graph.find(id)?.facialBlendShapes ?: graph.generateFacialBlendShapes(id)
+        val prefix = if (side == "left") "left_eye" else "right_eye"
+        val updated = component.weights.toMutableMap()
+        listOf("look_left", "look_right", "look_up", "look_down").forEach { updated.remove(prefix + "_" + it) }
+        updated.remove("upper_lid_" + side)
+        updated.remove("lower_lid_" + side)
+        if (horizontal < 0f) updated[prefix + "_look_left"] = -horizontal
+        if (horizontal > 0f) updated[prefix + "_look_right"] = horizontal
+        if (vertical > 0f) {
+            updated[prefix + "_look_up"] = vertical
+            updated["upper_lid_" + side] = (vertical * 0.45f).coerceIn(0f, 1f)
+        }
+        if (vertical < 0f) {
+            updated[prefix + "_look_down"] = -vertical
+            updated["lower_lid_" + side] = (-vertical * 0.35f).coerceIn(0f, 1f)
+        }
+        graph.setFacialExpressionWeights(id, updated)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun setEyeBlink(side: String, amount: Float) {
+        require(side == "left" || side == "right")
+        require(amount.isFinite() && amount in 0f..1f)
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        var component = graph.find(id)?.facialBlendShapes ?: graph.generateFacialBlendShapes(id)
+        val updated = component.weights.toMutableMap()
+        val suffix = if (side == "left") "left" else "right"
+        val blink = "blink_" + suffix
+        val upper = "upper_lid_" + suffix
+        val lower = "lower_lid_" + suffix
+        if (amount == 0f) {
+            updated.remove(blink)
+            updated.remove(upper)
+            updated.remove(lower)
+        } else {
+            updated[blink] = amount
+            updated[upper] = amount
+            updated[lower] = amount * 0.55f
+        }
+        graph.setFacialExpressionWeights(id, updated)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun resetEyeGaze() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        val updated = component.weights.filterKeys {
+            !it.startsWith("left_eye_look_") && !it.startsWith("right_eye_look_") &&
+                it !in setOf("upper_lid_left", "lower_lid_left", "upper_lid_right", "lower_lid_right")
+        }
+        graph.setFacialExpressionWeights(id, updated)
         latestGameObjectScene.set(graph.document())
         subdivisionPreviewCache.remove(id)
         publishEditorScene()

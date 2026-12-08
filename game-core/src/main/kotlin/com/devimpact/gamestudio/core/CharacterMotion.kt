@@ -11,12 +11,14 @@ data class CharacterControllerState(
     val jumpRequested: Boolean = false,
     val enabled: Boolean = true,
     /** Distance-driven normalized gait cycle; advances only by actual horizontal travel. */
-    val gaitPhase: Float = 0f
+    val gaitPhase: Float = 0f,
+    /** Low-pass filtered horizontal speed used to prevent animation-state chatter. */
+    val smoothedSpeed: Float = 0f
 ) {
     init {
-        require(listOf(moveInput.x,moveInput.y,moveInput.z,velocity.x,velocity.y,velocity.z,verticalVelocity,gaitPhase).all { it.isFinite() })
+        require(listOf(moveInput.x,moveInput.y,moveInput.z,velocity.x,velocity.y,velocity.z,verticalVelocity,gaitPhase,smoothedSpeed).all { it.isFinite() })
         require(kotlin.math.abs(moveInput.x) <= 1f && kotlin.math.abs(moveInput.z) <= 1f)
-        require(gaitPhase in 0f..1f)
+        require(gaitPhase in 0f..1f && smoothedSpeed >= 0f)
     }
 }
 

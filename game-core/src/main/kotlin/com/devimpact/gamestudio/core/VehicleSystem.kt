@@ -109,6 +109,33 @@ import kotlinx.serialization.Serializable
     val waterPressurePascals: Float = 0f,
     val cavitating: Boolean = false
 )
+@Serializable enum class VehicleCombatAIStatus { DISABLED, IDLE, SEARCHING, ENGAGING, RELOADING, NO_TARGET, NO_USABLE_WEAPON }
+
+@Serializable data class VehicleCombatAIComponent(
+    val enabled: Boolean = false,
+    /** Explicit hostile object IDs prevent the AI from treating every registered entity as an enemy. */
+    val hostileTargetIds: List<String> = emptyList(),
+    val engagementRange: Float = 180f,
+    val decisionIntervalSeconds: Float = 0.12f,
+    val aimToleranceDegrees: Float = 7f,
+    val allowMissiles: Boolean = true,
+    val allowExplosives: Boolean = true,
+    val currentTargetId: String? = null,
+    val selectedMountId: String? = null,
+    val decisionTimerSeconds: Float = 0f,
+    val status: VehicleCombatAIStatus = VehicleCombatAIStatus.DISABLED
+) {
+    init {
+        require(hostileTargetIds.size <= 128 && hostileTargetIds.all { it.isNotBlank() })
+        require(engagementRange.isFinite() && engagementRange in 1f..5000f)
+        require(decisionIntervalSeconds.isFinite() && decisionIntervalSeconds in 0.02f..2f)
+        require(aimToleranceDegrees.isFinite() && aimToleranceDegrees in 0.1f..45f)
+        require(currentTargetId == null || currentTargetId.isNotBlank())
+        require(selectedMountId == null || selectedMountId.isNotBlank())
+        require(decisionTimerSeconds.isFinite() && decisionTimerSeconds >= 0f)
+    }
+}
+
 @Serializable data class VehicleComponent(
     val kind: VehicleKind, val mobility: VehicleMobility, val maxSpeed: Float,
     val acceleration: Float, val braking: Float, val steeringRate: Float, val wheelRadius: Float,
@@ -130,7 +157,8 @@ import kotlinx.serialization.Serializable
     val emergencyFlashPhaseSeconds: Float = 0f,
     /** Persistent navigation plan and runtime progress; null keeps legacy/manual vehicles unchanged. */
     val navigation: VehicleNavigationComponent? = null,
-    val weaponLoadout: VehicleWeaponLoadout? = null
+    val weaponLoadout: VehicleWeaponLoadout? = null,
+    val combatAI: VehicleCombatAIComponent? = null
 ) {
     init {
         require(exteriorModelPath == null || exteriorModelPath.length <= 4096)

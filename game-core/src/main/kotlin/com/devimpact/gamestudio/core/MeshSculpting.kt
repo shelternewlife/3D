@@ -26,7 +26,7 @@ data class EditableMesh(
     val triangleCount: Int get() = indices.size / 3
 }
 
-enum class SculptBrush { INFLATE, DEFLATE, SMOOTH, FLATTEN, PINCH }
+enum class SculptBrush { INFLATE, DEFLATE, SMOOTH, FLATTEN, PINCH, CLAY, CREASE }
 
 /** CPU mesh editing operations. Every operation returns a new mesh and never mutates its input. */
 object MeshSculpting {
@@ -73,7 +73,28 @@ object MeshSculpting {
                         point.y - dy / max(distance, 0.0001f) * amount,
                         point.z - dz / max(distance, 0.0001f) * amount
                     )
-                    SculptBrush.FLATTEN -> Float3(point.x, point.y + (center.y - point.y) * amount, point.z)
+                    SculptBrush.FLATTEN -> {
+                        val normal = normals[index]
+                        val signedDistance = dx * normal.x + dy * normal.y + dz * normal.z
+                        Float3(
+                            point.x - normal.x * signedDistance * amount,
+                            point.y - normal.y * signedDistance * amount,
+                            point.z - normal.z * signedDistance * amount
+                        )
+                    }
+                    SculptBrush.CLAY -> {
+                        val normal = normals[index]
+                        val push = amount * 0.72f
+                        Float3(point.x + normal.x * push, point.y + normal.y * push, point.z + normal.z * push)
+                    }
+                    SculptBrush.CREASE -> {
+                        val inward = amount * 0.65f
+                        Float3(
+                            point.x - dx / max(distance, 0.0001f) * inward,
+                            point.y - dy / max(distance, 0.0001f) * inward,
+                            point.z - dz / max(distance, 0.0001f) * inward
+                        )
+                    }
                     SculptBrush.SMOOTH -> point
                 }
             }
@@ -84,15 +105,35 @@ object MeshSculpting {
     fun smooth(mesh: EditableMesh, radius: Float = 100f, strength: Float = 0.5f, center: Float3? = null): EditableMesh {
         require(radius.isFinite() && radius > 0f && strength.isFinite() && strength in 0f..1f)
         val neighbors = Array(mesh.vertices.size) { linkedSetOf<Int>() }
+        val edgeUse = hashMapOf<Long, Int>()
+        fun edgeKey(a: Int, b: Int): Long {
+            val low = min(a, b); val high = max(a, b)
+            return (low.toLong() shl 32) or high.toLong()
+        }
         mesh.indices.chunked(3).forEach { tri ->
             val (a, b, c) = tri
             neighbors[a].add(b); neighbors[a].add(c)
             neighbors[b].add(a); neighbors[b].add(c)
             neighbors[c].add(a); neighbors[c].add(b)
+            listOf(a to b, b to c, c to a).forEach { (u, v) ->
+                val key = edgeKey(u, v)
+                edgeUse[key] = (edgeUse[key] ?: 0) + 1
+            }
+        }
+        // Keep open borders and explicitly creased edges fixed: smoothing must not
+        // pull silhouette boundaries inward or erase authored hard-surface creases.
+        val protectedVertices = linkedSetOf<Int>()
+        edgeUse.filterValues { it == 1 }.keys.forEach { key ->
+            protectedVertices.add((key shr 32).toInt())
+            protectedVertices.add(key.toInt())
+        }
+        mesh.creaseWeights.filterValues { it > 0f }.keys.forEach { key ->
+            protectedVertices.add((key shr 32).toInt())
+            protectedVertices.add(key.toInt())
         }
         val updated = mesh.vertices.mapIndexed { index, point ->
             val distance = center?.let { sqrt((point.x-it.x).pow(2) + (point.y-it.y).pow(2) + (point.z-it.z).pow(2)) } ?: 0f
-            if (distance > radius || neighbors[index].isEmpty()) point else {
+            if (distance > radius || neighbors[index].isEmpty() || index in protectedVertices) point else {
                 val adjacent = neighbors[index].map { mesh.vertices[it] }
                 val average = Float3(
                     adjacent.map { it.x }.average().toFloat(),
@@ -104,6 +145,7 @@ object MeshSculpting {
                 Float3(point.x + (average.x-point.x)*amount, point.y + (average.y-point.y)*amount, point.z + (average.z-point.z)*amount)
             }
         }
+        // copy(vertices=...) intentionally retains quadFaces and creaseWeights.
         return mesh.copy(vertices = updated)
     }
 

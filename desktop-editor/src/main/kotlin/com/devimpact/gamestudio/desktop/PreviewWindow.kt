@@ -497,7 +497,6 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                     accessoryOffsetYUi = it.y.toString()
                                     accessoryOffsetZUi = it.z.toString()
                                 }
-                                accessoryBoneUi = accessory.accessory?.boneName.orEmpty()
                                 accessory.accessory?.rotationDegrees?.let {
                                     accessoryRotationXUi = it.x.toString()
                                     accessoryRotationYUi = it.y.toString()

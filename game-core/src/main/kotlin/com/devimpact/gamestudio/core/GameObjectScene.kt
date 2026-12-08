@@ -962,7 +962,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         var acceptedGeometry = geometry
         if (topologyChanged) {
             val hasTransferableAttributes = previous!!.uvSets.isNotEmpty() ||
-                obj.autoRig != null || obj.facialBlendShapes != null
+                previous.cornerUvSets.isNotEmpty() || obj.autoRig != null || obj.facialBlendShapes != null
             if (hasTransferableAttributes) {
                 // Reject a destructive edit if its new surface cannot be mapped back
                 // to the old one within the transfer tolerance; never silently drop data.

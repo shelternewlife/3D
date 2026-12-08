@@ -79,6 +79,28 @@ class ClothSimulationTest {
         assertEquals(settings, restored.clothSimulation!!.settings)
     }
 
+
+    @Test
+    fun actualCharacterTriangleColliderCanDriveClothContactResolution() {
+        val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.TOP))
+        val collider = ClothSimulation.createBodyCollider(garment.mesh)
+        assertEquals(garment.mesh.indices.size / 3, collider.triangles.size)
+        val settings = ClothSimulationSettings(
+            gravity = Float3(),
+            wind = Float3(),
+            bodyCollision = true,
+            floorCollision = false,
+            collisionRadius = 0.012f,
+            iterations = 3
+        )
+        val state = ClothSimulation.createState(garment.mesh, settings, garment.pattern)
+        val frame = ClothSimulation.step(
+            garment.mesh, state, 1f / 60f, garment.pattern, settings,
+            shape = garment.shape, bodyCollider = collider
+        )
+        assertTrue(frame.mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+    }
+
     @Test
     fun changingGarmentGeometryInvalidatesTheExistingClothState() {
         val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))

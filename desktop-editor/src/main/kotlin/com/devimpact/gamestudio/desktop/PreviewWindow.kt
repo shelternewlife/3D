@@ -1595,6 +1595,7 @@ private class EmbeddedGameCanvas(
         val graph = GameObjectScene(latestGameObjectScene.get())
         val accessory = graph.find(id) ?: error("Selected accessory no longer exists.")
         val component = accessory.accessory ?: error("Selected object is not an accessory.")
+        require(component.characterId == null) { "The selected accessory is already attached. Use Apply Offset to change its bone placement." }
         val character = latestGameObjectScene.get().objects.asSequence()
             .filter { it.active && it.type == GameObjectType.CHARACTER && it.autoRig != null }
             .minByOrNull { candidate ->

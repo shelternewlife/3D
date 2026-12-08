@@ -356,7 +356,9 @@ data class GameObject(
     var secondaryMotionSettings: SecondaryMotionSettings? = null,
     var secondaryMotionState: SecondaryMotionState? = null,
     var bodyPhysicsConstraintSettings: BodyPhysicsConstraintSettings? = null,
-    var bodyPhysicsConstraintState: BodyPhysicsConstraintState? = null
+    var bodyPhysicsConstraintState: BodyPhysicsConstraintState? = null,
+    var surfacePhysics: SurfacePhysicsComponent? = null,
+    var characterEnvironmentState: CharacterEnvironmentState? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -369,6 +371,9 @@ data class GameObject(
         }
         require(secondaryMotionSettings == null || accessory != null) {
             "Secondary motion settings can only be assigned to an accessory or strap."
+        }
+        require(surfacePhysics == null || type == GameObjectType.TERRAIN || collider != null) {
+            "Surface Physics requires a Terrain or an object with a Collider."
         }
         when (type) {
             GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
@@ -479,6 +484,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             camera = if (type == GameObjectType.CAMERA) CameraComponent() else null,
             light = if (type == GameObjectType.LIGHT) LightComponent() else null,
             terrain = if (type == GameObjectType.TERRAIN) TerrainComponent() else null,
+            surfacePhysics = if (type == GameObjectType.TERRAIN) SurfacePhysicsComponent() else null,
             character = if (type == GameObjectType.CHARACTER) CharacterComponent() else null,
             particleSystem = if (type == GameObjectType.PARTICLE_SYSTEM) ParticleSystemComponent() else null
         )
@@ -989,6 +995,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "MESH_FILTER" -> { require(obj.mesh != null); obj.meshFilter = obj.meshFilter ?: MeshFilterComponent(obj.mesh!!.primitive) }
             "MATERIAL" -> { require(obj.mesh != null); obj.material = obj.material ?: MaterialComponent(obj.mesh!!.color) }
             "COLLIDER" -> obj.collider = obj.collider ?: ColliderComponent()
+            "SURFACE_PHYSICS" -> {
+                require(obj.type == GameObjectType.TERRAIN || obj.collider != null) {
+                    "Surface Physics requires a Terrain or an object with a Collider."
+                }
+                obj.surfacePhysics = obj.surfacePhysics ?: SurfacePhysicsComponent()
+            }
             "RIGIDBODY" -> { require(obj.collider != null) { "Add a Collider before a Rigidbody." }; obj.rigidBody = obj.rigidBody ?: RigidBodyComponent() }
             "CAMERA" -> obj.camera = obj.camera ?: CameraComponent()
             "LIGHT" -> obj.light = obj.light ?: LightComponent()
@@ -1096,6 +1108,21 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
+    /** Sets the physical response of a walkable terrain or collider surface. */
+    fun setSurfacePhysics(id: String, component: SurfacePhysicsComponent) {
+        val obj=entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.TERRAIN || obj.collider != null) {
+            "Surface Physics requires a Terrain or an object with a Collider."
+        }
+        obj.surfacePhysics=component
+    }
+
+    fun setSurfacePreset(id: String, preset: SurfaceMaterialPreset): SurfacePhysicsComponent {
+        val component=SurfacePhysicsComponent.preset(preset)
+        setSurfacePhysics(id,component)
+        return component
+    }
+
     /** Replaces Rigidbody settings after validating the required collider and all physical values. */
     fun setRigidBody(id: String, body: RigidBodyComponent) {
         val obj = entries[id] ?: error("GameObject does not exist.")
@@ -1130,7 +1157,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "MESH_RENDERER" -> obj.meshRenderer = null
             "MESH_FILTER" -> obj.meshFilter = null
             "MATERIAL" -> obj.material = null
-            "COLLIDER" -> { obj.collider = null; obj.rigidBody = null }
+            "COLLIDER" -> { obj.collider = null; obj.rigidBody = null; if(obj.type != GameObjectType.TERRAIN) obj.surfacePhysics = null }
+            "SURFACE_PHYSICS" -> obj.surfacePhysics = null
             "RIGIDBODY" -> obj.rigidBody = null
             "CAMERA" -> { require(obj.type != GameObjectType.CAMERA) { "A Camera GameObject requires its Camera component." }; obj.camera = null }
             "LIGHT" -> { require(obj.type != GameObjectType.LIGHT) { "A Light GameObject requires its Light component." }; obj.light = null }
@@ -1675,14 +1703,24 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             if (!state.enabled) return@forEach
             val inputLength = sqrt(state.moveInput.x*state.moveInput.x + state.moveInput.z*state.moveInput.z)
             val inputScale = if (inputLength > 1f) 1f/inputLength else 1f
-            val desiredX = state.moveInput.x*inputScale*settings.moveSpeed
-            val desiredZ = state.moveInput.z*inputScale*settings.moveSpeed
-            val horizontalAcceleration = (settings.moveSpeed*12f).coerceAtLeast(1f)
+            val initialPosition=obj.transform.position
+            val initialFootOffset=characterFootOffset(obj)
+            val initialGround=sampleGroundContact(
+                initialPosition.x,initialPosition.y-initialFootOffset+settings.stepHeight,
+                initialPosition.z,obj.id,settings.stepHeight+settings.stepDownDistance
+            )
+            val initialSurface=initialGround?.first?.let { entries[it]?.surfacePhysics }
+                ?: SurfacePhysicsComponent()
+            val desiredSpeed=settings.moveSpeed*initialSurface.movementSpeedMultiplier
+            val desiredX = state.moveInput.x*inputScale*desiredSpeed
+            val desiredZ = state.moveInput.z*inputScale*desiredSpeed
+            val horizontalAcceleration = (settings.moveSpeed*12f*(0.15f+0.85f*initialSurface.traction)).coerceAtLeast(0.1f)
             fun approach(current: Float, target: Float) = current + (target-current).coerceIn(-horizontalAcceleration*dt,horizontalAcceleration*dt)
             var vx = approach(state.velocity.x,desiredX)
             var vz = approach(state.velocity.z,desiredZ)
             if (inputLength < 0.0001f) {
-                val damping = (1f-10f*dt).coerceAtLeast(0f)
+                // Low-friction surfaces preserve momentum; sand/mud stop the character quickly.
+                val damping = kotlin.math.exp(-initialSurface.friction*4f*dt)
                 vx *= damping; vz *= damping
             }
             var vertical = state.verticalVelocity
@@ -1796,18 +1834,30 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val steepGround = groundHit != null && !walkableGround && groundHit.third.y > 0f &&
                 groundRise != null && groundRise <= settings.stepHeight+0.001f &&
                 groundRise >= -settings.stepDownDistance-0.001f
-            val nextY = y+vertical*dt
+            val preContactVerticalSpeed=vertical
+            val contactSurface=groundHit?.first?.let { entries[it]?.surfacePhysics } ?: SurfacePhysicsComponent()
             if (walkableGround && nextY <= groundRootY && vertical <= 0f) {
-                y = groundRootY; vertical = 0f; grounded = true
+                y = groundRootY
+                val bounceSpeed=if(preContactVerticalSpeed < -1.5f && contactSurface.restitution > 0.08f)
+                    -preContactVerticalSpeed*contactSurface.restitution else 0f
+                if(bounceSpeed>0.2f) {
+                    vertical=bounceSpeed
+                    grounded=false
+                } else {
+                    vertical=0f
+                    grounded=true
+                }
             } else if (steepGround && vertical <= 0f && nextY <= groundHit!!.second.y+footOffset) {
                 // Keep contact on an over-steep surface and project gravity onto its plane.
                 // This produces a real downhill slide instead of allowing the character to fall
                 // through the terrain or climb it as if it were horizontal ground.
                 val normal = groundHit.third
-                val slideAccelerationX = settings.gravity*normal.x*normal.y
-                val slideAccelerationZ = settings.gravity*normal.z*normal.y
-                val slideVx = state.velocity.x+slideAccelerationX*dt
-                val slideVz = state.velocity.z+slideAccelerationZ*dt
+                val slopeSlip=(1f-contactSurface.slopeGrip)
+                val slideDamping=kotlin.math.exp(-contactSurface.friction*dt)
+                val slideAccelerationX = settings.gravity*normal.x*normal.y*slopeSlip
+                val slideAccelerationZ = settings.gravity*normal.z*normal.y*slopeSlip
+                val slideVx = (state.velocity.x+slideAccelerationX*dt)*slideDamping
+                val slideVz = (state.velocity.z+slideAccelerationZ*dt)*slideDamping
                 val slideX = obj.transform.position.x+slideVx*dt
                 val slideZ = obj.transform.position.z+slideVz*dt
                 val slideHit = sampleGroundContact(
@@ -1840,6 +1890,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             )
             val gaitPhase = if (grounded && actualSpeed > 0.08f)
                 (state.gaitPhase+travelledDistance/settings.strideLength)%1f else state.gaitPhase
+            val landingThisFrame=!state.grounded && groundHit!=null && walkableGround && preContactVerticalSpeed<0f
+            val footstepDelta=if(grounded && actualSpeed>0.08f) {
+                val before=(state.gaitPhase*2f).toInt()
+                val advanced=state.gaitPhase*2f+travelledDistance/settings.strideLength*2f
+                (kotlin.math.floor(advanced).toInt()-before).coerceAtLeast(0)
+            } else 0
+            val activeSurface=if(grounded) groundHit else null
+            val activeSurfacePhysics=activeSurface?.first?.let { entries[it]?.surfacePhysics } ?: SurfacePhysicsComponent()
+            val environment=obj.characterEnvironmentState ?: CharacterEnvironmentState()
+            obj.characterEnvironmentState=CharacterEnvironmentState(
+                surfaceId=activeSurface?.first,
+                surfacePreset=activeSurface?.first?.let { entries[it]?.surfacePhysics?.preset } ?: SurfaceMaterialPreset.DEFAULT,
+                surfaceNormal=activeSurface?.third ?: Float3(0f,1f,0f),
+                friction=activeSurfacePhysics.friction,
+                traction=activeSurfacePhysics.traction,
+                movementSpeedMultiplier=activeSurfacePhysics.movementSpeedMultiplier,
+                grounded=grounded,
+                landingImpactSpeed=if(landingThisFrame) abs(preContactVerticalSpeed) else environment.landingImpactSpeed,
+                landingCount=environment.landingCount+(if(landingThisFrame) 1 else 0),
+                footstepCount=environment.footstepCount+footstepDelta
+            )
             val leftStance = gaitPhase < settings.stanceRatio
             val rightPhase = (gaitPhase+0.5f)%1f
             val rightStance = rightPhase < settings.stanceRatio
@@ -2537,6 +2608,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             camera = if (newType == GameObjectType.CAMERA) old.camera ?: CameraComponent() else null,
             light = if (newType == GameObjectType.LIGHT) old.light ?: LightComponent() else null,
             terrain = if (newType == GameObjectType.TERRAIN) old.terrain ?: TerrainComponent() else null,
+            surfacePhysics = if (newType == GameObjectType.TERRAIN) old.surfacePhysics ?: SurfacePhysicsComponent() else old.surfacePhysics?.takeIf { collider != null },
             character = if (newType == GameObjectType.CHARACTER) old.character ?: CharacterComponent() else null,
             particleSystem = if (newType == GameObjectType.PARTICLE_SYSTEM) old.particleSystem ?: ParticleSystemComponent() else null,
             meshRenderer = if (supportsMesh) old.meshRenderer ?: MeshRendererComponent() else null,

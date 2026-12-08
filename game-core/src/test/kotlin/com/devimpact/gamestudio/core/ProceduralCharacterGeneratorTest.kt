@@ -352,4 +352,37 @@ class ProceduralCharacterGeneratorTest {
         assertTrue(mesh.indices.all { it in mesh.vertices.indices })
     }
 
+
+    @Test fun anatomicalJointTransitionProfilesCoverShoulderAxillaHipAndKnee() {
+        val mesh = AnatomicalBodyGenerator.createPrimitive(
+            HumanBodyProportions(
+                shoulderWidth = 1.35f,
+                chestWidth = 1.2f,
+                hipWidth = 1.25f,
+                muscularity = 0.82f,
+                bodyFat = 0.28f
+            )
+        )
+        fun regionCount(minY: Float, maxY: Float, minAbsX: Float, maxAbsX: Float): Int =
+            mesh.vertices.count { vertex ->
+                vertex.position.y in minY..maxY &&
+                    kotlin.math.abs(vertex.position.x) in minAbsX..maxAbsX
+            }
+
+        // These checks target the exported surface rings, not editor-only controls.
+        assertTrue("shoulder cap must have a populated transition surface",
+            regionCount(1.28f, 1.43f, 0.14f, 0.38f) > 120)
+        assertTrue("axilla-to-upper-arm transition must be represented",
+            regionCount(1.20f, 1.34f, 0.18f, 0.39f) > 120)
+        assertTrue("hip-to-thigh transition must be represented",
+            regionCount(0.70f, 0.82f, 0.04f, 0.27f) > 120)
+        assertTrue("knee envelope must have a populated transition surface",
+            regionCount(0.37f, 0.49f, 0.07f, 0.22f) > 120)
+        assertTrue(mesh.indices.all { it in mesh.vertices.indices })
+        assertTrue(mesh.vertices.all { vertex ->
+            val n = vertex.normal
+            n.x.isFinite() && n.y.isFinite() && n.z.isFinite() &&
+                kotlin.math.sqrt(n.x * n.x + n.y * n.y + n.z * n.z) in 0.98f..1.02f
+        })
+    }
 }

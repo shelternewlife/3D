@@ -857,6 +857,11 @@ private class EmbeddedGameCanvas(
     private var creaseWeight = 1f
     private var subdivisionSmoothness = 1f
     private val subdivisionPreviewCache = ConcurrentHashMap<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
+    private val hairGroomMeshCache = ConcurrentHashMap<String, Pair<Int, GltfPrimitive>>()
+    private var selectedHairGuideId: String? = null
+    private var hairBrush = HairGroomBrush.COMB
+    private var hairBrushRadius = 0.16f
+    private var hairBrushStrength = 0.65f
     private val facialExpressionTransitions = ConcurrentHashMap<String, FacialExpressionTransition>()
     private var activeIkChain: Triple<String, String, String>? = null
     private var ikTargetLocal: Float3? = null
@@ -975,7 +980,7 @@ private class EmbeddedGameCanvas(
     }
 
     fun setEditorTool(tool: String) {
-        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG"))
+        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG", "HAIR"))
         editorTool.set(tool)
         selectedVertexIndices.clear()
         selectedEdge = null
@@ -1926,6 +1931,42 @@ private class EmbeddedGameCanvas(
     }
 
     private fun handleEditorPress(event: MouseEvent) {
+        if (editorTool.get() == "HAIR") {
+            val hit = raycast(event.x,event.y)
+            val id = selectedMeshObjectId ?: hit?.objectId ?: return
+            val graph = GameObjectScene(latestGameObjectScene.get())
+            val obj = graph.find(id) ?: return
+            if (obj.type != GameObjectType.CHARACTER) return
+            var component = obj.hairGroom
+            if (component == null) {
+                val settings = HairGroomSettings()
+                component = HairGroomComponent(settings, HairGrooming.createGuides(CharacterHairStyle.SHORT, settings))
+                graph.setHairGrooming(id, component)
+                latestGameObjectScene.set(graph.document())
+                pendingEditorSceneChange = true
+            }
+            val objects = latestGameObjectScene.get().objects.associateBy { it.id }
+            var best: HairGroomGuide? = null
+            var bestDistance = 18f
+            component.guides.forEach { guide ->
+                val screen = projectToScreen(worldPoint(id,Float3(guide.rootX,guide.rootY,guide.rootZ),objects))
+                if (screen != null) {
+                    val distance = sqrt((screen.first-event.x).pow(2)+(screen.second-event.y).pow(2))
+                    if (distance < bestDistance) { bestDistance=distance; best=guide }
+                }
+            }
+            val chosen = best ?: return
+            selectedMeshObjectId = id
+            selectedObjectRef.set(id)
+            objectSelectionListener.get().invoke(id)
+            selectedHairGuideId = chosen.id
+            val updated = HairGrooming.selectGuides(component,setOf(chosen.id))
+            val next = GameObjectScene(latestGameObjectScene.get())
+            next.updateHairGrooming(id,updated)
+            latestGameObjectScene.set(next.document())
+            pendingEditorSceneChange = true
+            return
+        }
         if (editorTool.get() == "RIG") {
             val id = selectedMeshObjectId ?: return
             val doc = latestGameObjectScene.get()
@@ -2043,6 +2084,39 @@ private class EmbeddedGameCanvas(
             return
         }
         when(editorTool.get()) {
+            "HAIR" -> {
+                val id = selectedMeshObjectId ?: return
+                val guideId = selectedHairGuideId ?: return
+                val camera = lastEditorCamera ?: return
+                val dx = event.x - lastMouseX
+                val dy = event.y - lastMouseY
+                if (dx == 0 && dy == 0) return
+                val doc = latestGameObjectScene.get()
+                val graph = GameObjectScene(doc)
+                val component = graph.find(id)?.hairGroom ?: return
+                val guide = component.guides.firstOrNull { it.id == guideId } ?: return
+                val objects = doc.objects.associateBy { it.id }
+                val forward = normalize(sub(camera.target,camera.position))
+                val right = normalize(cross(forward,Float3(0f,1f,0f)))
+                val up = normalize(cross(right,forward))
+                val worldRoot = worldPoint(id,Float3(guide.rootX,guide.rootY,guide.rootZ),objects)
+                val depth = dot(sub(worldRoot,Float3(camera.position.x,camera.position.y,camera.position.z)),forward).coerceAtLeast(0.1f)
+                val perPixel = 2f*depth*kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*.5)).toFloat()/height.coerceAtLeast(1)
+                val worldDelta = add(mul(right,dx*perPixel),mul(up,-dy*perPixel))
+                val localDirection = worldVectorToLocal(id,worldDelta,objects)
+                val updated = HairGrooming.applyBrush(
+                    component.guides,
+                    Vec3(guide.rootX,guide.rootY,guide.rootZ),
+                    hairBrushRadius,
+                    hairBrushStrength,
+                    hairBrush,
+                    Vec3(localDirection.x,localDirection.y,localDirection.z)
+                )
+                graph.updateHairGrooming(id,component.copy(guides=updated))
+                latestGameObjectScene.set(graph.document())
+                hairGroomMeshCache.remove(id)
+                pendingEditorSceneChange = true
+            }
             "RIG" -> {
                 val id = selectedMeshObjectId ?: return
                 val index = selectedBoneIndex ?: return
@@ -2093,6 +2167,73 @@ private class EmbeddedGameCanvas(
                 pendingEditorSceneChange=true
             }
         }
+    }
+
+    fun setHairBrush(brush: HairGroomBrush, radius: Float, strength: Float) {
+        require(radius.isFinite() && radius in 0.01f..1.5f)
+        require(strength.isFinite() && strength in 0f..1f)
+        hairBrush = brush
+        hairBrushRadius = radius
+        hairBrushStrength = strength
+    }
+
+    fun setHairDensity(density: Int) {
+        val id = selectedMeshObjectId ?: error("Select a character before editing its hair.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val obj = graph.find(id) ?: error("Selected character no longer exists.")
+        require(obj.type == GameObjectType.CHARACTER) { "Hair grooming requires a CHARACTER object." }
+        val current = obj.hairGroom
+        val style = CharacterHairStyle.SHORT
+        val updated = if (current == null) {
+            val settings = HairGroomSettings(density=density)
+            HairGroomComponent(settings,HairGrooming.createGuides(style,settings))
+        } else HairGrooming.setDensity(current,style,density)
+        graph.setHairGrooming(id,updated)
+        latestGameObjectScene.set(graph.document())
+        hairGroomMeshCache.remove(id)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    private fun drawHairGroomMesh(primitive: GltfPrimitive) {
+        glDisable(GL_TEXTURE_2D)
+        glColor3f(0.035f,0.022f,0.016f)
+        glBegin(GL_TRIANGLES)
+        primitive.indices.forEach { index ->
+            val vertex = primitive.vertices[index]
+            glNormal3f(vertex.normal.x,vertex.normal.y,vertex.normal.z)
+            glVertex3f(vertex.position.x,vertex.position.y,vertex.position.z)
+        }
+        glEnd()
+    }
+
+    private fun drawHairGuideOverlay(obj: GameObject) {
+        val component = obj.hairGroom ?: return
+        glDisable(GL_LIGHTING)
+        glLineWidth(1.25f)
+        glBegin(GL_LINES)
+        component.guides.forEach { guide ->
+            val selected = guide.id == selectedHairGuideId || guide.id in component.selectedGuideIds
+            glColor3f(if (selected) 1f else .18f,if (selected) .72f else .78f,if (selected) .12f else 1f)
+            glVertex3f(guide.rootX,guide.rootY,guide.rootZ)
+            glVertex3f(
+                guide.rootX+guide.flowX*guide.length*.22f,
+                guide.rootY+guide.flowY*guide.length*.22f,
+                guide.rootZ+guide.flowZ*guide.length*.22f
+            )
+        }
+        glEnd()
+        glPointSize(5f)
+        glBegin(GL_POINTS)
+        component.guides.forEach { guide ->
+            val selected = guide.id == selectedHairGuideId || guide.id in component.selectedGuideIds
+            glColor3f(if (selected) 1f else .95f,if (selected) .65f else .35f,if (selected) .08f else .12f)
+            glVertex3f(guide.rootX,guide.rootY,guide.rootZ)
+        }
+        glEnd()
+        glPointSize(1f)
+        glLineWidth(1f)
+        glEnable(GL_LIGHTING)
     }
 
     private fun drawMeshSelectionOverlay(obj: GameObject) {
@@ -2931,6 +3072,15 @@ private class EmbeddedGameCanvas(
             }
                 if (obj.light != null && obj.type != GameObjectType.LIGHT) drawLightGizmo(obj.light!!)
             }
+            if (obj.type == GameObjectType.CHARACTER && obj.hairGroom?.visible == true) {
+                val groom = obj.hairGroom!!
+                if (groom.guides.isNotEmpty()) {
+                    val cached = hairGroomMeshCache[obj.id]?.takeIf { it.first == groom.hashCode() }?.second
+                        ?: HairGrooming.rebuild(groom).also { hairGroomMeshCache[obj.id] = groom.hashCode() to it }
+                    drawHairGroomMesh(cached)
+                }
+            }
+            if (editorCameraControls && obj.id == selectedMeshObjectId) obj.hairGroom?.let(::drawHairGuideOverlay)
             if (editorCameraControls && obj.id == selectedMeshObjectId) obj.autoRig?.let(::drawSkeletonGizmo)
             if (editorCameraControls && obj.id == selectedMeshObjectId) drawMeshSelectionOverlay(obj)
             obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)

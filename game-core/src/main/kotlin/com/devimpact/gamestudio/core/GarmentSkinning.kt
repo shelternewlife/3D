@@ -80,8 +80,8 @@ object GarmentSkinning {
         val source = EditableMesh(
             vertices = component.bindVerticesCharacterLocal,
             indices = mesh.indices,
-            normals = mesh.normals,
-            uvs = mesh.uvs
+            quadFaces = mesh.quadFaces,
+            creaseWeights = mesh.creaseWeights
         )
         val bindRig = characterRig.copy(
             bones = component.bindBones,

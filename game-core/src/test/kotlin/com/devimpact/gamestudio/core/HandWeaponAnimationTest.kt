@@ -52,7 +52,7 @@ class HandWeaponAnimationTest {
             magazineAmmo = definition.magazineCapacity-1
         )))
 
-        val operation = scene.reloadWeapon(state,"rifle-instance")
+        val operation = WeaponSystem.reload(scene,state,"rifle-instance")
         assertTrue(operation.events.any { it.type == WeaponEventType.RELOADING })
         val animation = scene.find(character.id)!!.rigAnimation!!
         assertTrue(animation.playing)

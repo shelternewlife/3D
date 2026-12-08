@@ -38,7 +38,7 @@ object PromptParser {
             else -> CharacterSkinTone.MEDIUM
         }
         val hairStyle = when {
-            listOf("ponytail", "ponytail", "ذيل حصان", "ذيل الحصان", "queue de cheval").any(normalized::contains) -> CharacterHairStyle.PONYTAIL
+            listOf("ponytail", "ذيل حصان", "ذيل الحصان", "queue de cheval").any(normalized::contains) -> CharacterHairStyle.PONYTAIL
             listOf("curly hair", "curly", "afro", "مجعد", "شعر مجعد", "bouclé").any(normalized::contains) -> CharacterHairStyle.CURLY
             listOf("long hair", "long hairstyle", "شعر طويل", "cheveux longs").any(normalized::contains) -> CharacterHairStyle.LONG
             listOf("buzz cut", "shaved head", "حليق", "شعر محلوق", "rasé").any(normalized::contains) -> CharacterHairStyle.BUZZ
@@ -46,7 +46,7 @@ object PromptParser {
         }
         val hairColor = when {
             listOf("blonde hair", "blond hair", "شعر أشقر", "cheveux blonds").any(normalized::contains) -> CharacterHairColor.BLONDE
-            listOf("brown hair", "شعر بني", "cheveux bruns").any(normalized::contains) -> CharacterHairColor.BROWN
+            listOf("brown hair", "شعر بني", "بني", "cheveux bruns").any(normalized::contains) -> CharacterHairColor.BROWN
             listOf("red hair", "شعر أحمر", "cheveux roux").any(normalized::contains) -> CharacterHairColor.RED
             listOf("silver hair", "grey hair", "gray hair", "شعر فضي", "شعر رمادي").any(normalized::contains) -> CharacterHairColor.SILVER
             else -> CharacterHairColor.BLACK

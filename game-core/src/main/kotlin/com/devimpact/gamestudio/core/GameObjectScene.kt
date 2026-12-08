@@ -1452,8 +1452,195 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return height
     }
 
-    /** Locks each stance foot in world space, then solves the leg chain after the animation pose is evaluated. */
+    private fun characterWorldPoint(obj: GameObject, point: Float3): Float3 =
+        groundWorldPoint(obj, point)
+
+    /** Inverse of the scene object's scale and Z/Y/X rotation order used by groundWorldPoint. */
+    private fun characterLocalPoint(obj: GameObject, world: Float3): Float3 {
+        var p = Float3(world.x-obj.transform.position.x,world.y-obj.transform.position.y,world.z-obj.transform.position.z)
+        val rx=Math.toRadians(-obj.transform.rotationDegrees.x.toDouble()).toFloat()
+        val ry=Math.toRadians(-obj.transform.rotationDegrees.y.toDouble()).toFloat()
+        val rz=Math.toRadians(-obj.transform.rotationDegrees.z.toDouble()).toFloat()
+        val cx=kotlin.math.cos(rx); val sx=kotlin.math.sin(rx)
+        p=Float3(p.x,p.y*cx-p.z*sx,p.y*sx+p.z*cx)
+        val cy=kotlin.math.cos(ry); val sy=kotlin.math.sin(ry)
+        p=Float3(p.x*cy+p.z*sy,p.y,-p.x*sy+p.z*cy)
+        val cz=kotlin.math.cos(rz); val sz=kotlin.math.sin(rz)
+        p=Float3(p.x*cz-p.y*sz,p.x*sz+p.y*cz,p.z)
+        return Float3(
+            p.x/obj.transform.scale.x,
+            p.y/obj.transform.scale.y,
+            p.z/obj.transform.scale.z
+        )
+    }
+
+    /** Vertical foot probe against actual scene triangles and enabled solid colliders. */
+    private fun sampleGroundContact(
+        x: Float,
+        probeY: Float,
+        z: Float,
+        ignoreId: String,
+        maximumDistance: Float
+    ): Pair<String,Float3>? {
+        var best: Pair<String,Float3>? = null
+        var bestY = Float.NEGATIVE_INFINITY
+        entries.values.forEach { surface ->
+            if (surface.id == ignoreId) return@forEach
+            val mesh = surface.editableMesh
+            if (mesh != null && (surface.type == GameObjectType.TERRAIN || surface.collider?.let { it.enabled && !it.isTrigger } == true)) {
+                for (index in mesh.indices.indices step 3) {
+                    val a=groundWorldPoint(surface,mesh.vertices[mesh.indices[index]])
+                    val b=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+1]])
+                    val c=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+2]])
+                    val height=sampleTriangleHeight(x,z,a,b,c) ?: continue
+                    if (height > probeY+0.001f || height < probeY-maximumDistance || height <= bestY) continue
+                    val ab=Float3(b.x-a.x,b.y-a.y,b.z-a.z)
+                    val ac=Float3(c.x-a.x,c.y-a.y,c.z-a.z)
+                    var normal=Float3(
+                        ab.y*ac.z-ab.z*ac.y,
+                        ab.z*ac.x-ab.x*ac.z,
+                        ab.x*ac.y-ab.y*ac.x
+                    )
+                    val length=sqrt(normal.x*normal.x+normal.y*normal.y+normal.z*normal.z)
+                    if (length < 1e-8f) continue
+                    normal=Float3(normal.x/length,normal.y/length,normal.z/length)
+                    if (normal.y < 0f) normal=Float3(-normal.x,-normal.y,-normal.z)
+                    bestY=height
+                    best=surface.id to Float3(normal.x,normal.y,normal.z)
+                }
+            }
+            val collider=surface.collider
+            if (collider != null && collider.enabled && !collider.isTrigger) {
+                val halfX=collider.radius*surface.transform.scale.x
+                val halfZ=collider.radius*surface.transform.scale.z
+                val centerY=surface.transform.position.y
+                val top=if (surface.type==GameObjectType.PLANE || surface.type==GameObjectType.TERRAIN)
+                    centerY else centerY+collider.height*surface.transform.scale.y*0.5f
+                if (abs(x-surface.transform.position.x)<=halfX &&
+                    abs(z-surface.transform.position.z)<=halfZ &&
+                    top<=probeY+0.001f && top>=probeY-maximumDistance && top>bestY) {
+                    bestY=top
+                    best=surface.id to Float3(0f,1f,0f)
+                }
+            }
+        }
+        // The editor's default world floor is y=0 even when no explicit floor object exists.
+        if (bestY < 0f && probeY >= -0.001f && probeY <= maximumDistance) {
+            bestY=0f
+            best="world-ground" to Float3(0f,1f,0f)
+        }
+        return best?.let { (surfaceId,normal) ->
+            surfaceId to Float3(x,bestY,z).let { point ->
+                // Encode the normal separately in the returned contact below via the scene cache.
+                point
+            }
+        }?.let { (surfaceId,point) ->
+            val normal = if (surfaceId == "world-ground") Float3(0f,1f,0f) else {
+                // Re-sample the winning surface triangle to obtain its actual normal.
+                var found: Float3? = null
+                val surface=entries[surfaceId]
+                val mesh=surface?.editableMesh
+                if (surface != null && mesh != null) {
+                    for (index in mesh.indices.indices step 3) {
+                        val a=groundWorldPoint(surface,mesh.vertices[mesh.indices[index]])
+                        val b=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+1]])
+                        val c=groundWorldPoint(surface,mesh.vertices[mesh.indices[index+2]])
+                        if (sampleTriangleHeight(x,z,a,b,c) == null) continue
+                        val ab=Float3(b.x-a.x,b.y-a.y,b.z-a.z)
+                        val ac=Float3(c.x-a.x,c.y-a.y,c.z-a.z)
+                        var n=Float3(ab.y*ac.z-ab.z*ac.y,ab.z*ac.x-ab.x*ac.z,ab.x*ac.y-ab.y*ac.x)
+                        val length=sqrt(n.x*n.x+n.y*n.y+n.z*n.z)
+                        if (length>1e-8f) {
+                            n=Float3(n.x/length,n.y/length,n.z/length)
+                            if(n.y<0f)n=Float3(-n.x,-n.y,-n.z)
+                            found=n
+                            break
+                        }
+                    }
+                }
+                found ?: Float3(0f,1f,0f)
+            }
+            Triple(surfaceId,point,normal)
+        }?.let { (surfaceId,point,normal) ->
+            Triple(surfaceId,point,normal)
+        }
+    }
+
+    /** Detects each foot independently and applies IK only while that foot is physically near a walkable surface. */
     private fun applyCharacterFootIk(obj: GameObject) {
+        val settings = obj.footIkSettings ?: return
+        val sourceRig = obj.autoRig ?: return
+        if (!settings.enabled || settings.weight <= 0f) {
+            obj.footPlantState = FootPlantState()
+            return
+        }
+        val previous = obj.footPlantState ?: FootPlantState()
+        var rig = sourceRig
+        val root = obj.transform.position
+
+        fun solve(side: String, previousPlanted: Boolean, previousAnchor: Float3?, previousContact: FootGroundContact?): Triple<Boolean,Float3?,FootGroundContact?> {
+            val chainNames=listOf("Thigh_"+side,"Shin_"+side,"Foot_"+side)
+            val indices=chainNames.map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }
+            if(indices.any { it<0 }) return Triple(false,null,null)
+            val footBone=rig.bones[indices.last()]
+            val headWorld=characterWorldPoint(obj,AutoRigging.posedHead(rig,indices.last()))
+            val tailWorld=characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
+            val solePoint=if(headWorld.y<tailWorld.y) headWorld else tailWorld
+            val probeY=solePoint.y+settings.probeDistance
+            val hit=sampleGroundContact(solePoint.x,probeY,solePoint.z,obj.id,settings.probeDistance+settings.maximumPenetration)
+            if(hit==null) return Triple(false,null,null)
+            val surfaceId=hit.first
+            val groundY=hit.second.y
+            val gap=solePoint.y-groundY
+            val normal=hit.third
+            val minimumNormalY=kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
+            if(gap>settings.contactTolerance || gap < -settings.maximumPenetration || normal.y<minimumNormalY) {
+                return Triple(false,null,null)
+            }
+            val contact=FootGroundContact(
+                surfaceId=surfaceId,
+                pointWorld=hit.second,
+                normalWorld=normal,
+                distance=gap.coerceAtLeast(0f),
+                penetration=(-gap).coerceAtLeast(0f)
+            )
+            val keepAnchor=previousPlanted && previousAnchor!=null &&
+                previousContact?.surfaceId==surfaceId
+            val anchor=if(keepAnchor) previousAnchor!! else Float3(
+                hit.second.x+normal.x*settings.soleOffset,
+                hit.second.y+normal.y*settings.soleOffset,
+                hit.second.z+normal.z*settings.soleOffset
+            )
+            val currentWorld=characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
+            val dx=anchor.x-currentWorld.x; val dy=anchor.y-currentWorld.y; val dz=anchor.z-currentWorld.z
+            if(sqrt(dx*dx+dy*dy+dz*dz)>settings.maxCorrection) return Triple(true,anchor,contact)
+            val targetLocal=characterLocalPoint(obj,anchor)
+            val knee=AutoRigging.posedTail(rig,indices[1])
+            val solved=AutoRigging.solveChainIk(rig,indices,targetLocal,settings.iterations,knee)
+            indices.forEach { boneIndex ->
+                val before=rig.bones[boneIndex].rotationDegrees
+                val after=solved.bones[boneIndex].rotationDegrees
+                rig=AutoRigging.setBoneRotation(rig,boneIndex,Float3(
+                    before.x+(after.x-before.x)*settings.weight,
+                    before.y+(after.y-before.y)*settings.weight,
+                    before.z+(after.z-before.z)*settings.weight
+                ))
+            }
+            return Triple(true,anchor,contact)
+        }
+
+        val left=solve("L",previous.leftPlanted,previous.leftAnchorWorld,previous.leftContact)
+        val right=solve("R",previous.rightPlanted,previous.rightAnchorWorld,previous.rightContact)
+        obj.autoRig=rig
+        obj.footPlantState=FootPlantState(
+            leftAnchorWorld=left.second,
+            rightAnchorWorld=right.second,
+            leftPlanted=left.first,
+            rightPlanted=right.first,
+            leftContact=left.third,
+            rightContact=right.third
+        )
+    }
         val settings = obj.footIkSettings ?: return
         val state = obj.characterControllerState ?: return
         val machine = obj.animationStateMachine ?: return

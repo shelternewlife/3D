@@ -3,7 +3,6 @@ package com.devimpact.gamestudio.core
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -125,12 +124,13 @@ object HairAdvancedSimulation {
                 val surfaceCell=max(advanced.collisionRadius*8f,0.08f)
                 fun surfaceCellOf(p:Vec3)=Triple(floor(p.x/surfaceCell).toInt(),floor(p.y/surfaceCell).toInt(),floor(p.z/surfaceCell).toInt())
                 val triangleBuckets=HashMap<Triple<Int,Int,Int>,MutableList<HairCollisionTriangle>>()
+                val largeTriangles=ArrayList<HairCollisionTriangle>()
                 surfaceTriangles.forEach { tri ->
                     val minX=floor(min(tri.a.x,min(tri.b.x,tri.c.x))/surfaceCell).toInt(); val maxX=floor(max(tri.a.x,max(tri.b.x,tri.c.x))/surfaceCell).toInt()
                     val minY=floor(min(tri.a.y,min(tri.b.y,tri.c.y))/surfaceCell).toInt(); val maxY=floor(max(tri.a.y,max(tri.b.y,tri.c.y))/surfaceCell).toInt()
                     val minZ=floor(min(tri.a.z,min(tri.b.z,tri.c.z))/surfaceCell).toInt(); val maxZ=floor(max(tri.a.z,max(tri.b.z,tri.c.z))/surfaceCell).toInt()
                     if((maxX-minX+1)*(maxY-minY+1)*(maxZ-minZ+1)<=512) for(cx in minX..maxX) for(cy in minY..maxY) for(cz in minZ..maxZ) triangleBuckets.getOrPut(Triple(cx,cy,cz)){mutableListOf()}.add(tri)
-                    else triangleBuckets.getOrPut(surfaceCellOf(Vec3((tri.a.x+tri.b.x+tri.c.x)/3f,(tri.a.y+tri.b.y+tri.c.y)/3f,(tri.a.z+tri.b.z+tri.c.z)/3f))){mutableListOf()}.add(tri)
+                    else largeTriangles.add(tri)
                 }
                 guides.forEach { guide ->
                     val points=positions[guide.id] ?: return@forEach
@@ -140,6 +140,7 @@ object HairAdvancedSimulation {
                         var bestDistance=Float.POSITIVE_INFINITY
                         val cell=surfaceCellOf(points[particle])
                         val nearby=buildList {
+                            addAll(largeTriangles)
                             for(cx in -1..1) for(cy in -1..1) for(cz in -1..1) addAll(triangleBuckets[Triple(cell.first+cx,cell.second+cy,cell.third+cz)].orEmpty())
                         }
                         nearby.distinct().forEach { triangle ->
@@ -156,20 +157,18 @@ object HairAdvancedSimulation {
                         }
                         if(bestDistance<advanced.collisionRadius) {
                             val normal=bestNormal ?: continue
-                            val surface=bestPoint ?: continue
+                            bestPoint ?: continue
                             val push=advanced.collisionRadius-bestDistance
                             points[particle]=Vec3(points[particle].x+normal.x*push,points[particle].y+normal.y*push,points[particle].z+normal.z*push)
                             val old=previousPositions[guide.id]?.getOrNull(particle)
                             if(old!=null) {
-                                val vx=points[particle].x-old.x; val vy=points[particle].y-old.y; val vz=points[particle].z-old.z
+                                val current=points[particle]
+                                val vx=current.x-old.x; val vy=current.y-old.y; val vz=current.z-old.z
                                 val normalVelocity=vx*normal.x+vy*normal.y+vz*normal.z
                                 val tx=vx-normal.x*normalVelocity; val ty=vy-normal.y*normalVelocity; val tz=vz-normal.z*normalVelocity
                                 val friction=(advanced.friction+wet*0.35f).coerceIn(0f,1f)
                                 val newVelocity=Vec3(normal.x*max(0f,normalVelocity)+tx*(1f-friction),normal.y*max(0f,normalVelocity)+ty*(1f-friction),normal.z*max(0f,normalVelocity)+tz*(1f-friction))
-                                val dt=deltaSeconds.coerceIn(0f,1f/30f)
-                                val current=points[particle]
-                                previousPositions[guide.id]?.let { /* immutable snapshot; velocity damping is applied below */ }
-                                points[particle]=Vec3(current.x+newVelocity.x*dt*0.15f,current.y+newVelocity.y*dt*0.15f,current.z+newVelocity.z*dt*0.15f)
+                                previousPositions[guide.id]?.set(particle,Vec3(current.x-newVelocity.x,current.y-newVelocity.y,current.z-newVelocity.z))
                             }
                             surfaceHits++
                         }

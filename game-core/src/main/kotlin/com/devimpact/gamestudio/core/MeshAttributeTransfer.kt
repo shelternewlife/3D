@@ -50,11 +50,11 @@ object MeshAttributeTransfer {
             "Attribute transfer rejected: destination vertex $tooFar is too far from the source surface."
         }
 
-        val uvSets = source.uvSets.mapValues { (setIndex, values) ->
+        val uvSets = destination.uvSets + source.uvSets.mapValues { (setIndex, values) ->
             require(values.size == source.vertices.size) { "UV set $setIndex does not match source vertex count." }
             samples.map { sample -> interpolatePair(values, sample) }
         }
-        val cornerUvSets = source.cornerUvSets.mapValues { (setIndex, values) ->
+        val cornerUvSets = destination.cornerUvSets + source.cornerUvSets.mapValues { (setIndex, values) ->
             require(values.size == source.indices.size) { "Corner UV set $setIndex does not match source triangle corners." }
             val sourceTriangles = sourceTriangles(source)
             destination.indices.chunked(3).flatMap { targetTriangle ->

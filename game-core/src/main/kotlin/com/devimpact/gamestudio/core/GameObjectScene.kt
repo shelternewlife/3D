@@ -572,8 +572,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "The character skeleton does not contain the required $boneName attachment bone."
         }
         val bodyHeight = character.editableMesh?.let { mesh ->
-            (mesh.vertices.maxOf { it.y } - mesh.vertices.minOf { it.y }) * character.transform.scale.y
-        } ?: (rig.bones.maxOf { it.tail.y } - rig.bones.minOf { it.head.y }) * character.transform.scale.y
+            mesh.vertices.maxOf { it.y } - mesh.vertices.minOf { it.y }
+        } ?: rig.bones.maxOf { it.tail.y } - rig.bones.minOf { it.head.y }
         require(bodyHeight.isFinite() && bodyHeight > 0.05f) { "Character geometry is too small to size accessories." }
         val accessory = create(GameObjectType.CUBE, name, characterId)
         accessory.editableMesh = AccessoryModeling.build(kind, bodyHeight)
@@ -595,7 +595,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun detachAccessory(accessoryId: String) {
         val accessory = entries[accessoryId] ?: error("Accessory object does not exist.")
         val component = accessory.accessory ?: error("The selected object is not an attached accessory.")
-        val character = component.characterId?.let(entries::get)
+        val character = component.characterId?.let { entries[it] }
         val rig = character?.autoRig
         val boneIndex = rig?.bones?.indexOfFirst { it.name.equals(component.boneName, ignoreCase = true) } ?: -1
         if (character != null && rig != null && boneIndex >= 0) {
@@ -624,6 +624,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             "The target skeleton does not contain the $targetBone bone."
         }
         accessory.parentId = characterId
+        accessory.transform = accessory.transform.copy(position = Float3())
         accessory.accessory = component.copy(characterId = characterId, boneName = targetBone)
     }
 

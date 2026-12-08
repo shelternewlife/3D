@@ -1141,6 +1141,7 @@ private class EmbeddedGameCanvas(
 
     fun generateFacialBlendShapes() {
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.generateFacialBlendShapes(id)
         latestGameObjectScene.set(graph.document())
@@ -1178,6 +1179,7 @@ private class EmbeddedGameCanvas(
     fun adjustFacialBlendShape(expressionId: String, delta: Float) {
         require(delta.isFinite())
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         val component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
         val current = component.weights[expressionId] ?: 0f
@@ -1199,6 +1201,7 @@ private class EmbeddedGameCanvas(
 
     fun removeFacialBlendShapes() {
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.removeFacialBlendShapes(id)
         latestGameObjectScene.set(graph.document())

@@ -95,6 +95,10 @@ private fun <T : Enum<T>> WeaponEnumPicker(
 @Composable
 internal fun WeaponEditorDialog(
     projectDirectory: File,
+    scene: GameObjectSceneDocument,
+    selectedSceneObjectId: String?,
+    onSceneChange: (GameObjectSceneDocument) -> Unit,
+    onSelectObject: (String) -> Unit,
     onStatus: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -266,6 +270,51 @@ internal fun WeaponEditorDialog(
                                     error = null
                                 }
                             }, enabled = selected != null && !isNew) { Text("Discard edits") }
+                        }
+
+                        HorizontalDivider()
+                        Text("3D model and character grip",style=MaterialTheme.typography.titleMedium)
+                        Text("Generate a real editable mesh and attach it to a character hand bone.",style=MaterialTheme.typography.bodySmall)
+                        val rigged=scene.objects.filter{it.active&&it.type==GameObjectType.CHARACTER&&it.autoRig!=null}
+                        val currentWeapon=scene.objects.firstOrNull{it.id==selectedSceneObjectId&&it.weaponAttachment!=null}
+                        var characterId by remember(scene.objects,selectedSceneObjectId){mutableStateOf(scene.objects.firstOrNull{it.id==selectedSceneObjectId&&it.type==GameObjectType.CHARACTER&&it.autoRig!=null}?.id?:currentWeapon?.weaponAttachment?.characterId?:rigged.firstOrNull()?.id)}
+                        var hand by remember{mutableStateOf("Hand_R")}
+                        var handMenu by remember{mutableStateOf(false)}
+                        var ox by remember(currentWeapon?.id){mutableStateOf(currentWeapon?.weaponAttachment?.offset?.x?.toString()?:"0.018")}
+                        var oy by remember(currentWeapon?.id){mutableStateOf(currentWeapon?.weaponAttachment?.offset?.y?.toString()?:"0.012")}
+                        var oz by remember(currentWeapon?.id){mutableStateOf(currentWeapon?.weaponAttachment?.offset?.z?.toString()?:"0.025")}
+                        var rx by remember(currentWeapon?.id){mutableStateOf(currentWeapon?.weaponAttachment?.rotationDegrees?.x?.toString()?:"0")}
+                        var ry by remember(currentWeapon?.id){mutableStateOf(currentWeapon?.weaponAttachment?.rotationDegrees?.y?.toString()?:"0")}
+                        var rz by remember(currentWeapon?.id){mutableStateOf(currentWeapon?.weaponAttachment?.rotationDegrees?.z?.toString()?:"0")}
+                        var menu by remember{mutableStateOf(false)}
+                        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                            Box{OutlinedButton(onClick={menu=true},enabled=rigged.isNotEmpty()){Text(rigged.firstOrNull{it.id==characterId}?.name?:"Select rigged character")}
+                                DropdownMenu(expanded=menu,onDismissRequest={menu=false}){rigged.forEach{c->DropdownMenuItem(text={Text(c.name)},onClick={characterId=c.id;menu=false})}}}
+                            Box{OutlinedButton(onClick={handMenu=true}){Text(hand)};DropdownMenu(expanded=handMenu,onDismissRequest={handMenu=false}){listOf("Hand_R","Hand_L").forEach{value->DropdownMenuItem(text={Text(value)},onClick={hand=value;handMenu=false})}}}
+                        }
+                        if(rigged.isEmpty())Text("No rigged character. Generate a skeleton first.",color=MaterialTheme.colorScheme.error)
+                        else{
+                            Text("Selected weapon mesh: ${currentWeapon?.name?:"none"}",style=MaterialTheme.typography.bodySmall)
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){WeaponNumberField("Grip X",ox,{ox=it},Modifier.weight(1f));WeaponNumberField("Grip Y",oy,{oy=it},Modifier.weight(1f));WeaponNumberField("Grip Z",oz,{oz=it},Modifier.weight(1f))}
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){WeaponNumberField("Rotate X",rx,{rx=it},Modifier.weight(1f));WeaponNumberField("Rotate Y",ry,{ry=it},Modifier.weight(1f));WeaponNumberField("Rotate Z",rz,{rz=it},Modifier.weight(1f))}
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+                                Button(onClick={runCatching{
+                                    require(!isNew&&selected!=null){"Save the weapon definition before generating its model."}
+                                    val graph=GameObjectScene(scene);val target=characterId?:throw IllegalStateException("Select a rigged character.")
+                                    val created=graph.createWeapon(target,selected,hand)
+                                    graph.setWeaponAttachment(created.id,Float3(ox.toFloat(),oy.toFloat(),oz.toFloat()),Float3(rx.toFloat(),ry.toFloat(),rz.toFloat()),hand)
+                                    onSceneChange(graph.document());onSelectObject(created.id);onStatus("Generated editable 3D model for ${selected.displayName} and equipped it to $hand.");error=null
+                                }.onFailure{error=it.message?:"Could not create weapon model."}},enabled=selected!=null&&!isNew&&rigged.isNotEmpty()){Text("Create 3D model and equip")}
+                                OutlinedButton(onClick={runCatching{
+                                    val w=currentWeapon?:throw IllegalStateException("Select a weapon scene object in Hierarchy.")
+                                    val graph=GameObjectScene(scene);graph.setWeaponAttachment(w.id,Float3(ox.toFloat(),oy.toFloat(),oz.toFloat()),Float3(rx.toFloat(),ry.toFloat(),rz.toFloat()),hand);graph.attachWeapon(w.id,characterId?:throw IllegalStateException("Select a character."),hand)
+                                    onSceneChange(graph.document());onSelectObject(w.id);onStatus("Weapon attached to $hand.");error=null
+                                }.onFailure{error=it.message?:"Could not attach weapon."}},enabled=currentWeapon!=null&&rigged.isNotEmpty()){Text("Attach selected weapon")}
+                                OutlinedButton(onClick={runCatching{
+                                    val w=currentWeapon?:error("Select a weapon scene object in Hierarchy.");val graph=GameObjectScene(scene);graph.detachWeapon(w.id)
+                                    onSceneChange(graph.document());onSelectObject(w.id);onStatus("Weapon detached; editable mesh retained.");error=null
+                                }.onFailure{error=it.message?:"Could not detach weapon."}},enabled=currentWeapon?.weaponAttachment?.characterId!=null){Text("Detach selected weapon")}
+                            }
                         }
                     }
                 }

@@ -3160,6 +3160,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         if (currentProject != null) {
             WeaponEditorDialog(
                 projectDirectory = currentProject,
+                scene = gameObjectScene,
+                selectedSceneObjectId = selectedGameObjectId,
+                onSceneChange = { updateGameObjectScene(it) },
+                onSelectObject = { selectedGameObjectId = it },
                 onStatus = { status = it },
                 onDismiss = { showWeaponEditorDialog = false }
             )

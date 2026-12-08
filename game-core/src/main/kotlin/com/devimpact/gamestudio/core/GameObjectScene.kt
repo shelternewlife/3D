@@ -349,6 +349,7 @@ data class GameObject(
     var garmentSkinning: GarmentSkinningComponent? = null,
     var garmentFitReport: GarmentFitReport? = null,
     var accessory: AccessoryComponent? = null,
+    var weaponAttachment: WeaponAttachmentComponent? = null,
     var characterBalanceSettings: CharacterBalanceSettings? = null,
     var characterBalanceState: CharacterBalanceState? = null,
     var bodyPartCollisionSettings: BodyPartCollisionSettings? = null,
@@ -372,6 +373,8 @@ data class GameObject(
         require(accessory == null || (mesh != null && editableMesh != null)) {
             "An accessory requires a renderable object and editable mesh geometry."
         }
+        require(weaponAttachment == null || (mesh != null && editableMesh != null)) { "A weapon attachment requires a renderable object with editable geometry." }
+        require(weaponAttachment?.characterId == null || parentId == weaponAttachment.characterId) { "An equipped weapon must be parented to its target character." }
         require(accessory?.characterId == null || parentId == accessory.characterId) {
             "An attached accessory must be parented to its target character."
         }
@@ -932,6 +935,47 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             else -> null
         }
         return accessory
+    }
+
+
+    fun createWeapon(characterId:String,definition:WeaponDefinition,boneName:String="Hand_R",name:String=definition.displayName):GameObject{
+        val character=entries[characterId]?:error("Character object does not exist.")
+        require(character.type==GameObjectType.CHARACTER){"Weapons can only attach to a CHARACTER."}
+        val rig=character.autoRig?:error("Generate the character skeleton before equipping a weapon.")
+        require(rig.bones.any{it.name.equals(boneName,true)}){"Character skeleton has no $boneName hand bone."}
+        val weapon=create(GameObjectType.CUBE,name+" Model",characterId)
+        weapon.editableMesh=WeaponModeling.build(definition);weapon.material=WeaponModeling.material(definition)
+        weapon.mesh=MeshComponent(GameObjectType.CUBE,weapon.material!!.color);weapon.meshFilter=MeshFilterComponent(GameObjectType.CUBE);weapon.meshRenderer=MeshRendererComponent()
+        weapon.weaponAttachment=WeaponAttachmentComponent(definition.id,definition.displayName,characterId,boneName,offset=WeaponModeling.defaultOffset(definition.weaponClass),rotationDegrees=WeaponModeling.defaultRotation(definition.weaponClass))
+        return weapon
+    }
+    fun detachWeapon(id:String){
+        val weapon=entries[id]?:error("Weapon scene object does not exist.")
+        val a=weapon.weaponAttachment?:error("Selected object is not a modeled weapon.")
+        val character=a.characterId?.let(entries::get);val rig=character?.autoRig
+        val index=rig?.bones?.indexOfFirst{it.name.equals(a.boneName,true)}?:-1
+        if(character!=null&&rig!=null&&index>=0){
+            val h=AutoRigging.posedHead(rig,index);val t=AutoRigging.posedTail(rig,index);val anchor=if(a.anchorAtTail)t else h
+            val o=rotateAccessoryOffsetToBone(a.offset,h,t)
+            weapon.transform=weapon.transform.copy(position=transformLocalPointToWorld(Float3(anchor.x+o.x,anchor.y+o.y,anchor.z+o.z),character.transform))
+        }
+        weapon.parentId=null;weapon.weaponAttachment=a.copy(characterId=null)
+    }
+    fun attachWeapon(id:String,characterId:String,boneName:String="Hand_R"){
+        val weapon=entries[id]?:error("Weapon scene object does not exist.");val a=weapon.weaponAttachment?:error("Selected mesh has no weapon metadata.")
+        val character=entries[characterId]?:error("Character object does not exist.")
+        require(character.type==GameObjectType.CHARACTER){"Weapon target must be a CHARACTER."}
+        val rig=character.autoRig?:error("Generate a skeleton on the target character first.")
+        require(rig.bones.any{it.name.equals(boneName,true)}){"Target skeleton has no $boneName hand bone."}
+        weapon.parentId=characterId;weapon.transform=weapon.transform.copy(position=Float3(),rotationDegrees=Float3())
+        weapon.weaponAttachment=a.copy(characterId=characterId,boneName=boneName)
+    }
+    fun setWeaponAttachment(id:String,offset:Float3,rotationDegrees:Float3=Float3(),boneName:String?=null){
+        val weapon=entries[id]?:error("Weapon scene object does not exist.");val a=weapon.weaponAttachment?:error("Selected object is not a modeled weapon.")
+        require(listOf(offset.x,offset.y,offset.z,rotationDegrees.x,rotationDegrees.y,rotationDegrees.z).all{it.isFinite()}){"Grip offsets and rotations must be finite."}
+        val target=boneName?:a.boneName;require(target.isNotBlank())
+        a.characterId?.let{characterId->val rig=entries[characterId]?.autoRig?:error("Weapon target no longer has a skeleton.");require(rig.bones.any{it.name.equals(target,true)}){"Target skeleton has no $target hand bone."}}
+        weapon.weaponAttachment=a.copy(offset=offset,rotationDegrees=rotationDegrees,boneName=target)
     }
 
     private fun rotateAccessoryOffsetToBone(offset: Float3, head: Float3, tail: Float3): Float3 {
@@ -1572,6 +1616,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun removeAutoRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         entries.values.filter { it.accessory?.characterId == id }.map { it.id }.forEach(::detachAccessory)
+        entries.values.filter { it.weaponAttachment?.characterId == id }.map { it.id }.forEach(::detachWeapon)
         obj.autoRig = null
         obj.bodyPartCollisionState = BodyPartCollisionState()
         obj.bodyPhysicsConstraintState = BodyPhysicsConstraintState()

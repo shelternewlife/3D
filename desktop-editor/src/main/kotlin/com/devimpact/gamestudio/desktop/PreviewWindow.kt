@@ -3620,6 +3620,28 @@ private class EmbeddedGameCanvas(
             if (!obj.active) return
             val t=obj.transform
             glPushMatrix()
+            obj.accessory?.takeIf { it.characterId != null }?.let { attachment ->
+                val target = runtimeDocument.objects.firstOrNull { it.id == attachment.characterId }
+                val rig = target?.autoRig
+                val boneIndex = rig?.bones?.indexOfFirst { it.name.equals(attachment.boneName, ignoreCase = true) } ?: -1
+                if (rig != null && boneIndex >= 0) {
+                    val head = AutoRigging.posedHead(rig, boneIndex)
+                    val tail = AutoRigging.posedTail(rig, boneIndex)
+                    val anchor = if (attachment.anchorAtTail) tail else head
+                    val dx = tail.x - head.x
+                    val dy = tail.y - head.y
+                    val dz = tail.z - head.z
+                    val horizontal = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.00001f)
+                    glTranslatef(anchor.x, anchor.y, anchor.z)
+                    glRotatef(Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dz.toDouble())).toFloat(), 0f, 1f, 0f)
+                    glRotatef(Math.toDegrees(kotlin.math.atan2(-dx.toDouble(), dy.toDouble())).toFloat(), 0f, 0f, 1f)
+                    glRotatef(Math.toDegrees(kotlin.math.atan2(dz.toDouble(), horizontal.toDouble())).toFloat(), 1f, 0f, 0f)
+                    glTranslatef(attachment.offset.x, attachment.offset.y, attachment.offset.z)
+                    glRotatef(attachment.rotationDegrees.x, 1f, 0f, 0f)
+                    glRotatef(attachment.rotationDegrees.y, 0f, 1f, 0f)
+                    glRotatef(attachment.rotationDegrees.z, 0f, 0f, 1f)
+                }
+            }
             glTranslatef(t.position.x,t.position.y,t.position.z)
             glRotatef(t.rotationDegrees.x,1f,0f,0f); glRotatef(t.rotationDegrees.y,0f,1f,0f); glRotatef(t.rotationDegrees.z,0f,0f,1f)
             glScalef(t.scale.x,t.scale.y,t.scale.z)

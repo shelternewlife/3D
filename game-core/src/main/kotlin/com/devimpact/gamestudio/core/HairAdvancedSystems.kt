@@ -61,7 +61,8 @@ object HairAdvancedSimulation {
         )
         val stepped = HairDynamics.step(previous,guides,deltaSeconds,wetSettings)
         val positions = stepped.strands.mapValuesTo(LinkedHashMap()) { it.value.positions.toMutableList() }
-        val previousPositions = stepped.strands.mapValues { it.value.previousPositions }
+        val previousPositions = stepped.strands.mapValuesTo(LinkedHashMap()) { it.value.previousPositions.toMutableList() }
+        val surfaceTriangles = collisionSurface.take(advanced.maxSurfaceTriangles)
         val cellSize = max(advanced.collisionRadius * 3f,0.008f)
         fun cell(p: Vec3) = Triple(floor(p.x/cellSize).toInt(),floor(p.y/cellSize).toInt(),floor(p.z/cellSize).toInt())
         var strandPairs = 0
@@ -118,14 +119,14 @@ object HairAdvancedSimulation {
             }
 
             // Continuous strand-vs-triangle surface contact, not a spherical-head proxy.
-            if(collisionSurface.isNotEmpty()) {
+            if(surfaceTriangles.isNotEmpty()) {
                 guides.forEach { guide ->
                     val points=positions[guide.id] ?: return@forEach
                     for (particle in 1 until points.size) {
                         var bestPoint: Vec3?=null
                         var bestNormal: Vec3?=null
                         var bestDistance=Float.POSITIVE_INFINITY
-                        collisionSurface.take(advanced.maxSurfaceTriangles).forEach { triangle ->
+                        surfaceTriangles.forEach { triangle ->
                             val nearest=closestPointOnTriangle(points[particle],triangle)
                             val dx=points[particle].x-nearest.x
                             val dy=points[particle].y-nearest.y
@@ -164,7 +165,7 @@ object HairAdvancedSimulation {
             val points=positions[id] ?: strand.positions
             val root=guides.firstOrNull { it.id==id }
             if(root!=null && points.isNotEmpty()) points[0]=Vec3(root.rootX,root.rootY,root.rootZ)
-            strand.copy(positions=points)
+            strand.copy(positions=points,previousPositions=previousPositions[id] ?: strand.previousPositions)
         }
         return HairAdvancedFrame(HairSimulationState(result,stepped.elapsedSeconds),wet,strandPairs,surfaceHits)
     }

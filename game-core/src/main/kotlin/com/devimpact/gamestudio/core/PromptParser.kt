@@ -137,7 +137,7 @@ object PromptParser {
                 0.35f,
                 listOf("muscularity", "muscle mass", "muscle level", "الكتلة العضلية", "نسبة العضلات", "مستوى العضلات"),
                 listOf("muscular", "bodybuilder", "highly muscular", "عضلي", "مفتول العضلات", "كتلة عضلية كبيرة"),
-                0.82f
+                0.82f,
                 listOf("slim build", "lean build", "نحيف البنية", "رشيق البنية"),
                 0.12f
             ),
@@ -145,7 +145,7 @@ object PromptParser {
                 0.25f,
                 listOf("body fat", "fat mass", "fat level", "نسبة الدهون", "الدهون", "مستوى الدهون"),
                 listOf("stocky", "heavyset", "heavy build", "ممتلئ الجسم", "بدين", "دهون مرتفعة"),
-                0.72f
+                0.72f,
                 listOf("lean build", "slim build", "lean physique", "slim physique", "نحيف البنية", "قليل الدهون"),
                 0.12f
             )

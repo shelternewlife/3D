@@ -226,7 +226,7 @@ class GameObjectSceneTest {
         terrain.transform = terrain.transform.copy(position = Float3(0f, -1f, 0f))
         val road = scene.create(GameObjectType.CUBE, "Road")
         road.transform = road.transform.copy(position = Float3(4f, 0f, 0f), scale = Float3(8f, 0.2f, 4f))
-        scene.setSurfacePreset(road.id, SurfaceMaterialPreset.ASPHALT)
+        scene.setSurfacePreset(road.id, SurfaceMaterialPreset.METAL)
         val building = scene.create(GameObjectType.CUBE, "Building")
         building.transform = building.transform.copy(position = Float3(8f, 2f, 0f), scale = Float3(2f, 4f, 2f))
         val falling = scene.create(GameObjectType.CUBE, "Falling crate")

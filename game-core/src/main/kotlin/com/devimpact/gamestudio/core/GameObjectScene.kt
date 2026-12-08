@@ -1365,7 +1365,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val current = obj.transform.position
             val candidateX = current.x+vx*dt
             val candidateZ = current.z+vz*dt
-            fun blocked(x: Float,z: Float,rootY: Float = y,ignoreSurfaceId: String? = null): Boolean = entries.values.any { obstacle ->
+            fun blocked(
+                x: Float,z: Float,rootY: Float = y,ignoreSurfaceId: String? = null,
+                stepDownFromY: Float? = null
+            ): Boolean = entries.values.any { obstacle ->
                 if (obstacle.id == obj.id || obstacle.id == ignoreSurfaceId || obstacle.collider?.let { !it.enabled || it.isTrigger } != false) false
                 else {
                     val collider = obstacle.collider!!
@@ -1375,7 +1378,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     val halfHeight = collider.height*obstacle.transform.scale.y*0.5f
                     val bottom = centerY-halfHeight
                     val top = if (obstacle.type == GameObjectType.PLANE || obstacle.type == GameObjectType.TERRAIN) centerY else centerY+halfHeight
-                    val verticalOverlap = rootY-footOffset < top-0.015f && rootY-footOffset+settings.height > bottom+0.015f
+                    val targetFootY = rootY-footOffset
+                    val leavingStepTop = stepDownFromY != null && top <= stepDownFromY+0.015f &&
+                        top > targetFootY+0.015f
+                    val verticalOverlap = !leavingStepTop && targetFootY < top-0.015f &&
+                        targetFootY+settings.height > bottom+0.015f
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
                 }
@@ -1417,7 +1424,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                         if (rise <= settings.stepHeight+0.001f &&
                             rise >= -settings.stepDownDistance-0.001f) {
                             val steppedRootY = support.second.y+footOffset
-                            if (!blocked(targetX,targetZ,steppedRootY)) {
+                            val descendingStep = if (rise < -0.001f) currentFootY else null
+                            if (!blocked(targetX,targetZ,steppedRootY,stepDownFromY=descendingStep)) {
                                 obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=targetX,z=targetZ,y=steppedRootY))
                                 y = steppedRootY
                                 vertical = 0f

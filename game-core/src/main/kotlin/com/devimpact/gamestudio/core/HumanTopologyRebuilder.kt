@@ -103,7 +103,9 @@ object HumanTopologyRebuilder {
             }
         }
 
-        val sourcePolygons = QuadMesh.fromEditableMesh(source).faces
+        // Read authoritative polygons when present; otherwise retain raw triangles so
+        // repeated-index/zero-area triangles can be removed instead of throwing early.
+        val sourcePolygons = if (source.quadFaces.isNotEmpty()) source.quadFaces else source.indices.chunked(3)
         val seen = HashSet<String>()
         val faces = mutableListOf<List<Int>>()
         var degenerate = 0

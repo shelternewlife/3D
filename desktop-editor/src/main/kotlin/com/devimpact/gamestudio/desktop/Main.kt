@@ -3624,8 +3624,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     "lower leg length" to proportions.lowerLegLength,
                     "thigh width" to proportions.thighWidth,
                     "calf width" to proportions.calfWidth
-                ).joinToString("\\n") { it.first + " " + it.second }
-                val updatedSource = source.trimEnd() + "\\n\\nBODY PROPORTION OVERRIDES\\n" + explicit
+                ).joinToString("\n") { it.first + " " + it.second }
+                val updatedSource = source.trimEnd() + "\n\nBODY PROPORTION OVERRIDES\n" + explicit
                 setEditorText(updatedSource)
                 runCatching { PromptParser.parse(updatedSource) }
                     .onSuccess { parsed ->

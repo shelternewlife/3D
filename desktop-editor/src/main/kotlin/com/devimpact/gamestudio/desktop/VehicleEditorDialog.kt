@@ -13,6 +13,16 @@ import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import com.devimpact.gamestudio.core.*
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusable
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun VehicleEditorDialog(
@@ -33,10 +43,41 @@ internal fun VehicleEditorDialog(
     var vertical by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(0f) }
     var roll by remember { mutableFloatStateOf(0f) }
+    var connectedGamepadName by remember { mutableStateOf<String?>(null) }
+    val pressedKeys = remember { mutableStateListOf<Key>() }
+    val controlFocusRequester = remember { FocusRequester() }
+    val gamepadRuntime = remember { VehicleGamepadRuntime() }
+    DisposableEffect(gamepadRuntime) { onDispose { gamepadRuntime.close() } }
+    val latestDocument by rememberUpdatedState(document)
+    val latestPressedKeys by rememberUpdatedState(pressedKeys.toSet())
+    val latestOnSceneChange by rememberUpdatedState(onSceneChange)
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val vehicles = document.objects.filter { it.vehicle != null }
     val selected = vehicles.firstOrNull { it.id == selectedId }
     LaunchedEffect(selectedId) { audioRuntime.stopEngine(); audioRuntime.stopSiren(); if (selected?.vehicle?.sirenEnabled == true) audioRuntime.startSiren() }
+    LaunchedEffect(Unit) { runCatching { controlFocusRequester.requestFocus() } }
+    LaunchedEffect(selectedId) {
+        while (true) {
+            val pad = gamepadRuntime.poll()
+            connectedGamepadName = pad.name
+            val current = latestDocument
+            val activeVehicle = current.objects.firstOrNull { it.id == selectedId && it.vehicle != null }
+            if (activeVehicle != null) {
+                val keyboardInput = VehicleControlMapper.fromKeyboard(latestPressedKeys)
+                val input = VehicleControlMapper.combine(keyboardInput, pad, activeVehicle.vehicle!!.mobility)
+                if (VehicleControlMapper.hasActiveInput(input)) {
+                    runCatching {
+                        val graph = GameObjectScene(current)
+                        graph.advanceVehicle(activeVehicle.id, input, 1f / 30f)
+                        val updated = graph.document()
+                        document = updated
+                        latestOnSceneChange(updated)
+                    }.onFailure { errorMessage = it.message ?: "Keyboard/controller vehicle input failed." }
+                }
+            }
+            delay(16)
+        }
+    }
 
     fun chooseVehicleModel(interior: Boolean) {
         val target = selected ?: return
@@ -88,7 +129,27 @@ internal fun VehicleEditorDialog(
     }
 
     Dialog(onDismissRequest = onDismiss) {
-        Surface(Modifier.fillMaxWidth().fillMaxHeight(0.92f), shape = MaterialTheme.shapes.large) {
+        Surface(
+            Modifier.fillMaxWidth().fillMaxHeight(0.92f)
+                .focusRequester(controlFocusRequester)
+                .onPreviewKeyEvent { event ->
+                    val key = event.key
+                    val supported = key in setOf(
+                        Key.W, Key.S, Key.A, Key.D, Key.Spacebar, Key.Q, Key.E,
+                        Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight
+                    )
+                    if (supported) {
+                        if (event.type == KeyEventType.KeyDown) {
+                            if (key !in pressedKeys) pressedKeys.add(key)
+                        } else if (event.type == KeyEventType.KeyUp) {
+                            pressedKeys.remove(key)
+                        }
+                        true
+                    } else false
+                }
+                .focusable(),
+            shape = MaterialTheme.shapes.large
+        ) {
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -272,7 +333,16 @@ internal fun VehicleEditorDialog(
                         } else {
                             Text("Suspension and tire setup is available for road vehicles and boards.", style = MaterialTheme.typography.bodySmall)
                         }
-                        Text("Live controls", style = MaterialTheme.typography.titleMedium)
+                        Text("Live keyboard and gamepad driving", style = MaterialTheme.typography.titleMedium)
+                        Text("Keyboard: W/S throttle or reverse • A/D steering • Space brake • Q/E vertical • Arrow keys pitch/roll or steering.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            if (connectedGamepadName != null) "Controller connected: $connectedGamepadName • Left stick steering • RT throttle • LT brake • Right stick aircraft pitch/roll • A brake • B reverse"
+                            else "Controller: not detected. Connect a standard GLFW-mapped gamepad; it is detected automatically.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (connectedGamepadName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text("Device input is applied continuously while a key or controller control is held. Release all controls to stop sending input.", style = MaterialTheme.typography.labelSmall)
+                        Text("Live controls (manual test)", style = MaterialTheme.typography.titleMedium)
                         if (selected != null) {
                             Text("Throttle: " + "%.2f".format(throttle))
                             Slider(throttle, { throttle = it }, valueRange = -1f..1f)

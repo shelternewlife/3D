@@ -43,6 +43,9 @@ internal fun VehicleEditorDialog(
     var vertical by remember { mutableFloatStateOf(0f) }
     var pitch by remember { mutableFloatStateOf(0f) }
     var roll by remember { mutableFloatStateOf(0f) }
+    var navigationX by remember { mutableStateOf("0") }
+    var navigationZ by remember { mutableStateOf("20") }
+    var navigationSpeed by remember { mutableStateOf("8") }
     var connectedGamepadName by remember { mutableStateOf<String?>(null) }
     val pressedKeys = remember { mutableStateListOf<Key>() }
     val controlFocusRequester = remember { FocusRequester() }
@@ -70,14 +73,20 @@ internal fun VehicleEditorDialog(
                     kotlin.math.abs(motion.velocity.x) + kotlin.math.abs(motion.velocity.y) +
                     kotlin.math.abs(motion.velocity.z) > 0.01f ||
                     kotlin.math.abs(motion.yawRateDegrees) > 0.01f
-                if (VehicleControlMapper.hasActiveInput(input) || stillMoving) {
+                val autoEnabled = activeVehicle.vehicle!!.navigation?.enabled == true
+                if (autoEnabled || VehicleControlMapper.hasActiveInput(input) || stillMoving) {
                     runCatching {
                         val graph = GameObjectScene(current)
-                        graph.advanceVehicle(activeVehicle.id, input, 1f / 60f)
+                        if (autoEnabled && !VehicleControlMapper.hasActiveInput(input)) {
+                            graph.advanceVehicleSimulations(1f / 60f)
+                        } else {
+                            if (autoEnabled) graph.stopVehicleAutopilot(activeVehicle.id)
+                            graph.advanceVehicle(activeVehicle.id, input, 1f / 60f)
+                        }
                         val updated = graph.document()
                         document = updated
                         latestOnSceneChange(updated)
-                    }.onFailure { errorMessage = it.message ?: "Keyboard/controller vehicle input failed." }
+                    }.onFailure { errorMessage = it.message ?: "Vehicle control update failed." }
                 }
             }
             delay(16)
@@ -337,6 +346,73 @@ internal fun VehicleEditorDialog(
                             Text("Front / rear wheel lock: " + motion.frontWheelLocked + " / " + motion.rearWheelLocked + " • TC: " + if(motion.tractionControlActive) "intervening" else "inactive", style = MaterialTheme.typography.labelSmall)
                         } else {
                             Text("Suspension and tire setup is available for road vehicles and boards.", style = MaterialTheme.typography.bodySmall)
+                        }
+                        if (selected != null) {
+                            val navigation = selected.vehicle!!.navigation
+                            Text("Autonomous navigation and route planning", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Status: " + (navigation?.status ?: "IDLE") +
+                                    " • Waypoint: " + ((navigation?.destinationIndex ?: 0) + 1) +
+                                    " • Obstacle: " + if (navigation?.obstacleDetected == true) "detected" else "clear",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            if (navigation != null && navigation.route.isNotEmpty()) {
+                                Text("Route nodes: " + navigation.route.size + " • Next node: " + (navigation.routeIndex + 1) +
+                                    " • Obstacle distance: " + if (navigation.obstacleDistance < 99999f) "%.1f".format(navigation.obstacleDistance) + " m" else "—",
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            OutlinedTextField(
+                                value = navigationX,
+                                onValueChange = { navigationX = it },
+                                label = { Text("Destination X (world metres)") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = navigationZ,
+                                onValueChange = { navigationZ = it },
+                                label = { Text("Destination Z (world metres)") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            OutlinedTextField(
+                                value = navigationSpeed,
+                                onValueChange = { navigationSpeed = it },
+                                label = { Text("Target speed (m/s)") },
+                                modifier = Modifier.fillMaxWidth(),
+                                singleLine = true
+                            )
+                            Button(
+                                onClick = {
+                                    runCatching {
+                                        val x = navigationX.toFloat()
+                                        val z = navigationZ.toFloat()
+                                        val speed = navigationSpeed.toFloat()
+                                        require(x.isFinite() && z.isFinite() && speed.isFinite())
+                                        val graph = GameObjectScene(document)
+                                        graph.startVehicleAutopilot(selected.id, listOf(Float3(x, selected.transform.position.y, z)), speed)
+                                        commit(graph, "Autonomous navigation started for " + selected.name + " toward (" + x + ", " + z + ").")
+                                    }.onFailure { errorMessage = it.message ?: "Could not start autonomous navigation." }
+                                },
+                                enabled = selected.vehicle!!.mobility !in setOf(VehicleMobility.RAIL, VehicleMobility.SPACE) &&
+                                    navigation?.enabled != true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Start autonomous driving") }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val graph = GameObjectScene(document)
+                                        graph.stopVehicleAutopilot(selected.id)
+                                        commit(graph, "Autopilot stopped; service brake applied to " + selected.name + ".")
+                                    }.onFailure { errorMessage = it.message ?: "Could not stop autopilot." }
+                                },
+                                enabled = navigation?.enabled == true,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text("Stop autopilot and brake") }
+                            Text(
+                                "Road, board and hover vehicles use obstacle-aware A* routing. Aircraft and watercraft use waypoint following. Rail vehicles retain RailwaySystem route control; orbital vehicles are not yet supported.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
                         Text("Live keyboard and gamepad driving", style = MaterialTheme.typography.titleMedium)
                         Text("Keyboard: W/S throttle or reverse • A/D steering • Space brake • Q/E vertical • Arrow keys pitch/roll or steering.", style = MaterialTheme.typography.bodySmall)

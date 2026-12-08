@@ -147,7 +147,7 @@ object AnatomicalBodyGenerator {
             val previous = sampled[(ringIndex - 1).coerceAtLeast(0)].center
             val next = sampled[(ringIndex + 1).coerceAtMost(sampled.lastIndex)].center
             val tangent = normalize(next - previous)
-            val reference = if (abs(tangent.y) < 0.9f) Vec3(0f, 1f, 0f) else Vec3(1f, 0f, 0f)
+            val reference = if (abs(tangent.z) < 0.9f) Vec3(0f, 0f, 1f) else Vec3(0f, 1f, 0f)
             val right = normalize(cross(reference, tangent))
             val forward = normalize(cross(tangent, right))
             for (segment in 0..radialSegments) {

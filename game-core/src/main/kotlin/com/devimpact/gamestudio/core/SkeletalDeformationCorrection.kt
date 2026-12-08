@@ -130,13 +130,13 @@ object SkeletalDeformationCorrection {
         var bestReport = before
         var used = 0
         if (before.hasSevereDeformation) {
-            repeat(settings.iterations) {
-                val neighborhood = neighborhood(bindMesh)
+            val adjacency = neighborhood(bindMesh)
+            for (iteration in 0 until settings.iterations) {
                 val hot = bestReport.severeVertexIndices.toSet()
-                if (hot.isEmpty()) return@repeat
+                if (hot.isEmpty()) break
                 val nextWeights = bestRig.vertexWeights.mapIndexed { index, current ->
                     if (index !in hot) current else {
-                        val neighbors = neighborhood[index].map { bestRig.vertexWeights[it] }
+                        val neighbors = adjacency[index].map { bestRig.vertexWeights[it] }
                         if (neighbors.isEmpty()) current else blendWeights(current, neighbors, settings)
                     }
                 }
@@ -151,9 +151,9 @@ object SkeletalDeformationCorrection {
                     bestMesh = candidateMesh
                     bestReport = candidateReport
                 } else {
-                    return@repeat
+                    break
                 }
-                if (!bestReport.hasSevereDeformation) return@repeat
+                if (!bestReport.hasSevereDeformation) break
             }
         }
         return DeformationCorrectionResult(bestMesh, bestRig, before, bestReport, bestRig !== posedRig, used)

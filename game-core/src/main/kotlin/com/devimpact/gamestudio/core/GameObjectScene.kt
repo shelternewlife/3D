@@ -489,9 +489,16 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun reshapeGarment(id: String, pattern: GarmentPattern, shape: GarmentShape): GarmentBuildResult {
         val garment = entries[id] ?: error("Garment object does not exist.")
         require(garment.editableMesh != null) { "The selected object has no editable garment mesh." }
+        val previousBinding = garment.garmentSkinning
         val result = GarmentModeling.reshape(pattern, shape)
         garment.editableMesh = result.mesh
         garment.garment = GarmentComponent(pattern, shape)
+        garment.garmentSkinning = previousBinding?.let { binding ->
+            val character = entries[binding.characterId]
+            character?.autoRig?.let { rig ->
+                GarmentSkinning.bind(result.mesh, garment.transform, character.transform, character.id, rig)
+            }
+        }
         return result
     }
 

@@ -24,6 +24,7 @@ internal fun VehicleEditorDialog(
     var document by remember { mutableStateOf(scene) }
     val audioRuntime = remember { VehicleAudioRuntime() }
     DisposableEffect(audioRuntime) { onDispose { audioRuntime.close() } }
+    LaunchedEffect(selectedId) { audioRuntime.stopEngine(); audioRuntime.stopSiren(); if (selected?.vehicle?.sirenEnabled == true) audioRuntime.startSiren() }
     var kind by remember { mutableStateOf(VehicleKind.SEDAN) }
     var expanded by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf(document.objects.firstOrNull { it.vehicle != null }?.id) }

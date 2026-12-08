@@ -75,7 +75,7 @@ object GarmentFitting {
             val points = sectionPoints(mesh, y / scale.y, scale.x, scale.z)
             val hull = convexHull(points)
             require(hull.size >= 3) {
-                "Could not measure the character at \${(fraction * 100f).toInt()}% body height. Adjust measurement levels or use a closed character mesh."
+                "Could not measure the character at " + (fraction * 100f).toInt() + "% body height. Adjust measurement levels or use a closed character mesh."
             }
             return y to hull
         }

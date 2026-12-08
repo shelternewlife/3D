@@ -474,6 +474,20 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = {
+                        runCatching { canvas.bindSelectedGarmentToCharacter(); brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Bind Skin To Character") }
+                    Button(onClick = {
+                        runCatching { canvas.rebindSelectedGarmentToCharacter(); brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Rebind Skin") }
+                    Button(onClick = {
+                        runCatching { canvas.unbindSelectedGarmentFromCharacter(); brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Unbind Skin") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = {
                         runCatching {
                             val next = !clothEnabledUi
                             canvas.setClothSimulation(next, ClothSimulationSettings(
@@ -1297,6 +1311,50 @@ private class EmbeddedGameCanvas(
         graph.reshapeGarment(id, shape)
         latestGameObjectScene.set(graph.document())
         subdivisionPreviewCache.remove(id)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun bindSelectedGarmentToCharacter() {
+        val garmentId = selectedMeshObjectId ?: error("Select a garment first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val garment = graph.find(garmentId) ?: error("Selected garment no longer exists.")
+        val objects = graph.document().objects
+        val selectedId = selectedObjectRef.get()
+        val character = objects.firstOrNull { it.id == selectedId && it.type == GameObjectType.CHARACTER && it.autoRig != null }
+            ?: objects.asSequence().filter { it.active && it.type == GameObjectType.CHARACTER && it.autoRig != null }
+                .minByOrNull { candidate ->
+                    val dx = candidate.transform.position.x - garment.transform.position.x
+                    val dy = candidate.transform.position.y - garment.transform.position.y
+                    val dz = candidate.transform.position.z - garment.transform.position.z
+                    dx * dx + dy * dy + dz * dz
+                } ?: error("No character with a generated skeleton exists. Generate the character rig first.")
+        graph.bindGarmentToCharacter(garmentId, character.id)
+        latestGameObjectScene.set(graph.document())
+        clothSimulationStates.remove(garmentId)
+        clothSimulationFrames.remove(garmentId)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun rebindSelectedGarmentToCharacter() {
+        val id = selectedMeshObjectId ?: error("Select a garment first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.rebindGarmentToCharacter(id)
+        latestGameObjectScene.set(graph.document())
+        clothSimulationStates.remove(id)
+        clothSimulationFrames.remove(id)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun unbindSelectedGarmentFromCharacter() {
+        val id = selectedMeshObjectId ?: error("Select a garment first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.unbindGarmentFromCharacter(id)
+        latestGameObjectScene.set(graph.document())
+        clothSimulationStates.remove(id)
+        clothSimulationFrames.remove(id)
         pendingEditorSceneChange = true
         publishEditorScene()
     }

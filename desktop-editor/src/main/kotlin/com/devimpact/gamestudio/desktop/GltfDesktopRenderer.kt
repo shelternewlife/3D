@@ -14,6 +14,7 @@ import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP
 import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X
 import org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY
 import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL13.*
 import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL
 import org.lwjgl.opengl.GL12.GL_TEXTURE_WRAP_R
@@ -31,6 +32,10 @@ internal class GltfDesktopRenderer {
     private val textureIds = mutableMapOf<Int, Int>()
     private val materialTextures = mutableMapOf<String, Int>()
     private val externalTextureIds = mutableSetOf<Int>()
+    private val pbrPipeline = GlslPbrPipeline()
+
+    /** Loads a linear Radiance HDR environment for image-based lighting. Must be called on the GL thread. */
+    fun loadEnvironmentHdr(file: java.io.File) { require(pbrPipeline.initialize()) { "GLSL PBR is unavailable on this GPU." }; pbrPipeline.loadEnvironmentHdr(file) }
 
     fun draw(
         model: GltfModel,
@@ -40,6 +45,23 @@ internal class GltfDesktopRenderer {
         blendWeight: Float = 0f
     ) {
         val pose = GltfSkinning.evaluate(model, elapsedSeconds, primaryAnimation, secondaryAnimation, blendWeight)
+        val pbrReady = pbrPipeline.initialize()
+        if (pbrReady && pbrPipeline.beginShadowPass()) {
+            model.nodes.forEachIndexed { nodeIndex, node ->
+                val meshIndex = node.meshIndex ?: return@forEachIndexed
+                val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                matrix.put(pose.worldMatrices[nodeIndex]).flip()
+                glPushMatrix()
+                glMultMatrixf(matrix)
+                val palette = pose.skinMatrices(nodeIndex)
+                model.primitives.filter { it.meshIndex == meshIndex }.forEach { primitive ->
+                    val vertices = if (palette.isNotEmpty()) GltfSkinning.skinOnCpu(primitive.vertices, palette) else primitive.vertices
+                    pbrPipeline.drawDepth(vertices, primitive.indices)
+                }
+                glPopMatrix()
+            }
+            pbrPipeline.endShadowPass()
+        }
         model.nodes.forEachIndexed { nodeIndex, node ->
             val meshIndex = node.meshIndex ?: return@forEachIndexed
             val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -55,6 +77,7 @@ internal class GltfDesktopRenderer {
     }
 
     fun dispose() {
+        pbrPipeline.dispose()
         textureIds.values.forEach(::glDeleteTextures)
         textureIds.clear()
         externalTextureIds.forEach(::glDeleteTextures)
@@ -167,6 +190,44 @@ internal class GltfDesktopRenderer {
     private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList()) {
         val vertices = if (skinPalette.isNotEmpty()) GltfSkinning.skinOnCpu(primitive.vertices, skinPalette) else primitive.vertices
         val material = primitive.material
+        if (pbrPipeline.isAvailable) {
+            fun texture(image: ByteArray?, binding: GltfTextureBinding): Int {
+                if (image == null) return 0
+                val key = 31 * System.identityHashCode(image) + binding.hashCode()
+                return textureIds[key] ?: uploadTexture(image, binding).also { textureIds[key] = it }
+            }
+            val base = texture(material.baseColorImage, material.baseColorTextureBinding)
+            val metallicRoughness = texture(material.metallicRoughnessImage, material.metallicRoughnessTextureBinding)
+            val normal = texture(material.normalImage, material.normalTextureBinding)
+            val occlusion = texture(material.occlusionImage, material.occlusionTextureBinding)
+            val emissive = texture(material.emissiveImage, material.emissiveTextureBinding)
+            pbrPipeline.bindMaterial(material, base, metallicRoughness, normal, occlusion, emissive)
+            val bindings = listOf(
+                material.baseColorTextureBinding,
+                material.metallicRoughnessTextureBinding,
+                material.normalTextureBinding,
+                material.occlusionTextureBinding,
+                material.emissiveTextureBinding
+            )
+            glBegin(GL_TRIANGLES)
+            primitive.indices.forEach { index ->
+                val vertex = vertices[index]
+                glNormal3f(vertex.normal.x, vertex.normal.y, vertex.normal.z)
+                bindings.forEachIndexed { unit, binding ->
+                    val uv = vertex.uvSet(binding.texCoord.coerceIn(0, 7))
+                    val c = kotlin.math.cos(binding.rotation); val sn = kotlin.math.sin(binding.rotation)
+                    val u = binding.offset.first + c * binding.scale.first * uv.first +
+                        sn * binding.scale.second * uv.second - sn * binding.scale.second
+                    val v = 1f - binding.offset.second - sn * binding.scale.first * uv.first -
+                        c * binding.scale.second + c * binding.scale.second * uv.second
+                    glMultiTexCoord2f(GL_TEXTURE0 + unit, u, v)
+                }
+                glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)
+            }
+            glEnd()
+            pbrPipeline.endMaterial()
+            return
+        }
         val texture = material.baseColorImage?.let { image ->
             val key = 31 * System.identityHashCode(image) + material.baseColorTextureBinding.hashCode()
             textureIds[key] ?: uploadTexture(image, material.baseColorTextureBinding).also { textureIds[key] = it }
@@ -182,11 +243,8 @@ internal class GltfDesktopRenderer {
         val roughness = material.roughness.coerceIn(0.04f, 1f)
         val metallic = material.metallic.coerceIn(0f, 1f)
         glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - roughness) * 120f)
-        // Preserve dielectric highlights (skin, eyes, fabric) and scale them by roughness.
         val specular = (0.22f * (1f - roughness * 0.72f) + metallic * 0.72f).coerceIn(0.035f, 0.95f)
-        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, floatBuffer(floatArrayOf(
-            specular, specular, specular, 1f
-        )))
+        glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, floatBuffer(floatArrayOf(specular, specular, specular, 1f)))
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, floatBuffer(floatArrayOf(
             material.emissive.x, material.emissive.y, material.emissive.z, 1f
         )))

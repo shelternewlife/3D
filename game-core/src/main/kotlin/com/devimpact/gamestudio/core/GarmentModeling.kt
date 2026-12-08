@@ -9,6 +9,7 @@ import kotlin.math.sin
 enum class GarmentKind { TOP, SKIRT, TROUSERS }
 
 /** Measurable garment dimensions in metres; changing any value regenerates the sewn 3D pattern. */
+@kotlinx.serialization.Serializable
 data class GarmentPattern(
     val kind: GarmentKind = GarmentKind.TOP,
     val chest: Float = 0.96f,
@@ -33,6 +34,7 @@ data class GarmentPattern(
 }
 
 /** Non-destructive pattern adjustments. Values are applied to the base pattern, not accumulated. */
+@kotlinx.serialization.Serializable
 data class GarmentShape(
     val waistTaper: Float = 0f,
     val chestFullness: Float = 0f,
@@ -48,6 +50,12 @@ data class GarmentShape(
         require(lengthScale in 0.5f..1.8f && sleeveScale in 0.35f..1.8f)
     }
 }
+
+@kotlinx.serialization.Serializable
+data class GarmentComponent(
+    val pattern: GarmentPattern,
+    val shape: GarmentShape = GarmentShape()
+)
 
 data class GarmentBuildResult(
     val mesh: EditableMesh,

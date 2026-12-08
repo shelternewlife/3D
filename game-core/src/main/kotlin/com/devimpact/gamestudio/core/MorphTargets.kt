@@ -24,27 +24,27 @@ object MorphTargets {
     private val all = body + face
 
     val definitions: List<Definition> = listOf(
-        Definition("jaw_width", "Jaw width", Vec3(0f, 0.865f, 0.5f), Vec3(0.18f, 0.075f, 0.20f), Vec3(0.035f, 0f, 0f), face),
-        Definition("cheek_fullness", "Cheek fullness", Vec3(0f, 0.925f, 0.88f), Vec3(0.22f, 0.075f, 0.18f), Vec3(0f, 0f, 0.025f), face),
-        Definition("cheekbone_prominence", "Cheekbone prominence", Vec3(0f, 0.94f, 0.88f), Vec3(0.23f, 0.045f, 0.16f), Vec3(0f, 0.008f, 0.025f), face),
-        Definition("chin_projection", "Chin projection", Vec3(0f, 0.835f, 0.9f), Vec3(0.12f, 0.055f, 0.13f), Vec3(0f, 0f, 0.035f), face),
-        Definition("chin_width", "Chin width", Vec3(0f, 0.84f, 0.88f), Vec3(0.13f, 0.05f, 0.15f), Vec3(0.025f, 0f, 0f), face),
-        Definition("nose_width", "Nose width", Vec3(0f, 0.925f, 0.92f), Vec3(0.075f, 0.07f, 0.10f), Vec3(0.018f, 0f, 0f), face),
+        Definition("jaw_width", "Jaw width", Vec3(0f, 0.865f, 0.12f), Vec3(0.18f, 0.075f, 0.20f), Vec3(0.035f, 0f, 0f), face),
+        Definition("cheek_fullness", "Cheek fullness", Vec3(0f, 0.925f, 0.12f), Vec3(0.22f, 0.075f, 0.18f), Vec3(0f, 0f, 0.025f), face),
+        Definition("cheekbone_prominence", "Cheekbone prominence", Vec3(0f, 0.94f, 0.12f), Vec3(0.23f, 0.045f, 0.16f), Vec3(0f, 0.008f, 0.025f), face),
+        Definition("chin_projection", "Chin projection", Vec3(0f, 0.835f, 0.10f), Vec3(0.12f, 0.055f, 0.13f), Vec3(0f, 0f, 0.035f), face),
+        Definition("chin_width", "Chin width", Vec3(0f, 0.84f, 0.12f), Vec3(0.13f, 0.05f, 0.15f), Vec3(0.025f, 0f, 0f), face),
+        Definition("nose_width", "Nose width", Vec3(0f, 0.925f, 0.08f), Vec3(0.075f, 0.07f, 0.10f), Vec3(0.018f, 0f, 0f), face),
         Definition("nose_length", "Nose length", Vec3(0f, 0.925f, 0.92f), Vec3(0.06f, 0.10f, 0.09f), Vec3(0f, -0.018f, 0.025f), face),
-        Definition("nose_bridge", "Nose bridge", Vec3(0f, 0.94f, 0.92f), Vec3(0.045f, 0.10f, 0.07f), Vec3(0f, 0.01f, 0.018f), face),
-        Definition("lip_fullness", "Lip fullness", Vec3(0f, 0.885f, 0.93f), Vec3(0.105f, 0.035f, 0.055f), Vec3(0f, 0f, 0.018f), face),
-        Definition("eye_spacing", "Eye spacing", Vec3(0f, 0.955f, 0.91f), Vec3(0.20f, 0.045f, 0.09f), Vec3(0.025f, 0f, 0f), face),
+        Definition("nose_bridge", "Nose bridge", Vec3(0f, 0.94f, 0.08f), Vec3(0.045f, 0.10f, 0.07f), Vec3(0f, 0.01f, 0.018f), face),
+        Definition("lip_fullness", "Lip fullness", Vec3(0f, 0.885f, 0.07f), Vec3(0.105f, 0.035f, 0.055f), Vec3(0f, 0f, 0.018f), face),
+        Definition("eye_spacing", "Eye spacing", Vec3(0f, 0.955f, 0.09f), Vec3(0.20f, 0.045f, 0.09f), Vec3(0.025f, 0f, 0f), face),
         Definition("eye_size", "Eye size", Vec3(0f, 0.955f, 0.91f), Vec3(0.19f, 0.05f, 0.08f), Vec3(0f, 0.012f, 0.012f), face),
-        Definition("brow_prominence", "Brow prominence", Vec3(0f, 0.972f, 0.9f), Vec3(0.20f, 0.035f, 0.08f), Vec3(0f, 0.006f, 0.018f), face),
+        Definition("brow_prominence", "Brow prominence", Vec3(0f, 0.972f, 0.10f), Vec3(0.20f, 0.035f, 0.08f), Vec3(0f, 0.006f, 0.018f), face),
         Definition("forehead_height", "Forehead height", Vec3(0f, 0.985f, 0.5f), Vec3(0.19f, 0.06f, 0.18f), Vec3(0f, 0.025f, 0f), face),
         Definition("head_width", "Head width", Vec3(0f, 0.92f, 0f), Vec3(0.20f, 0.18f, 0.20f), Vec3(0.035f, 0f, 0f), face),
         Definition("neck_thickness", "Neck thickness", Vec3(0f, 0.80f, 0.5f), Vec3(0.10f, 0.12f, 0.12f), Vec3(0.018f, 0f, 0f), body),
         Definition("shoulder_mass", "Shoulder mass", Vec3(0.22f, 0.77f, 0.5f), Vec3(0.34f, 0.10f, 0.18f), Vec3(0.04f, 0f, 0f), body),
         Definition("chest_volume", "Chest volume", Vec3(0f, 0.66f, 0.5f), Vec3(0.27f, 0.11f, 0.18f), Vec3(0f, 0f, 0.035f), body),
         Definition("waist_width", "Waist width", Vec3(0f, 0.48f, 0.5f), Vec3(0.22f, 0.10f, 0.16f), Vec3(0.035f, 0f, 0f), body),
-        Definition("belly_fullness", "Belly fullness", Vec3(0f, 0.49f, 0.82f), Vec3(0.20f, 0.13f, 0.16f), Vec3(0f, 0f, 0.045f), body),
+        Definition("belly_fullness", "Belly fullness", Vec3(0f, 0.49f, 0.18f), Vec3(0.20f, 0.13f, 0.16f), Vec3(0f, 0f, 0.045f), body),
         Definition("hip_width", "Hip width", Vec3(0f, 0.34f, 0.5f), Vec3(0.23f, 0.10f, 0.17f), Vec3(0.035f, 0f, 0f), body),
-        Definition("glute_volume", "Glute volume", Vec3(0f, 0.34f, 0.15f), Vec3(0.22f, 0.10f, 0.13f), Vec3(0f, 0f, -0.04f), body),
+        Definition("glute_volume", "Glute volume", Vec3(0f, 0.34f, 0.85f), Vec3(0.22f, 0.10f, 0.13f), Vec3(0f, 0f, -0.04f), body),
         Definition("upper_arm_volume", "Upper arm volume", Vec3(0.34f, 0.64f, 0.5f), Vec3(0.16f, 0.22f, 0.15f), Vec3(0.025f, 0f, 0f), body),
         Definition("forearm_volume", "Forearm volume", Vec3(0.43f, 0.47f, 0.5f), Vec3(0.12f, 0.18f, 0.13f), Vec3(0.018f, 0f, 0f), body),
         Definition("thigh_volume", "Thigh volume", Vec3(0.12f, 0.20f, 0.5f), Vec3(0.18f, 0.22f, 0.16f), Vec3(0.025f, 0f, 0f), body),
@@ -85,7 +85,7 @@ object MorphTargets {
                 val dy = (normalized.y - target.center.y) / target.radius.y
                 val dz = (normalized.z - target.center.z) / target.radius.z
                 val falloff = exp(-0.5f * (dx * dx + dy * dy + dz * dz))
-                delta += Vec3(target.displacement.x * sx * kotlin.math.sign(p.x), target.displacement.y * sy, target.displacement.z * sz) * (falloff * amount)
+                delta += Vec3(target.displacement.x * sx * kotlin.math.sign(p.x), target.displacement.y * sy, target.displacement.z * sz * kotlin.math.sign(p.z)) * (falloff * amount)
             }
             p + delta
         }

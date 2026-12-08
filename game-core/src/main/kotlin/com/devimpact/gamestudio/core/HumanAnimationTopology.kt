@@ -79,6 +79,9 @@ object HumanAnimationTopology {
         require(report.quadFaceCount == report.faceCount && report.weightedVertexCount == report.vertexCount) {
             "The resulting mesh is not fully quad-based or its skin weights are incomplete."
         }
+        require(report.anatomicalLoops.size >= 4) {
+            "Only " + report.anatomicalLoops.size + " closed anatomical joint loops were found; adjust the source body mesh before binding."
+        }
         return HumanTopologyBuildResult(resultMesh, reboundRig, report)
     }
 
@@ -100,8 +103,12 @@ object HumanAnimationTopology {
         val visited = BooleanArray(mesh.vertices.size)
         var components = 0
         mesh.vertices.indices.forEach { start ->
-            if (visited[start] || adjacency[start].isEmpty()) return@forEach
+            if (visited[start]) return@forEach
             components++
+            if (adjacency[start].isEmpty()) {
+                visited[start] = true
+                return@forEach
+            }
             val queue = ArrayDeque<Int>()
             queue.add(start)
             visited[start] = true
@@ -134,7 +141,7 @@ object HumanAnimationTopology {
         } ?: 0
         val ready = boundaries == 0 && nonManifold == 0 && components == 1 &&
             degenerate == 0 && quadCount == topology.faces.size &&
-            rig != null && rig.bindVertexCount == mesh.vertices.size && weighted == mesh.vertices.size
+            loops.size >= 4 && rig != null && rig.bindVertexCount == mesh.vertices.size && weighted == mesh.vertices.size
         return HumanTopologyReport(
             vertexCount = mesh.vertices.size, faceCount = topology.faces.size,
             quadFaceCount = quadCount, triangleFaceCount = triangleCount,

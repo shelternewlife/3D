@@ -350,7 +350,9 @@ data class GameObject(
     var garmentFitReport: GarmentFitReport? = null,
     var accessory: AccessoryComponent? = null,
     var characterBalanceSettings: CharacterBalanceSettings? = null,
-    var characterBalanceState: CharacterBalanceState? = null
+    var characterBalanceState: CharacterBalanceState? = null,
+    var bodyPartCollisionSettings: BodyPartCollisionSettings? = null,
+    var bodyPartCollisionState: BodyPartCollisionState? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -1102,6 +1104,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val result = HumanAnimationTopology.build(source, obj.autoRig, settings, obj.facialBlendShapes)
         obj.editableMesh = result.mesh
         obj.autoRig = result.rig
+        obj.bodyPartCollisionSettings = obj.bodyPartCollisionSettings ?: BodyPartCollisionSettings()
+        obj.bodyPartCollisionState = BodyPartCollisionState()
         obj.rigAnimation = null
         obj.animationStateMachine = null
         obj.facialRig = null
@@ -1117,13 +1121,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.editableMesh = mesh
         obj.rigAnimation = null
         obj.animationStateMachine = null
-        return AutoRigging.generate(mesh).also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
+        return AutoRigging.generate(mesh).also {
+            obj.autoRig = it
+            obj.bodyPartCollisionSettings = obj.bodyPartCollisionSettings ?: BodyPartCollisionSettings()
+            obj.bodyPartCollisionState = BodyPartCollisionState()
+            refreshBoundGarmentSkinning(id)
+        }
     }
 
     fun removeAutoRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         entries.values.filter { it.accessory?.characterId == id }.map { it.id }.forEach(::detachAccessory)
         obj.autoRig = null
+        obj.bodyPartCollisionState = BodyPartCollisionState()
         obj.rigAnimation = null
         obj.animationStateMachine = null
         entries.values.filter { it.garmentSkinning?.characterId == id }.forEach { it.garmentSkinning = null }
@@ -1398,6 +1408,54 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val lowest = if (footBones.isNotEmpty()) footBones.minOf { minOf(it.head.y,it.tail.y) }
             else rig.bones.minOf { minOf(it.head.y,it.tail.y) }
         return (-lowest).coerceAtLeast(0f)
+    }
+
+    /** Configures automatic self-collision between non-adjacent skeletal body parts. */
+    fun setBodyPartCollisionSettings(id: String, settings: BodyPartCollisionSettings) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate or import a skeleton before enabling body-part collisions." }
+        obj.bodyPartCollisionSettings = settings
+        if (!settings.enabled) obj.bodyPartCollisionState = BodyPartCollisionState()
+    }
+
+    fun enableBodyPartCollisions(id: String, settings: BodyPartCollisionSettings = BodyPartCollisionSettings()) {
+        setBodyPartCollisionSettings(id,settings.copy(enabled=true))
+    }
+
+    fun disableBodyPartCollisions(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val current = obj.bodyPartCollisionSettings ?: BodyPartCollisionSettings()
+        obj.bodyPartCollisionSettings = current.copy(enabled=false)
+        obj.bodyPartCollisionState = BodyPartCollisionState()
+    }
+
+    /** Evaluates body self-collision immediately after manual bone edits or timeline scrubbing. */
+    fun updateBodyPartCollisions(id: String): BodyPartCollisionState {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate or import a skeleton before solving body-part collisions." }
+        if (obj.bodyPartCollisionSettings == null) {
+            obj.bodyPartCollisionSettings = BodyPartCollisionSettings()
+        }
+        applyBodyPartCollisions(obj)
+        return obj.bodyPartCollisionState ?: BodyPartCollisionState()
+    }
+
+    private fun applyBodyPartCollisions(obj: GameObject) {
+        val settings = obj.bodyPartCollisionSettings ?: return
+        val rig = obj.autoRig ?: return
+        if (!settings.enabled) {
+            obj.bodyPartCollisionState = BodyPartCollisionState()
+            return
+        }
+        val result = BodyPartCollisionSolver.solve(rig,settings)
+        obj.autoRig = result.rig
+        obj.bodyPartCollisionState = result.state
+        obj.animationStateMachine?.let { machine ->
+            obj.animationStateMachine = machine.copy(parameters = machine.parameters +
+                ("bodyCollisionContacts" to result.state.contacts.size.toFloat()) +
+                ("bodyCollisionMaxPenetration" to result.state.maximumPenetration) +
+                ("bodyCollisionCorrections" to result.state.correctedPairs.toFloat()))
+        }
     }
 
     /** Updates balance-controller tuning while preserving runtime measurements. */
@@ -2061,6 +2119,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
             applyCharacterBalance(obj,deltaSeconds)
             applyCharacterFootIk(obj)
+            applyBodyPartCollisions(obj)
         }
         // Cloth consumes the final blended/IK-adjusted skeleton pose for this frame.
         advanceClothSimulations(deltaSeconds)

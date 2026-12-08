@@ -64,13 +64,19 @@ class GarmentFittingTest {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER, "Custom Body")
         character.editableMesh = bodyMesh()
-        val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TOP))
+        val shape = GarmentShape(waistTaper = 0.2f, chestFullness = 0.1f, hipFullness = 0.15f)
+        val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TOP), shape)
         val settings = GarmentFitSettings(circumferenceEase = 0.08f)
         val report = scene.fitGarmentToCharacter(garment.id, character.id, settings)
 
-        assertEquals(report.measurements.chestCircumference + 0.08f, report.fittedPattern.chest, 0.002f)
-        assertEquals(report.measurements.waistCircumference + 0.08f, report.fittedPattern.waist, 0.002f)
-        assertEquals(report.measurements.hipCircumference + 0.08f, report.fittedPattern.hip, 0.002f)
+        assertEquals(report.measurements.chestCircumference + 0.08f,
+            (report.fittedPattern.chest + report.fittedPattern.ease * 2f) * (1f + shape.chestFullness), 0.002f)
+        assertEquals(report.measurements.waistCircumference + 0.08f,
+            (report.fittedPattern.waist + report.fittedPattern.ease * 2f) * (1f - shape.waistTaper), 0.002f)
+        assertEquals(report.measurements.hipCircumference + 0.08f,
+            (report.fittedPattern.hip + report.fittedPattern.ease * 2f) * (1f + shape.hipFullness), 0.002f)
+        assertEquals(shape, report.appliedShape)
+        assertEquals(0.08f, report.chestEase, 0.002f)
         assertEquals(report.fittedPattern, garment.garment!!.pattern)
         assertEquals(report.measurements.waistLevel, garment.transform.position.y, 0.0001f)
         val restored = GameObjectScene(scene.document()).find(garment.id)!!

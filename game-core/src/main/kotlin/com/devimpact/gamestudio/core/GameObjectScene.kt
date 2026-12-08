@@ -324,7 +324,8 @@ data class GameObject(
     var animationStateMachine: AnimationStateMachineComponent? = null,
     var characterControllerState: CharacterControllerState? = null,
     var footIkSettings: FootIkSettings? = null,
-    var footPlantState: FootPlantState? = null
+    var footPlantState: FootPlantState? = null,
+    var hairGroom: HairGroomComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -449,6 +450,22 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         validateGraph()
     }
 
+
+
+    fun setHairGrooming(id: String, component: HairGroomComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Hair Grooming can only be attached to a CHARACTER object." }
+        obj.hairGroom = component
+    }
+
+    fun updateHairGrooming(id: String, component: HairGroomComponent) = setHairGrooming(id, component)
+
+    fun removeHairGrooming(id: String): Boolean {
+        val obj = entries[id] ?: return false
+        val existed = obj.hairGroom != null
+        obj.hairGroom = null
+        return existed
+    }
 
     fun addComponent(id: String, component: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")

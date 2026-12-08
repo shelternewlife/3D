@@ -13,6 +13,7 @@ internal fun EnvironmentDialog(
     document: GameObjectSceneDocument,
     onDocumentChange: (GameObjectSceneDocument) -> Unit,
     onStatus: (String) -> Unit,
+    onOpenAssetEditor: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val settings = document.settings
@@ -87,6 +88,7 @@ internal fun EnvironmentDialog(
                         }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onOpenAssetEditor) { Text("Open Environment Asset Editor") }
                     OutlinedButton(onClick = {
                         update(settings.copy(
                             environmentEnabled = true,

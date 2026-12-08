@@ -152,4 +152,36 @@ class EnvironmentWorldSystemTest {
         assertTrue(listOf(noon.skyHorizonColor.x,noon.skyHorizonColor.y,noon.skyHorizonColor.z,
             noon.skyZenithColor.x,noon.skyZenithColor.y,noon.skyZenithColor.z).all { it in 0f..1f })
     }
+
+    @Test fun environmentAssetEditorWorkflowCreatesUpdatesPreviewsDeletesAndPersistsAssets() {
+        val directory = Files.createTempDirectory("environment-editor-test").toFile()
+        try {
+            val original = EnvironmentWorldSystem.generateBuilding(width=16f, depth=14f, floors=2, id="editor-building")
+            var world = EnvironmentWorldDocument(assets=listOf(original))
+            val scene = GameObjectScene()
+            val preview = scene.instantiateEnvironmentAsset(original)
+            assertEquals(original.mesh, preview.editableMesh)
+            assertEquals(null, preview.collider)
+
+            val edited = original.copy(material=original.material.copy(roughness=0.25f, metallic=0.4f))
+            world = world.copy(assets=world.assets.map { if(it.id==edited.id) edited else it })
+            val updated = scene.updateEnvironmentAsset(edited)
+            assertEquals(0.25f, updated.material!!.roughness, 0.0001f)
+            assertEquals(0.4f, updated.material!!.metallic, 0.0001f)
+
+            val second = EnvironmentWorldSystem.generateTerrain(EnvironmentWorldSettings(terrainResolution=12), "editor-terrain")
+            world = world.copy(assets=world.assets + second)
+            val terrainObject = scene.instantiateEnvironmentAsset(second)
+            assertEquals(second.mesh, terrainObject.editableMesh)
+            assertEquals(2, world.assets.size)
+
+            assertTrue(scene.remove(preview.id))
+            world = world.copy(assets=world.assets.filterNot { it.id == original.id })
+            assertEquals(listOf("editor-terrain"), world.assets.map { it.id })
+            EnvironmentWorldStore.save(directory, world)
+            assertEquals(world, EnvironmentWorldStore.load(directory))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
 }

@@ -364,7 +364,7 @@ object EnvironmentWorldSystem {
         val collider=EnvironmentCollider(Float3(0f,0f,0f),Float3(settings.terrainWidth/2f,settings.terrainAmplitude.coerceAtLeast(0.5f),settings.terrainDepth/2f),surface)
         val nav=EnvironmentNavigationRegion(Float3(),Float3(settings.terrainWidth/2f,settings.terrainAmplitude,settings.terrainDepth/2f),if(surface==EnvironmentSurface.SAND) 1.7f else 1f)
         return EnvironmentAsset(id,EnvironmentAssetKind.TERRAIN,mesh,normals,material,surface,listOf(collider),listOf(nav),
-            mapOf("biome" to settings.biome.name,"seed" to settings.seed.toString(),"heightfield" to "sampled-fractal-noise"))
+            mapOf("biome" to settings.biome.name,"seed" to settings.seed.toString(),"heightfield" to "sampled-fractal-noise","width" to settings.terrainWidth.toString(),"depth" to settings.terrainDepth.toString(),"resolution" to n.toString()))
     }
 
     fun generateMountain(settings: EnvironmentWorldSettings, id: String = "mountain"): EnvironmentAsset {
@@ -372,7 +372,7 @@ object EnvironmentWorldSystem {
         return generateTerrain(mountainSettings, id).copy(
             kind = EnvironmentAssetKind.MOUNTAIN,
             metadata = mapOf("biome" to "MOUNTAIN", "seed" to settings.seed.toString(),
-                "heightfield" to "ridged-fractal-mountain", "peakAmplitudeMeters" to settings.terrainAmplitude.toString())
+                "heightfield" to "ridged-fractal-mountain", "peakAmplitudeMeters" to settings.terrainAmplitude.toString(),"width" to settings.terrainWidth.toString(),"depth" to settings.terrainDepth.toString(),"resolution" to settings.terrainResolution.toString())
         )
     }
 
@@ -508,7 +508,7 @@ object EnvironmentWorldSystem {
             material=EnvironmentPbrMaterial(if(commercial)"Commercial facade" else "Residential facade",if(commercial)Float3(0.48f,0.43f,0.35f) else Float3(0.66f,0.59f,0.48f),roughness=0.78f,textureSet="architectural-plaster-brick-glass-metal"),
             surface=EnvironmentSurface.BUILDING,colliders=colliders,
             navigation=finalRooms.map{EnvironmentNavigationRegion(it.center,it.halfExtents,1f,true)},
-            metadata=mapOf("floors" to floors.toString(),"floorHeightMeters" to fh.toString(),"interiorLayout" to "generated-rooms-walls-doors-stairs-fixtures","buildingUse" to if(commercial)"commercial" else "residential","roomCount" to finalRooms.size.toString(),"doorCount" to doors.size.toString(),"stairFlights" to stairs.size.toString(),"fixtureCount" to fixtures.size.toString()),
+            metadata=mapOf("floors" to floors.toString(),"floorHeightMeters" to fh.toString(),"interiorLayout" to "generated-rooms-walls-doors-stairs-fixtures","buildingUse" to if(commercial)"commercial" else "residential","roomCount" to finalRooms.size.toString(),"doorCount" to doors.size.toString(),"stairFlights" to stairs.size.toString(),"fixtureCount" to fixtures.size.toString(),"width" to width.toString(),"depth" to depth.toString()),
             interior=interior)
     }
 

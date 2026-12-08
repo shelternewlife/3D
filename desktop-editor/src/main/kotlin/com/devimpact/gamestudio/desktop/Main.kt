@@ -332,6 +332,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showSceneManager by remember { mutableStateOf(false) }
     var showLightingDialog by remember { mutableStateOf(false) }
     var showEnvironmentDialog by remember { mutableStateOf(false) }
+    var showEnvironmentAssetEditor by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var buildManagerInitialAction by remember { mutableStateOf<String?>(null) }
@@ -3136,8 +3137,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             document = gameObjectScene,
             onDocumentChange = { updateGameObjectScene(it) },
             onStatus = { status = it },
+            onOpenAssetEditor = { showEnvironmentDialog = false; showEnvironmentAssetEditor = true },
             onDismiss = { showEnvironmentDialog = false }
         )
+    }
+
+    if (showEnvironmentAssetEditor) {
+        EnvironmentAssetEditorDialog(projectDirectory, gameObjectScene, { updateGameObjectScene(it) }, { status = it }, { showEnvironmentAssetEditor = false })
     }
 
     if (showLightingDialog) {

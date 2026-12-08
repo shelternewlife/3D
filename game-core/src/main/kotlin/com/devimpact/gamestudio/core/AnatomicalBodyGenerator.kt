@@ -114,22 +114,32 @@ object AnatomicalBodyGenerator {
         appendLoft(vertices, indices, neck, 24, 4)
 
         for (side in listOf(-1f, 1f)) {
+            // Shoulder-to-axilla transition: closely spaced control rings shape the
+            // deltoid cap and taper the underside into the upper arm.
             val armSections = listOf(
-                Ring(Vec3(side * 0.195f * shoulderX, 1.365f, 0f), 0.091f * shoulderX, 0.091f),
-                Ring(Vec3(side * 0.255f * shoulderX, 1.255f, -0.002f),
-                    0.083f * (1f + muscle * 0.18f + muscleDelta * 0.42f + fatDelta * 0.22f),
-                    0.078f * (1f + muscleDelta * 0.12f + fatDelta * 0.20f)),
-                Ring(Vec3(side * 0.305f, 1.115f, -0.006f),
-                    0.066f * (1f + muscle * 0.12f + muscleDelta * 0.34f + fatDelta * 0.18f),
-                    0.063f * (1f + muscleDelta * 0.10f + fatDelta * 0.18f)),
-                Ring(Vec3(side * 0.337f, 1.045f, -0.008f),
-                    0.052f * (1f + fatDelta * 0.12f), 0.052f * (1f + fatDelta * 0.12f)),
-                Ring(Vec3(side * 0.356f, 0.925f, -0.012f),
+                Ring(Vec3(side * 0.188f * shoulderX, 1.395f, 0f), 0.078f * shoulderX, 0.078f * shoulderZ),
+                Ring(Vec3(side * 0.205f * shoulderX, 1.365f, 0f), 0.098f * shoulderX, 0.092f * shoulderZ),
+                Ring(Vec3(side * 0.235f * shoulderX, 1.325f, -0.002f), 0.096f * shoulderX, 0.086f * shoulderZ),
+                Ring(Vec3(side * 0.258f * shoulderX, 1.285f, -0.004f),
+                    0.078f * (1f + muscleDelta * 0.30f + fatDelta * 0.16f),
+                    0.073f * (1f + muscleDelta * 0.18f + fatDelta * 0.15f)),
+                Ring(Vec3(side * 0.278f, 1.235f, -0.005f),
+                    0.080f * (1f + muscle * 0.12f + muscleDelta * 0.38f + fatDelta * 0.20f),
+                    0.074f * (1f + muscleDelta * 0.12f + fatDelta * 0.18f)),
+                Ring(Vec3(side * 0.305f, 1.155f, -0.006f),
+                    0.070f * (1f + muscle * 0.12f + muscleDelta * 0.34f + fatDelta * 0.18f),
+                    0.066f * (1f + muscleDelta * 0.10f + fatDelta * 0.17f)),
+                Ring(Vec3(side * 0.329f, 1.085f, -0.007f), 0.059f, 0.057f),
+                // Rounded elbow transition with a narrow joint waist and gradual flare.
+                Ring(Vec3(side * 0.340f, 1.055f, -0.008f), 0.053f, 0.052f),
+                Ring(Vec3(side * 0.345f, 1.025f, -0.009f), 0.049f, 0.049f),
+                Ring(Vec3(side * 0.350f, 0.995f, -0.010f), 0.052f, 0.050f),
+                Ring(Vec3(side * 0.358f, 0.925f, -0.012f),
                     0.058f * (1f + fat * 0.05f + muscleDelta * 0.16f + fatDelta * 0.24f),
                     0.051f * (1f + fatDelta * 0.20f)),
                 Ring(Vec3(side * 0.365f, 0.835f, -0.014f),
                     0.038f * (1f + fatDelta * 0.12f), 0.038f * (1f + fatDelta * 0.12f))
-            ).mapIndexed { index, ring ->
+                        ).mapIndexed { index, ring ->
                 val distanceFromShoulder = 1.365f - ring.center.y
                 val scaledDistance = if (distanceFromShoulder <= 0.32f) distanceFromShoulder * upperArmLength
                     else 0.32f * upperArmLength + (distanceFromShoulder - 0.32f) * forearmLength
@@ -141,17 +151,24 @@ object AnatomicalBodyGenerator {
             }
             appendLoft(vertices, indices, armSections, 16, 6)
 
+            // Hip-to-thigh transition adds a controlled proximal flare and narrows
+            // progressively toward the knee, avoiding an abrupt leg socket.
             val thigh = listOf(
-                Ring(Vec3(side * 0.105f * hipX, 0.775f, 0f), 0.103f * hipX, 0.112f * (1f + fat * 0.1f)),
+                Ring(Vec3(side * 0.102f * hipX, 0.790f, 0f), 0.096f * hipX, 0.104f * pelvisZ),
+                Ring(Vec3(side * 0.105f * hipX, 0.765f, 0f), 0.112f * hipX, 0.116f * pelvisZ),
+                Ring(Vec3(side * 0.110f * hipX, 0.725f, 0.001f), 0.116f * hipX, 0.116f * pelvisZ),
                 Ring(Vec3(side * 0.116f, 0.665f, 0.002f),
                     0.103f * (1f + muscle * 0.1f + fat * 0.12f + muscleDelta * 0.30f + fatDelta * 0.26f),
                     0.108f * (1f + muscleDelta * 0.18f + fatDelta * 0.30f)),
                 Ring(Vec3(side * 0.128f, 0.535f, 0.006f),
                     0.086f * (1f + muscle * 0.08f + fat * 0.1f + muscleDelta * 0.24f + fatDelta * 0.22f),
                     0.091f * (1f + muscleDelta * 0.14f + fatDelta * 0.26f)),
-                Ring(Vec3(side * 0.132f, 0.425f, 0.008f), 0.061f, 0.067f),
+                // Knee envelope: pre-patellar taper, joint center, then distal flare.
+                Ring(Vec3(side * 0.131f, 0.465f, 0.007f), 0.069f, 0.073f),
+                Ring(Vec3(side * 0.132f, 0.425f, 0.008f), 0.062f, 0.068f),
+                Ring(Vec3(side * 0.133f, 0.395f, 0.008f), 0.060f, 0.065f),
                 Ring(Vec3(side * 0.134f, 0.385f, 0.008f), 0.060f, 0.064f)
-            ).mapIndexed { index, ring ->
+                        ).mapIndexed { index, ring ->
                 val distanceFromHip = 0.775f - ring.center.y
                 val scaledDistance = if (distanceFromHip <= 0.39f) distanceFromHip * upperLegLength
                     else 0.39f * upperLegLength + (distanceFromHip - 0.39f) * lowerLegLength

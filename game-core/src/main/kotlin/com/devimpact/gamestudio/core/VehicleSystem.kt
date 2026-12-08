@@ -568,6 +568,7 @@ object VehicleSystem {
             }
         }
         v.rotorPartIds.forEach { id -> scene.find(id)?.let { it.transform=it.transform.copy(rotationDegrees=it.transform.rotationDegrees.copy(y=state.rotorAngleDegrees)) } }
+        if (root.vehicle?.weaponLoadout != null) VehicleWeaponSystem.advance(scene, rootId, dt)
         return state
     }
     private fun sign(x:Float)=when { x>0.001f->1f;x< -0.001f->-1f;else->0f }

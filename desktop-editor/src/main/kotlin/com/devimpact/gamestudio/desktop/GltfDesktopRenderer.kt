@@ -34,6 +34,10 @@ internal class GltfDesktopRenderer {
     private val externalTextureIds = mutableSetOf<Int>()
     private val pbrPipeline = GlslPbrPipeline()
 
+    fun setSkyLighting(snapshot: com.devimpact.gamestudio.core.EnvironmentLightingSnapshot) {
+        pbrPipeline.setSkyLighting(snapshot)
+    }
+
     /** Loads a linear Radiance HDR environment for image-based lighting. Must be called on the GL thread. */
     fun loadEnvironmentHdr(file: java.io.File) { require(pbrPipeline.initialize()) { "GLSL PBR is unavailable on this GPU." }; pbrPipeline.loadEnvironmentHdr(file) }
 

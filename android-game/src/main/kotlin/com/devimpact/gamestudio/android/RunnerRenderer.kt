@@ -7,6 +7,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.opengl.GLUtils
 import com.devimpact.gamestudio.core.CameraRig
+import com.devimpact.gamestudio.core.EnvironmentWorldRuntime
+import com.devimpact.gamestudio.core.EnvironmentWorldSettings
 import com.devimpact.gamestudio.core.EndlessRunnerEngine
 import com.devimpact.gamestudio.core.Material3D
 import com.devimpact.gamestudio.core.MeshAsset
@@ -35,6 +37,12 @@ import kotlin.math.sin
 /** OpenGL ES 3 renderer driven by the shared, JVM-tested game simulation. */
 class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFrame: (EngineSnapshot) -> Unit = {}) : GLSurfaceView.Renderer {
     private var program = 0
+    private val skyAtmosphere = GlesSkyAtmosphere()
+    private val environmentRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings())
+    private var sunDirectionLocation = -1
+    private var moonDirectionLocation = -1
+    private var ambientIntensityLocation = -1
+    private var moonIntensityLocation = -1
     private var mvpLocation = 0
     private var modelLocation = 0
     private var colorLocation = 0
@@ -90,6 +98,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
         val sky = engine.settings.skyColor
         GLES30.glClearColor(sky.x, sky.y, sky.z, 1f)
+        if (!skyAtmosphere.initialize()) android.util.Log.w("GPlatformSky", skyAtmosphere.error ?: "Sky shader unavailable")
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_CULL_FACE)
         GLES30.glCullFace(GLES30.GL_BACK)
@@ -164,6 +173,10 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             uniform vec4 uColor;
             uniform vec3 uMaterial;
             uniform vec3 uCamera;
+            uniform vec3 uSunDirection;
+            uniform vec3 uMoonDirection;
+            uniform float uAmbientIntensity;
+            uniform float uMoonIntensity;
             out vec4 fragColor;
             uniform int uTextureUvSet[5];
             uniform mat3 uTextureTransform[5];
@@ -208,7 +221,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                     float sampledOcclusion = texture(uOcclusionTexture, textureUv(3)).r;
                     occlusion = mix(1.0, sampledOcclusion, clamp(uOcclusionStrength, 0.0, 1.0));
                 }
-                vec3 lightDir = normalize(vec3(-0.38, 0.82, 0.44));
+                vec3 lightDir = normalize(uSunDirection);
                 vec3 viewDir = normalize(uCamera - vWorldPosition);
                 vec3 halfDir = normalize(lightDir + viewDir);
                 float ndotl = max(dot(n, lightDir), 0.0);
@@ -227,11 +240,12 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec3 specular = distribution * geometry * fresnel / max(4.0 * ndotv * max(ndotl, 0.001), 0.001);
                 vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * base / 3.14159265;
                 vec3 direct = (diffuse + specular) * ndotl;
-                vec3 ambient = base * (0.16 * occlusion);
+                vec3 ambient = base * (uAmbientIntensity * occlusion);
+                vec3 moonLight = base * max(dot(n, normalize(uMoonDirection)), 0.0) * uMoonIntensity * 0.42;
                 vec3 emissiveSample = uHasEmissiveTexture == 1
                     ? srgbToLinear(texture(uEmissiveTexture, textureUv(4)).rgb) : vec3(1.0);
                 vec3 emissive = uEmissiveFactor * emissiveSample;
-                vec3 color = direct + ambient + emissive;
+                vec3 color = direct + ambient + moonLight + emissive;
                 fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a);
             }
         """.trimIndent())
@@ -251,6 +265,10 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         cameraLocation = GLES30.glGetUniformLocation(program, "uCamera")
         jointMatricesLocation = GLES30.glGetUniformLocation(program, "uJointMatrices[0]")
         skinningLocation = GLES30.glGetUniformLocation(program, "uSkinning")
+        sunDirectionLocation = GLES30.glGetUniformLocation(program, "uSunDirection")
+        moonDirectionLocation = GLES30.glGetUniformLocation(program, "uMoonDirection")
+        ambientIntensityLocation = GLES30.glGetUniformLocation(program, "uAmbientIntensity")
+        moonIntensityLocation = GLES30.glGetUniformLocation(program, "uMoonIntensity")
 
         val cube = floatArrayOf(
             -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,-1f,1f, 1f,1f,1f, -1f,1f,1f,
@@ -391,7 +409,16 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val skyLighting = environmentRuntime.advance(dt)
+        skyAtmosphere.draw(skyLighting, camera, aspectRatio, elapsedSeconds)
         GLES30.glUseProgram(program)
+        if (sunDirectionLocation >= 0) GLES30.glUniform3f(sunDirectionLocation,
+            skyLighting.sunDirection.x, skyLighting.sunDirection.y, skyLighting.sunDirection.z)
+        if (moonDirectionLocation >= 0) GLES30.glUniform3f(moonDirectionLocation,
+            skyLighting.moonDirection.x, skyLighting.moonDirection.y, skyLighting.moonDirection.z)
+        if (ambientIntensityLocation >= 0) GLES30.glUniform1f(ambientIntensityLocation,
+            (0.08f + skyLighting.ambientIntensity * 0.45f).coerceIn(0.06f, 0.34f))
+        if (moonIntensityLocation >= 0) GLES30.glUniform1f(moonIntensityLocation, skyLighting.moonIntensity)
         syncImportedModel()
         GLES30.glUniform3f(cameraLocation, camera.position.x, camera.position.y, camera.position.z)
         vertices.position(0)

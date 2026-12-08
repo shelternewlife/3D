@@ -34,11 +34,18 @@ internal class GlslPbrPipeline {
     private var available = false
     private var shadowAvailable = false
     private var shadowActive = false
+    private var shadowFrameValid = false
     private var savedViewport = IntArray(4)
     private var savedProjection = FloatArray(16)
     private var savedModelView = FloatArray(16)
     private var lightViewProjection = identity()
     private var shadowSize = 1024
+    private var skySunDirection = floatArrayOf(-0.42f, 0.78f, 0.46f)
+    private var skySunWorldDirection = floatArrayOf(-0.42f, 0.78f, 0.46f)
+    private var skyMoonDirection = floatArrayOf(0.42f, -0.78f, -0.46f)
+    private var skySunIntensity = 1f
+    private var skyMoonIntensity = 0f
+    private var skyAmbientIntensity = 0.22f
 
     val isAvailable: Boolean get() = available
     val hasEnvironment: Boolean get() = environmentTexture != 0
@@ -89,7 +96,8 @@ internal class GlslPbrPipeline {
 
     /** Starts a directional-light depth pass in eye space; caller must draw all model meshes. */
     fun beginShadowPass(): Boolean {
-        if (!available || !shadowAvailable || shadowActive) return false
+        shadowFrameValid = false
+        if (!available || !shadowAvailable || shadowActive || skySunIntensity <= 0.02f) return false
         glGetIntegerv(GL_VIEWPORT, savedViewport)
         glGetFloatv(GL_PROJECTION_MATRIX, floatBuffer(savedProjection))
         glGetFloatv(GL_MODELVIEW_MATRIX, floatBuffer(savedModelView))
@@ -104,8 +112,10 @@ internal class GlslPbrPipeline {
         glOrtho(-5.5, 5.5, -5.5, 5.5, 0.1, 30.0)
         glMatrixMode(GL_MODELVIEW)
         glLoadIdentity()
-        glRotatef(48f, 1f, 0f, 0f)
-        glRotatef(-32f, 0f, 1f, 0f)
+        val sunElevation = Math.toDegrees(kotlin.math.asin(skySunWorldDirection[1].coerceIn(-1f, 1f).toDouble())).toFloat()
+        val sunAzimuth = Math.toDegrees(kotlin.math.atan2(skySunWorldDirection[0].toDouble(), skySunWorldDirection[2].toDouble())).toFloat()
+        glRotatef(90f - sunElevation, 1f, 0f, 0f)
+        glRotatef(-sunAzimuth, 0f, 1f, 0f)
         glTranslatef(0f, 0f, -6f)
         val projection = FloatArray(16)
         val lightView = FloatArray(16)
@@ -139,6 +149,27 @@ internal class GlslPbrPipeline {
         glMatrixMode(GL_MODELVIEW)
         glLoadMatrixf(floatBuffer(savedModelView))
         shadowActive = false
+        shadowFrameValid = true
+    }
+
+    fun setSkyLighting(snapshot: com.devimpact.gamestudio.core.EnvironmentLightingSnapshot) {
+        // PBR normals and positions are evaluated in eye space; transform world-space
+        // astronomical directions by the current view rotation before uploading uniforms.
+        val view = FloatArray(16)
+        glGetFloatv(GL_MODELVIEW_MATRIX, floatBuffer(view))
+        fun eyeDirection(x: Float, y: Float, z: Float): FloatArray {
+            val tx = view[0] * x + view[4] * y + view[8] * z
+            val ty = view[1] * x + view[5] * y + view[9] * z
+            val tz = view[2] * x + view[6] * y + view[10] * z
+            val length = sqrt(tx * tx + ty * ty + tz * tz).coerceAtLeast(0.00001f)
+            return floatArrayOf(tx / length, ty / length, tz / length)
+        }
+        skySunWorldDirection = floatArrayOf(snapshot.sunDirection.x, snapshot.sunDirection.y, snapshot.sunDirection.z)
+        skySunDirection = eyeDirection(snapshot.sunDirection.x, snapshot.sunDirection.y, snapshot.sunDirection.z)
+        skyMoonDirection = eyeDirection(snapshot.moonDirection.x, snapshot.moonDirection.y, snapshot.moonDirection.z)
+        skySunIntensity = snapshot.sunIntensity
+        skyMoonIntensity = snapshot.moonIntensity
+        skyAmbientIntensity = snapshot.ambientIntensity
     }
 
     fun bindMaterial(
@@ -152,6 +183,11 @@ internal class GlslPbrPipeline {
         if (!available) return
         glUseProgram(pbrProgram)
         uniform3f("uBaseColor", material.baseColor.x, material.baseColor.y, material.baseColor.z)
+        uniform3f("uSunDirection", skySunDirection[0], skySunDirection[1], skySunDirection[2])
+        uniform3f("uMoonDirection", skyMoonDirection[0], skyMoonDirection[1], skyMoonDirection[2])
+        uniform1f("uSunIntensity", skySunIntensity)
+        uniform1f("uMoonIntensity", skyMoonIntensity)
+        uniform1f("uSkyAmbientIntensity", skyAmbientIntensity)
         uniform1f("uAlpha", material.alpha)
         uniform1f("uMetallic", material.metallic.coerceIn(0f, 1f))
         uniform1f("uRoughness", material.roughness.coerceIn(0.04f, 1f))
@@ -178,7 +214,7 @@ internal class GlslPbrPipeline {
         bindTexture(5, environmentTexture, "uEnvironmentMap", environmentTexture != 0)
         bindTexture(6, shadowTexture, "uShadowMap", shadowAvailable)
         uniform1i("uHasEnvironment", if (environmentTexture != 0) 1 else 0)
-        uniform1i("uHasShadow", if (shadowAvailable) 1 else 0)
+        uniform1i("uHasShadow", if (shadowAvailable && shadowFrameValid) 1 else 0)
         uniformMatrix4("uLightViewProjection", lightViewProjection)
         uniform1f("uEnvironmentIntensity", if (environmentTexture != 0) 0.85f else 0.12f)
         uniform1f("uExposure", 1f)
@@ -227,6 +263,7 @@ internal class GlslPbrPipeline {
         shadowTexture = 0
         environmentTexture = 0
         shadowAvailable = false
+        shadowFrameValid = false
         available = false
     }
 
@@ -410,6 +447,8 @@ internal class GlslPbrPipeline {
             uniform vec3 uBaseColor;
             uniform vec3 uEmissive;
             uniform vec3 uSubsurfaceColor;
+            uniform vec3 uSunDirection;
+            uniform vec3 uMoonDirection;
             uniform float uAlpha;
             uniform float uMetallic;
             uniform float uRoughness;
@@ -417,6 +456,9 @@ internal class GlslPbrPipeline {
             uniform float uOcclusionStrength;
             uniform float uSubsurface;
             uniform float uEnvironmentIntensity;
+            uniform float uSunIntensity;
+            uniform float uMoonIntensity;
+            uniform float uSkyAmbientIntensity;
             uniform float uExposure;
             uniform int uHasBaseColor;
             uniform int uHasMetallicRoughness;
@@ -501,7 +543,7 @@ internal class GlslPbrPipeline {
                     N = normalize(TBN * mapNormal);
                 }
                 vec3 V = normalize(-vViewPosition);
-                vec3 L = normalize(vec3(-0.42, 0.78, 0.46));
+                vec3 L = normalize(uSunDirection);
                 vec3 H = normalize(V + L);
                 float nDotL = max(dot(N, L), 0.0);
                 float nDotV = max(dot(N, V), 0.001);
@@ -512,10 +554,13 @@ internal class GlslPbrPipeline {
                 vec3 specular = (D * G * F) / max(4.0 * nDotV * max(nDotL, 0.001), 0.001);
                 vec3 kd = (vec3(1.0) - F) * (1.0 - metallic);
                 float shadow = shadowVisibility();
-                vec3 direct = (kd * albedo / PI + specular) * vec3(3.2, 3.05, 2.8) * nDotL * shadow;
+                vec3 direct = (kd * albedo / PI + specular) * vec3(3.2, 3.05, 2.8) * nDotL * shadow * uSunIntensity;
+                vec3 moonDirection = normalize(uMoonDirection);
+                float moonNdotL = max(dot(N, moonDirection), 0.0);
+                vec3 moonDirect = albedo * (1.0 - metallic) * vec3(0.22, 0.29, 0.46) * moonNdotL * uMoonIntensity * 0.8;
                 float wrap = max((dot(-N, L) + 0.42) / 1.42, 0.0);
                 vec3 subsurface = uSubsurfaceColor * pow(wrap, 2.0) * (1.0 - metallic) * uSubsurface * 0.85;
-                vec3 ambient = albedo * 0.035;
+                vec3 ambient = albedo * (0.012 + uSkyAmbientIntensity * 0.065);
                 if (uHasEnvironment == 1) {
                     vec3 irradiance = texture2D(uEnvironmentMap, environmentUv(N)).rgb;
                     vec3 reflected = reflect(-V, N);
@@ -526,7 +571,7 @@ internal class GlslPbrPipeline {
                 ambient *= mix(1.0, ao, uOcclusionStrength);
                 vec3 emissive = uEmissive;
                 if (uHasEmissive == 1) emissive *= pow(max(texture2D(uEmissiveMap, vUvEmissive).rgb, vec3(0.0)), vec3(2.2));
-                vec3 color = (direct + ambient + subsurface + emissive);
+                vec3 color = (direct + moonDirect + ambient + subsurface + emissive);
                 color = color * uExposure;
                 color = color / (color + vec3(1.0));
                 color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));

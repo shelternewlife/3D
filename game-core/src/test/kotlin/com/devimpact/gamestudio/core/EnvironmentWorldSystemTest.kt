@@ -106,4 +106,20 @@ class EnvironmentWorldSystemTest {
             directory.deleteRecursively()
         }
     }
+
+    @Test fun astronomicalLightingProducesOppositeSunMoonAndNightSkySignal() {
+        val settings=EnvironmentWorldSettings(timeOfDayHours=12f,dayLengthSeconds=1200f,cloudCoverage=0.3f)
+        val noon=EnvironmentWorldSystem.lighting(settings)
+        val midnight=EnvironmentWorldSystem.lighting(settings,600f)
+        fun length(v:Float3)=kotlin.math.sqrt(v.x*v.x+v.y*v.y+v.z*v.z)
+        assertEquals(1f,length(noon.sunDirection),0.001f)
+        assertEquals(1f,length(noon.moonDirection),0.001f)
+        val dot=noon.sunDirection.x*noon.moonDirection.x+noon.sunDirection.y*noon.moonDirection.y+noon.sunDirection.z*noon.moonDirection.z
+        assertTrue(dot < -0.99f)
+        assertTrue(noon.sunIntensity > midnight.sunIntensity)
+        assertTrue(midnight.starsVisibility > 0.65f)
+        assertTrue(noon.starsVisibility < 0.1f)
+        assertTrue(listOf(noon.skyHorizonColor.x,noon.skyHorizonColor.y,noon.skyHorizonColor.z,
+            noon.skyZenithColor.x,noon.skyZenithColor.y,noon.skyZenithColor.z).all { it in 0f..1f })
+    }
 }

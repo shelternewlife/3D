@@ -3105,6 +3105,8 @@ private class EmbeddedGameCanvas(
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
+    private val skyAtmosphere = GlslSkyAtmosphere()
+    private val environmentWorldRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings())
     private val pendingEnvironmentHdr = AtomicReference<File?>(null)
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
@@ -3281,6 +3283,11 @@ private class EmbeddedGameCanvas(
     override fun initGL() {
         GL.createCapabilities()
         ConsoleLogStore.info("3D Preview", "OpenGL context initialized: " + (glGetString(GL_VERSION) ?: "unknown version"))
+        if (skyAtmosphere.initialize()) {
+            ConsoleLogStore.info("Sky Atmosphere", "GLSL atmosphere, volumetric cloud raymarch, procedural stars, sun and moon shaders initialized.")
+        } else {
+            ConsoleLogStore.warning("Sky Atmosphere", "Sky shader unavailable; using scene clear-color fallback: " + (skyAtmosphere.lastError ?: "unknown shader error"))
+        }
         glEnable(GL_DEPTH_TEST)
         if (activeGraphicsSettings.msaaSamples > 0) glEnable(org.lwjgl.opengl.GL13.GL_MULTISAMPLE)
         else glDisable(org.lwjgl.opengl.GL13.GL_MULTISAMPLE)
@@ -3532,6 +3539,49 @@ private class EmbeddedGameCanvas(
         glRotatef(pitch, 1f, 0f, 0f)
         glRotatef(yaw, 0f, 1f, 0f)
         glTranslatef(-camera.position.x, -camera.position.y, -camera.position.z)
+
+        val skyLighting = environmentWorldRuntime.advance(if (paused) 0f else dt)
+        gltfRenderer.setSkyLighting(skyLighting)
+        if (sceneSettings.environmentEnabled && skyAtmosphere.isAvailable) {
+            skyAtmosphere.draw(
+                lighting = skyLighting,
+                camera = camera,
+                viewportWidth = width,
+                viewportHeight = height,
+                cloudCoverage = environmentWorldRuntime.settings.cloudCoverage,
+                timeSeconds = environmentWorldRuntime.elapsedSeconds,
+                quality = quality
+            )
+            // Feed the same astronomical sun/moon directions to scene lighting.
+            glLightfv(GL_LIGHT0, GL_POSITION, floatBuffer(floatArrayOf(
+                skyLighting.sunDirection.x, skyLighting.sunDirection.y, skyLighting.sunDirection.z, 0f
+            )))
+            val direct = skyLighting.sunIntensity
+            glLightfv(GL_LIGHT0, GL_DIFFUSE, floatBuffer(floatArrayOf(
+                1.0f * direct, 0.88f * direct, 0.72f * direct, 1f
+            )))
+            glLightfv(GL_LIGHT0, GL_AMBIENT, floatBuffer(floatArrayOf(
+                0.035f + skyLighting.ambientIntensity * 0.32f,
+                0.04f + skyLighting.ambientIntensity * 0.34f,
+                0.055f + skyLighting.ambientIntensity * 0.38f, 1f
+            )))
+            glLightModelfv(GL_LIGHT_MODEL_AMBIENT, floatBuffer(floatArrayOf(
+                0.025f + skyLighting.ambientIntensity * 0.18f,
+                0.03f + skyLighting.ambientIntensity * 0.19f,
+                0.045f + skyLighting.ambientIntensity * 0.22f, 1f
+            )))
+            glLightfv(GL_LIGHT1, GL_POSITION, floatBuffer(floatArrayOf(
+                skyLighting.moonDirection.x, skyLighting.moonDirection.y, skyLighting.moonDirection.z, 0f
+            )))
+            glLightfv(GL_LIGHT1, GL_DIFFUSE, floatBuffer(floatArrayOf(
+                0.34f * skyLighting.moonIntensity, 0.42f * skyLighting.moonIntensity,
+                0.62f * skyLighting.moonIntensity, 1f
+            )))
+            glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(
+                skyLighting.skyHorizonColor.x, skyLighting.skyHorizonColor.y,
+                skyLighting.skyHorizonColor.z, 1f
+            )))
+        }
 
         drawSceneGrid(objectScene.settings)
         if (!sceneOnly) drawSceneBase(scene, spec)

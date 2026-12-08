@@ -1381,8 +1381,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     val targetFootY = rootY-footOffset
                     val leavingStepTop = stepDownFromY != null && top <= stepDownFromY+0.015f &&
                         top > targetFootY+0.015f
-                    val verticalOverlap = !leavingStepTop && targetFootY < top-0.015f &&
-                        targetFootY+settings.height > bottom+0.015f
+                    val moveX = x-obj.transform.position.x
+                    val moveZ = z-obj.transform.position.z
+                    val movingAway = moveX*(x-obstacle.transform.position.x)+
+                        moveZ*(z-obstacle.transform.position.z) > 1e-6f
+                    val leavingLowObstacleBehind = movingAway && top > targetFootY+0.015f &&
+                        top <= targetFootY+settings.stepHeight+0.015f
+                    val verticalOverlap = !leavingStepTop && !leavingLowObstacleBehind &&
+                        targetFootY < top-0.015f && targetFootY+settings.height > bottom+0.015f
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
                 }

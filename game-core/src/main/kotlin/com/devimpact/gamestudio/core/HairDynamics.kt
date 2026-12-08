@@ -67,7 +67,6 @@ object HairDynamics {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
         val dt = deltaSeconds.coerceIn(0f,1f/30f)
         if (dt <= 0f) return state
-        val guideById = guides.associateBy { it.id }
         val next = LinkedHashMap<String,HairStrandSimulation>()
         for (guide in guides) {
             val old = state.strands[guide.id] ?: createState(listOf(guide)).strands.getValue(guide.id)

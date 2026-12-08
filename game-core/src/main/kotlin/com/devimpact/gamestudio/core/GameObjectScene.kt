@@ -97,13 +97,22 @@ data class CharacterComponent(
     /** Maximum downward support change followed without entering a fall, in world units per frame. */
     val stepDownDistance: Float = 0.55f,
     /** Maximum ground-normal angle accepted for walking rather than sliding/blocking. */
-    val maximumSlopeDegrees: Float = 50f
+    val maximumSlopeDegrees: Float = 50f,
+    /** Ground distance travelled by the character for one complete left/right gait cycle. */
+    val strideLength: Float = 1.4f,
+    /** Horizontal speed at which authored Walk/Run clips play at their configured base speed. */
+    val gaitReferenceSpeed: Float = 2f,
+    /** Fraction of each foot cycle spent in stance and eligible for world-space foot planting. */
+    val stanceRatio: Float = 0.62f
 ) {
     init {
         require(height > 0f && radius > 0f && moveSpeed >= 0f && jumpHeight >= 0f && gravity > 0f)
         require(stepHeight.isFinite() && stepHeight in 0f..1f)
         require(stepDownDistance.isFinite() && stepDownDistance in 0f..2f)
         require(maximumSlopeDegrees.isFinite() && maximumSlopeDegrees in 0f..89f)
+        require(strideLength.isFinite() && strideLength in 0.3f..4f)
+        require(gaitReferenceSpeed.isFinite() && gaitReferenceSpeed in 0.1f..12f)
+        require(stanceRatio.isFinite() && stanceRatio in 0.5f..0.85f)
     }
 }
 

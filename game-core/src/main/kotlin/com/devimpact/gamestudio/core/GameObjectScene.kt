@@ -1416,10 +1416,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             if (!moveAcrossAxis(candidateX,current.z)) vx=0f
             if (!moveAcrossAxis(obj.transform.position.x,candidateZ)) vz=0f
 
-            val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id,y-footOffset)
-            val groundRootY = ground+footOffset
+            val currentFootY = y-footOffset
+            val groundHit = sampleGroundContact(
+                obj.transform.position.x,currentFootY+settings.stepHeight,
+                obj.transform.position.z,obj.id,settings.stepHeight+settings.stepDownDistance
+            )
+            val slopeLimit = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
+            val groundRise = groundHit?.second?.y?.minus(currentFootY)
+            val walkableGround = groundHit != null && groundHit.third.y >= slopeLimit &&
+                groundRise != null && groundRise <= settings.stepHeight+0.001f &&
+                groundRise >= -settings.stepDownDistance-0.001f
+            val groundRootY = if (walkableGround) groundHit!!.second.y+footOffset else Float.NEGATIVE_INFINITY
             val nextY = y+vertical*dt
-            if (nextY <= groundRootY && vertical <= 0f) {
+            if (walkableGround && nextY <= groundRootY && vertical <= 0f) {
                 y = groundRootY; vertical = 0f; grounded = true
             } else {
                 y = nextY; grounded = false

@@ -288,6 +288,12 @@ object ClothSimulation {
             }
         }
         applyDynamicWrinkles(state, settings, dt)
+        // Keep generated fold peaks outside the body and floor after wrinkle displacement.
+        if (settings.bodyCollision) {
+            if (bodyCollider != null) solveBodyMeshCollision(state, bodyCollider, settings.collisionRadius)
+            else solveBodyCollision(state, pattern, shape, settings.collisionRadius)
+        }
+        if (settings.floorCollision && groundY.isFinite()) solveFloorCollision(state, groundY + settings.collisionRadius)
         // Collision impulses are converted into tangential velocity damping.
         state.positions.indices.forEach { index ->
             if (index !in state.pinnedVertices) {

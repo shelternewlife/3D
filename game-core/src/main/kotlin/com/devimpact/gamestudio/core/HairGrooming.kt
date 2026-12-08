@@ -244,7 +244,8 @@ object HairGrooming {
     fun generatePrimitive(
         guides: List<HairGroomGuide>,
         settings: HairGroomSettings = HairGroomSettings(),
-        headScale: Float = 1f
+        headScale: Float = 1f,
+        dynamicPaths: Map<String, List<Vec3>> = emptyMap()
     ): GltfPrimitive {
         require(headScale.isFinite() && headScale > 0f)
         val vertices = mutableListOf<GltfVertex>()
@@ -261,10 +262,22 @@ object HairGrooming {
                 val t = section.toFloat() / sections
                 val curlPhase = t * (PI * 2.0 * (1.0 + guide.curl * 2.5)).toFloat() + guideIndex * 0.37f
                 val curlOffset = guide.curl * guide.length * t * 0.16f
-                val px = (guide.rootX + fx * guide.length * t + cos(curlPhase) * curlOffset) * headScale
-                val py = (guide.rootY + fy * guide.length * t + sin(curlPhase) * curlOffset) * headScale
-                val pz = (guide.rootZ + fz * guide.length * t) * headScale
-                val tangent = Vec3(fx, fy + guide.curl * cos(curlPhase) * 0.2f, fz)
+                val path = dynamicPaths[guide.id]
+                val pathPosition = if (path != null && path.size >= 2) {
+                    val pathIndex = (t * (path.size - 1)).toInt().coerceIn(0, path.size - 2)
+                    val localT = t * (path.size - 1) - pathIndex
+                    val a = path[pathIndex]; val b = path[pathIndex + 1]
+                    Vec3(a.x + (b.x-a.x)*localT, a.y + (b.y-a.y)*localT, a.z + (b.z-a.z)*localT)
+                } else Vec3(guide.rootX + fx*guide.length*t + cos(curlPhase)*curlOffset, guide.rootY + fy*guide.length*t + sin(curlPhase)*curlOffset, guide.rootZ + fz*guide.length*t)
+                val pathTangent = if (path != null && path.size >= 2) {
+                    val pathIndex = (t * (path.size - 1)).toInt().coerceIn(0, path.size - 2)
+                    val a=path[pathIndex]; val b=path[pathIndex+1]
+                    Vec3(b.x-a.x,b.y-a.y,b.z-a.z)
+                } else Vec3(fx,fy+guide.curl*cos(curlPhase)*0.2f,fz)
+                val px = pathPosition.x * headScale
+                val py = pathPosition.y * headScale
+                val pz = pathPosition.z * headScale
+                val tangent = pathTangent
                 val tangentLength = sqrt(tangent.x * tangent.x + tangent.y * tangent.y + tangent.z * tangent.z).coerceAtLeast(0.0001f)
                 val tx = tangent.x / tangentLength
                 val ty = tangent.y / tangentLength

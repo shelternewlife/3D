@@ -122,6 +122,16 @@ object VehicleWeaponSystem {
         return install(scene, vehicleId, stations)
     }
 
+    fun registerTarget(scene: GameObjectScene, vehicleId: String, targetId: String, maximumHealth: Float = 100f, armor: Float = 0f) {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: error("Vehicle has no installed weapon loadout.")
+        require(scene.find(targetId) != null) { "Target object does not exist." }
+        root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(
+            battleState = WeaponSystem.registerHealth(loadout.battleState, targetId, maximumHealth, armor)
+        ))
+    }
+
     fun fire(scene: GameObjectScene, vehicleId: String, mountId: String, aimDirection: Float3): WeaponOperation {
         val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
         val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")

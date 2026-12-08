@@ -1618,6 +1618,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             leftContact=left.third,
             rightContact=right.third
         )
+        obj.animationStateMachine?.let { machine ->
+            obj.animationStateMachine = machine.copy(parameters = machine.parameters +
+                ("leftFootContact" to if (left.third != null) 1f else 0f) +
+                ("rightFootContact" to if (right.third != null) 1f else 0f))
+        }
     }
 
     /** Evaluates state transitions, clip blending and animated IK in one deterministic frame step. */

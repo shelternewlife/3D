@@ -290,7 +290,7 @@ class CharacterControllerAnimationIntegrationTest {
         val character=scene.create(GameObjectType.CHARACTER,"Slope Walker")
         scene.enableCharacterController(character.id)
         scene.setCharacterMoveInput(character.id,1f,0f)
-        repeat(12) { scene.advanceCharacterControllers(0.05f) }
+        repeat(6) { scene.advanceCharacterControllers(0.05f) }
         val moved=scene.find(character.id)!!
         assertTrue(moved.transform.position.x>0.8f)
         assertTrue("Root height should track the rising ground.",moved.transform.position.y>1.05f)

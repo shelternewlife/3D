@@ -31,6 +31,19 @@ class MorphTargetsTest {
     }
 
     @Test
+    fun targetsContainOneReusableDeltaPerVertexOnAffectedPrimitives() {
+        val base = ProceduralCharacterGenerator.create()
+        val targets = MorphTargets.buildTargets(base)
+        assertEquals(MorphTargets.definitions.size, targets.size)
+        val jaw = targets.first { it.id == "jaw_width" }
+        val skin = base.primitives.first { it.name == "skin" }
+        assertEquals(skin.vertices.size, jaw.primitiveDeltas.getValue("skin").size)
+        assertTrue(jaw.primitiveDeltas.getValue("skin").any { delta ->
+            delta.x != 0f || delta.y != 0f || delta.z != 0f
+        })
+    }
+
+    @Test
     fun zeroWeightsPreserveOriginalModelAndUnknownTargetsAreRejected() {
         val base = ProceduralCharacterGenerator.create()
         assertSame(base, MorphTargets.apply(base, emptyMap()))

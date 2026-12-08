@@ -24,7 +24,6 @@ internal fun VehicleEditorDialog(
     var document by remember { mutableStateOf(scene) }
     val audioRuntime = remember { VehicleAudioRuntime() }
     DisposableEffect(audioRuntime) { onDispose { audioRuntime.close() } }
-    LaunchedEffect(selectedId) { audioRuntime.stopEngine(); audioRuntime.stopSiren(); if (selected?.vehicle?.sirenEnabled == true) audioRuntime.startSiren() }
     var kind by remember { mutableStateOf(VehicleKind.SEDAN) }
     var expanded by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf(document.objects.firstOrNull { it.vehicle != null }?.id) }
@@ -37,6 +36,7 @@ internal fun VehicleEditorDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val vehicles = document.objects.filter { it.vehicle != null }
     val selected = vehicles.firstOrNull { it.id == selectedId }
+    LaunchedEffect(selectedId) { audioRuntime.stopEngine(); audioRuntime.stopSiren(); if (selected?.vehicle?.sirenEnabled == true) audioRuntime.startSiren() }
 
     fun chooseVehicleModel(interior: Boolean) {
         val target = selected ?: return
@@ -117,7 +117,7 @@ internal fun VehicleEditorDialog(
                             Text("Vehicle sound and lighting", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
                                 Button(onClick={
-                                    if(signalVehicle.state.speed>0.01f || throttle>0f) audioRuntime.startEngine(throttle) else audioRuntime.startEngine(throttle)
+                                    audioRuntime.startEngine(throttle)
                                     onStatus("Engine audio preview started.")
                                 }) { Text("Start engine sound") }
                                 OutlinedButton(onClick={audioRuntime.stopEngine}) { Text("Stop engine") }

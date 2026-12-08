@@ -3,6 +3,10 @@ package com.devimpact.gamestudio.core
 import java.io.File
 import java.util.UUID
 import kotlin.math.sqrt
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
+import kotlin.random.Random
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -260,17 +264,21 @@ object WeaponSystem {
             burstRemaining = (weapon.burstRemaining - 1).coerceAtLeast(0)
         )
         var next = state.copy(weapons = state.weapons + (weapon.id to updatedWeapon), sequence = state.sequence + 1L)
-        val events = mutableListOf(WeaponEvent(WeaponEventType.FIRED, weapon.id, weapon.ownerId, amount = definition.recoil, position = muzzle, direction = weapon.aimDirection))
+        val shotDirections = calculateShotDirections(
+            weapon.aimDirection, definition.spreadDegrees, definition.pelletCount,
+            (weapon.id.hashCode().toLong() shl 32) xor state.sequence
+        )
+        val events = mutableListOf(WeaponEvent(WeaponEventType.FIRED, weapon.id, weapon.ownerId, amount = definition.recoil, position = muzzle, direction = shotDirections.first()))
         if (definition.projectileSpeed > 0f) {
             val projectile = WeaponProjectile(
-                ownerId = weapon.ownerId, position = muzzle, velocity = scale(weapon.aimDirection, definition.projectileSpeed),
+                ownerId = weapon.ownerId, position = muzzle, velocity = scale(shotDirections.first(), definition.projectileSpeed),
                 remainingSeconds = definition.projectileLifetime, radius = definition.projectileRadius,
                 damage = definition.damage, damageType = definition.damageType,
                 splashRadius = definition.splashRadius, armorPiercing = definition.armorPiercing
             )
             next = next.copy(projectiles = next.projectiles + projectile)
-        } else repeat(definition.pelletCount) {
-            val hit = raycast(scene, next, weapon.ownerId, muzzle, weapon.aimDirection, definition.maximumRange)
+        } else shotDirections.forEach { shotDirection ->
+            val hit = raycast(scene, next, weapon.ownerId, muzzle, shotDirection, definition.maximumRange)
             if (hit != null) {
                 val impact = applyImpact(scene, next, weapon.ownerId, hit.first, hit.second, definition.damage,
                     definition.damageType, definition.armorPiercing, definition.splashRadius)
@@ -338,6 +346,41 @@ object WeaponSystem {
         }
         return next to events
     }
+
+    /**
+     * Generates deterministic, independently distributed directions inside a cone.
+     * The seed makes replays/network simulation reproducible while successive shot sequences
+     * and individual pellets receive different trajectories.
+     */
+    fun calculateShotDirections(aimDirection: Float3, spreadDegrees: Float, pelletCount: Int, seed: Long): List<Float3> {
+        require(spreadDegrees.isFinite() && spreadDegrees in 0f..45f)
+        require(pelletCount in 1..64)
+        val forward = normalize(aimDirection) ?: error("Aim direction must be a non-zero finite vector.")
+        if (spreadDegrees == 0f) return List(pelletCount) { forward }
+        val reference = if (kotlin.math.abs(forward.y) < 0.95f) Float3(0f, 1f, 0f) else Float3(1f, 0f, 0f)
+        val right = normalize(cross(reference, forward)) ?: error("Cannot construct spread basis.")
+        val up = normalize(cross(forward, right)) ?: error("Cannot construct spread basis.")
+        val random = Random(seed)
+        val maximumAngle = spreadDegrees.toDouble() * PI / 180.0
+        return List(pelletCount) {
+            val cosTheta = 1.0 - random.nextDouble() * (1.0 - cos(maximumAngle))
+            val sinTheta = sqrt((1.0 - cosTheta * cosTheta).coerceAtLeast(0.0))
+            val phi = random.nextDouble() * 2.0 * PI
+            val lateral = cos(phi) * sinTheta
+            val vertical = sin(phi) * sinTheta
+            normalize(Float3(
+                (forward.x * cosTheta + right.x * lateral + up.x * vertical).toFloat(),
+                (forward.y * cosTheta + right.y * lateral + up.y * vertical).toFloat(),
+                (forward.z * cosTheta + right.z * lateral + up.z * vertical).toFloat()
+            )) ?: forward
+        }
+    }
+
+    private fun cross(a: Float3, b: Float3) = Float3(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    )
 
     private fun normalize(v: Float3): Float3? {
         val magnitude = length(v)

@@ -961,13 +961,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices || previous.quadFaces != geometry.quadFaces)
         var acceptedGeometry = geometry
         if (topologyChanged) {
-            val hasTransferableAttributes = previous!!.uvSets.isNotEmpty() ||
-                previous.cornerUvSets.isNotEmpty() || obj.autoRig != null || obj.facialBlendShapes != null
+            val oldMesh = previous ?: error("Previous mesh disappeared during attribute transfer.")
+            val hasTransferableAttributes = oldMesh.uvSets.isNotEmpty() ||
+                oldMesh.cornerUvSets.isNotEmpty() || obj.autoRig != null || obj.facialBlendShapes != null
             if (hasTransferableAttributes) {
                 // Reject a destructive edit if its new surface cannot be mapped back
                 // to the old one within the transfer tolerance; never silently drop data.
                 val transferred = MeshAttributeTransfer.transfer(
-                    previous, geometry, obj.autoRig, obj.facialBlendShapes
+                    oldMesh, geometry, obj.autoRig, obj.facialBlendShapes
                 )
                 acceptedGeometry = transferred.mesh
                 obj.autoRig = transferred.rig

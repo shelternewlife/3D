@@ -66,13 +66,123 @@ data class HairGroomComponent(
 ) {
     init {
         require(guides.map { it.id }.toSet().size == guides.size) { "Hair strand IDs must be unique." }
-        require(selectedGuideIds.all { id -> guides.any { it.id == id } }) { "Selected hair strand does not exist." }
+        require(selectedGuideIds.all { id -> guides.any { it.id == id } }) { "Selected hair strand does not exist." }\n        require(curves.map { it.id }.toSet().size == curves.size) { "Hair curve IDs must be unique." }\n        require(selectedCurveIds.all { id -> curves.any { it.id == id } }) { "Selected hair curve does not exist." }
     }
 }
 
 /** Editing operations work on persistent guide data, not on a disposable preview mesh. */
 /** Immutable grooming operations; returned guides are the actual inputs to strand generation. */
 object HairGrooming {
+
+
+    fun createCurve(points: List<Vec3>, radius: Float = 0.0028f, resolution: Int = 16): HairCurve =
+        HairCurve(controlPoints = points.map(HairCurvePoint::from), radius = radius, resolution = resolution)
+
+    fun addCurve(component: HairGroomComponent, curve: HairCurve): HairGroomComponent {
+        require(component.curves.none { it.id == curve.id }) { "Hair curve ID already exists." }
+        return component.copy(curves = component.curves + curve, selectedCurveIds = setOf(curve.id))
+    }
+
+    fun selectCurves(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
+        require(ids.all { id -> component.curves.any { it.id == id } }) { "Unknown hair curve ID." }
+        return component.copy(selectedCurveIds = ids)
+    }
+
+    fun moveCurvePoint(component: HairGroomComponent, curveId: String, pointIndex: Int, position: Vec3): HairGroomComponent {
+        require(listOf(position.x, position.y, position.z).all { it.isFinite() })
+        return component.updateCurve(curveId) { curve ->
+            require(pointIndex in curve.controlPoints.indices)
+            curve.copy(controlPoints = curve.controlPoints.mapIndexed { index, point ->
+                if (index == pointIndex) HairCurvePoint.from(position) else point
+            })
+        }
+    }
+
+    fun insertCurvePoint(component: HairGroomComponent, curveId: String, segmentIndex: Int, amount: Float = 0.5f): HairGroomComponent {
+        require(amount.isFinite() && amount in 0.05f..0.95f)
+        return component.updateCurve(curveId) { curve ->
+            require(segmentIndex in 0 until curve.controlPoints.lastIndex)
+            val a = curve.controlPoints[segmentIndex].toVec3()
+            val b = curve.controlPoints[segmentIndex + 1].toVec3()
+            val point = HairCurvePoint.from(Vec3(a.x + (b.x-a.x)*amount, a.y + (b.y-a.y)*amount, a.z + (b.z-a.z)*amount))
+            curve.copy(controlPoints = curve.controlPoints.toMutableList().also { it.add(segmentIndex + 1, point) })
+        }
+    }
+
+    fun deleteCurvePoint(component: HairGroomComponent, curveId: String, pointIndex: Int): HairGroomComponent =
+        component.updateCurve(curveId) { curve ->
+            require(curve.controlPoints.size > 2 && pointIndex in curve.controlPoints.indices)
+            curve.copy(controlPoints = curve.controlPoints.filterIndexed { index, _ -> index != pointIndex })
+        }
+
+    fun reverseCurve(component: HairGroomComponent, curveId: String): HairGroomComponent =
+        component.updateCurve(curveId) { it.copy(controlPoints = it.controlPoints.reversed()) }
+
+    fun deleteCurves(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
+        require(ids.all { id -> component.curves.any { it.id == id } })
+        return component.copy(curves = component.curves.filterNot { it.id in ids }, selectedCurveIds = component.selectedCurveIds - ids)
+    }
+
+    fun evaluateCurve(curve: HairCurve, t: Float): Vec3 {
+        require(t.isFinite())
+        val points = curve.controlPoints.map { it.toVec3() }
+        val scaled = t.coerceIn(0f, 1f) * (points.size - 1)
+        val segment = kotlin.math.floor(scaled).toInt().coerceAtMost(points.size - 2)
+        val u = scaled - segment
+        val p0 = points[(segment - 1).coerceAtLeast(0)]
+        val p1 = points[segment]
+        val p2 = points[segment + 1]
+        val p3 = points[(segment + 2).coerceAtMost(points.lastIndex)]
+        fun sample(a: Float, b: Float, c: Float, d: Float): Float =
+            0.5f * ((2f*b) + (-a+c)*u + (2f*a-5f*b+4f*c-d)*u*u + (-a+3f*b-3f*c+d)*u*u*u)
+        return Vec3(sample(p0.x,p1.x,p2.x,p3.x), sample(p0.y,p1.y,p2.y,p3.y), sample(p0.z,p1.z,p2.z,p3.z))
+    }
+
+    fun generateCurvePrimitive(curves: List<HairCurve>, headScale: Float = 1f): GltfPrimitive {
+        require(headScale.isFinite() && headScale > 0f)
+        val vertices = mutableListOf<GltfVertex>()
+        val indices = mutableListOf<Int>()
+        val sides = 6
+        curves.forEach { curve ->
+            val base = vertices.size
+            val sections = curve.resolution
+            for (section in 0..sections) {
+                val t = section.toFloat() / sections
+                val center = evaluateCurve(curve, t)
+                val before = evaluateCurve(curve, (t - 0.002f).coerceAtLeast(0f))
+                val after = evaluateCurve(curve, (t + 0.002f).coerceAtMost(1f))
+                val tangent = Vec3(after.x-before.x, after.y-before.y, after.z-before.z)
+                val length = sqrt(tangent.x*tangent.x+tangent.y*tangent.y+tangent.z*tangent.z).coerceAtLeast(0.00001f)
+                val tx=tangent.x/length; val ty=tangent.y/length; val tz=tangent.z/length
+                val ref = if (kotlin.math.abs(ty) > 0.92f) Vec3(1f,0f,0f) else Vec3(0f,1f,0f)
+                var ux=ty*ref.z-tz*ref.y; var uy=tz*ref.x-tx*ref.z; var uz=tx*ref.y-ty*ref.x
+                val ul=sqrt(ux*ux+uy*uy+uz*uz).coerceAtLeast(0.00001f); ux/=ul; uy/=ul; uz/=ul
+                val vx=ty*uz-tz*uy; val vy=tz*ux-tx*uz; val vz=tx*uy-ty*ux
+                val radius=curve.radius*(1f-0.9f*t)*headScale
+                for(side in 0 until sides) {
+                    val angle=side*2.0*PI/sides
+                    val nx=ux*cos(angle).toFloat()+vx*sin(angle).toFloat()
+                    val ny=uy*cos(angle).toFloat()+vy*sin(angle).toFloat()
+                    val nz=uz*cos(angle).toFloat()+vz*sin(angle).toFloat()
+                    vertices += GltfVertex(Vec3((center.x+nx*radius)*headScale,(center.y+ny*radius)*headScale,(center.z+nz*radius)*headScale),Vec3(nx,ny,nz),(side.toFloat()/sides) to t)
+                }
+            }
+            for(section in 0 until sections) for(side in 0 until sides) {
+                val a=base+section*sides+side; val b=base+section*sides+(side+1)%sides
+                val d=base+(section+1)*sides+(side+1)%sides; val e=base+(section+1)*sides+side
+                indices += listOf(a,e,b,b,e,d)
+            }
+        }
+        return GltfPrimitive("hair-curves",vertices,indices.toIntArray(),GltfMaterial("hair-curves",Vec3(0.025f,0.018f,0.014f),roughness=0.82f))
+    }
+
+    fun rebuildCurves(component: HairGroomComponent, headScale: Float = 1f): GltfPrimitive =
+        generateCurvePrimitive(component.curves, headScale)
+
+    private fun HairGroomComponent.updateCurve(id: String, update: (HairCurve) -> HairCurve): HairGroomComponent {
+        require(curves.any { it.id == id }) { "Hair curve does not exist: $id" }
+        return copy(curves = curves.map { if (it.id == id) update(it) else it })
+    }
 
     fun selectGuides(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
         require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }

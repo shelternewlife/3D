@@ -101,6 +101,34 @@ class ClothSimulationTest {
         assertTrue(frame.mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
     }
 
+
+    @Test
+    fun compressionProducesTimeVaryingDynamicWrinkleOffsets() {
+        val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))
+        val settings = ClothSimulationSettings(
+            gravity = Float3(), wind = Float3(), bodyCollision = false, floorCollision = false,
+            structuralStiffness = 0f, shearStiffness = 0f, bendStiffness = 0f,
+            wrinkleIntensity = 1f, wrinkleFrequency = 28f, wrinkleStiffness = 1f, iterations = 1
+        )
+        val state = ClothSimulation.createState(garment.mesh, settings, garment.pattern)
+        val compressed = state.constraints.first { constraint ->
+            constraint.kind == 0 && constraint.a !in state.pinnedVertices && constraint.b !in state.pinnedVertices
+        }
+        val a = state.positions[compressed.a]
+        val b = state.positions[compressed.b]
+        state.positions[compressed.b] = Float3(
+            a.x + (b.x - a.x) * 0.45f,
+            a.y + (b.y - a.y) * 0.45f,
+            a.z + (b.z - a.z) * 0.45f
+        )
+        state.previous[compressed.b] = state.positions[compressed.b]
+        repeat(4) {
+            ClothSimulation.step(garment.mesh, state, 1f / 60f, garment.pattern, settings)
+        }
+        assertTrue(state.wrinkleOffsets.any { kotlin.math.abs(it) > 0.000001f })
+        assertTrue(state.elapsedSimulationTime >= 4f / 60f)
+    }
+
     @Test
     fun changingGarmentGeometryInvalidatesTheExistingClothState() {
         val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))

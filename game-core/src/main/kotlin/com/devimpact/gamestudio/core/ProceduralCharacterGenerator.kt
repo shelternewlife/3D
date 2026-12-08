@@ -6,8 +6,8 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Creates a real, multi-surface humanoid mesh as a standard glTF model.
- * The returned geometry is consumed by the same renderer and asset pipeline as imported models.
+ * Builds a usable, multi-material humanoid asset. Hair and garment details are actual
+ * indexed triangle geometry in separate glTF primitives, not viewport-only decoration.
  */
 object ProceduralCharacterGenerator {
     private data class Surface(val vertices: MutableList<GltfVertex> = mutableListOf(), val indices: MutableList<Int> = mutableListOf())
@@ -16,7 +16,10 @@ object ProceduralCharacterGenerator {
     fun create(
         style: CharacterStyle = CharacterStyle.REALISTIC,
         clothing: CharacterClothing = CharacterClothing.BLUE,
-        skinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM
+        skinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM,
+        hairStyle: CharacterHairStyle = CharacterHairStyle.SHORT,
+        hairColor: CharacterHairColor = CharacterHairColor.BLACK,
+        outfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL
     ): GltfModel {
         val cartoon = style == CharacterStyle.CARTOON
         val headScale = if (cartoon) 1.2f else 1f
@@ -32,13 +35,29 @@ object ProceduralCharacterGenerator {
             CharacterClothing.GREEN -> Vec3(0.055f, 0.38f, 0.16f)
             CharacterClothing.BLUE -> Vec3(0.035f, 0.19f, 0.72f)
         }
+        val hair = when (hairColor) {
+            CharacterHairColor.BLACK -> Vec3(0.035f, 0.022f, 0.018f)
+            CharacterHairColor.BROWN -> Vec3(0.19f, 0.075f, 0.028f)
+            CharacterHairColor.BLONDE -> Vec3(0.78f, 0.58f, 0.22f)
+            CharacterHairColor.RED -> Vec3(0.48f, 0.075f, 0.025f)
+            CharacterHairColor.SILVER -> Vec3(0.48f, 0.50f, 0.53f)
+        }
+        val trim = when (outfitStyle) {
+            CharacterOutfitStyle.SUIT -> Vec3(0.82f, 0.68f, 0.28f)
+            CharacterOutfitStyle.HOODIE -> Vec3(0.12f, 0.12f, 0.15f)
+            CharacterOutfitStyle.JACKET -> Vec3(0.16f, 0.17f, 0.19f)
+            CharacterOutfitStyle.SPORT -> Vec3(0.92f, 0.92f, 0.92f)
+            CharacterOutfitStyle.CASUAL -> Vec3(0.88f, 0.88f, 0.88f)
+        }
         val slots = listOf(
             Slot("skin", skin, roughness = 0.82f),
             Slot("clothing", outfit, roughness = 0.62f),
-            Slot("hair", Vec3(0.045f, 0.028f, 0.02f), roughness = 0.9f),
+            Slot("hair", hair, roughness = 0.9f),
             Slot("eye-white", Vec3(0.94f, 0.94f, 0.9f), roughness = 0.22f),
             Slot("pupil", Vec3(0.025f, 0.018f, 0.015f), roughness = 0.16f),
-            Slot("shoes", Vec3(0.045f, 0.05f, 0.065f), metallic = 0.05f, roughness = 0.48f)
+            Slot("shoes", Vec3(0.045f, 0.05f, 0.065f), metallic = 0.05f, roughness = 0.48f),
+            Slot("garment-details", trim, roughness = 0.58f),
+            Slot("hair-strands", hair * 0.78f, roughness = 0.82f)
         )
         val surfaces = slots.map { Surface() }
         val skinMesh = surfaces[0]
@@ -47,6 +66,9 @@ object ProceduralCharacterGenerator {
         val whitesMesh = surfaces[3]
         val pupilsMesh = surfaces[4]
         val shoesMesh = surfaces[5]
+        val detailMesh = surfaces[6]
+        val strandMesh = surfaces[7]
+
         fun sphere(mesh: Surface, x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float) =
             ellipsoid(mesh, Vec3(x, y, z), Vec3(rx, ry, rz))
         fun limb(mesh: Surface, start: Vec3, end: Vec3, radius: Float) {
@@ -55,26 +77,115 @@ object ProceduralCharacterGenerator {
             ellipsoid(mesh, (start + end) * 0.5f, Vec3(radius, length * 0.5f + radius * 0.25f, radius), delta)
         }
 
-        // Full-height humanoid silhouette, assembled from smooth, intersecting anatomical volumes.
+        // Anatomical base volumes.
         sphere(clothesMesh, 0f, 1.08f, 0f, 0.255f, 0.34f, 0.145f)
         sphere(clothesMesh, 0f, 0.79f, 0f, 0.205f, 0.17f, 0.13f)
         sphere(skinMesh, 0f, 1.42f, 0f, 0.085f, 0.12f, 0.085f)
         sphere(skinMesh, 0f, 1.64f * headScale, 0f, 0.135f * headScale, 0.17f * headScale, 0.13f * headScale)
+
+        // Hair cap, temples and nape. Each selected style adds distinct volume geometry.
         sphere(hairMesh, 0f, 1.765f * headScale, 0.012f, 0.139f * headScale, 0.055f * headScale, 0.132f * headScale)
         sphere(hairMesh, 0f, 1.68f * headScale, 0.105f, 0.12f * headScale, 0.105f * headScale, 0.045f * headScale)
+        when (hairStyle) {
+            CharacterHairStyle.SHORT -> {
+                sphere(hairMesh, 0f, 1.715f * headScale, -0.102f * headScale, 0.115f * headScale, 0.045f * headScale, 0.045f * headScale)
+                for (i in -2..2) limb(strandMesh, Vec3(i * 0.035f, 1.78f * headScale, -0.015f), Vec3(i * 0.045f, 1.735f * headScale, -0.12f * headScale), 0.012f)
+            }
+            CharacterHairStyle.LONG -> {
+                for (side in listOf(-1f, 1f)) {
+                    limb(hairMesh, Vec3(side * 0.115f * headScale, 1.68f * headScale, 0.01f), Vec3(side * 0.14f * headScale, 1.31f, 0.025f), 0.047f)
+                    limb(hairMesh, Vec3(side * 0.14f * headScale, 1.34f, 0.025f), Vec3(side * 0.12f * headScale, 1.12f, 0.035f), 0.04f)
+                    for (strand in -1..1) limb(strandMesh, Vec3(side * (0.105f + strand * 0.018f), 1.66f, 0.055f), Vec3(side * (0.12f + strand * 0.02f), 1.17f, 0.055f), 0.009f)
+                }
+            }
+            CharacterHairStyle.CURLY -> {
+                for (row in 0..2) for (column in -3..3) {
+                    val x = column * 0.035f * headScale
+                    val y = (1.735f - row * 0.043f) * headScale
+                    val z = if (row == 0) -0.07f else 0.025f
+                    sphere(hairMesh, x, y, z, 0.035f * headScale, 0.038f * headScale, 0.034f * headScale)
+                }
+                for (side in listOf(-1f, 1f)) sphere(hairMesh, side * 0.125f, 1.65f * headScale, 0.015f, 0.045f, 0.095f, 0.05f)
+            }
+            CharacterHairStyle.PONYTAIL -> {
+                sphere(hairMesh, 0f, 1.68f * headScale, 0.135f, 0.055f, 0.07f, 0.055f)
+                limb(hairMesh, Vec3(0f, 1.67f * headScale, 0.15f), Vec3(0.015f, 1.43f, 0.24f), 0.045f)
+                limb(hairMesh, Vec3(0.015f, 1.45f, 0.24f), Vec3(0.055f, 1.24f, 0.28f), 0.032f)
+                sphere(detailMesh, 0f, 1.655f * headScale, 0.15f, 0.045f, 0.018f, 0.045f)
+            }
+            CharacterHairStyle.BUZZ -> {
+                sphere(hairMesh, 0f, 1.755f * headScale, 0.005f, 0.137f * headScale, 0.035f * headScale, 0.13f * headScale)
+            }
+        }
 
         for (side in listOf(-1f, 1f)) {
             sphere(skinMesh, side * 0.137f * headScale, 1.64f * headScale, 0f, 0.025f, 0.047f, 0.032f)
             sphere(whitesMesh, side * 0.052f * headScale, 1.665f * headScale, -0.115f * headScale, 0.025f, 0.018f, 0.012f)
             sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.126f * headScale, 0.010f, 0.012f, 0.006f)
             sphere(hairMesh, side * 0.052f * headScale, 1.705f * headScale, -0.111f * headScale, 0.031f, 0.008f, 0.009f)
+            // Upper sleeves and lower arms.
             limb(clothesMesh, Vec3(side * 0.22f, 1.36f, 0f), Vec3(side * 0.34f, 0.98f, -0.005f), 0.075f)
             limb(skinMesh, Vec3(side * 0.34f, 0.98f, -0.005f), Vec3(side * 0.37f, 0.83f, -0.015f), 0.047f)
             sphere(skinMesh, side * 0.37f, 0.81f, -0.018f, 0.052f, 0.07f, 0.035f)
+            // Trousers, lower legs, footwear.
             limb(clothesMesh, Vec3(side * 0.115f, 0.78f, 0f), Vec3(side * 0.14f, 0.39f, 0f), 0.105f)
             limb(skinMesh, Vec3(side * 0.14f, 0.39f, 0f), Vec3(side * 0.145f, 0.105f, -0.005f), 0.067f)
             sphere(shoesMesh, side * 0.145f, 0.055f, -0.065f, 0.085f, 0.052f, 0.15f)
+            // Garment cuffs and shoe soles are separate, editable material geometry.
+            limb(detailMesh, Vec3(side * 0.34f, 1.01f, -0.005f), Vec3(side * 0.35f, 0.96f, -0.005f), 0.078f)
+            limb(detailMesh, Vec3(side * 0.14f, 0.43f, 0f), Vec3(side * 0.145f, 0.39f, 0f), 0.108f)
+            sphere(detailMesh, side * 0.145f, 0.018f, -0.065f, 0.086f, 0.016f, 0.15f)
+            // Real seam piping along the outside trouser legs.
+            limb(detailMesh, Vec3(side * 0.205f, 0.72f, -0.018f), Vec3(side * 0.205f, 0.43f, -0.018f), 0.008f)
+            // Shoe laces as short raised cross-bars.
+            for (lace in 0..2) {
+                val y = 0.058f + lace * 0.012f
+                limb(detailMesh, Vec3(side * 0.145f - 0.025f, y, -0.15f), Vec3(side * 0.145f + 0.025f, y, -0.15f), 0.0045f)
+            }
         }
+
+        // Outfit-specific construction: jacket panels, hoodie hood/pocket, suit lapels/tie,
+        // or sports stripes are separate, physically exported mesh surfaces.
+        when (outfitStyle) {
+            CharacterOutfitStyle.CASUAL -> {
+                sphere(detailMesh, 0f, 1.16f, -0.145f, 0.085f, 0.035f, 0.012f)
+                for (button in 0..2) sphere(detailMesh, 0f, 1.08f - button * 0.065f, -0.151f, 0.009f, 0.009f, 0.006f)
+            }
+            CharacterOutfitStyle.SUIT -> {
+                limb(detailMesh, Vec3(0f, 1.38f, -0.145f), Vec3(-0.09f, 1.13f, -0.151f), 0.035f)
+                limb(detailMesh, Vec3(0f, 1.38f, -0.145f), Vec3(0.09f, 1.13f, -0.151f), 0.035f)
+                sphere(detailMesh, 0f, 1.22f, -0.16f, 0.028f, 0.11f, 0.012f)
+                sphere(detailMesh, 0f, 1.065f, -0.157f, 0.055f, 0.035f, 0.012f)
+                for (button in 0..1) sphere(detailMesh, 0.045f, 1.12f - button * 0.075f, -0.151f, 0.008f, 0.008f, 0.006f)
+                sphere(detailMesh, -0.16f, 1.16f, -0.105f, 0.055f, 0.045f, 0.012f)
+            }
+            CharacterOutfitStyle.HOODIE -> {
+                sphere(clothesMesh, 0f, 1.405f, 0.075f, 0.145f, 0.13f, 0.075f)
+                sphere(detailMesh, 0f, 1.405f, 0.14f, 0.095f, 0.085f, 0.012f)
+                sphere(detailMesh, 0f, 0.91f, -0.135f, 0.12f, 0.055f, 0.018f)
+                for (side in listOf(-1f, 1f)) limb(detailMesh, Vec3(side * 0.035f, 1.32f, -0.145f), Vec3(side * 0.045f, 1.18f, -0.15f), 0.006f)
+            }
+            CharacterOutfitStyle.JACKET -> {
+                limb(detailMesh, Vec3(0f, 1.39f, -0.151f), Vec3(0f, 0.91f, -0.14f), 0.012f)
+                for (side in listOf(-1f, 1f)) {
+                    limb(detailMesh, Vec3(side * 0.02f, 1.37f, -0.15f), Vec3(side * 0.095f, 1.2f, -0.151f), 0.025f)
+                    sphere(detailMesh, side * 0.16f, 1.14f, -0.13f, 0.045f, 0.035f, 0.012f)
+                }
+                for (button in 0..2) sphere(detailMesh, 0f, 1.26f - button * 0.09f, -0.158f, 0.008f, 0.008f, 0.006f)
+            }
+            CharacterOutfitStyle.SPORT -> {
+                for (side in listOf(-1f, 1f)) {
+                    limb(detailMesh, Vec3(side * 0.22f, 1.35f, -0.01f), Vec3(side * 0.34f, 1.02f, -0.01f), 0.012f)
+                    limb(detailMesh, Vec3(side * 0.205f, 0.72f, -0.09f), Vec3(side * 0.22f, 0.43f, -0.09f), 0.012f)
+                }
+                sphere(detailMesh, 0f, 1.405f, -0.14f, 0.035f, 0.025f, 0.012f)
+            }
+        }
+        // Belt, waistband, fly and visible top-stitching complete the lower garment.
+        limb(detailMesh, Vec3(-0.17f, 0.79f, -0.115f), Vec3(0.17f, 0.79f, -0.115f), 0.018f)
+        sphere(detailMesh, 0f, 0.79f, -0.137f, 0.022f, 0.018f, 0.008f)
+        limb(detailMesh, Vec3(0f, 0.75f, -0.125f), Vec3(0f, 0.57f, -0.105f), 0.006f)
+
         sphere(skinMesh, 0f, 1.625f * headScale, -0.135f * headScale, 0.023f, 0.032f, 0.028f)
         sphere(hairMesh, 0f, 1.575f * headScale, -0.126f * headScale, 0.036f, 0.006f, 0.008f)
 

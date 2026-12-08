@@ -42,6 +42,7 @@ data class GarmentFitReport(
     val characterId: String,
     val measurements: CharacterBodyMeasurements,
     val settings: GarmentFitSettings,
+    val appliedShape: GarmentShape,
     val sourcePattern: GarmentPattern,
     val fittedPattern: GarmentPattern,
     val chestEase: Float,
@@ -99,26 +100,31 @@ object GarmentFitting {
         garment: GarmentPattern,
         measurements: CharacterBodyMeasurements,
         settings: GarmentFitSettings = GarmentFitSettings(),
-        garmentTransform: ObjectTransform = ObjectTransform()
+        garmentTransform: ObjectTransform = ObjectTransform(),
+        shape: GarmentShape = GarmentShape()
     ): GarmentFitReport {
         val garmentScale = sqrt(abs(garmentTransform.scale.x * garmentTransform.scale.z)).coerceAtLeast(0.0001f)
         val verticalScale = abs(garmentTransform.scale.y).coerceAtLeast(0.0001f)
+        val chestTarget = (measurements.chestCircumference + settings.circumferenceEase) / garmentScale
+        val waistTarget = (measurements.waistCircumference + settings.circumferenceEase) / garmentScale
+        val hipTarget = (measurements.hipCircumference + settings.circumferenceEase) / garmentScale
         val fitted = garment.copy(
-            chest = ((measurements.chestCircumference + settings.circumferenceEase) / garmentScale).coerceIn(0.45f, 2.2f),
-            waist = ((measurements.waistCircumference + settings.circumferenceEase) / garmentScale).coerceIn(0.4f, 2f),
-            hip = ((measurements.hipCircumference + settings.circumferenceEase) / garmentScale).coerceIn(0.45f, 2.2f),
+            chest = (chestTarget / (1f + shape.chestFullness) - garment.ease * 2f).coerceIn(0.45f, 2.2f),
+            waist = (waistTarget / (1f - shape.waistTaper) - garment.ease * 2f).coerceIn(0.4f, 2f),
+            hip = (hipTarget / (1f + shape.hipFullness) - garment.ease * 2f).coerceIn(0.45f, 2.2f),
             shoulder = (measurements.shoulderWidth / garmentScale).coerceIn(0.2f, 0.8f),
-            length = (garment.length * (measurements.bodyHeight / verticalScale) / 1.8f).coerceIn(0.25f, 1.5f)
+            length = (garment.length * (measurements.bodyHeight / verticalScale) / (1.8f * shape.lengthScale)).coerceIn(0.25f, 1.5f)
         )
         return GarmentFitReport(
             characterId = "",
             measurements = measurements,
             settings = settings,
+            appliedShape = shape,
             sourcePattern = garment,
             fittedPattern = fitted,
-            chestEase = fitted.chest * garmentScale - measurements.chestCircumference,
-            waistEase = fitted.waist * garmentScale - measurements.waistCircumference,
-            hipEase = fitted.hip * garmentScale - measurements.hipCircumference
+            chestEase = (fitted.chest + garment.ease * 2f) * (1f + shape.chestFullness) * garmentScale - measurements.chestCircumference,
+            waistEase = (fitted.waist + garment.ease * 2f) * (1f - shape.waistTaper) * garmentScale - measurements.waistCircumference,
+            hipEase = (fitted.hip + garment.ease * 2f) * (1f + shape.hipFullness) * garmentScale - measurements.hipCircumference
         )
     }
 

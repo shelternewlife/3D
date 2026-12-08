@@ -171,24 +171,27 @@ object ProceduralCharacterGenerator {
             sphere(whitesMesh, side * 0.052f * headScale, 1.665f * headScale, -0.115f * headScale, 0.025f, 0.018f, 0.012f)
             sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.126f * headScale, 0.010f, 0.012f, 0.006f)
             sphere(hairMesh, side * 0.052f * headScale, 1.705f * headScale, -0.111f * headScale, 0.031f, 0.008f, 0.009f)
+            val wristY = (1.045f - 0.21f * forearmScale) * bodyHeightScale
+            val kneeY = (0.78f - 0.39f * upperLegScale) * bodyHeightScale
+            val ankleY = (0.39f - 0.295f * lowerLegScale) * bodyHeightScale
             // Upper sleeves and lower arms.
             limb(clothesMesh, Vec3(side * 0.22f * bodyProportions.shoulderWidth, 1.36f * bodyHeightScale, 0f), Vec3(side * 0.30f * bodyProportions.shoulderWidth, (1.36f - 0.32f * upperArmScale) * bodyHeightScale, -0.005f), 0.075f * bodyProportions.upperArmWidth)
             limb(clothesMesh, Vec3(side * 0.30f * bodyProportions.shoulderWidth, (1.36f - 0.32f * upperArmScale) * bodyHeightScale, -0.005f), Vec3(side * 0.365f * bodyProportions.shoulderWidth, (1.045f - 0.21f * forearmScale) * bodyHeightScale, -0.012f), 0.055f * bodyProportions.forearmWidth)
-            sphere(skinMesh, side * 0.37f, 0.81f, -0.018f, 0.052f, 0.07f, 0.035f)
+            sphere(skinMesh, side * 0.365f * bodyProportions.shoulderWidth, wristY - 0.025f, -0.018f, 0.052f * bodyProportions.forearmWidth, 0.07f, 0.035f * bodyProportions.forearmWidth)
             // Trousers, lower legs, footwear.
             limb(clothesMesh, Vec3(side * 0.115f * bodyProportions.hipWidth, 0.78f * bodyHeightScale, 0f), Vec3(side * 0.132f * bodyProportions.hipWidth, (0.78f - 0.39f * upperLegScale) * bodyHeightScale, 0f), 0.105f * bodyProportions.thighWidth)
-            limb(clothesMesh, Vec3(side * 0.132f * bodyProportions.hipWidth, (0.78f - 0.39f * upperLegScale) * bodyHeightScale, 0f), Vec3(side * 0.145f * bodyProportions.hipWidth, (0.39f - 0.295f * lowerLegScale) * bodyHeightScale, -0.004f), 0.065f * bodyProportions.calfWidth)
-            sphere(shoesMesh, side * 0.145f, 0.055f, -0.065f, 0.085f, 0.052f, 0.15f)
+            limb(clothesMesh, Vec3(side * 0.132f * bodyProportions.hipWidth, (0.78f - 0.39f * upperLegScale) * bodyHeightScale, 0f), Vec3(side * 0.145f * bodyProportions.hipWidth, ankleY, -0.004f), 0.065f * bodyProportions.calfWidth)
+            sphere(shoesMesh, side * 0.145f * bodyProportions.hipWidth, ankleY - 0.04f, -0.065f, 0.085f * bodyProportions.calfWidth, 0.052f, 0.15f)
             // Garment cuffs and shoe soles are separate, editable material geometry.
-            limb(detailMesh, Vec3(side * 0.34f * bodyProportions.shoulderWidth, 1.36f + (1.01f - 1.36f) * bodyProportions.armLength, -0.005f), Vec3(side * 0.35f * bodyProportions.shoulderWidth, 1.36f + (0.96f - 1.36f) * bodyProportions.armLength, -0.005f), 0.078f * bodyProportions.shoulderWidth)
-            limb(detailMesh, Vec3(side * 0.14f * bodyProportions.hipWidth, 0.78f + (0.43f - 0.78f) * bodyProportions.legLength, 0f), Vec3(side * 0.145f * bodyProportions.hipWidth, 0.78f + (0.39f - 0.78f) * bodyProportions.legLength, 0f), 0.108f * bodyProportions.hipWidth)
-            sphere(detailMesh, side * 0.145f, 0.018f, -0.065f, 0.086f, 0.016f, 0.15f)
+            limb(detailMesh, Vec3(side * 0.35f * bodyProportions.shoulderWidth, wristY + 0.025f * bodyHeightScale, -0.012f), Vec3(side * 0.365f * bodyProportions.shoulderWidth, wristY - 0.025f * bodyHeightScale, -0.012f), 0.058f * bodyProportions.forearmWidth)
+            limb(detailMesh, Vec3(side * 0.132f * bodyProportions.hipWidth, kneeY + 0.025f * bodyHeightScale, 0f), Vec3(side * 0.134f * bodyProportions.hipWidth, kneeY - 0.025f * bodyHeightScale, 0f), 0.068f * bodyProportions.thighWidth)
+            sphere(detailMesh, side * 0.145f * bodyProportions.hipWidth, ankleY - 0.077f, -0.065f, 0.086f * bodyProportions.calfWidth, 0.016f, 0.15f)
             // Real seam piping along the outside trouser legs.
-            limb(detailMesh, Vec3(side * 0.205f, 0.72f, -0.018f), Vec3(side * 0.205f, 0.43f, -0.018f), 0.008f)
+            limb(detailMesh, Vec3(side * 0.205f * bodyProportions.hipWidth, 0.72f * bodyHeightScale, -0.018f), Vec3(side * 0.205f * bodyProportions.hipWidth, kneeY, -0.018f), 0.008f)
             // Shoe laces as short raised cross-bars.
             for (lace in 0..2) {
-                val y = 0.058f + lace * 0.012f
-                limb(detailMesh, Vec3(side * 0.145f - 0.025f, y, -0.15f), Vec3(side * 0.145f + 0.025f, y, -0.15f), 0.0045f)
+                val y = ankleY - 0.037f + lace * 0.012f
+                limb(detailMesh, Vec3(side * 0.145f * bodyProportions.hipWidth - 0.025f, y, -0.15f), Vec3(side * 0.145f * bodyProportions.hipWidth + 0.025f, y, -0.15f), 0.0045f)
             }
         }
 

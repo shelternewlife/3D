@@ -14,14 +14,14 @@ enum class AccessoryKind {
 @Serializable
 data class AccessoryComponent(
     val kind: AccessoryKind,
-    val characterId: String,
+    val characterId: String?,
     val boneName: String,
     val anchorAtTail: Boolean = false,
     val offset: Float3 = Float3(),
     val rotationDegrees: Float3 = Float3()
 ) {
     init {
-        require(characterId.isNotBlank() && boneName.isNotBlank())
+        require((characterId == null || characterId.isNotBlank()) && boneName.isNotBlank())
         require(listOf(offset.x, offset.y, offset.z, rotationDegrees.x, rotationDegrees.y, rotationDegrees.z).all { it.isFinite() })
     }
 }

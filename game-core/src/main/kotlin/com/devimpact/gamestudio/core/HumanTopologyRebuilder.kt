@@ -54,7 +54,9 @@ object HumanTopologyRebuilder {
             "Source mesh exceeds the configured topology vertex limit."
         }
         val prepared = preprocess(source, settings)
-        val built = HumanAnimationTopology.build(prepared.first, sourceRig, settings.topology, sourceMorphTargets)
+        // Let the topology builder preprocess internally while retaining the original
+        // vertex domain as the source for UV/weight/morph interpolation.
+        val built = HumanAnimationTopology.build(source, sourceRig, settings.topology, sourceMorphTargets)
         return ReliableHumanTopologyResult(
             mesh = built.mesh,
             rig = built.rig,

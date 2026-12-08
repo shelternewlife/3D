@@ -36,7 +36,8 @@ data class ReliableHumanTopologyResult(
     val mesh: EditableMesh,
     val rig: AutoRigComponent,
     val report: HumanTopologyReport,
-    val preprocessing: HumanTopologyPreprocessReport
+    val preprocessing: HumanTopologyPreprocessReport,
+    val facialBlendShapes: FacialBlendShapeComponent? = null
 )
 
 /** Public, safe-to-call automatic character topology reconstruction pipeline. */
@@ -46,18 +47,20 @@ object HumanTopologyRebuilder {
     fun rebuild(
         source: EditableMesh,
         sourceRig: AutoRigComponent? = null,
-        settings: HumanTopologyRebuildSettings = HumanTopologyRebuildSettings()
+        settings: HumanTopologyRebuildSettings = HumanTopologyRebuildSettings(),
+        sourceMorphTargets: FacialBlendShapeComponent? = null
     ): ReliableHumanTopologyResult {
         require(source.vertices.size <= settings.topology.maxVertices) {
             "Source mesh exceeds the configured topology vertex limit."
         }
         val prepared = preprocess(source, settings)
-        val built = HumanAnimationTopology.build(prepared.first, sourceRig, settings.topology)
+        val built = HumanAnimationTopology.build(prepared.first, sourceRig, settings.topology, sourceMorphTargets)
         return ReliableHumanTopologyResult(
             mesh = built.mesh,
             rig = built.rig,
             report = built.report,
-            preprocessing = prepared.second
+            preprocessing = prepared.second,
+            facialBlendShapes = built.facialBlendShapes
         )
     }
 

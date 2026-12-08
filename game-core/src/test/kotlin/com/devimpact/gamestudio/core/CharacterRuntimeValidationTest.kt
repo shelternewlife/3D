@@ -49,7 +49,11 @@ class CharacterRuntimeValidationTest {
                 originalEnd
             )
             targets.forEachIndexed { step, target ->
+                val preSolveError = distance(AutoRigging.posedTail(rig, end), target)
                 rig = AutoRigging.solveTwoBoneIk(rig, root, middle, end, target, 64)
+                val postSolveError = distance(AutoRigging.posedTail(rig, end), target)
+                assertTrue("${chain.first} step $step: IK must not move farther from its target",
+                    postSolveError <= preSolveError + 0.02f)
                 assertTrue("${chain.first} step $step", rig.bones.all { bone ->
                     listOf(bone.head.x,bone.head.y,bone.head.z,bone.tail.x,bone.tail.y,bone.tail.z,
                         bone.rotationDegrees.x,bone.rotationDegrees.y,bone.rotationDegrees.z).all { it.isFinite() }
@@ -63,6 +67,15 @@ class CharacterRuntimeValidationTest {
                 val deformed = AutoRigging.deform(mesh, rig)
                 assertEquals(mesh.vertices.size, deformed.vertices.size)
                 assertTrue(deformed.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+                val maxDimension = maxOf(
+                    mesh.vertices.maxOf { it.x } - mesh.vertices.minOf { it.x },
+                    mesh.vertices.maxOf { it.y } - mesh.vertices.minOf { it.y },
+                    mesh.vertices.maxOf { it.z } - mesh.vertices.minOf { it.z }
+                ).coerceAtLeast(0.01f)
+                assertTrue("skinning displacement must remain bounded at ${chain.first} step $step",
+                    deformed.vertices.indices.all { index ->
+                        distance(mesh.vertices[index], deformed.vertices[index]) <= maxDimension * 4f
+                    })
             }
         }
         assertEquals(mesh.vertices.size, rig.vertexWeights.size)

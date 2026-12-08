@@ -106,6 +106,8 @@ class CharacterControllerAnimationIntegrationTest {
         assertTrue(contact.distance <= character.footIkSettings!!.contactTolerance)
         assertTrue(contact.normalWorld.y > 0.5f)
         assertTrue(contact.surfaceId.isNotBlank())
+        assertTrue(character.animationStateMachine!!.parameters["leftFootContact"] == 1f ||
+            character.animationStateMachine!!.parameters["rightFootContact"] == 1f)
         val encoded=kotlinx.serialization.json.Json.encodeToString(GameObjectSceneDocument.serializer(),scene.document())
         val decoded=kotlinx.serialization.json.Json.decodeFromString(GameObjectSceneDocument.serializer(),encoded)
         val restored=decoded.objects.single { it.id==id }

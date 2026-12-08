@@ -98,6 +98,7 @@ object AnatomicalBodyGenerator {
             Ring(Vec3(0f, 1.04f, 0f), 0.169f * waistX, 0.125f * waistZ),
             Ring(Vec3(0f, 1.17f, 0f), 0.205f * chestX, 0.142f * chestZ),
             Ring(Vec3(0f, 1.29f, 0f), 0.226f * chestX, 0.151f * chestZ),
+            Ring(Vec3(0f, 1.335f, 0f), 0.218f * shoulderX, 0.139f * shoulderZ),
             Ring(Vec3(0f, 1.37f, 0f), 0.207f * shoulderX, 0.132f * shoulderZ * chestZ),
             Ring(Vec3(0f, 1.43f, 0f), 0.086f * proportions.neckWidth, 0.082f * proportions.neckWidth)
         ).map { Ring(Vec3(it.center.x, it.center.y * heightScale, it.center.z), it.radiusX, it.radiusZ) }
@@ -143,7 +144,7 @@ object AnatomicalBodyGenerator {
                 val distanceFromShoulder = 1.365f - ring.center.y
                 val scaledDistance = if (distanceFromShoulder <= 0.32f) distanceFromShoulder * upperArmLength
                     else 0.32f * upperArmLength + (distanceFromShoulder - 0.32f) * forearmLength
-                val widthScale = if (index <= 2) proportions.upperArmWidth else proportions.forearmWidth
+                val widthScale = if (index <= 5) proportions.upperArmWidth else proportions.forearmWidth
                 Ring(
                     Vec3(ring.center.x * (1f + (shoulderX - 1f) * 0.35f), (1.365f - scaledDistance) * heightScale, ring.center.z),
                     ring.radiusX * widthScale, ring.radiusZ * widthScale

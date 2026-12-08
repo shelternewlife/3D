@@ -95,26 +95,27 @@ object HairAdvancedSimulation {
                     val pairKey=(index.toLong() shl 32) or (otherIndex.toLong() and 0xffffffffL)
                     if(!processed.add(pairKey)) return@candidate
                     val closest=closestSegmentPoints(segment.a,segment.b,other.a,other.b)
-                    val dx=closest.first.x-closest.second.x
-                    val dy=closest.first.y-closest.second.y
-                    val dz=closest.first.z-closest.second.z
-                    val distance=sqrt(dx*dx+dy*dy+dz*dz)
+                    var dx=closest.first.x-closest.second.x
+                    var dy=closest.first.y-closest.second.y
+                    var dz=closest.first.z-closest.second.z
+                    var distance=sqrt(dx*dx+dy*dy+dz*dz)
+                    if(distance<0.00001f) { dx=if(index%2==0) 0.00001f else -0.00001f; dy=0f; dz=0f; distance=0.00001f }
                     val target=advanced.collisionRadius*2f
                     if(distance < target) {
                         val amount=(target-distance)*0.5f/distance.coerceAtLeast(0.00001f)
                         val correction=Vec3(dx*amount,dy*amount,dz*amount)
                         val aPoints=positions[segment.guideId] ?: return@candidate
                         val bPoints=positions[other.guideId] ?: return@candidate
-                        moveSegmentEndpoints(aPoints,segment.segment,correction,-1f,closest.third)
-                        moveSegmentEndpoints(bPoints,other.segment,correction,1f,closest.fourth)
+                        moveSegmentEndpoints(aPoints,segment.segment,correction,1f,closest.third)
+                        moveSegmentEndpoints(bPoints,other.segment,correction,-1f,closest.fourth)
                         strandPairs++
                     } else if(advanced.entanglement>0f && distance < target*3f) {
                         val pull=(distance-target)*advanced.entanglement*0.035f/distance.coerceAtLeast(0.0001f)
                         val correction=Vec3(dx*pull,dy*pull,dz*pull)
                         val aPoints=positions[segment.guideId] ?: return@candidate
                         val bPoints=positions[other.guideId] ?: return@candidate
-                        moveSegmentEndpoints(aPoints,segment.segment,correction,1f,closest.third)
-                        moveSegmentEndpoints(bPoints,other.segment,correction,-1f,closest.fourth)
+                        moveSegmentEndpoints(aPoints,segment.segment,correction,-1f,closest.third)
+                        moveSegmentEndpoints(bPoints,other.segment,correction,1f,closest.fourth)
                     }
                 }
             }

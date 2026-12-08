@@ -403,6 +403,8 @@ data class GameObjectSceneDocument(
 /** Mutable scene graph with referential integrity and cycle-safe parenting. */
 class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument()) {
     private val entries = linkedMapOf<String, GameObject>()
+    /** Runtime-only cloth state; never serialized as a replacement for the garment bind mesh. */
+    private val clothRuntimes = mutableMapOf<String, ClothSimulationRuntime>()
 
     init {
         initial.objects.forEach { obj ->
@@ -534,6 +536,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val garment = entries[id] ?: error("Garment object does not exist.")
         require(garment.editableMesh != null) { "The selected object has no editable garment mesh." }
         val previousBinding = garment.garmentSkinning
+        clothRuntimes.remove(id)
         val result = GarmentModeling.reshape(pattern, shape)
         garment.editableMesh = result.mesh
         garment.garment = GarmentComponent(pattern, shape)
@@ -730,11 +733,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(character.type == GameObjectType.CHARACTER && character.autoRig != null) {
             "Select a character with a generated skeleton before binding the garment."
         }
+        val bindMesh = clothRuntimes[garmentId]?.bindMesh ?: garment.editableMesh!!
+        garment.editableMesh = bindMesh
         val component = GarmentSkinning.bind(
-            garment.editableMesh!!, garment.transform, character.transform, character.id, character.autoRig!!
+            bindMesh, garment.transform, character.transform, character.id, character.autoRig!!
         )
         garment.garmentSkinning = component
         garment.clothSimulation = garment.clothSimulation ?: ClothSimulationComponent()
+        clothRuntimes.remove(garmentId)
         return component
     }
 
@@ -742,6 +748,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val garment = entries[garmentId] ?: error("Garment object does not exist.")
         require(garment.editableMesh != null) { "Select an editable clothing mesh." }
         garment.garmentSkinning = null
+        clothRuntimes.remove(garmentId)?.let { garment.editableMesh = it.bindMesh }
     }
 
     /** Rebuilds garment weights and bind-space data against the character's current skeleton. */
@@ -750,11 +757,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val binding = garment.garmentSkinning ?: error("The clothing mesh is not bound to a character.")
         val character = entries[binding.characterId] ?: error("The bound character no longer exists.")
         require(character.autoRig != null) { "The bound character no longer has a skeleton." }
+        val bindMesh = clothRuntimes[garmentId]?.bindMesh
+            ?: garment.editableMesh ?: error("The clothing mesh has no editable geometry.")
+        garment.editableMesh = bindMesh
         val component = GarmentSkinning.bind(
-            garment.editableMesh ?: error("The clothing mesh has no editable geometry."),
-            garment.transform, character.transform, character.id, character.autoRig!!
+            bindMesh, garment.transform, character.transform, character.id, character.autoRig!!
         )
         garment.garmentSkinning = component
+        clothRuntimes.remove(garmentId)
         return component
     }
 
@@ -763,6 +773,68 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.garment != null && obj.editableMesh != null) { "Cloth Simulation requires a generated garment with editable geometry." }
         obj.clothSimulation = component
+        clothRuntimes[id]?.updateSettings(component.settings)
+        if (!component.enabled) clothRuntimes.remove(id)?.let { obj.editableMesh = it.bindMesh }
+    }
+
+    /**
+     * Advances every enabled garment after the character rig has been evaluated.
+     * The output mesh is the actual simulated geometry consumed by the scene renderer.
+     * Called automatically at the end of advanceRigAnimations(); custom runtimes may call it directly.
+     */
+    fun advanceClothSimulations(
+        deltaSeconds: Float,
+        groundLocalY: Float = Float.NEGATIVE_INFINITY
+    ): Map<String, ClothSimulationFrame> {
+        require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
+        val frames = linkedMapOf<String, ClothSimulationFrame>()
+        entries.values.filter { it.active && it.garment != null && it.clothSimulation?.enabled == true }.forEach { garment ->
+            val pattern = garment.garment!!.pattern
+            val shape = garment.garment!!.shape
+            val existing = clothRuntimes[garment.id]
+            val runtime = if (existing != null && existing.pattern == pattern && existing.shape == shape) {
+                existing.updateSettings(garment.clothSimulation!!.settings)
+                existing
+            } else {
+                ClothSimulationRuntime(
+                    existing?.bindMesh ?: garment.editableMesh
+                        ?: error("Enabled garment has no editable mesh: ${garment.id}"),
+                    pattern, shape, garment.clothSimulation!!.settings
+                ).also { clothRuntimes[garment.id] = it }
+            }
+            val binding = garment.garmentSkinning
+            var posedGarment: EditableMesh? = null
+            var bodyCollider: ClothBodyCollider? = null
+            if (binding != null) {
+                val character = entries[binding.characterId]
+                    ?: error("The garment's bound character no longer exists.")
+                val rig = character.autoRig
+                    ?: error("The garment's bound character no longer has a skeleton.")
+                posedGarment = GarmentSkinning.deform(
+                    runtime.bindMesh, binding, rig, garment.transform, character.transform
+                )
+                val bodySource = character.editableMesh
+                if (bodySource != null) {
+                    val posedBody = AutoRigging.deform(bodySource, rig)
+                    bodyCollider = runCatching {
+                        ClothSimulationRuntime.bodyColliderInGarmentSpace(
+                            posedBody, character.transform, garment.transform
+                        )
+                    }.getOrNull()
+                }
+            }
+            val frame = runtime.advance(deltaSeconds, posedGarment, bodyCollider, groundLocalY)
+            garment.editableMesh = frame.mesh
+            frames[garment.id] = frame
+        }
+        return frames
+    }
+
+    /** Discards transient cloth velocities and rebuilds them from the current garment bind mesh. */
+    fun resetClothSimulation(id: String) {
+        val garment = entries[id] ?: error("GameObject does not exist.")
+        require(garment.garment != null && garment.editableMesh != null)
+        clothRuntimes.remove(id)?.let { garment.editableMesh = it.bindMesh }
     }
 
     /** Applies live fitting controls to an existing garment using its persisted source measurements. */
@@ -1990,6 +2062,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             applyCharacterBalance(obj,deltaSeconds)
             applyCharacterFootIk(obj)
         }
+        // Cloth consumes the final blended/IK-adjusted skeleton pose for this frame.
+        advanceClothSimulations(deltaSeconds)
     }
 
     /** Creates the standard Idle/Walk/Run/Jump graph, mapped to existing rig clips. */
@@ -2181,6 +2255,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         collect(id)
         val removedIds = descendants + id
         removedIds.forEach { entries.remove(it) }
+        clothRuntimes.keys.removeAll(removedIds)
         entries.values.filter { obj -> obj.garmentSkinning?.characterId?.let { it in removedIds } == true }.forEach { it.garmentSkinning = null }
         return true
     }
@@ -2244,7 +2319,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return replacement
     }
 
-    fun document() = GameObjectSceneDocument(objects = all().map { it.copy() })
+    fun document() = GameObjectSceneDocument(objects = all().map { obj ->
+        // Persist the original bind geometry, not transient deformed cloth vertices.
+        obj.copy(editableMesh = clothRuntimes[obj.id]?.bindMesh ?: obj.editableMesh)
+    })
 
     private fun validateGraph() {
         entries.values.forEach { obj ->

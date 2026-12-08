@@ -147,13 +147,12 @@ object ClothSimulation {
                 val usedB = mutableSetOf<Int>()
                 candidates.sortedBy { it.first }.forEach { (rest, a, b) ->
                     if (usedA.size >= 24) return@forEach
-                    if (usedA.add(a) && usedB.add(b)) {
+                    if (a !in usedA && b !in usedB) {
+                        usedA.add(a)
+                        usedB.add(b)
                         constraints += ClothDistanceConstraint(a, b, rest, 3)
                         neighbors[a].add(b)
                         neighbors[b].add(a)
-                    } else {
-                        usedA.remove(a)
-                        usedB.remove(b)
                     }
                 }
             }

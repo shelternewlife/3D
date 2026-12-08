@@ -506,8 +506,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun bindGarmentToCharacter(garmentId: String, characterId: String): GarmentSkinningComponent {
         val garment = entries[garmentId] ?: error("Garment object does not exist.")
         val character = entries[characterId] ?: error("Character object does not exist.")
-        require(garment.garment != null && garment.editableMesh != null) {
-            "Skin binding requires a generated garment with editable geometry."
+        require(garment.editableMesh != null) {
+            "Skin binding requires an editable clothing mesh."
         }
         require(character.type == GameObjectType.CHARACTER && character.autoRig != null) {
             "Select a character with a generated skeleton before binding the garment."
@@ -522,18 +522,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     fun unbindGarmentFromCharacter(garmentId: String) {
         val garment = entries[garmentId] ?: error("Garment object does not exist.")
-        require(garment.garment != null) { "Select a generated garment." }
+        require(garment.editableMesh != null) { "Select an editable clothing mesh." }
         garment.garmentSkinning = null
     }
 
     /** Rebuilds garment weights and bind-space data against the character's current skeleton. */
     fun rebindGarmentToCharacter(garmentId: String): GarmentSkinningComponent {
         val garment = entries[garmentId] ?: error("Garment object does not exist.")
-        val binding = garment.garmentSkinning ?: error("The garment is not bound to a character.")
+        val binding = garment.garmentSkinning ?: error("The clothing mesh is not bound to a character.")
         val character = entries[binding.characterId] ?: error("The bound character no longer exists.")
         require(character.autoRig != null) { "The bound character no longer has a skeleton." }
         val component = GarmentSkinning.bind(
-            garment.editableMesh ?: error("The garment has no editable mesh."),
+            garment.editableMesh ?: error("The clothing mesh has no editable geometry."),
             garment.transform, character.transform, character.id, character.autoRig!!
         )
         garment.garmentSkinning = component

@@ -3623,7 +3623,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     "thigh length" to proportions.upperLegLength,
                     "lower leg length" to proportions.lowerLegLength,
                     "thigh width" to proportions.thighWidth,
-                    "calf width" to proportions.calfWidth
+                    "calf width" to proportions.calfWidth,
+                    "muscularity" to proportions.muscularity,
+                    "body fat" to proportions.bodyFat
                 ).joinToString("\n") { it.first + " " + it.second }
                 val updatedSource = source.trimEnd() + "\n\nBODY PROPORTION OVERRIDES\n" + explicit
                 setEditorText(updatedSource)

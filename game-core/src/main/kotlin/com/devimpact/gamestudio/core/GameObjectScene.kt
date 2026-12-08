@@ -1441,8 +1441,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 }
                 return false
             }
-            if (!moveAcrossAxis(candidateX,current.z)) vx=0f
-            if (!moveAcrossAxis(obj.transform.position.x,candidateZ)) vz=0f
+            if (abs(candidateX-current.x)>1e-6f && !moveAcrossAxis(candidateX,current.z)) vx=0f
+            if (abs(candidateZ-current.z)>1e-6f && !moveAcrossAxis(obj.transform.position.x,candidateZ)) vz=0f
 
             val currentFootY = y-footOffset
             val groundHit = sampleGroundContact(

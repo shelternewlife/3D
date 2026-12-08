@@ -570,6 +570,7 @@ class HairDynamicsTest {
         assertEquals(0.12f,primitive.material.baseColor.y,0.0001f)
         assertEquals(0.055f,primitive.material.baseColor.z,0.0001f)
         assertEquals(0.31f,primitive.material.roughness,0.0001f)
+        assertEquals(0f,primitive.material.metallic,0.0001f)
         assertTrue(primitive.vertices.size>0)
         assertTrue(primitive.indices.isNotEmpty())
     }

@@ -61,7 +61,7 @@ object HairAdvancedSimulation {
         val stepped = HairDynamics.step(previous,guides,deltaSeconds,wetSettings)
         val positions = stepped.strands.mapValuesTo(LinkedHashMap()) { it.value.positions.toMutableList() }
         val previousPositions = stepped.strands.mapValuesTo(LinkedHashMap()) { it.value.previousPositions.toMutableList() }
-        val surfaceTriangles = collisionSurface.take(advanced.maxSurfaceTriangles)
+        val surfaceTriangles = if(collisionSurface.size<=advanced.maxSurfaceTriangles) collisionSurface else List(advanced.maxSurfaceTriangles) { index -> collisionSurface[index*collisionSurface.size/advanced.maxSurfaceTriangles] }
         val cellSize = max(advanced.collisionRadius * 4f,0.04f)
         fun cell(p: Vec3) = Triple(floor(p.x/cellSize).toInt(),floor(p.y/cellSize).toInt(),floor(p.z/cellSize).toInt())
         var strandPairs = 0
@@ -87,7 +87,7 @@ object HairAdvancedSimulation {
                 val minY=floor(min(segment.a.y,segment.b.y)/cellSize).toInt(); val maxY=floor(max(segment.a.y,segment.b.y)/cellSize).toInt()
                 val minZ=floor(min(segment.a.z,segment.b.z)/cellSize).toInt(); val maxZ=floor(max(segment.a.z,segment.b.z)/cellSize).toInt()
                 val candidateSet=LinkedHashSet<Int>()
-                for(cx in minX..maxX) for(cy in minY..maxY) for(cz in minZ..maxZ) candidateSet.addAll(buckets[Triple(cx,cy,cz)].orEmpty())
+                for(cx in (minX-1)..(maxX+1)) for(cy in (minY-1)..(maxY+1)) for(cz in (minZ-1)..(maxZ+1)) candidateSet.addAll(buckets[Triple(cx,cy,cz)].orEmpty())
                 candidateSet.forEach candidate@ { otherIndex ->
                     if(otherIndex<=index) return@candidate
                     val other=segments[otherIndex]

@@ -63,9 +63,11 @@ class EnvironmentWorldSystemTest {
         assertTrue(home.mesh.vertices.size>300)
         assertTrue(shop.mesh.vertices.size>home.mesh.vertices.size/2)
         assertTrue(home.colliders.size>40)
+        assertEquals(home.mesh.vertices.size,home.normals.size)
+        assertTrue(home.mesh.indices.all { it in home.mesh.vertices.indices })
         assertEquals("residential",home.metadata["buildingUse"])
         assertEquals("commercial",shop.metadata["buildingUse"])
-        val interior=assertNotNull(home.interior)
+        val interior=requireNotNull(home.interior)
         assertEquals(8,interior.rooms.size)
         assertEquals(2,interior.stairs.size)
         assertTrue(interior.fixtures.any{it.kind=="bed"})
@@ -93,6 +95,9 @@ class EnvironmentWorldSystemTest {
         val restored=json.decodeFromString<EnvironmentWorldDocument>(json.encodeToString(original))
         assertEquals(original,restored)
         assertEquals(3,restored.assets.size)
+        val restoredInterior=requireNotNull(restored.assets.last().interior)
+        assertEquals(2,restoredInterior.rooms.size)
+        assertEquals(1,restoredInterior.doors.count{it.id.endsWith("entry")})
     }
 
     @Test fun mountainAssetHasDedicatedKindAndRidgedProfile() {

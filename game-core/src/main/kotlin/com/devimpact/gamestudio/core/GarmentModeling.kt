@@ -6,6 +6,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
 
+@kotlinx.serialization.Serializable
 enum class GarmentKind { TOP, SKIRT, TROUSERS }
 
 /** Measurable garment dimensions in metres; changing any value regenerates the sewn 3D pattern. */

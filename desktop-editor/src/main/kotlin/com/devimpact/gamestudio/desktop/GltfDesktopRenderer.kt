@@ -179,11 +179,13 @@ internal class GltfDesktopRenderer {
         }
         val c = material.baseColor
         glColor4f(c.x, c.y, c.z, material.alpha)
-        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - material.roughness.coerceIn(0.04f, 1f)) * 120f)
+        val roughness = material.roughness.coerceIn(0.04f, 1f)
+        val metallic = material.metallic.coerceIn(0f, 1f)
+        glMaterialf(GL_FRONT_AND_BACK, GL_SHININESS, (1f - roughness) * 120f)
+        // Preserve dielectric highlights (skin, eyes, fabric) and scale them by roughness.
+        val specular = (0.22f * (1f - roughness * 0.72f) + metallic * 0.72f).coerceIn(0.035f, 0.95f)
         glMaterialfv(GL_FRONT_AND_BACK, GL_SPECULAR, floatBuffer(floatArrayOf(
-            0.12f + material.metallic * 0.78f,
-            0.12f + material.metallic * 0.78f,
-            0.12f + material.metallic * 0.78f, 1f
+            specular, specular, specular, 1f
         )))
         glMaterialfv(GL_FRONT_AND_BACK, GL_EMISSION, floatBuffer(floatArrayOf(
             material.emissive.x, material.emissive.y, material.emissive.z, 1f

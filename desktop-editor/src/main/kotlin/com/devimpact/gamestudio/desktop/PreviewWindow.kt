@@ -3573,7 +3573,7 @@ private class EmbeddedGameCanvas(
                     val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val clothMesh = clothSimulationFrames[obj.id]?.mesh
                     if (clothMesh != null) {
                         drawEditableMesh(clothMesh)
-                    } else if (!drawSubdivisionPreview(obj)) {
+                    } else if (!drawSubdivisionPreview(obj, runtimeDocument.objects)) {
                         val source = obj.editableMesh
                         if (source != null) drawEditableMesh(deformObjectMesh(obj, source, runtimeDocument.objects))
                         else drawPrimitive(filter?.primitive ?: m.primitive)
@@ -3981,11 +3981,11 @@ private class EmbeddedGameCanvas(
         return result
     }
 
-    private fun drawSubdivisionPreview(obj: GameObject): Boolean {
+    private fun drawSubdivisionPreview(obj: GameObject, sceneObjects: List<GameObject> = latestGameObjectScene.get().objects): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false
         if (obj.autoRig != null || obj.facialRig != null || obj.facialBlendShapes != null) {
-            val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(deformObjectMesh(obj,base)), modifier.levels, modifier.smoothness).toEditableMesh()
+            val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(deformObjectMesh(obj,base,sceneObjects)), modifier.levels, modifier.smoothness).toEditableMesh()
             drawEditableMesh(evaluated)
             return true
         }

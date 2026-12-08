@@ -597,6 +597,54 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return accessory
     }
 
+    private fun rotateAccessoryOffsetToBone(offset: Float3, head: Float3, tail: Float3): Float3 {
+        val dx = tail.x - head.x
+        val dy = tail.y - head.y
+        val dz = tail.z - head.z
+        val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.00001f)
+        val axisX = dz / length
+        val axisZ = -dx / length
+        val axisLength = kotlin.math.sqrt(axisX * axisX + axisZ * axisZ)
+        if (axisLength <= 0.00001f) return if (dy < 0f) offset.copy(y = -offset.y, z = -offset.z) else offset
+        val kx = axisX / axisLength
+        val kz = axisZ / axisLength
+        val angle = kotlin.math.acos((dy / length).coerceIn(-1f, 1f).toDouble()).toFloat()
+        val cosine = kotlin.math.cos(angle)
+        val sine = kotlin.math.sin(angle)
+        val crossX = -kz * offset.y
+        val crossY = kz * offset.x - kx * offset.z
+        val crossZ = kx * offset.y
+        val dot = kx * offset.x + kz * offset.z
+        val factor = 1f - cosine
+        return Float3(
+            offset.x * cosine + crossX * sine + kx * dot * factor,
+            offset.y * cosine + crossY * sine,
+            offset.z * cosine + crossZ * sine + kz * dot * factor
+        )
+    }
+
+    private fun transformLocalPointToWorld(point: Float3, transform: ObjectTransform): Float3 {
+        var x = point.x * transform.scale.x
+        var y = point.y * transform.scale.y
+        var z = point.z * transform.scale.z
+        val rx = Math.toRadians(transform.rotationDegrees.x.toDouble())
+        val ry = Math.toRadians(transform.rotationDegrees.y.toDouble())
+        val rz = Math.toRadians(transform.rotationDegrees.z.toDouble())
+        var nextY = y * kotlin.math.cos(rx) - z * kotlin.math.sin(rx)
+        var nextZ = y * kotlin.math.sin(rx) + z * kotlin.math.cos(rx)
+        y = nextY; z = nextZ
+        val nextX = x * kotlin.math.cos(ry) + z * kotlin.math.sin(ry)
+        nextZ = -x * kotlin.math.sin(ry) + z * kotlin.math.cos(ry)
+        x = nextX; z = nextZ
+        val finalX = x * kotlin.math.cos(rz) - y * kotlin.math.sin(rz)
+        nextY = x * kotlin.math.sin(rz) + y * kotlin.math.cos(rz)
+        return Float3(
+            transform.position.x + finalX.toFloat(),
+            transform.position.y + nextY.toFloat(),
+            transform.position.z + z.toFloat()
+        )
+    }
+
     /** Detaches an accessory while retaining its editable mesh and kind metadata. */
     fun detachAccessory(accessoryId: String) {
         val accessory = entries[accessoryId] ?: error("Accessory object does not exist.")
@@ -605,14 +653,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val rig = character?.autoRig
         val boneIndex = rig?.bones?.indexOfFirst { it.name.equals(component.boneName, ignoreCase = true) } ?: -1
         if (character != null && rig != null && boneIndex >= 0) {
-            val anchor = if (component.anchorAtTail) AutoRigging.posedTail(rig, boneIndex) else AutoRigging.posedHead(rig, boneIndex)
-            accessory.transform = accessory.transform.copy(
-                position = Float3(
-                    character.transform.position.x + anchor.x + component.offset.x,
-                    character.transform.position.y + anchor.y + component.offset.y,
-                    character.transform.position.z + anchor.z + component.offset.z
-                )
-            )
+            val head = AutoRigging.posedHead(rig, boneIndex)
+            val tail = AutoRigging.posedTail(rig, boneIndex)
+            val anchor = if (component.anchorAtTail) tail else head
+            val rotatedOffset = rotateAccessoryOffsetToBone(component.offset, head, tail)
+            val localPoint = Float3(anchor.x + rotatedOffset.x, anchor.y + rotatedOffset.y, anchor.z + rotatedOffset.z)
+            accessory.transform = accessory.transform.copy(position = transformLocalPointToWorld(localPoint, character.transform))
         }
         accessory.parentId = null
         accessory.accessory = component.copy(characterId = null)

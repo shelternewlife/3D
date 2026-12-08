@@ -10,7 +10,9 @@ data class EditableMesh(
     /** Authoritative polygon boundaries when available; indices remain the render triangulation. */
     val quadFaces: List<List<Int>> = emptyList(),
     /** Semi-sharp Catmull-Clark crease weights keyed by canonical undirected edge. */
-    val creaseWeights: Map<Long, Float> = emptyMap()
+    val creaseWeights: Map<Long, Float> = emptyMap(),
+    /** Per-vertex UV channels (0..7), transferred when topology is rebuilt. */
+    val uvSets: Map<Int, List<Pair<Float, Float>>> = emptyMap()
 ) {
     init {
         require(vertices.size in 4..100_000) { "Editable mesh must contain 4–100,000 vertices." }
@@ -18,6 +20,9 @@ data class EditableMesh(
         require(indices.all { it in vertices.indices }) { "Mesh contains an out-of-range vertex index." }
         require(vertices.all { listOf(it.x, it.y, it.z).all { value -> value.isFinite() } }) { "Mesh vertices must be finite." }
         require(creaseWeights.values.all { it.isFinite() && it in 0f..10f }) { "Crease weights must be finite values from 0 to 10." }
+        require(uvSets.keys.all { it in 0..7 } && uvSets.values.all { values ->
+            values.size == vertices.size && values.all { (u, v) -> u.isFinite() && v.isFinite() }
+        }) { "UV channels must contain one finite coordinate per vertex and use TEXCOORD_0..7." }
         require(quadFaces.all { face -> face.size >= 3 && face.distinct().size == face.size && face.all { it in vertices.indices } }) {
             "Editable mesh contains an invalid polygon boundary."
         }

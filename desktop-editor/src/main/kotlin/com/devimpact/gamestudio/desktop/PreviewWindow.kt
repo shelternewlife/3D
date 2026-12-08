@@ -326,6 +326,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var hairWindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var hairColorUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("3B2118") }
     var hairRoughnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
+    var hairGravityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("9.81") }
+    var hairClumpUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.035") }
+    var hairCollisionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0065") }
+    var hairDampingUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.985") }
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
@@ -543,6 +547,22 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching { canvas.setHairAppearance(hairColorUi,hairRoughnessUi.toFloatOrNull() ?: error("Invalid hair roughness.")) }
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Hair Material") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value=hairGravityUi,onValueChange={hairGravityUi=it},label={Text("Gravity")},singleLine=true,modifier=Modifier.width(100.dp))
+                    androidx.compose.material3.OutlinedTextField(value=hairClumpUi,onValueChange={hairClumpUi=it},label={Text("Clump 0-0.25")},singleLine=true,modifier=Modifier.width(115.dp))
+                    androidx.compose.material3.OutlinedTextField(value=hairCollisionUi,onValueChange={hairCollisionUi=it},label={Text("Collision 0.001-0.04")},singleLine=true,modifier=Modifier.width(150.dp))
+                    androidx.compose.material3.OutlinedTextField(value=hairDampingUi,onValueChange={hairDampingUi=it},label={Text("Damping 0-1")},singleLine=true,modifier=Modifier.width(110.dp))
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setHairPhysicsQuality(
+                                hairGravityUi.toFloatOrNull() ?: error("Invalid gravity."),
+                                hairClumpUi.toFloatOrNull() ?: error("Invalid clump strength."),
+                                hairCollisionUi.toFloatOrNull() ?: error("Invalid collision distance."),
+                                hairDampingUi.toFloatOrNull() ?: error("Invalid air damping.")
+                            )
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Physics") }
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2275,6 +2295,21 @@ private class EmbeddedGameCanvas(
                 pendingEditorSceneChange=true
             }
         }
+    }
+
+    fun setHairPhysicsQuality(gravity: Float, clumpStrength: Float, selfCollisionDistance: Float, damping: Float) {
+        require(gravity.isFinite() && gravity in 0f..30f)
+        require(clumpStrength.isFinite() && clumpStrength in 0f..0.25f)
+        require(selfCollisionDistance.isFinite() && selfCollisionDistance in 0.001f..0.04f)
+        require(damping.isFinite() && damping in 0f..1f)
+        hairDynamicsSettings = hairDynamicsSettings.copy(
+            gravity=gravity,
+            clumpStrength=clumpStrength,
+            selfCollisionDistance=selfCollisionDistance,
+            clumpRadius=maxOf(0.035f,selfCollisionDistance),
+            airDamping=damping
+        )
+        hairGroomMeshCache.clear()
     }
 
     fun setHairAppearance(hexColor: String, roughness: Float) {

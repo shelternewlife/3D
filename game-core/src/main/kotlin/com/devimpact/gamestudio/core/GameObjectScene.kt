@@ -352,7 +352,9 @@ data class GameObject(
     var characterBalanceSettings: CharacterBalanceSettings? = null,
     var characterBalanceState: CharacterBalanceState? = null,
     var bodyPartCollisionSettings: BodyPartCollisionSettings? = null,
-    var bodyPartCollisionState: BodyPartCollisionState? = null
+    var bodyPartCollisionState: BodyPartCollisionState? = null,
+    var secondaryMotionSettings: SecondaryMotionSettings? = null,
+    var secondaryMotionState: SecondaryMotionState? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -362,6 +364,9 @@ data class GameObject(
         }
         require(accessory?.characterId == null || parentId == accessory.characterId) {
             "An attached accessory must be parented to its target character."
+        }
+        require(secondaryMotionSettings == null || accessory != null) {
+            "Secondary motion settings can only be assigned to an accessory or strap."
         }
         when (type) {
             GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
@@ -407,6 +412,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private val entries = linkedMapOf<String, GameObject>()
     /** Runtime-only cloth state; never serialized as a replacement for the garment bind mesh. */
     private val clothRuntimes = mutableMapOf<String, ClothSimulationRuntime>()
+    /** Transient spring velocities; only settings and the last inspectable state are serialized. */
+    private val secondaryMotionRuntimes = mutableMapOf<String, SecondaryMotionRuntime>()
 
     init {
         initial.objects.forEach { obj ->
@@ -619,6 +626,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             anchorAtTail = kind == AccessoryKind.HAT,
             offset = AccessoryModeling.defaultOffset(kind, bodyHeight)
         )
+        accessory.secondaryMotionSettings = when (kind) {
+            AccessoryKind.EARRINGS -> SecondaryMotionSettings(stiffness=34f,damping=5.5f,mass=0.12f,maximumDisplacement=0.12f,collisionRadius=0.012f)
+            AccessoryKind.NECKLACE -> SecondaryMotionSettings(stiffness=26f,damping=4.8f,mass=0.22f,maximumDisplacement=0.16f,collisionRadius=0.018f)
+            AccessoryKind.BACKPACK -> SecondaryMotionSettings(stiffness=58f,damping=10f,mass=1.4f,maximumDisplacement=0.10f,collisionRadius=0.045f)
+            AccessoryKind.STRAP -> SecondaryMotionSettings(stiffness=42f,damping=7f,mass=0.28f,maximumDisplacement=0.20f,collisionRadius=0.014f)
+            else -> null
+        }
         return accessory
     }
 
@@ -682,11 +696,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val tail = AutoRigging.posedTail(rig, boneIndex)
             val anchor = if (component.anchorAtTail) tail else head
             val rotatedOffset = rotateAccessoryOffsetToBone(component.offset, head, tail)
-            val localPoint = Float3(anchor.x + rotatedOffset.x, anchor.y + rotatedOffset.y, anchor.z + rotatedOffset.z)
+            val bindPoint = Float3(anchor.x + rotatedOffset.x, anchor.y + rotatedOffset.y, anchor.z + rotatedOffset.z)
+            val localPoint = accessory.secondaryMotionState?.position ?: bindPoint
             accessory.transform = accessory.transform.copy(position = transformLocalPointToWorld(localPoint, character.transform))
         }
+        secondaryMotionRuntimes.remove(accessoryId)
         accessory.parentId = null
         accessory.accessory = component.copy(characterId = null)
+        accessory.secondaryMotionState = null
     }
 
     /** Reattaches a detached accessory to a validated bone on another rigged character. */
@@ -700,8 +717,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(rig.bones.any { it.name.equals(targetBone, ignoreCase = true) }) {
             "The target skeleton does not contain the $targetBone bone."
         }
+        secondaryMotionRuntimes.remove(accessoryId)
         accessory.parentId = characterId
         accessory.transform = accessory.transform.copy(position = Float3())
+        accessory.secondaryMotionState = null
         accessory.accessory = component.copy(characterId = characterId, boneName = targetBone)
     }
 
@@ -723,6 +742,105 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
         }
         accessory.accessory = component.copy(offset = offset, rotationDegrees = rotationDegrees, boneName = targetBone)
+        secondaryMotionRuntimes.remove(accessoryId)
+        accessory.secondaryMotionState = null
+    }
+
+    /** Updates spring settings on a bone-attached accessory or strap. */
+    fun setSecondaryMotionSettings(id: String, settings: SecondaryMotionSettings) {
+        val obj=entries[id] ?: error("Accessory object does not exist.")
+        require(obj.accessory != null) { "Secondary motion requires an accessory or strap attached to a character." }
+        obj.secondaryMotionSettings=settings
+        if(!settings.enabled) {
+            secondaryMotionRuntimes.remove(id)
+            obj.secondaryMotionState=null
+        } else {
+            secondaryMotionRuntimes[id]?.settings=settings
+        }
+    }
+
+    fun resetSecondaryMotion(id: String) {
+        val obj=entries[id] ?: error("Accessory object does not exist.")
+        val component=obj.accessory ?: error("The selected object is not an accessory.")
+        val characterId=component.characterId ?: error("Attach the accessory to a character before resetting its motion.")
+        val character=entries[characterId] ?: error("Accessory character no longer exists.")
+        val rig=character.autoRig ?: error("Accessory character has no skeleton.")
+        val index=rig.bones.indexOfFirst { it.name.equals(component.boneName,true) }
+        require(index>=0) { "Accessory attachment bone no longer exists." }
+        val head=AutoRigging.posedHead(rig,index)
+        val tail=AutoRigging.posedTail(rig,index)
+        val anchor=if(component.anchorAtTail) tail else head
+        val offset=rotateAccessoryOffsetToBone(component.offset,head,tail)
+        val target=Float3(anchor.x+offset.x,anchor.y+offset.y,anchor.z+offset.z)
+        secondaryMotionRuntimes[id]?.reset(target)
+        obj.secondaryMotionState=SecondaryMotionState(target,target=target)
+        obj.transform=obj.transform.copy(position=target)
+    }
+
+    /** Advances all attached secondary objects against the character's live skeletal pose. */
+    fun advanceSecondaryMotion(deltaSeconds: Float): Map<String,SecondaryMotionState> {
+        require(deltaSeconds.isFinite() && deltaSeconds>=0f)
+        val live=entries.values.filter { it.active && it.accessory?.characterId!=null }
+        secondaryMotionRuntimes.keys.retainAll(live.map { it.id }.toSet())
+        val updated=linkedMapOf<String,SecondaryMotionState>()
+        live.forEach { accessoryObject ->
+            val component=accessoryObject.accessory ?: return@forEach
+            val characterId=component.characterId ?: return@forEach
+            val character=entries[characterId] ?: return@forEach
+            val rig=character.autoRig ?: return@forEach
+            val boneIndex=rig.bones.indexOfFirst { it.name.equals(component.boneName,true) }
+            if(boneIndex<0) return@forEach
+            val head=AutoRigging.posedHead(rig,boneIndex)
+            val tail=AutoRigging.posedTail(rig,boneIndex)
+            val anchor=if(component.anchorAtTail) tail else head
+            val rotatedOffset=rotateAccessoryOffsetToBone(component.offset,head,tail)
+            val target=Float3(anchor.x+rotatedOffset.x,anchor.y+rotatedOffset.y,anchor.z+rotatedOffset.z)
+            val dx=tail.x-head.x; val dy=tail.y-head.y; val dz=tail.z-head.z
+            val pitch=Math.toDegrees(kotlin.math.atan2(-dz.toDouble(),dy.toDouble())).toFloat()
+            val roll=Math.toDegrees(kotlin.math.atan2(dx.toDouble(),dy.toDouble())).toFloat()
+            val settings=accessoryObject.secondaryMotionSettings
+            if(settings==null || !settings.enabled) {
+                secondaryMotionRuntimes.remove(accessoryObject.id)
+                accessoryObject.secondaryMotionState=null
+                accessoryObject.transform=accessoryObject.transform.copy(
+                    position=target,
+                    rotationDegrees=Float3(pitch+component.rotationDegrees.x,
+                        component.rotationDegrees.y,roll+component.rotationDegrees.z)
+                )
+                return@forEach
+            }
+            val runtime=secondaryMotionRuntimes.getOrPut(accessoryObject.id) {
+                SecondaryMotionRuntime(target,settings)
+            }
+            runtime.settings=settings
+            val obstacles=rig.bones.mapIndexedNotNull { index,bone ->
+                if(index==boneIndex || bone.parentIndex==boneIndex || rig.bones[boneIndex].parentIndex==index) return@mapIndexedNotNull null
+                val name=bone.name.lowercase()
+                if(name=="root" || name.contains("finger") || name.contains("toe")) return@mapIndexedNotNull null
+                val a=AutoRigging.posedHead(rig,index)
+                val b=AutoRigging.posedTail(rig,index)
+                val factor=when {
+                    name.contains("head") -> .075f
+                    name.contains("neck") -> .045f
+                    name.contains("spine") || name.contains("chest") -> .085f
+                    name.contains("pelvis") -> .095f
+                    name.contains("thigh") -> .055f
+                    name.contains("upperarm") || name.contains("forearm") -> .035f
+                    else -> .03f
+                }
+                SecondaryMotionCapsule(bone.name,a,b,max(settings.collisionRadius*1.5f,
+                    sqrt((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)+(b.z-a.z)*(b.z-a.z))*factor))
+            }
+            val state=runtime.advance(target,deltaSeconds,obstacles)
+            accessoryObject.transform=accessoryObject.transform.copy(
+                position=state.position,
+                rotationDegrees=Float3(pitch+component.rotationDegrees.x,
+                    component.rotationDegrees.y,roll+component.rotationDegrees.z)
+            )
+            accessoryObject.secondaryMotionState=state
+            updated[accessoryObject.id]=state
+        }
+        return updated
     }
 
     /** Binds an independently weighted garment mesh to a character's existing skeleton. */
@@ -2121,6 +2239,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             applyCharacterFootIk(obj)
             applyBodyPartCollisions(obj)
         }
+        // Bone-attached secondary objects consume the final animated, balanced and collision-corrected pose.
+        advanceSecondaryMotion(deltaSeconds)
         // Cloth consumes the final blended/IK-adjusted skeleton pose for this frame.
         advanceClothSimulations(deltaSeconds)
     }

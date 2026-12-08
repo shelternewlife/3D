@@ -7,7 +7,7 @@ import kotlin.math.sin
 
 @Serializable
 enum class AccessoryKind {
-    HAT, GLASSES, EARRINGS, NECKLACE, WATCH, BELT, BACKPACK
+    HAT, GLASSES, EARRINGS, NECKLACE, WATCH, BELT, BACKPACK, STRAP
 }
 
 /** Persistent bone attachment metadata. Offset and rotation are expressed in the target bone frame. */
@@ -98,6 +98,29 @@ object AccessoryModeling {
             }
         }
 
+        /** Creates a closed-width ribbon following a torso strap path. */
+        fun ribbon(path: List<Float3>, width: Float) {
+            require(path.size >= 3 && width > 0f)
+            val base=vertices.size
+            path.forEachIndexed { index,point ->
+                val previous=path[(index-1+path.size)%path.size]
+                val next=path[(index+1)%path.size]
+                val tx=next.x-previous.x
+                val ty=next.y-previous.y
+                val length=kotlin.math.sqrt(tx*tx+ty*ty).coerceAtLeast(1e-6f)
+                val ox=-ty/length*width*.5f
+                val oy=tx/length*width*.5f
+                vertices += Float3(point.x+ox,point.y+oy,point.z)
+                vertices += Float3(point.x-ox,point.y-oy,point.z)
+            }
+            for(i in path.indices) {
+                val next=(i+1)%path.size
+                val a=base+i*2; val b=a+1; val c=base+next*2; val d=c+1
+                triangle(a,c,b); triangle(c,d,b)
+                triangle(b,c,a); triangle(b,d,c)
+            }
+        }
+
         fun build(): EditableMesh = EditableMesh(vertices.toList(),indices.toList())
     }
 
@@ -146,6 +169,15 @@ object AccessoryModeling {
                 b.box(Float3(-.075f*h,0f,-.035f*h),Float3(.025f*h,.23f*h,.025f*h))
                 b.box(Float3(.075f*h,0f,-.035f*h),Float3(.025f*h,.23f*h,.025f*h))
             }
+            AccessoryKind.STRAP -> {
+                b.ribbon(listOf(
+                    Float3(-.14f*h,.20f*h,.125f*h),Float3(-.09f*h,.12f*h,.145f*h),
+                    Float3(-.025f*h,.035f*h,.15f*h),Float3(.045f*h,-.055f*h,.145f*h),
+                    Float3(.105f*h,-.17f*h,.12f*h),Float3(.13f*h,-.18f*h,0f),
+                    Float3(.07f*h,-.055f*h,-.14f*h),Float3(-.015f*h,.045f*h,-.15f*h),
+                    Float3(-.105f*h,.15f*h,-.12f*h),Float3(-.14f*h,.20f*h,0f)
+                ),.035f*h)
+            }
         }
         return b.build()
     }
@@ -156,6 +188,7 @@ object AccessoryModeling {
         AccessoryKind.WATCH -> "Hand_L"
         AccessoryKind.BELT -> "Pelvis"
         AccessoryKind.BACKPACK -> "Chest"
+        AccessoryKind.STRAP -> "Chest"
     }
 
     fun defaultOffset(kind: AccessoryKind, bodyHeight: Float): Float3 {
@@ -168,6 +201,7 @@ object AccessoryModeling {
             AccessoryKind.WATCH -> Float3(0f,-.008f*h,.012f*h)
             AccessoryKind.BELT -> Float3(0f,.015f*h,.0f)
             AccessoryKind.BACKPACK -> Float3(0f,.025f*h,-.02f*h)
+            AccessoryKind.STRAP -> Float3(0f,0f,0f)
         }
     }
 
@@ -179,5 +213,6 @@ object AccessoryModeling {
         AccessoryKind.WATCH -> MaterialComponent(Float3(.16f,.18f,.2f),metallic=.82f,roughness=.25f)
         AccessoryKind.BELT -> MaterialComponent(Float3(.22f,.12f,.07f),metallic=.35f,roughness=.68f)
         AccessoryKind.BACKPACK -> MaterialComponent(Float3(.12f,.22f,.3f),metallic=.08f,roughness=.82f)
+        AccessoryKind.STRAP -> MaterialComponent(Float3(.18f,.16f,.12f),metallic=.04f,roughness=.88f)
     }
 }

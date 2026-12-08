@@ -1520,6 +1520,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val actualVx = (obj.transform.position.x-current.x)/dt
             val actualVz = (obj.transform.position.z-current.z)/dt
             val actualSpeed = sqrt(actualVx*actualVx+actualVz*actualVz)
+            val speedSmoothing = 1f-kotlin.math.exp(-10f*dt)
+            val smoothedSpeed = state.smoothedSpeed+(actualSpeed-state.smoothedSpeed)*speedSmoothing
+            val landedThisFrame = !state.grounded && grounded && vertical <= 0f
             val travelledDistance = sqrt(
                 (obj.transform.position.x-current.x)*(obj.transform.position.x-current.x) +
                     (obj.transform.position.z-current.z)*(obj.transform.position.z-current.z)
@@ -1531,11 +1534,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val rightStance = rightPhase < settings.stanceRatio
             obj.characterControllerState = state.copy(
                 velocity=Float3(actualVx,vertical,actualVz),verticalVelocity=vertical,
-                grounded=grounded,jumpRequested=false,gaitPhase=gaitPhase
+                grounded=grounded,jumpRequested=false,gaitPhase=gaitPhase,smoothedSpeed=smoothedSpeed
             )
             obj.animationStateMachine?.let { machine ->
                 obj.animationStateMachine = machine.copy(parameters=machine.parameters +
-                    ("speed" to actualSpeed) + ("grounded" to if (grounded) 1f else 0f) +
+                    ("speed" to smoothedSpeed) + ("actualSpeed" to actualSpeed) +
+                    ("grounded" to if (grounded) 1f else 0f) +
+                    ("landed" to if (landedThisFrame) 1f else 0f) +
                     ("directionX" to if (settings.moveSpeed > 0f) (actualVx/settings.moveSpeed).coerceIn(-1f,1f) else 0f) +
                     ("directionZ" to if (settings.moveSpeed > 0f) (actualVz/settings.moveSpeed).coerceIn(-1f,1f) else 0f) +
                     ("verticalSpeed" to vertical) + ("falling" to if (!grounded && vertical < -0.1f) 1f else 0f) +
@@ -1549,7 +1554,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     (machine.currentState.equals("Walk",true) || machine.currentState.equals("Run",true)) &&
                     actualSpeed > 0.08f) {
                     val synchronizedSpeed = locomotionState.speed*
-                        (actualSpeed/settings.gaitReferenceSpeed).coerceIn(0.1f,3.5f)
+                        (smoothedSpeed/settings.gaitReferenceSpeed).coerceIn(0.1f,3.5f)
                     obj.rigAnimation = animation.copy(speed=synchronizedSpeed)
                 }
             }
@@ -1818,6 +1823,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         entries.values.forEach { obj ->
             var machine = obj.animationStateMachine
             if (machine != null && machine.enabled) {
+                val landingComplete = machine.currentState.equals("Landing",true) &&
+                    machine.stateTimeSeconds >= 0.2f && (machine.parameters["grounded"] ?: 0f) >= 1f
+                machine = machine.copy(parameters = machine.parameters +
+                    ("landingComplete" to if (landingComplete) 1f else 0f))
+                obj.animationStateMachine = machine
                 val transition = machine.transitions.filter { it.fromState.equals(machine.currentState,true) }
                     .sortedByDescending { it.priority }
                     .firstOrNull { edge -> edge.conditions.all { condition ->
@@ -1899,8 +1909,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(obj.autoRig != null) { "Generate an automatic skeleton first." }
         val animation = obj.rigAnimation ?: error("Create rig animation clips first.")
         val required = listOf("Idle", "Walk", "Run", "Jump")
-        require(clipByState.keys.map { it.lowercase() }.toSet() == required.map { it.lowercase() }.toSet()) {
-            "Map exactly four clips: Idle, Walk, Run and Jump."
+        val suppliedStates = clipByState.keys.map { it.lowercase() }.toSet()
+        require(suppliedStates == required.map { it.lowercase() }.toSet() ||
+            suppliedStates == (required + "Landing").map { it.lowercase() }.toSet()) {
+            "Map Idle, Walk, Run and Jump clips; an optional Landing clip can provide a dedicated touchdown pose."
         }
         val normalizedClips = clipByState.entries.associate { it.key.lowercase() to it.value }
         required.forEach { state ->
@@ -1908,21 +1920,33 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 "Missing animation clip for $state."
             }
         }
-        val runThreshold = ((obj.character?.moveSpeed ?: 5f)*0.9f).coerceAtLeast(0.5f)
+        val landingClip = normalizedClips["landing"]?.also { clipName ->
+            require(animation.clips.any { it.name.equals(clipName,true) }) { "Landing animation clip does not exist." }
+        } ?: animation.clips.firstOrNull { it.name.equals("Landing",true) }?.name
+            ?: normalizedClips.getValue("idle")
+        val moveSpeed = (obj.character?.moveSpeed ?: 5f).coerceAtLeast(0.5f)
+        val runEnter = (moveSpeed*0.82f).coerceAtLeast(0.5f)
+        val runExit = (moveSpeed*0.68f).coerceAtLeast(0.35f)
         val transitions = listOf(
-            AnimationStateTransition("Idle","Walk",listOf(AnimationTransitionCondition("speed","GTE",0.1f)),0.18f,10),
-            AnimationStateTransition("Walk","Idle",listOf(AnimationTransitionCondition("speed","LT",0.1f)),0.18f,10),
-            AnimationStateTransition("Walk","Run",listOf(AnimationTransitionCondition("speed","GTE",runThreshold)),0.16f,10),
-            AnimationStateTransition("Run","Walk",listOf(AnimationTransitionCondition("speed","LT",runThreshold)),0.16f,10),
+            AnimationStateTransition("Idle","Walk",listOf(AnimationTransitionCondition("speed","GTE",0.14f)),0.2f,10),
+            AnimationStateTransition("Walk","Idle",listOf(AnimationTransitionCondition("speed","LT",0.09f)),0.22f,10),
+            AnimationStateTransition("Walk","Run",listOf(AnimationTransitionCondition("speed","GTE",runEnter)),0.22f,20),
+            AnimationStateTransition("Run","Walk",listOf(AnimationTransitionCondition("speed","LT",runExit)),0.24f,20),
             AnimationStateTransition("Idle","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
             AnimationStateTransition("Walk","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
             AnimationStateTransition("Run","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,100),
-            AnimationStateTransition("Jump","Idle",listOf(AnimationTransitionCondition("grounded","GTE",1f)),0.12f,100)
+            AnimationStateTransition("Landing","Jump",listOf(AnimationTransitionCondition("jump","GTE",1f)),0.08f,110),
+            AnimationStateTransition("Jump","Landing",listOf(AnimationTransitionCondition("grounded","GTE",1f)),0.14f,100),
+            AnimationStateTransition("Landing","Run",listOf(AnimationTransitionCondition("landingComplete","GTE",1f),AnimationTransitionCondition("speed","GTE",runEnter)),0.2f,30),
+            AnimationStateTransition("Landing","Walk",listOf(AnimationTransitionCondition("landingComplete","GTE",1f),AnimationTransitionCondition("speed","GTE",0.14f)),0.2f,20),
+            AnimationStateTransition("Landing","Idle",listOf(AnimationTransitionCondition("landingComplete","GTE",1f),AnimationTransitionCondition("speed","LT",0.14f)),0.24f,10)
         )
+        val states = required.map { AnimationStateDefinition(it, normalizedClips.getValue(it.lowercase()), loop = it != "Jump") } +
+            AnimationStateDefinition("Landing",landingClip,loop=false)
         val machine = AnimationStateMachineComponent(
-            states = required.map { AnimationStateDefinition(it, normalizedClips.getValue(it.lowercase()), loop = it != "Jump") },
+            states = states,
             transitions = transitions,
-            parameters = mapOf("speed" to 0f, "jump" to 0f, "grounded" to 1f)
+            parameters = mapOf("speed" to 0f, "jump" to 0f, "grounded" to 1f,"landingComplete" to 0f)
         )
         obj.animationStateMachine = machine
         playRigAnimation(id, normalizedClips.getValue("idle"), 0f, true, 1f)

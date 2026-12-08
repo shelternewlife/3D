@@ -3598,8 +3598,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     if (showAnatomyProportionsDialog) {
         AnatomyProportionsDialog(
-            initial = runCatching { spec?.bodyProportions ?: PromptParser.parse(source).bodyProportions }
-                .getOrDefault(HumanBodyProportions()),
+            initial = runCatching { PromptParser.parse(source).bodyProportions }
+                .getOrElse { spec?.bodyProportions ?: HumanBodyProportions() },
             onDismiss = { showAnatomyProportionsDialog = false },
             onApply = { proportions ->
                 val explicit = listOf(

@@ -735,6 +735,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return AutoRigging.solveMultiTargetIk(rig, targets, passes).also { obj.autoRig = it }
     }
 
+    /** Installs a built-in human motion as a real, serialized skeletal clip on this rig. */
+    fun addHumanMotionClip(id: String, motionId: String, clipName: String? = null): RigAnimationClip {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an automatic skeleton first.")
+        val state = obj.rigAnimation ?: RigAnimationComponent()
+        require(state.clips.size < 128) { "The rig has reached its 128-clip limit." }
+        val clip = HumanMotionLibrary.createClip(rig, motionId, clipName)
+        require(state.clips.none { it.name.equals(clip.name, true) }) {
+            "An animation clip named '${clip.name}' already exists. Choose another clip name or remove the existing clip."
+        }
+        obj.rigAnimation = state.copy(clips = state.clips + clip)
+        return clip
+    }
+
     /** Creates a persistent clip with a rest-pose key at time zero for every current bone. */
     fun createRigAnimationClip(id: String, name: String, durationSeconds: Float, framesPerSecond: Int = 30): RigAnimationClip {
         val obj = entries[id] ?: error("GameObject does not exist.")

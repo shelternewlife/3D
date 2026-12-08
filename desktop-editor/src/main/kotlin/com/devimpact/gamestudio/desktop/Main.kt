@@ -2808,7 +2808,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     onClick = { showMorphTargetsDialog = true },
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Morph Targets / Blend Shapes (25 Controls)")
+                    Text("Facial Features / Body Morph Controls")
                 }
                 Button(
                     onClick = {

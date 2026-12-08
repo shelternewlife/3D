@@ -64,4 +64,33 @@ class MeshAttributeTransferTest {
         assertEquals(restored.editableMesh!!.vertices.size, restored.facialBlendShapes!!.bindVertexCount)
         assertEquals(restored.editableMesh!!.vertices.size, restored.autoRig!!.bindVertexCount)
     }
+
+    @Test
+    fun directSceneMeshEditTransfersUvSkinAndMorphDataToNewVertexIndices() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Edited Attribute Character")
+        val base = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        val source = base.copy(uvSets = mapOf(0 to base.vertices.map { it.x to it.y }))
+        character.editableMesh = source
+        character.autoRig = AutoRigging.generate(source)
+        character.facialBlendShapes = FacialBlendShapes.generate(source)
+
+        val edited = MeshSculpting.subdivide(source)
+        scene.setEditableMesh(character.id, edited)
+        val restored = scene.find(character.id)!!
+
+        assertEquals(edited.vertices.size, restored.editableMesh!!.uvSets[0]!!.size)
+        assertEquals(edited.vertices.size, restored.autoRig!!.bindVertexCount)
+        assertEquals(edited.vertices.size, restored.facialBlendShapes!!.bindVertexCount)
+    }
+
+    @Test
+    fun subdivisionInterpolatesUvCoordinatesForNewVertices() {
+        val base = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        val source = base.copy(uvSets = mapOf(0 to base.vertices.map { it.x to it.y }))
+        val subdivided = MeshSculpting.subdivide(source)
+
+        assertEquals(subdivided.vertices.size, subdivided.uvSets[0]!!.size)
+        assertTrue(subdivided.uvSets[0]!!.all { it.first.isFinite() && it.second.isFinite() })
+    }
 }

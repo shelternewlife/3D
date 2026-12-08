@@ -383,4 +383,77 @@ class CharacterControllerAnimationIntegrationTest {
         assertThrows(IllegalArgumentException::class.java) { CharacterControllerState(gaitPhase=1.2f) }
     }
 
+    @Test fun locomotionTransitionsBlendWalkRunAndIdleWithSpeedHysteresis() {
+        val (scene,id)=riggedCharacter()
+        scene.setCharacterMoveInput(id,0.7f,0f)
+        repeat(24) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertEquals("Walk",scene.find(id)!!.animationStateMachine!!.currentState)
+
+        scene.setCharacterMoveInput(id,1f,0f)
+        repeat(24) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertEquals("Run",scene.find(id)!!.animationStateMachine!!.currentState)
+
+        // This speed lies in the hysteresis band: a running character stays in Run.
+        scene.setCharacterMoveInput(id,0.75f,0f)
+        repeat(8) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertEquals("Run",scene.find(id)!!.animationStateMachine!!.currentState)
+
+        scene.setCharacterMoveInput(id,0.6f,0f)
+        repeat(24) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertEquals("Walk",scene.find(id)!!.animationStateMachine!!.currentState)
+
+        scene.setCharacterMoveInput(id,0f,0f)
+        repeat(40) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertEquals("Idle",scene.find(id)!!.animationStateMachine!!.currentState)
+    }
+
+    @Test fun jumpTransitionsThroughLandingBeforeReturningToLocomotion() {
+        val (scene,id)=riggedCharacter()
+        scene.setCharacterMoveInput(id,0.5f,0f)
+        repeat(20) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertEquals("Walk",scene.find(id)!!.animationStateMachine!!.currentState)
+        assertTrue(scene.requestCharacterJump(id))
+        scene.advanceCharacterControllers(0.05f)
+        scene.advanceRigAnimations(0.05f)
+        assertEquals("Jump",scene.find(id)!!.animationStateMachine!!.currentState)
+
+        var sawLanding=false
+        repeat(100) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+            if(scene.find(id)!!.animationStateMachine!!.currentState=="Landing") sawLanding=true
+        }
+        assertTrue("Touchdown must enter the dedicated Landing state.",sawLanding)
+        assertEquals("Walk",scene.find(id)!!.animationStateMachine!!.currentState)
+        assertEquals(1f,scene.find(id)!!.animationStateMachine!!.parameters["grounded"]!!,0.001f)
+    }
+
+    @Test fun optionalLandingClipIsUsedForTheTouchdownState() {
+        val (scene,id)=riggedCharacter()
+        scene.createRigAnimationClip(id,"Landing",0.35f,30)
+        val machine=scene.createAnimationStateMachine(id,mapOf(
+            "Idle" to "Idle","Walk" to "Walk","Run" to "Run","Jump" to "Jump","Landing" to "Landing"
+        ))
+        assertEquals("Landing",machine.states.first { it.name=="Landing" }.clipName)
+        assertFalse(machine.states.first { it.name=="Landing" }.loop)
+    }
+
 }

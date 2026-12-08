@@ -241,7 +241,7 @@ object WeaponSystem {
     fun load(file: File): WeaponBattleState = json.decodeFromString(file.readText(Charsets.UTF_8))
 
     private fun discharge(scene: GameObjectScene, state: WeaponBattleState, current: WeaponInstance, key: String): WeaponOperation {
-        val weapon = state.weapons[key] ?: current
+        val weapon = current
         if (weapon.reloadRemainingSeconds > 0f || weapon.cooldownSeconds > 0f) return WeaponOperation(state)
         if (weapon.magazineAmmo <= 0)
             return WeaponOperation(state, listOf(WeaponEvent(WeaponEventType.EMPTY, weapon.id, weapon.ownerId, message = "Magazine empty")))

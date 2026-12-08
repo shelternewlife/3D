@@ -25,6 +25,16 @@ class WeaponSystemTest {
         assertTrue(result.events.any { it.type == WeaponEventType.HIT })
     }
 
+    @Test fun explicitAimDirectionControlsHitscanTrajectory() {
+        val (scene, shooter) = targetScene()
+        val target = scene.all().first { it.name == "Target" }
+        target.transform = ObjectTransform(Float3(10f, 0f, 0f))
+        val state = WeaponSystem.registerHealth(WeaponBattleState(), target.id)
+        val equipped = WeaponSystem.equip(state, "sidearm-aim", shooter.id, WeaponCatalog.find("sidearm")!!)
+        val result = WeaponSystem.fire(scene, equipped, "sidearm-aim", Float3(1f, 0f, 0f))
+        assertTrue(result.state.health.getValue(target.id).current < 100f)
+    }
+
     @Test fun reloadCompletesAndRespectsReserveAmmo() {
         val (scene, shooter) = targetScene()
         var state = WeaponSystem.equip(WeaponBattleState(), "sidearm-1", shooter.id, WeaponCatalog.find("sidearm")!!, reserveAmmo = 5)

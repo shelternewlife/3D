@@ -2,9 +2,6 @@ package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
 import kotlin.math.exp
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sqrt
 
 @Serializable
 data class FacialVertexWeights(
@@ -102,7 +99,7 @@ object FacialRigging {
         if (listOf(rig.jawOpen,rig.smileLeft,rig.smileRight,rig.blinkLeft,rig.blinkRight,rig.browRaiseLeft,rig.browRaiseRight).all { it==0f }) return mesh
         val moved=mesh.vertices.mapIndexed { index,p ->
             val w=rig.weights[index]
-            var x=p.x; var y=p.y; var z=p.z
+            val x=p.x; var y=p.y; var z=p.z
             y -= rig.jawOpen * w.jaw * rig.headHeight * 0.105f
             z += rig.jawOpen * w.jaw * rig.headHeight * 0.018f
             y += rig.smileLeft * w.leftMouth * rig.headHeight * 0.035f
@@ -114,16 +111,7 @@ object FacialRigging {
             y += (rig.browRaiseLeft*w.leftBrow + rig.browRaiseRight*w.rightBrow) * rig.headHeight * 0.045f
             Float3(x,y,z)
         }
-        val indices=mesh.indices
-        val normals=MutableList(moved.size) { Float3() }
-        for(i in indices.indices step 3) {
-            val a=indices[i]; val b=indices[i+1]; val c=indices[i+2]
-            val ab=Float3(moved[b].x-moved[a].x,moved[b].y-moved[a].y,moved[b].z-moved[a].z)
-            val ac=Float3(moved[c].x-moved[a].x,moved[c].y-moved[a].y,moved[c].z-moved[a].z)
-            val n=Float3(ab.y*ac.z-ab.z*ac.y,ab.z*ac.x-ab.x*ac.z,ab.x*ac.y-ab.y*ac.x)
-            for(v in listOf(a,b,c)) normals[v]=Float3(normals[v].x+n.x,normals[v].y+n.y,normals[v].z+n.z)
-        }
-        // EditableMesh stores positions only; recalculated normals are available to the renderer through vertexNormals.
+        // The viewport recalculates vertex normals from the deformed triangle surface.
         return mesh.copy(vertices=moved)
     }
 }

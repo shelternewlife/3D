@@ -49,8 +49,20 @@ object ProceduralCharacterGenerator {
             CharacterOutfitStyle.SPORT -> Vec3(0.92f, 0.92f, 0.92f)
             CharacterOutfitStyle.CASUAL -> Vec3(0.88f, 0.88f, 0.88f)
         }
+        val skinDetail = when (skinTone) {
+            CharacterSkinTone.LIGHT -> Vec3(0.48f, 0.20f, 0.16f)
+            CharacterSkinTone.MEDIUM -> Vec3(0.34f, 0.105f, 0.075f)
+            CharacterSkinTone.DARK -> Vec3(0.20f, 0.055f, 0.045f)
+        }
+        val lipColor = when (skinTone) {
+            CharacterSkinTone.LIGHT -> Vec3(0.58f, 0.22f, 0.20f)
+            CharacterSkinTone.MEDIUM -> Vec3(0.38f, 0.12f, 0.10f)
+            CharacterSkinTone.DARK -> Vec3(0.25f, 0.075f, 0.065f)
+        }
         val slots = listOf(
-            Slot("skin", skin, roughness = 0.82f),
+            Slot("skin", skin, roughness = 0.48f),
+            Slot("skin-details", skinDetail, roughness = 0.58f),
+            Slot("lips", lipColor, roughness = 0.42f),
             Slot("clothing", outfit, roughness = 0.62f),
             Slot("hair", hair, roughness = 0.9f),
             Slot("eye-white", Vec3(0.94f, 0.94f, 0.9f), roughness = 0.22f),
@@ -61,13 +73,15 @@ object ProceduralCharacterGenerator {
         )
         val surfaces = slots.map { Surface() }
         val skinMesh = surfaces[0]
-        val clothesMesh = surfaces[1]
-        val hairMesh = surfaces[2]
-        val whitesMesh = surfaces[3]
-        val pupilsMesh = surfaces[4]
-        val shoesMesh = surfaces[5]
-        val detailMesh = surfaces[6]
-        val strandMesh = surfaces[7]
+        val skinDetailMesh = surfaces[1]
+        val lipMesh = surfaces[2]
+        val clothesMesh = surfaces[3]
+        val hairMesh = surfaces[4]
+        val whitesMesh = surfaces[5]
+        val pupilsMesh = surfaces[6]
+        val shoesMesh = surfaces[7]
+        val detailMesh = surfaces[8]
+        val strandMesh = surfaces[9]
 
         fun sphere(mesh: Surface, x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float) =
             ellipsoid(mesh, Vec3(x, y, z), Vec3(rx, ry, rz))
@@ -124,6 +138,20 @@ object ProceduralCharacterGenerator {
             }
         }
 
+        // Facial planes and skin micro-detail: eyelid folds, brows, nostrils, cheek variation and freckles.
+        for (side in listOf(-1f, 1f)) {
+            sphere(skinDetailMesh, side * 0.052f * headScale, 1.681f * headScale, -0.113f * headScale, 0.031f, 0.009f, 0.009f)
+            limb(skinDetailMesh, Vec3(side * 0.025f * headScale, 1.704f * headScale, -0.112f * headScale), Vec3(side * 0.083f * headScale, 1.704f * headScale, -0.103f * headScale), 0.008f)
+            sphere(skinDetailMesh, side * 0.018f * headScale, 1.602f * headScale, -0.135f * headScale, 0.006f, 0.004f, 0.004f)
+            sphere(skinDetailMesh, side * 0.072f * headScale, 1.61f * headScale, -0.105f * headScale, 0.028f, 0.018f, 0.009f)
+            for (freckle in 0..4) {
+                val x = side * (0.064f + (freckle % 3) * 0.012f) * headScale
+                val y = (1.625f - (freckle / 3) * 0.014f) * headScale
+                sphere(skinDetailMesh, x, y, -0.116f * headScale, 0.0028f, 0.0028f, 0.002f)
+            }
+        }
+        sphere(lipMesh, 0f, 1.588f * headScale, -0.132f * headScale, 0.035f * headScale, 0.009f * headScale, 0.008f * headScale)
+        sphere(skinDetailMesh, 0f, 1.615f * headScale, -0.139f * headScale, 0.012f, 0.018f, 0.012f)
         for (side in listOf(-1f, 1f)) {
             sphere(skinMesh, side * 0.137f * headScale, 1.64f * headScale, 0f, 0.025f, 0.047f, 0.032f)
             sphere(whitesMesh, side * 0.052f * headScale, 1.665f * headScale, -0.115f * headScale, 0.025f, 0.018f, 0.012f)

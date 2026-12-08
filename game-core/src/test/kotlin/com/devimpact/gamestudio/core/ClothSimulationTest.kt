@@ -57,6 +57,18 @@ class ClothSimulationTest {
     }
 
     @Test
+    fun shirtSleevePanelsReceiveRealStitchConstraintsAndShellKeepsThickness() {
+        val top = GarmentModeling.build(GarmentPattern(kind = GarmentKind.TOP))
+        val state = ClothSimulation.createState(top.mesh, pattern = top.pattern)
+        assertTrue(state.constraints.any { it.kind == 3 })
+        assertTrue(state.constraints.any { it.kind == 4 })
+        val skirt = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))
+        val skirtState = ClothSimulation.createState(skirt.mesh, pattern = skirt.pattern)
+        assertTrue(skirtState.constraints.none { it.kind == 3 })
+        assertTrue(skirtState.constraints.any { it.kind == 4 })
+    }
+
+    @Test
     fun clothSettingsPersistWithGarmentSceneDocument() {
         val scene = GameObjectScene()
         val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TROUSERS))

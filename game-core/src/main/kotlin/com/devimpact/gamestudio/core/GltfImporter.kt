@@ -57,7 +57,9 @@ data class GltfPrimitive(
     val material: GltfMaterial,
     val meshIndex: Int,
     val mode: Int = 4,
-    val hasSkinAttributes: Boolean = false
+    val hasSkinAttributes: Boolean = false,
+    /** Authoritative polygon faces retained by procedural/editing meshes; glTF indices remain triangulated. */
+    val quadFaces: List<List<Int>> = emptyList()
 )
 data class GltfNode(
     val name: String,

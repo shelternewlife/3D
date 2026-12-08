@@ -297,10 +297,11 @@ object HairGlbExporter {
     private const val JSON_CHUNK=0x4E4F534A
     private const val BIN_CHUNK=0x004E4942
 
-    fun export(primitive:GltfPrimitive,simulation:HairSimulationState?=null):ByteArray {
+    fun export(primitive:GltfPrimitive,simulation:HairSimulationState?=null,previousPosePrimitive:GltfPrimitive?=null):ByteArray {
         require(primitive.vertices.isNotEmpty() && primitive.indices.isNotEmpty() && primitive.indices.size%3==0)
         require(primitive.indices.all { it in primitive.vertices.indices })
         val vertexCount=primitive.vertices.size
+        val hasAnimation=previousPosePrimitive!=null && previousPosePrimitive.vertices.size==vertexCount && previousPosePrimitive.indices.contentEquals(primitive.indices)
         val positions=ByteBuffer.allocate(vertexCount*12).order(ByteOrder.LITTLE_ENDIAN)
         val normals=ByteBuffer.allocate(vertexCount*12).order(ByteOrder.LITTLE_ENDIAN)
         val uv=ByteBuffer.allocate(vertexCount*8).order(ByteOrder.LITTLE_ENDIAN)
@@ -311,15 +312,33 @@ object HairGlbExporter {
         }
         val indexBuffer=ByteBuffer.allocate(primitive.indices.size*4).order(ByteOrder.LITTLE_ENDIAN)
         primitive.indices.forEach(indexBuffer::putInt)
-        val bin=ByteBuffer.allocate(positions.capacity()+normals.capacity()+uv.capacity()+indexBuffer.capacity()).order(ByteOrder.LITTLE_ENDIAN)
-        val posOffset=0;bin.put(positions.array())
+        val morph=if(hasAnimation) ByteBuffer.allocate(vertexCount*12).order(ByteOrder.LITTLE_ENDIAN).also { buffer ->
+            primitive.vertices.indices.forEach { index ->
+                val current=primitive.vertices[index].position
+                val previous=previousPosePrimitive!!.vertices[index].position
+                buffer.putFloat(previous.x-current.x).putFloat(previous.y-current.y).putFloat(previous.z-current.z)
+            }
+        } else null
+        val timeBuffer=if(hasAnimation) ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putFloat(0f).putFloat(1f/30f) else null
+        val weightBuffer=if(hasAnimation) ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN).putFloat(1f).putFloat(0f) else null
+        val bin=ByteBuffer.allocate(positions.capacity()+normals.capacity()+uv.capacity()+indexBuffer.capacity()+(morph?.capacity()?:0)+(timeBuffer?.capacity()?:0)+(weightBuffer?.capacity()?:0)).order(ByteOrder.LITTLE_ENDIAN)
+        val posOffset=bin.position();bin.put(positions.array())
         val normalOffset=bin.position();bin.put(normals.array())
         val uvOffset=bin.position();bin.put(uv.array())
         val indexOffset=bin.position();bin.put(indexBuffer.array())
+        val morphOffset=if(morph!=null)bin.position().also{bin.put(morph.array())} else -1
+        val timeOffset=if(timeBuffer!=null)bin.position().also{bin.put(timeBuffer.array())} else -1
+        val weightOffset=if(weightBuffer!=null)bin.position().also{bin.put(weightBuffer.array())} else -1
         val minX=primitive.vertices.minOf{it.position.x};val minY=primitive.vertices.minOf{it.position.y};val minZ=primitive.vertices.minOf{it.position.z}
         val maxX=primitive.vertices.maxOf{it.position.x};val maxY=primitive.vertices.maxOf{it.position.y};val maxZ=primitive.vertices.maxOf{it.position.z}
-        val wetMeta=simulation?.let { ",\"simulation\":{\"elapsedSeconds\":${it.elapsedSeconds},\"strandCount\":${it.strands.size},\"particleCount\":${it.strands.values.sumOf{strand->strand.positions.size}}}" } ?: ""
-        val json="""{"asset":{"version":"2.0","generator":"DevImpact Hair Systems"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"DevImpact Hair","mesh":0,"extras":{"source":"HairGrooming","pose":"current simulated frame"$wetMeta}}],"meshes":[{"name":"${escape(primitive.name)}","primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0,"mode":4}]}],"materials":[{"name":"${escape(primitive.material.name)}","doubleSided":${primitive.material.doubleSided},"pbrMetallicRoughness":{"baseColorFactor":[${primitive.material.baseColor.x},${primitive.material.baseColor.y},${primitive.material.baseColor.z},1],"metallicFactor":${primitive.material.metallic.coerceIn(0f,1f)},"roughnessFactor":${primitive.material.roughness.coerceIn(0f,1f)}}}],"buffers":[{"byteLength":${bin.capacity()}}],"bufferViews":[{"buffer":0,"byteOffset":$posOffset,"byteLength":${positions.capacity()},"target":34962},{"buffer":0,"byteOffset":$normalOffset,"byteLength":${normals.capacity()},"target":34962},{"buffer":0,"byteOffset":$uvOffset,"byteLength":${uv.capacity()},"target":34962},{"buffer":0,"byteOffset":$indexOffset,"byteLength":${indexBuffer.capacity()},"target":34963}],"accessors":[{"bufferView":0,"componentType":5126,"count":$vertexCount,"type":"VEC3","min":[$minX,$minY,$minZ],"max":[$maxX,$maxY,$maxZ]},{"bufferView":1,"componentType":5126,"count":$vertexCount,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":$vertexCount,"type":"VEC2"},{"bufferView":3,"componentType":5125,"count":${primitive.indices.size},"type":"SCALAR"}]}"""
+        val simulationMeta=simulation?.let { ",\"simulation\":{\"elapsedSeconds\":${it.elapsedSeconds},\"strandCount\":${it.strands.size},\"particleCount\":${it.strands.values.sumOf{strand->strand.positions.size}}}" } ?: ""
+        val targetJson=if(hasAnimation) ",\"targets\":[{\"POSITION\":4}]" else ""
+        val meshWeights=if(hasAnimation) ",\"weights\":[1]" else ""
+        val nodeWeights=if(hasAnimation) ",\"weights\":[1]" else ""
+        val animationJson=if(hasAnimation) ",\"animations\":[{\"name\":\"Hair simulation step\",\"samplers\":[{\"input\":5,\"output\":6,\"interpolation\":\"LINEAR\"}],\"channels\":[{\"sampler\":0,\"target\":{\"node\":0,\"path\":\"weights\"}}]}]" else ""
+        val morphViews=if(hasAnimation) ",{\"buffer\":0,\"byteOffset\":$morphOffset,\"byteLength\":${morph!!.capacity()},\"target\":34962},{\"buffer\":0,\"byteOffset\":$timeOffset,\"byteLength\":8},{\"buffer\":0,\"byteOffset\":$weightOffset,\"byteLength\":8}" else ""
+        val morphAccessors=if(hasAnimation) ",{\"bufferView\":4,\"componentType\":5126,\"count\":$vertexCount,\"type\":\"VEC3\"},{\"bufferView\":5,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\",\"min\":[0],\"max\":[0.03333334]},{\"bufferView\":6,\"componentType\":5126,\"count\":2,\"type\":\"SCALAR\"}" else ""
+        val json="""{"asset":{"version":"2.0","generator":"DevImpact Hair Systems"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"DevImpact Hair","mesh":0$nodeWeights,"extras":{"source":"HairGrooming","pose":"current simulated frame","simulationAnimation":$hasAnimation$simulationMeta}}],"meshes":[{"name":"${escape(primitive.name)}"$meshWeights,"primitives":[{"attributes":{"POSITION":0,"NORMAL":1,"TEXCOORD_0":2},"indices":3,"material":0,"mode":4$targetJson}]}],"materials":[{"name":"${escape(primitive.material.name)}","doubleSided":${primitive.material.doubleSided},"pbrMetallicRoughness":{"baseColorFactor":[${primitive.material.baseColor.x},${primitive.material.baseColor.y},${primitive.material.baseColor.z},1],"metallicFactor":${primitive.material.metallic.coerceIn(0f,1f)},"roughnessFactor":${primitive.material.roughness.coerceIn(0f,1f)}}}],"buffers":[{"byteLength":${bin.capacity()}}],"bufferViews":[{"buffer":0,"byteOffset":$posOffset,"byteLength":${positions.capacity()},"target":34962},{"buffer":0,"byteOffset":$normalOffset,"byteLength":${normals.capacity()},"target":34962},{"buffer":0,"byteOffset":$uvOffset,"byteLength":${uv.capacity()},"target":34962},{"buffer":0,"byteOffset":$indexOffset,"byteLength":${indexBuffer.capacity()},"target":34963}$morphViews],"accessors":[{"bufferView":0,"componentType":5126,"count":$vertexCount,"type":"VEC3","min":[$minX,$minY,$minZ],"max":[$maxX,$maxY,$maxZ]},{"bufferView":1,"componentType":5126,"count":$vertexCount,"type":"VEC3"},{"bufferView":2,"componentType":5126,"count":$vertexCount,"type":"VEC2"},{"bufferView":3,"componentType":5125,"count":${primitive.indices.size},"type":"SCALAR"}$morphAccessors]}$animationJson"""
         val jsonBytes=json.toByteArray(Charsets.UTF_8)
         val jsonPadded=ByteArray((jsonBytes.size+3) and -4){0x20}.also{jsonBytes.copyInto(it)}
         val binBytes=bin.array()

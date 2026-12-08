@@ -96,6 +96,37 @@ class HumanAnimationTopologyTest {
     }
 
     @Test
+    fun severeDeformationAnalysisDetectsCollapsedAndInvertedSurfaceFaces() {
+        val bind = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        val center = Float3(0f, 0f, 0f)
+        val collapsed = bind.copy(vertices = bind.vertices.map { center })
+        val report = SkeletalDeformationCorrection.analyze(bind, collapsed)
+
+        assertTrue(report.hasSevereDeformation)
+        assertTrue(report.collapsedFaceCount > 0)
+        assertTrue(report.severeVertexIndices.isNotEmpty())
+        assertTrue(report.minimumEdgeRatio <= 0.0001f)
+    }
+
+    @Test
+    fun poseAwareCorrectionPreservesMeshIdentityAndNormalizedInfluences() {
+        val bind = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        val rig = AutoRigging.generate(bind)
+        val arm = rig.bones.indexOfFirst { it.name == "UpperArm_L" }
+        val posed = AutoRigging.setBoneRotation(rig, arm, Float3(0f, 0f, 115f))
+        val result = SkeletalDeformationCorrection.deformWithCorrection(bind, rig, posed)
+
+        assertEquals(bind.vertices.size, result.mesh.vertices.size)
+        assertEquals(bind.indices, result.mesh.indices)
+        assertEquals(bind.vertices.size, result.rig.vertexWeights.size)
+        assertTrue(result.rig.vertexWeights.all { weights ->
+            weights.size in 1..4 && kotlin.math.abs(weights.sumOf { it.weight.toDouble() } - 1.0) < 0.002
+        })
+        assertTrue(result.mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+        assertTrue(result.after.severityScore <= result.before.severityScore + 1e-6f)
+    }
+
+    @Test
     fun topologySafetySettingsRejectInvalidLimits() {
         assertTrue(runCatching { HumanTopologySettings(maxVertices = 3) }.exceptionOrNull() is IllegalArgumentException)
         assertTrue(runCatching { HumanTopologySettings(maxInfluences = 5) }.exceptionOrNull() is IllegalArgumentException)

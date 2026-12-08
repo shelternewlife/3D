@@ -358,7 +358,7 @@ class CharacterControllerAnimationIntegrationTest {
     @Test fun walkClipPlaybackRateTracksActualCharacterSpeed() {
         val (scene,id)=riggedCharacter()
         scene.setCharacterSettings(id,CharacterComponent(moveSpeed=3f,gaitReferenceSpeed=1.5f))
-        scene.setCharacterMoveInput(id,1f,0f)
+        scene.setCharacterMoveInput(id,0.5f,0f)
         repeat(24) {
             scene.advanceCharacterControllers(0.05f)
             scene.advanceRigAnimations(0.05f)

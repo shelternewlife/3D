@@ -79,4 +79,59 @@ class VehicleWeaponSystemTest {
         assertEquals(79, loadout.battleState.weapons.values.single().magazineAmmo)
         assertTrue(loadout.battleState.health.getValue(target.id).current < 150f)
     }
+
+    @Test fun enabledCombatAISelectsAssignedHostileAndFiresDuringVehicleSimulation() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val mountId = vehicle.vehicle!!.weaponLoadout!!.mountIds.single()
+        val target = scene.create(GameObjectType.SPHERE, "AI hostile target")
+        target.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 18f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 180f)
+        VehicleWeaponSystem.configureCombatAI(scene, built.rootId, VehicleCombatAIComponent(
+            enabled = true, hostileTargetIds = listOf(target.id), engagementRange = 100f,
+            decisionIntervalSeconds = 0.05f
+        ))
+        scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f)
+        val updated = scene.find(built.rootId)!!.vehicle!!
+        val weapon = updated.weaponLoadout!!.battleState.weapons.values.single()
+        assertEquals(79, weapon.magazineAmmo)
+        assertTrue(updated.weaponLoadout!!.battleState.health.getValue(target.id).current < 180f)
+        assertEquals(VehicleCombatAIStatus.ENGAGING, updated.combatAI!!.status)
+        assertEquals(target.id, updated.combatAI!!.currentTargetId)
+    }
+
+    @Test fun combatAIDoesNotFireAtRegisteredObjectsNotDeclaredHostile() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val target = scene.create(GameObjectType.SPHERE, "Unassigned target")
+        target.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 18f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 180f)
+        VehicleWeaponSystem.configureCombatAI(scene, built.rootId, VehicleCombatAIComponent(enabled = true))
+        scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f)
+        val updated = scene.find(built.rootId)!!.vehicle!!
+        assertEquals(80, updated.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo)
+        assertEquals(180f, updated.weaponLoadout!!.battleState.health.getValue(target.id).current)
+        assertEquals(VehicleCombatAIStatus.NO_TARGET, updated.combatAI!!.status)
+    }
+
+    @Test fun combatAIRejectsTargetsOutsideEngagementRange() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val target = scene.create(GameObjectType.SPHERE, "Distant hostile")
+        target.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 240f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 180f)
+        VehicleWeaponSystem.configureCombatAI(scene, built.rootId, VehicleCombatAIComponent(
+            enabled = true, hostileTargetIds = listOf(target.id), engagementRange = 50f
+        ))
+        scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f)
+        val updated = scene.find(built.rootId)!!.vehicle!!
+        assertEquals(80, updated.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo)
+        assertEquals(VehicleCombatAIStatus.SEARCHING, updated.combatAI!!.status)
+    }
 }

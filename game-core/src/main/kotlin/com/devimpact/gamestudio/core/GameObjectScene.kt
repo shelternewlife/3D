@@ -1365,8 +1365,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val current = obj.transform.position
             val candidateX = current.x+vx*dt
             val candidateZ = current.z+vz*dt
-            fun blocked(x: Float,z: Float,rootY: Float = y): Boolean = entries.values.any { obstacle ->
-                if (obstacle.id == obj.id || obstacle.collider?.let { !it.enabled || it.isTrigger } != false) false
+            fun blocked(x: Float,z: Float,rootY: Float = y,ignoreSurfaceId: String? = null): Boolean = entries.values.any { obstacle ->
+                if (obstacle.id == obj.id || obstacle.id == ignoreSurfaceId || obstacle.collider?.let { !it.enabled || it.isTrigger } != false) false
                 else {
                     val collider = obstacle.collider!!
                     val halfX = collider.radius*obstacle.transform.scale.x
@@ -1463,7 +1463,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     slideX,groundHit.second.y+settings.stepHeight,slideZ,obj.id,
                     settings.stepHeight+settings.stepDownDistance
                 )
-                if (slideHit != null && slideHit.third.y > 0f && !blocked(slideX,slideZ,slideHit.second.y+footOffset)) {
+                if (slideHit != null && slideHit.third.y > 0f &&
+                    !blocked(slideX,slideZ,slideHit.second.y+footOffset,slideHit.first)) {
                     obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=slideX,z=slideZ))
                     y = slideHit.second.y+footOffset
                     vertical = 0f

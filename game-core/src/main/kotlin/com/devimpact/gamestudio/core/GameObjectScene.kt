@@ -1396,13 +1396,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     val moveX = targetX-obj.transform.position.x
                     val moveZ = targetZ-obj.transform.position.z
                     val moveLength = sqrt(moveX*moveX+moveZ*moveZ)
-                    val frontSupport = if (centerSupport == null && moveLength > 1e-6f) {
+                    val frontSupport = if ((centerSupport == null || centerSupport.first == "world-ground") && moveLength > 1e-6f) {
                         sampleGroundContact(
                             targetX+moveX/moveLength*settings.radius,probeY,
                             targetZ+moveZ/moveLength*settings.radius,obj.id,probeDepth
                         )
                     } else null
-                    val support = centerSupport ?: frontSupport
+                    val support = when {
+                        centerSupport == null -> frontSupport
+                        centerSupport.first == "world-ground" && frontSupport != null &&
+                            frontSupport.second.y > centerSupport.second.y+0.001f -> frontSupport
+                        else -> centerSupport
+                    }
                     if (support != null) {
                         val slopeLimit = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
                         // A steep triangle is a real obstruction to walking, not a missing floor

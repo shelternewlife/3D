@@ -267,8 +267,21 @@ object WeaponSystem {
         while (parentId != null) {
             if (!visited.add(parentId)) return null
             current = scene.find(parentId) ?: return null
-            position = Float3(position.x + current.transform.position.x,
-                position.y + current.transform.position.y, position.z + current.transform.position.z)
+            val rx = Math.toRadians(current.transform.rotationDegrees.x.toDouble())
+            val ry = Math.toRadians(current.transform.rotationDegrees.y.toDouble())
+            val rz = Math.toRadians(current.transform.rotationDegrees.z.toDouble())
+            val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+            val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+            val cz = kotlin.math.cos(rz).toFloat(); val sz = kotlin.math.sin(rz).toFloat()
+            val x1 = position.x
+            val y1 = position.y * cx - position.z * sx
+            val z1 = position.y * sx + position.z * cx
+            val x2 = x1 * cy + z1 * sy
+            val y2 = y1
+            val z2 = -x1 * sy + z1 * cy
+            val rotated = Float3(x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2)
+            position = Float3(rotated.x + current.transform.position.x,
+                rotated.y + current.transform.position.y, rotated.z + current.transform.position.z)
             parentId = current.parentId
         }
         return position

@@ -75,7 +75,7 @@ object RailwaySystem {
   val p=sample(t.points,distance).position;val post=scene.create(GameObjectType.CYLINDER,"Rail Signal Post",trackId)
   post.transform=ObjectTransform(Float3(p.x+t.gauge,p.y+1.1f,p.z),scale=Float3(0.07f,1.1f,0.07f))
   post.material=MaterialComponent(Float3(0.22f,0.23f,0.24f),0.65f,0.35f)
-  val lamp=scene.create(GameObjectType.SPHERE,"Signal "+aspect.name,trackId);lamp.transform=ObjectTransform(Float3(p.x+t.gauge,p.y+2.1f,p.z),scale=Float3(0.18f,0.18f,0.18f))
+  val lamp=scene.create(GameObjectType.SPHERE,"Signal at "+distance,trackId);lamp.transform=ObjectTransform(Float3(p.x+t.gauge,p.y+2.1f,p.z),scale=Float3(0.18f,0.18f,0.18f))
   val color=when(aspect){RailSignalAspect.GREEN->Float3(0.05f,0.9f,0.16f);RailSignalAspect.YELLOW->Float3(1f,0.72f,0.04f);RailSignalAspect.RED->Float3(0.95f,0.04f,0.03f)}
   lamp.material=MaterialComponent(color,emissive=color)
  }
@@ -92,6 +92,8 @@ object RailwaySystem {
  fun setSignal(scene:GameObjectScene,trackId:String,distance:Float,aspect:RailSignalAspect) {
   val o=scene.find(trackId)?:error("Rail track not found.");val t=o.railTrack?:error("Object is not a rail track.")
   require(distance in 0f..pathLength(t.points));o.railTrack=t.copy(signals=t.signals.map{if(abs(it.distance-distance)<0.5f)it.copy(aspect=aspect)else it})
+  val color=when(aspect){RailSignalAspect.GREEN->Float3(0.05f,0.9f,0.16f);RailSignalAspect.YELLOW->Float3(1f,0.72f,0.04f);RailSignalAspect.RED->Float3(0.95f,0.04f,0.03f)}
+  scene.children(trackId).firstOrNull{it.name=="Signal at "+distance}?.let{it.material=MaterialComponent(color,emissive=color)}
  }
  fun assignRoute(scene:GameObjectScene,trainId:String,trackIds:List<String>,requestedSpeed:Float=20f) {
   val train=scene.find(trainId)?:error("Train not found.");require(train.vehicle?.mobility==VehicleMobility.RAIL){"Route target must be a rail vehicle."}

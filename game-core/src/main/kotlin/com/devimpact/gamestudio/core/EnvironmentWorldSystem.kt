@@ -141,6 +141,7 @@ class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
 
     fun reconfigure(next: EnvironmentWorldSettings) {
         settings = next
+        elapsedSeconds = 0f
         waterSimulation = WaterSimulationRuntime(next)
     }
     fun setTimeOfDay(hours: Float) {

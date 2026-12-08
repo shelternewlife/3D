@@ -105,7 +105,7 @@ class WaterSimulationRuntime(
 
     fun advance(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
-        elapsedSeconds += deltaSeconds.coerceAtMost(0.25f)
+        elapsedSeconds += deltaSeconds.coerceAtMost(10f)
         impulses.removeAll { elapsedSeconds - it.startTimeSeconds >= simulationSettings.rippleLifetimeSeconds }
     }
 

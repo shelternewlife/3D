@@ -68,4 +68,15 @@ class WaterSimulationTest {
         assertEquals(0f,response.submergedFraction,0.0001f)
         assertEquals(0f,response.buoyancyForceNewtons,0.0001f)
     }
+    @Test fun environmentRuntimeOwnsAndAdvancesInteractiveWater() {
+        val runtime=EnvironmentWorldRuntime(EnvironmentWorldSettings(waveAmplitude=0.7f))
+        val initial=runtime.waterSample(0f,0f)
+        runtime.addWaterImpulse(0f,0f,3f,0.9f)
+        runtime.advance(0.5f)
+        assertEquals(0.5f,runtime.waterSimulation.elapsedSeconds,0.001f)
+        assertEquals(1,runtime.waterSimulation.activeRippleCount)
+        val frame=runtime.waterSurfaceFrame(10f,10f)
+        assertTrue(frame.vertices.isNotEmpty())
+        assertNotEquals(initial.height,runtime.waterSample(0.5f,0f).height,0.0001f)
+    }
 }

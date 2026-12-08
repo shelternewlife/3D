@@ -193,12 +193,12 @@ object VehicleWeaponSystem {
             val distance = sqrt(dx * dx + dy * dy + dz * dz)
             if (!distance.isFinite() || distance <= 0.001f || distance > ai.engagementRange) return@targetLoop
             hasInRangeHostile = true
-            val aim = Float3(dx / distance, dy / distance, dz / distance)
             loadout.mountIds.forEach mountLoop@ { mountId ->
                 val mount = scene.find(mountId) ?: return@mountLoop
                 val component = mount.vehicleWeaponMount ?: return@mountLoop
                 val weapon = state.weapons[component.weaponId] ?: return@mountLoop
                 val definition = weapon.definition
+                val aim = WeaponSystem.directionToTarget(scene, state, component.weaponId, targetId) ?: return@mountLoop
                 if (distance > definition.maximumRange ||
                     (!ai.allowMissiles && component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)) ||
                     (!ai.allowExplosives && definition.damageType == WeaponDamageType.EXPLOSIVE) ||

@@ -127,7 +127,8 @@ object ClothSimulation {
         deltaSeconds: Float,
         pattern: GarmentPattern,
         settings: ClothSimulationSettings = ClothSimulationSettings(),
-        groundLocalY: Float = Float.NEGATIVE_INFINITY
+        groundLocalY: Float = Float.NEGATIVE_INFINITY,
+        shape: GarmentShape = GarmentShape()
     ): ClothSimulationFrame {
         require(deltaSeconds.isFinite() && groundLocalY.isFiniteOrNegativeInfinity())
         require(state.topologyHash == topologyHash(mesh) && state.positions.size == mesh.vertices.size) {
@@ -137,7 +138,7 @@ object ClothSimulation {
         state.accumulator = (state.accumulator + dt).coerceAtMost(settings.fixedTimeStep * settings.maximumSubsteps)
         var steps = 0
         while (state.accumulator + EPSILON >= settings.fixedTimeStep && steps < settings.maximumSubsteps) {
-            simulateSubstep(state, pattern, settings, settings.fixedTimeStep, groundLocalY)
+            simulateSubstep(state, pattern, shape, settings, settings.fixedTimeStep, groundLocalY)
             state.accumulator -= settings.fixedTimeStep
             steps++
         }
@@ -148,6 +149,7 @@ object ClothSimulation {
     private fun simulateSubstep(
         state: ClothSimulationState,
         pattern: GarmentPattern,
+        shape: GarmentShape,
         settings: ClothSimulationSettings,
         dt: Float,
         groundY: Float
@@ -169,7 +171,7 @@ object ClothSimulation {
         }
         repeat(settings.iterations) {
             solveDistanceConstraints(state, settings)
-            if (settings.bodyCollision) solveBodyCollision(state, pattern, settings.collisionRadius)
+            if (settings.bodyCollision) solveBodyCollision(state, pattern, shape, settings.collisionRadius)
             if (settings.selfCollision) solveSelfCollision(state, settings.collisionRadius * 2f)
             if (settings.floorCollision && groundY.isFinite()) solveFloorCollision(state, groundY + settings.collisionRadius)
             state.pinnedVertices.forEach { index ->
@@ -210,16 +212,16 @@ object ClothSimulation {
     }
 
     /** Approximate the character's torso/hip envelope from the exact garment pattern dimensions. */
-    private fun solveBodyCollision(state: ClothSimulationState, pattern: GarmentPattern, radius: Float) {
+    private fun solveBodyCollision(state: ClothSimulationState, pattern: GarmentPattern, shape: GarmentShape, radius: Float) {
         state.positions.indices.forEach { index ->
             if (index in state.pinnedVertices) return@forEach
             val point = state.positions[index]
-            val normalizedHeight = (point.y / pattern.length.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+            val normalizedHeight = (point.y / (pattern.length * shape.lengthScale).coerceAtLeast(0.05f)).coerceIn(0f, 1f)
             val (circumference, depthFactor) = when (pattern.kind) {
                 GarmentKind.TOP -> {
-                    val waist = pattern.waist + pattern.ease * 2f
-                    val chest = pattern.chest + pattern.ease * 2f
-                    val hip = pattern.hip + pattern.ease * 2f
+                    val waist = (pattern.waist + pattern.ease * 2f) * (1f - shape.waistTaper)
+                    val chest = (pattern.chest + pattern.ease * 2f) * (1f + shape.chestFullness)
+                    val hip = (pattern.hip + pattern.ease * 2f) * (1f + shape.hipFullness)
                     val c = when {
                         normalizedHeight < 0.2f -> lerp(hip, waist, normalizedHeight / 0.2f)
                         normalizedHeight < 0.62f -> lerp(waist, chest, (normalizedHeight - 0.2f) / 0.42f)
@@ -228,11 +230,12 @@ object ClothSimulation {
                     c to 0.31f
                 }
                 GarmentKind.SKIRT -> {
-                    val waist = pattern.waist + pattern.ease * 2f
-                    val hip = pattern.hip + pattern.ease * 2f
-                    lerp(hip, waist, normalizedHeight) to 0.31f
+                    val waist = (pattern.waist + pattern.ease * 2f) * (1f - shape.waistTaper)
+                    val hip = (pattern.hip + pattern.ease * 2f) * (1f + shape.hipFullness)
+                    val hem = hip * (1f + shape.hemFlare)
+                    lerp(hem, waist, normalizedHeight) to 0.31f
                 }
-                GarmentKind.TROUSERS -> (pattern.waist + pattern.ease * 2f) * 0.52f to 0.30f
+                GarmentKind.TROUSERS -> (pattern.hip + pattern.ease * 2f) * (1f + shape.hipFullness) * 0.52f to 0.30f
             }
             val rx = max(0.035f, circumference * 0.5f)
             val rz = max(0.035f, circumference * depthFactor)

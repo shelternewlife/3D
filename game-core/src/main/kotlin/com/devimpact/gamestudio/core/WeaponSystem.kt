@@ -249,15 +249,24 @@ object WeaponSystem {
         return WeaponOperation(next, events)
     }
 
+    /** Direction from a weapon's actual muzzle to a target's world-space origin. */
+    fun directionToTarget(scene: GameObjectScene, state: WeaponBattleState, weaponId: String, targetId: String): Float3? {
+        val weapon = state.weapons[weaponId] ?: return null
+        val target = scene.find(targetId) ?: return null
+        val origin = worldPosition(scene, weapon.ownerId) ?: return null
+        val offset = subtract(target.transform.position, origin)
+        val distance = length(offset)
+        if (!distance.isFinite() || distance <= 0.001f || distance > weapon.definition.maximumRange) return null
+        return normalize(offset)
+    }
+
     /** Returns true only when the requested registered target is the first collider hit by this weapon. */
     fun canHitTarget(scene: GameObjectScene, state: WeaponBattleState, weaponId: String, targetId: String): Boolean {
         val weapon = state.weapons[weaponId] ?: return false
         val target = scene.find(targetId) ?: return false
         val origin = worldPosition(scene, weapon.ownerId) ?: return false
-        val offset = subtract(target.transform.position, origin)
-        val distance = length(offset)
-        if (!distance.isFinite() || distance <= 0.001f || distance > weapon.definition.maximumRange) return false
-        val direction = normalize(offset) ?: return false
+        val direction = directionToTarget(scene, state, weaponId, targetId) ?: return false
+        val distance = length(subtract(target.transform.position, origin))
         return raycast(scene, state, weapon.ownerId, origin, direction, distance + 0.5f)?.first == targetId
     }
 

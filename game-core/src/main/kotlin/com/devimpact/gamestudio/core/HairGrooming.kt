@@ -40,6 +40,10 @@ data class HairGroomSettings(
     val flowX: Float = 0f,
     val flowY: Float = 0.12f,
     val flowZ: Float = 1f,
+    val colorR: Float = 0.075f,
+    val colorG: Float = 0.032f,
+    val colorB: Float = 0.018f,
+    val roughness: Float = 0.42f,
     val seed: Int = 31
 ) {
     init {
@@ -49,6 +53,8 @@ data class HairGroomSettings(
         require(curl.isFinite() && curl in 0f..1f)
         require(clump.isFinite() && clump in 0f..1f)
         require(listOf(flowX, flowY, flowZ).all { it.isFinite() })
+        require(listOf(colorR,colorG,colorB).all { it.isFinite() && it in 0f..1f })
+        require(roughness.isFinite() && roughness in 0.05f..1f)
         require(sqrt(flowX * flowX + flowY * flowY + flowZ * flowZ) > 0.0001f)
     }
 }
@@ -322,7 +328,7 @@ object HairGrooming {
             name = "hair-strands",
             vertices = vertices,
             indices = indices.toIntArray(),
-            material = GltfMaterial("hair-strands", Vec3(0.025f, 0.018f, 0.014f), roughness = 0.82f)
+            material = GltfMaterial("hair-strands", Vec3(settings.colorR,settings.colorG,settings.colorB), roughness = settings.roughness)
         )
     }
 }

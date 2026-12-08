@@ -40,7 +40,7 @@ object VehicleNavigationSystem {
 
     fun start(scene: GameObjectScene, rootId: String, destinations: List<Float3>, targetSpeed: Float = 8f, waypointRadius: Float = 2.5f) {
         require(destinations.isNotEmpty() && destinations.size <= 128) { "Autopilot requires between 1 and 128 destination points." }
-        require(destinations.all { listOf(it.x, it.y, it.z).all(Float::isFinite) })
+        require(destinations.all { point -> listOf(point.x, point.y, point.z).all { it.isFinite() } })
         val root = scene.find(rootId) ?: error("Vehicle root not found.")
         val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
         require(vehicle.mobility != VehicleMobility.RAIL && vehicle.mobility != VehicleMobility.SPACE) {

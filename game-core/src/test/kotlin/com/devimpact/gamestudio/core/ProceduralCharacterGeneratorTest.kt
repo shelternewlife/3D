@@ -117,4 +117,45 @@ class ProceduralCharacterGeneratorTest {
         assertTrue(lightDetails.indices.all { it in lightDetails.vertices.indices })
     }
 
+    @Test fun anatomicalBodyGeneratorBuildsIndexedProportionAwareGeometry() {
+        val neutral = AnatomicalBodyGenerator.createPrimitive()
+        val broad = AnatomicalBodyGenerator.createPrimitive(
+            HumanBodyProportions(shoulderWidth = 1.3f, chestWidth = 1.2f, waistWidth = 0.82f, hipWidth = 1.15f, muscularity = 0.8f)
+        )
+        assertEquals("anatomical-body", neutral.name)
+        assertTrue(neutral.vertices.size > 1500)
+        assertTrue(neutral.indices.size > 7000)
+        assertTrue(neutral.indices.size % 3 == 0)
+        assertTrue(neutral.indices.all { it in neutral.vertices.indices })
+        assertTrue(neutral.vertices.all { vertex ->
+            vertex.position.x.isFinite() && vertex.position.y.isFinite() && vertex.position.z.isFinite() &&
+                vertex.normal.x.isFinite() && vertex.normal.y.isFinite() && vertex.normal.z.isFinite()
+        })
+        assertNotEquals(neutral.vertices, broad.vertices)
+        assertEquals(1.8f, neutral.vertices.maxOf { it.position.y } - neutral.vertices.minOf { it.position.y }, 0.08f)
+    }
+
+    @Test fun proceduralCharacterUsesTheRequestedAnatomicalProportions() {
+        val narrow = ProceduralCharacterGenerator.create(
+            bodyProportions = HumanBodyProportions(shoulderWidth = 0.78f, chestWidth = 0.82f, hipWidth = 0.88f)
+        )
+        val broad = ProceduralCharacterGenerator.create(
+            bodyProportions = HumanBodyProportions(shoulderWidth = 1.3f, chestWidth = 1.25f, hipWidth = 1.2f)
+        )
+        val narrowSkin = narrow.primitives.first { it.name == "skin" }.vertices
+        val broadSkin = broad.primitives.first { it.name == "skin" }.vertices
+        assertNotEquals(narrowSkin, broadSkin)
+        assertTrue(narrow.primitives.first { it.name == "skin" }.indices.isNotEmpty())
+        assertTrue(broad.primitives.first { it.name == "skin" }.indices.isNotEmpty())
+    }
+
+    @Test fun anatomicalBodyRejectsInvalidProportions() {
+        assertThrows(IllegalArgumentException::class.java) {
+            HumanBodyProportions(height = 0.2f)
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            HumanBodyProportions(muscularity = 1.5f)
+        }
+    }
+
 }

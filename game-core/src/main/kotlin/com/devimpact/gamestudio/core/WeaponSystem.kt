@@ -249,6 +249,18 @@ object WeaponSystem {
         return WeaponOperation(next, events)
     }
 
+    /** Returns true only when the requested registered target is the first collider hit by this weapon. */
+    fun canHitTarget(scene: GameObjectScene, state: WeaponBattleState, weaponId: String, targetId: String): Boolean {
+        val weapon = state.weapons[weaponId] ?: return false
+        val target = scene.find(targetId) ?: return false
+        val origin = worldPosition(scene, weapon.ownerId) ?: return false
+        val offset = subtract(target.transform.position, origin)
+        val distance = length(offset)
+        if (!distance.isFinite() || distance <= 0.001f || distance > weapon.definition.maximumRange) return false
+        val direction = normalize(offset) ?: return false
+        return raycast(scene, state, weapon.ownerId, origin, direction, distance + 0.5f)?.first == targetId
+    }
+
     fun save(state: WeaponBattleState, file: File) {
         file.parentFile?.mkdirs()
         val temporary = File(file.parentFile ?: File("."), file.name + ".tmp")

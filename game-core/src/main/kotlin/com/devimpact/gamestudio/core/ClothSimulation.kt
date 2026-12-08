@@ -69,6 +69,13 @@ data class ClothSimulationFrame(
     val maximumConstraintError: Float
 )
 
+/** Immutable triangle-surface collider built from the character's actual editable mesh. */
+data class ClothBodyCollider internal constructor(internal val triangles: List<ClothBodyTriangle>, val topologyHash: Int) {
+    init { require(triangles.isNotEmpty()) { "Character collision mesh has no triangles." } }
+}
+
+internal data class ClothBodyTriangle(val a: Float3, val b: Float3, val c: Float3, val normal: Float3)
+
 /**
  * Real vertex-mass cloth simulation over an EditableMesh.
  * Uses fixed-step Verlet integration, iterative PBD distance constraints (structural, shear and bend),
@@ -196,6 +203,18 @@ object ClothSimulation {
         )
     }
 
+    fun createBodyCollider(mesh: EditableMesh): ClothBodyCollider {
+        require(mesh.vertices.isNotEmpty() && mesh.indices.size >= 3 && mesh.indices.size % 3 == 0)
+        require(mesh.indices.all { it in mesh.vertices.indices })
+        val triangles = mesh.indices.chunked(3).mapNotNull { tri ->
+            val a = mesh.vertices[tri[0]]; val b = mesh.vertices[tri[1]]; val c = mesh.vertices[tri[2]]
+            val cross = cross(sub(b, a), sub(c, a))
+            val magnitude = length(cross)
+            if (magnitude <= EPSILON) null else ClothBodyTriangle(a, b, c, mul(cross, 1f / magnitude))
+        }
+        return ClothBodyCollider(triangles, topologyHash(mesh))
+    }
+
     fun step(
         mesh: EditableMesh,
         state: ClothSimulationState,
@@ -203,7 +222,8 @@ object ClothSimulation {
         pattern: GarmentPattern,
         settings: ClothSimulationSettings = ClothSimulationSettings(),
         groundLocalY: Float = Float.NEGATIVE_INFINITY,
-        shape: GarmentShape = GarmentShape()
+        shape: GarmentShape = GarmentShape(),
+        bodyCollider: ClothBodyCollider? = null
     ): ClothSimulationFrame {
         require(deltaSeconds.isFinite() && groundLocalY.isFiniteOrNegativeInfinity())
         require(state.topologyHash == topologyHash(mesh) && state.positions.size == mesh.vertices.size) {
@@ -213,7 +233,7 @@ object ClothSimulation {
         state.accumulator = (state.accumulator + dt).coerceAtMost(settings.fixedTimeStep * settings.maximumSubsteps)
         var steps = 0
         while (state.accumulator + EPSILON >= settings.fixedTimeStep && steps < settings.maximumSubsteps) {
-            simulateSubstep(state, pattern, shape, settings, settings.fixedTimeStep, groundLocalY)
+            simulateSubstep(state, pattern, shape, settings, settings.fixedTimeStep, groundLocalY, bodyCollider)
             state.accumulator -= settings.fixedTimeStep
             steps++
         }
@@ -227,7 +247,8 @@ object ClothSimulation {
         shape: GarmentShape,
         settings: ClothSimulationSettings,
         dt: Float,
-        groundY: Float
+        groundY: Float,
+        bodyCollider: ClothBodyCollider?
     ) {
         val dtSquared = dt * dt
         state.positions.indices.forEach { index ->
@@ -246,7 +267,10 @@ object ClothSimulation {
         }
         repeat(settings.iterations) {
             solveDistanceConstraints(state, settings)
-            if (settings.bodyCollision) solveBodyCollision(state, pattern, shape, settings.collisionRadius)
+            if (settings.bodyCollision) {
+                if (bodyCollider != null) solveBodyMeshCollision(state, bodyCollider, settings.collisionRadius)
+                else solveBodyCollision(state, pattern, shape, settings.collisionRadius)
+            }
             if (settings.selfCollision) solveSelfCollision(state, settings.collisionRadius * 2f)
             if (settings.floorCollision && groundY.isFinite()) solveFloorCollision(state, groundY + settings.collisionRadius)
             state.pinnedVertices.forEach { index ->
@@ -342,6 +366,96 @@ object ClothSimulation {
             }
         }
     }
+
+
+    /**
+     * Vertex-vs-triangle collision against the real character surface.
+     * A nearest-surface query handles contact; odd/even +X ray crossings detect vertices
+     * that have penetrated deeply enough to lie inside the closed character mesh.
+     */
+    private fun solveBodyMeshCollision(state: ClothSimulationState, collider: ClothBodyCollider, radius: Float) {
+        val triangles = collider.triangles
+        state.positions.indices.forEach particleLoop@{ index ->
+            if (index in state.pinnedVertices) return@particleLoop
+            val point = state.positions[index]
+            var nearest = Float3()
+            var nearestNormal = Float3(0f, 1f, 0f)
+            var nearestDistanceSquared = Float.POSITIVE_INFINITY
+            triangles.forEach { triangle ->
+                val candidate = closestPointOnTriangle(point, triangle.a, triangle.b, triangle.c)
+                val delta = sub(point, candidate)
+                val distanceSquared = dot(delta, delta)
+                if (distanceSquared < nearestDistanceSquared) {
+                    nearestDistanceSquared = distanceSquared
+                    nearest = candidate
+                    nearestNormal = triangle.normal
+                }
+            }
+            val inside = isInsideClosedMesh(point, triangles)
+            val distance = sqrt(nearestDistanceSquared.coerceAtLeast(0f))
+            if (inside || distance < radius) {
+                val delta = sub(point, nearest)
+                val direction = if (distance > EPSILON) {
+                    mul(delta, (if (inside) -1f else 1f) / distance)
+                } else {
+                    val normalProbe = add(point, mul(nearestNormal, radius * 2f))
+                    if (isInsideClosedMesh(normalProbe, triangles)) mul(nearestNormal, -1f) else nearestNormal
+                }
+                state.positions[index] = add(nearest, mul(direction, radius))
+            }
+        }
+    }
+
+    private fun isInsideClosedMesh(point: Float3, triangles: List<ClothBodyTriangle>): Boolean {
+        val origin = Float3(point.x + 0.000013f, point.y + 0.000017f, point.z + 0.000019f)
+        var crossings = 0
+        triangles.forEach { tri ->
+            val edge1 = sub(tri.b, tri.a)
+            val edge2 = sub(tri.c, tri.a)
+            val direction = Float3(1f, 0.00000031f, 0.00000017f)
+            val h = cross(direction, edge2)
+            val determinant = dot(edge1, h)
+            if (abs(determinant) <= EPSILON) return@forEach
+            val inverse = 1f / determinant
+            val s = sub(origin, tri.a)
+            val u = inverse * dot(s, h)
+            if (u < 0f || u > 1f) return@forEach
+            val q = cross(s, edge1)
+            val v = inverse * dot(direction, q)
+            if (v < 0f || u + v > 1f) return@forEach
+            val t = inverse * dot(edge2, q)
+            if (t > EPSILON) crossings++
+        }
+        return crossings % 2 == 1
+    }
+
+    private fun closestPointOnTriangle(p: Float3, a: Float3, b: Float3, c: Float3): Float3 {
+        val ab = sub(b, a); val ac = sub(c, a); val ap = sub(p, a)
+        val d1 = dot(ab, ap); val d2 = dot(ac, ap)
+        if (d1 <= 0f && d2 <= 0f) return a
+        val bp = sub(p, b); val d3 = dot(ab, bp); val d4 = dot(ac, bp)
+        if (d3 >= 0f && d4 <= d3) return b
+        val vc = d1 * d4 - d3 * d2
+        if (vc <= 0f && d1 >= 0f && d3 <= 0f) return add(a, mul(ab, d1 / (d1 - d3)))
+        val cp = sub(p, c); val d5 = dot(ab, cp); val d6 = dot(ac, cp)
+        if (d6 >= 0f && d5 <= d6) return c
+        val vb = d5 * d2 - d1 * d6
+        if (vb <= 0f && d2 >= 0f && d6 <= 0f) return add(a, mul(ac, d2 / (d2 - d6)))
+        val va = d3 * d6 - d5 * d4
+        if (va <= 0f && d4 - d3 >= 0f && d5 - d6 >= 0f) {
+            val edge = sub(c, b)
+            return add(b, mul(edge, (d4 - d3) / ((d4 - d3) + (d5 - d6))))
+        }
+        val denominator = 1f / (va + vb + vc)
+        return add(add(a, mul(ab, vb * denominator)), mul(ac, vc * denominator))
+    }
+
+    private fun dot(a: Float3, b: Float3) = a.x * b.x + a.y * b.y + a.z * b.z
+    private fun cross(a: Float3, b: Float3) = Float3(
+        a.y * b.z - a.z * b.y,
+        a.z * b.x - a.x * b.z,
+        a.x * b.y - a.y * b.x
+    )
 
     /** Spatial hash avoids quadratic all-pairs cloth particle collision. */
     private fun solveSelfCollision(state: ClothSimulationState, diameter: Float) {

@@ -235,10 +235,11 @@ class GameObjectSceneTest {
         val generatedTerrain = EnvironmentWorldSystem.generateTerrain(
             EnvironmentWorldSettings(terrainResolution = 8, terrainAmplitude = 0f)
         )
-        scene.setEnvironmentCollisionAssets(listOf(generatedTerrain))
-        scene.configureWaterPhysics(
-            EnvironmentWorldSettings(seaLevel = 1f, waveAmplitude = 0f, tideAmplitude = 0f),
-            WaterSimulationSettings(gridResolution = 8)
+        scene.attachEnvironmentWorld(
+            EnvironmentWorldDocument(
+                settings = EnvironmentWorldSettings(seaLevel = 1f, waveAmplitude = 0f, tideAmplitude = 0f),
+                assets = listOf(generatedTerrain)
+            )
         )
         val character = scene.create(GameObjectType.CHARACTER, "Player")
         character.transform = character.transform.copy(position = Float3(4f, 1.2f, 0f))

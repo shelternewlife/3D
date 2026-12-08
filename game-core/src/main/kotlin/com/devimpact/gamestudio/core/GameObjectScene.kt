@@ -452,6 +452,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             .flatMap { it.colliders }.filterNot { it.isTrigger }
     }
 
+    /** Binds a generated/persisted environment world directly to scene collision and water physics. */
+    fun attachEnvironmentWorld(world: EnvironmentWorldDocument) {
+        setEnvironmentCollisionAssets(world.assets)
+        configureWaterPhysics(world.settings)
+    }
+
     /** Configures the shared water solver; its shoreline depth samples the scene's terrain/colliders. */
     fun configureWaterPhysics(
         worldSettings: EnvironmentWorldSettings,

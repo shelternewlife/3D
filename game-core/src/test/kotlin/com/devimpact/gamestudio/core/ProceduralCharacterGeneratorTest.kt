@@ -502,3 +502,58 @@ class HairDensityAndFlowTest {
         assertEquals(component.guides.last(), changed.guides.last())
     }
 }
+
+
+class HairDynamicsTest {
+    private fun guide() = HairGroomGuide(
+        rootX=0.13f, rootY=1.72f, rootZ=0.02f,
+        flowX=0.15f, flowY=0.8f, flowZ=0.5f,
+        length=0.55f, curl=0.05f
+    )
+
+    @Test fun gravityAndInertiaMoveHairTipWhileRootStaysAttached() {
+        val g=guide()
+        var state=HairDynamics.createState(listOf(g))
+        val root=state.strands.getValue(g.id).positions.first()
+        val initialTip=state.strands.getValue(g.id).positions.last()
+        repeat(45) {
+            state=HairDynamics.step(state,listOf(g),1f/30f,HairDynamicsSettings(wind=Vec3()))
+        }
+        val strand=state.strands.getValue(g.id)
+        assertEquals(root,strand.positions.first())
+        assertTrue(strand.positions.last().y < initialTip.y)
+        assertTrue(strand.positions.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+    }
+
+    @Test fun windChangesStrandMotionAndLengthConstraintsRemainStable() {
+        val g=guide()
+        var calm=HairDynamics.createState(listOf(g))
+        var windy=HairDynamics.createState(listOf(g))
+        repeat(35) {
+            calm=HairDynamics.step(calm,listOf(g),1f/30f,HairDynamicsSettings(wind=Vec3()))
+            windy=HairDynamics.step(windy,listOf(g),1f/30f,HairDynamicsSettings(wind=Vec3(5f,0f,0f)))
+        }
+        val calmTip=calm.strands.getValue(g.id).positions.last()
+        val windyTip=windy.strands.getValue(g.id).positions.last()
+        assertTrue(kotlin.math.abs(calmTip.x-windyTip.x)>0.0001f)
+        val points=windy.strands.getValue(g.id).positions
+        val expected=g.length/6f
+        for(i in 1 until points.size) {
+            val a=points[i-1]; val b=points[i]
+            val distance=kotlin.math.sqrt((b.x-a.x)*(b.x-a.x)+(b.y-a.y)*(b.y-a.y)+(b.z-a.z)*(b.z-a.z))
+            assertTrue(kotlin.math.abs(distance-expected)<0.04f)
+        }
+    }
+
+    @Test fun dynamicPathsProduceDifferentActualStrandMesh() {
+        val g=guide()
+        val state=HairDynamics.createState(listOf(g))
+        val bent=state.strands.getValue(g.id).positions.mapIndexed { index,p ->
+            if(index==0) p else Vec3(p.x+index*0.025f,p.y,p.z)
+        }
+        val straightMesh=HairGrooming.generatePrimitive(listOf(g))
+        val bentMesh=HairGrooming.generatePrimitive(listOf(g),dynamicPaths=mapOf(g.id to bent))
+        assertEquals(straightMesh.indices.size,bentMesh.indices.size)
+        assertNotEquals(straightMesh.vertices.last().position.x,bentMesh.vertices.last().position.x)
+    }
+}

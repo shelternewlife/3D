@@ -79,6 +79,9 @@ object VehicleWeaponSystem {
             2, 12, 5f, damageType = WeaponDamageType.EXPLOSIVE, projectileSpeed = 72f,
             projectileLifetime = 12f, projectileRadius = 0.28f, splashRadius = 6f, armorPiercing = 0.5f, recoil = 1.5f)
         val pulse = WeaponCatalog.find("energy")!!
+        val torpedo = WeaponDefinition("vehicle-torpedo", "Naval torpedo", WeaponClass.LAUNCHER, 170f, 1200f, 0.3f,
+            1, 8, 6f, damageType = WeaponDamageType.EXPLOSIVE, projectileSpeed = 32f,
+            projectileLifetime = 30f, projectileRadius = 0.4f, splashRadius = 8f, armorPiercing = 0.65f, recoil = 0.5f)
         val stations = when (kind) {
             VehicleKind.MILITARY_JEEP, VehicleKind.MILITARY_TRUCK, VehicleKind.ARMORED_CAR ->
                 listOf(VehicleWeaponStation("roof-gun", "Roof machine gun", VehicleWeaponRole.MACHINE_GUN, gun,
@@ -115,7 +118,7 @@ object VehicleWeaponSystem {
                 listOf(VehicleWeaponStation("bow-gun", "Patrol boat cannon", VehicleWeaponRole.CANNON, gun,
                     Float3(0f, 1.1f, 2.1f), maxTraverseDegrees = 150f, maxElevationDegrees = 55f))
             VehicleKind.SUBMARINE ->
-                listOf(VehicleWeaponStation("torpedo-tube", "Torpedo tube", VehicleWeaponRole.TORPEDO_TUBE, missile,
+                listOf(VehicleWeaponStation("torpedo-tube", "Torpedo tube", VehicleWeaponRole.TORPEDO_TUBE, torpedo,
                     Float3(0f, 0f, 4.5f), maxTraverseDegrees = 20f, minElevationDegrees = -8f, maxElevationDegrees = 8f))
             else -> emptyList()
         }

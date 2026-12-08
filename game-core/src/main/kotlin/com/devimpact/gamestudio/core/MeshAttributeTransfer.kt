@@ -88,36 +88,34 @@ object MeshAttributeTransfer {
         val mesh = destination.copy(uvSets = uvSets, cornerUvSets = cornerUvSets)
 
         val rig = sourceRig?.let { original ->
-            if (original.bindVertexCount != source.vertices.size || original.vertexWeights.size != source.vertices.size) {
-                null
-            } else {
-                val transferred = samples.map { sample ->
-                    val merged = linkedMapOf<Int, Float>()
-                    sample.triangle.forEachIndexed { corner, vertex ->
-                        val factor = sample.barycentric[corner]
-                        original.vertexWeights[vertex].forEach { weight ->
-                            merged[weight.boneIndex] = (merged[weight.boneIndex] ?: 0f) + weight.weight * factor
-                        }
-                    }
-                    val strongest = merged.entries.filter { it.value > 1e-7f }
-                        .sortedByDescending { it.value }.take(4)
-                    val total = strongest.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1e-8f)
-                    strongest.map { VertexBoneWeight(it.key, it.value / total) }
-                        .ifEmpty { listOf(VertexBoneWeight(0, 1f)) }
-                }
-                original.copy(vertexWeights = transferred, bindVertexCount = mesh.vertices.size)
+            require(original.bindVertexCount == source.vertices.size && original.vertexWeights.size == source.vertices.size) {
+                "Cannot preserve skin weights: the source rig is not bound to the source mesh vertex domain."
             }
+            val transferred = samples.map { sample ->
+                val merged = linkedMapOf<Int, Float>()
+                sample.triangle.forEachIndexed { corner, vertex ->
+                    val factor = sample.barycentric[corner]
+                    original.vertexWeights[vertex].forEach { weight ->
+                        merged[weight.boneIndex] = (merged[weight.boneIndex] ?: 0f) + weight.weight * factor
+                    }
+                }
+                val strongest = merged.entries.filter { it.value > 1e-7f }
+                    .sortedByDescending { it.value }.take(4)
+                val total = strongest.sumOf { it.value.toDouble() }.toFloat().coerceAtLeast(1e-8f)
+                strongest.map { VertexBoneWeight(it.key, it.value / total) }
+                    .ifEmpty { listOf(VertexBoneWeight(0, 1f)) }
+            }
+            original.copy(vertexWeights = transferred, bindVertexCount = mesh.vertices.size)
         }
 
         val morphs = sourceMorphTargets?.let { original ->
-            if (original.bindVertexCount != source.vertices.size ||
-                original.targetDeltas.values.any { it.size != source.vertices.size }
-            ) null else {
-                val targets = original.targetDeltas.mapValues { (_, deltas) ->
-                    samples.map { sample -> interpolate(deltas, sample) }
-                }
-                original.copy(bindVertexCount = mesh.vertices.size, targetDeltas = targets)
+            require(original.bindVertexCount == source.vertices.size &&
+                original.targetDeltas.values.all { it.size == source.vertices.size }
+            ) { "Cannot preserve morph targets: their source vertex domain does not match the mesh." }
+            val targets = original.targetDeltas.mapValues { (_, deltas) ->
+                samples.map { sample -> interpolate(deltas, sample) }
             }
+            original.copy(bindVertexCount = mesh.vertices.size, targetDeltas = targets)
         }
         return MeshAttributeTransferResult(
             mesh = mesh,

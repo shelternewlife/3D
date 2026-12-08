@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * indexed triangle geometry in separate glTF primitives, not viewport-only decoration.
  */
 object ProceduralCharacterGenerator {
-    private data class Surface(val vertices: MutableList<GltfVertex> = mutableListOf(), val indices: MutableList<Int> = mutableListOf())
+    private data class Surface(val vertices: MutableList<GltfVertex> = mutableListOf(), val indices: MutableList<Int> = mutableListOf(), val quadFaces: MutableList<List<Int>> = mutableListOf())
     private data class Slot(val name: String, val color: Vec3, val metallic: Float = 0f, val roughness: Float = 0.72f)
 
     fun create(
@@ -120,6 +120,33 @@ object ProceduralCharacterGenerator {
             0.13f * bodyProportions.hipDepth * (1f + bodyProportions.bodyFat * 0.18f))
         sphere(skinMesh, 0f, (1.385f + 0.085f * bodyProportions.neckLength) * bodyHeightScale, 0f, 0.071f * bodyProportions.neckWidth, 0.105f * bodyHeightScale * bodyProportions.neckLength, 0.068f * bodyProportions.neckWidth)
         sphere(skinMesh, 0f, 1.64f * headScale, 0f, 0.135f * headScale * bodyProportions.headWidth, 0.17f * headScale * bodyProportions.headHeight, 0.13f * headScale * bodyProportions.headDepth)
+
+        // Deformation-ready facial quad patch: explicit eye and mouth apertures with
+        // closed boundary loops, stored as polygon faces alongside render triangles.
+        val facialTopology = FacialQuadTopology.create(
+            headScale, bodyProportions.headWidth, bodyProportions.headHeight, bodyProportions.headDepth
+        )
+        val faceVertexBase = skinMesh.vertices.size
+        val faceXRadius = 0.12f * headScale * bodyProportions.headWidth
+        val faceYRadius = 0.15f * headScale * bodyProportions.headHeight
+        val faceZRadius = 0.13f * headScale * bodyProportions.headDepth
+        facialTopology.mesh.vertices.forEach { point ->
+            val rawNormal = Vec3(
+                point.x / (0.135f * headScale * bodyProportions.headWidth).let { it * it },
+                (point.y - 1.64f * headScale) / (0.17f * headScale * bodyProportions.headHeight).let { it * it },
+                point.z / (faceZRadius * faceZRadius)
+            )
+            val normalLength = sqrt(rawNormal.x * rawNormal.x + rawNormal.y * rawNormal.y + rawNormal.z * rawNormal.z).coerceAtLeast(0.00001f)
+            val normal = Vec3(rawNormal.x / normalLength, rawNormal.y / normalLength, rawNormal.z / normalLength)
+            skinMesh.vertices += GltfVertex(
+                point.let { Vec3(it.x, it.y, it.z) },
+                normal,
+                (point.x / (faceXRadius * 2f) + 0.5f) to ((point.y / headScale - 1.49f) / 0.30f)
+            )
+        }
+        val faceEditable = facialTopology.mesh.toEditableMesh()
+        faceEditable.indices.forEach { skinMesh.indices += faceVertexBase + it }
+        facialTopology.mesh.faces.forEach { face -> skinMesh.quadFaces += face.map { faceVertexBase + it } }
 
         // Hair cap, temples and nape. Each selected style adds distinct volume geometry.
         sphere(hairMesh, 0f, 1.765f * headScale, 0.012f, 0.139f * headScale, 0.055f * headScale, 0.132f * headScale)
@@ -312,7 +339,8 @@ object ProceduralCharacterGenerator {
                 vertices = surface.vertices,
                 indices = surface.indices.toIntArray(),
                 material = GltfMaterial(slots[index].name, slots[index].color, metallic = slots[index].metallic, roughness = slots[index].roughness),
-                meshIndex = index
+                meshIndex = index,
+                quadFaces = surface.quadFaces.toList()
             )
         }
         val nodes = primitives.indices.map { index ->

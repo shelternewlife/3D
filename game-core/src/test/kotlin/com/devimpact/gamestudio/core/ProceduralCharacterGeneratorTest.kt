@@ -386,3 +386,35 @@ class ProceduralCharacterGeneratorTest {
         })
     }
 }
+
+
+class HairGroomingTest {
+    @org.junit.Test fun generatesDenseTaperedStrandGeometryForHairStyles() {
+        for (style in CharacterHairStyle.values()) {
+            val settings = HairGroomSettings(density = 64)
+            val guides = HairGrooming.createGuides(style, settings)
+            val mesh = HairGrooming.generatePrimitive(guides, settings)
+            org.junit.Assert.assertEquals(64 * 7 * 4, mesh.vertices.size)
+            org.junit.Assert.assertEquals(64 * 6 * 4 * 6, mesh.indices.size)
+            org.junit.Assert.assertTrue(mesh.vertices.all { it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() })
+            org.junit.Assert.assertTrue(mesh.indices.all { it in mesh.vertices.indices })
+        }
+    }
+
+    @org.junit.Test fun groomingBrushesModifyOnlyGuidesInsideRadius() {
+        val guides = HairGrooming.createGuides(CharacterHairStyle.SHORT, HairGroomSettings(density = 32))
+        val center = Vec3(guides.first().rootX, guides.first().rootY, guides.first().rootZ)
+        val combed = HairGrooming.applyBrush(guides, center, 0.08f, 0.8f, HairGroomBrush.COMB)
+        org.junit.Assert.assertNotEquals(guides.first().flowZ, combed.first().flowZ)
+        org.junit.Assert.assertEquals(guides.last(), combed.last())
+        val lengthened = HairGrooming.applyBrush(guides, center, 0.08f, 0.8f, HairGroomBrush.LENGTHEN)
+        org.junit.Assert.assertTrue(lengthened.first().length > guides.first().length)
+    }
+
+    @org.junit.Test fun generatedCharacterUsesRealHairStrandMesh() {
+        val model = ProceduralCharacterGenerator.create(hairStyle = CharacterHairStyle.CURLY)
+        val strands = model.primitives.first { it.name == "hair-strands" }
+        org.junit.Assert.assertTrue(strands.vertices.size > 1000)
+        org.junit.Assert.assertTrue(strands.indices.isNotEmpty())
+    }
+}

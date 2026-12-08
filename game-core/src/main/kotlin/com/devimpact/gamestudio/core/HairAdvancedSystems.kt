@@ -139,6 +139,7 @@ object HairAdvancedSimulation {
                         var bestPoint: Vec3?=null
                         var bestNormal: Vec3?=null
                         var bestDistance=Float.POSITIVE_INFINITY
+                        val prior=previousPositions[guide.id]?.getOrNull(particle)
                         val cell=surfaceCellOf(points[particle])
                         val nearby=buildList {
                             addAll(largeTriangles)
@@ -146,22 +147,23 @@ object HairAdvancedSimulation {
                         }
                         nearby.distinct().forEach { triangle ->
                             val nearest=closestPointOnTriangle(points[particle],triangle)
-                            val dx=points[particle].x-nearest.x
-                            val dy=points[particle].y-nearest.y
-                            val dz=points[particle].z-nearest.z
-                            val distance=sqrt(dx*dx+dy*dy+dz*dz)
+                            val faceNormal=triangleNormal(triangle)
+                            val reference=prior ?: points[particle]
+                            val referenceSide=dot(sub(reference,nearest),faceNormal)
+                            val orientedNormal=if(referenceSide>=0f) faceNormal else mul(faceNormal,-1f)
+                            val signedDistance=dot(sub(points[particle],nearest),orientedNormal)
+                            val distance=abs(signedDistance)
                             if(distance<bestDistance) {
                                 bestDistance=distance
                                 bestPoint=nearest
-                                bestNormal=normalize(Vec3(dx,dy,dz),triangleNormal(triangle))
+                                bestNormal=orientedNormal
                             }
                         }
                         if(bestDistance<advanced.collisionRadius) {
                             val normal=bestNormal ?: continue
-                            bestPoint ?: continue
-                            val push=advanced.collisionRadius-bestDistance
-                            points[particle]=Vec3(points[particle].x+normal.x*push,points[particle].y+normal.y*push,points[particle].z+normal.z*push)
-                            val old=previousPositions[guide.id]?.getOrNull(particle)
+                            val surfacePoint=bestPoint ?: continue
+                            points[particle]=Vec3(surfacePoint.x+normal.x*advanced.collisionRadius,surfacePoint.y+normal.y*advanced.collisionRadius,surfacePoint.z+normal.z*advanced.collisionRadius)
+                            val old=prior
                             if(old!=null) {
                                 val current=points[particle]
                                 val vx=current.x-old.x; val vy=current.y-old.y; val vz=current.z-old.z

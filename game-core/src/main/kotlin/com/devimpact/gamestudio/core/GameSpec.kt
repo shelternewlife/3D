@@ -5,6 +5,9 @@ enum class RunnerAction { JUMP, SLIDE, LANE_SWITCH }
 enum class CharacterStyle { REALISTIC, CARTOON }
 enum class CharacterClothing { BLUE, RED, BLACK, WHITE, GREEN }
 enum class CharacterSkinTone { LIGHT, MEDIUM, DARK }
+enum class CharacterHairStyle { SHORT, LONG, CURLY, PONYTAIL, BUZZ }
+enum class CharacterHairColor { BLACK, BROWN, BLONDE, RED, SILVER }
+enum class CharacterOutfitStyle { CASUAL, SUIT, HOODIE, JACKET, SPORT }
 
 data class GameSpec(
     val title: String = "My Endless Runner",
@@ -17,7 +20,10 @@ data class GameSpec(
     val originalPrompt: String = "",
     val characterStyle: CharacterStyle = CharacterStyle.REALISTIC,
     val characterClothing: CharacterClothing = CharacterClothing.BLUE,
-    val characterSkinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM
+    val characterSkinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM,
+    val characterHairStyle: CharacterHairStyle = CharacterHairStyle.SHORT,
+    val characterHairColor: CharacterHairColor = CharacterHairColor.BLACK,
+    val characterOutfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL
 ) {
     fun validate(): List<String> = buildList {
         if (title.isBlank()) add("Game title cannot be empty.")

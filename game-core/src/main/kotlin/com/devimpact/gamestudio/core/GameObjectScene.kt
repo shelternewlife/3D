@@ -981,6 +981,26 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 
     /** Generates a persisted biped skeleton and normalized skin weights for this mesh. */
+    /** Rebuilds a character surface into joint-loop quad topology and rebinds its existing skeleton. */
+    fun buildHumanAnimationTopology(
+        id: String,
+        settings: HumanTopologySettings = HumanTopologySettings()
+    ): HumanTopologyReport {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Human animation topology can only be built for a CHARACTER object." }
+        val source = obj.editableMesh ?: obj.mesh?.let { MeshSculpting.createFromPrimitive(it.primitive) }
+            ?: error("The character has no editable body surface.")
+        val result = HumanAnimationTopology.build(source, obj.autoRig, settings)
+        obj.editableMesh = result.mesh
+        obj.autoRig = result.rig
+        obj.rigAnimation = null
+        obj.animationStateMachine = null
+        obj.facialRig = null
+        obj.facialBlendShapes = null
+        refreshBoundGarmentSkinning(id)
+        return result.report
+    }
+
     fun generateAutoRig(id: String): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.mesh != null) { "Automatic rigging requires a mesh object." }

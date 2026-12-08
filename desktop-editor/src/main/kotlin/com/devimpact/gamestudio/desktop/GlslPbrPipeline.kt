@@ -4,7 +4,9 @@ import com.devimpact.gamestudio.core.GltfMaterial
 import org.lwjgl.opengl.EXTFramebufferObject.*
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL12.*
 import org.lwjgl.opengl.GL13.*
+import org.lwjgl.opengl.GL14.*
 import org.lwjgl.opengl.GL20.*
 import java.io.BufferedInputStream
 import java.io.File
@@ -166,6 +168,11 @@ internal class GlslPbrPipeline {
         bindTexture(2, normal, "uNormalMap", normal != 0)
         bindTexture(3, occlusion, "uOcclusionMap", occlusion != 0)
         bindTexture(4, emissive, "uEmissiveMap", emissive != 0)
+        uniform1i("uHasBaseColor", if (baseColor != 0) 1 else 0)
+        uniform1i("uHasMetallicRoughness", if (metallicRoughness != 0) 1 else 0)
+        uniform1i("uHasNormal", if (normal != 0) 1 else 0)
+        uniform1i("uHasOcclusion", if (occlusion != 0) 1 else 0)
+        uniform1i("uHasEmissive", if (emissive != 0) 1 else 0)
         bindTexture(5, environmentTexture, "uEnvironmentMap", environmentTexture != 0)
         bindTexture(6, shadowTexture, "uShadowMap", shadowAvailable)
         uniform1i("uHasEnvironment", if (environmentTexture != 0) 1 else 0)
@@ -196,8 +203,8 @@ internal class GlslPbrPipeline {
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
-        val data = ByteBuffer.allocateDirect(decoded.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-        decoded.forEach { data.put(it) }
+        val data = ByteBuffer.allocateDirect(decoded.values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+        decoded.values.forEach { data.put(it) }
         data.flip()
         glTexImage2D(GL_TEXTURE_2D, 0, 0x881B, decoded.width, decoded.height, 0, GL_RGB, GL_FLOAT, data)
         glBindTexture(GL_TEXTURE_2D, 0)
@@ -224,7 +231,7 @@ internal class GlslPbrPipeline {
         glActiveTexture(GL_TEXTURE0 + unit)
         glBindTexture(GL_TEXTURE_2D, if (enabled) texture else 0)
         uniform1i(name, unit)
-        uniform1i("uHas" + name.removePrefix("u").removeSuffix("Map"), if (enabled) 1 else 0)
+        
     }
 
     private fun uniform1i(name: String, value: Int) {

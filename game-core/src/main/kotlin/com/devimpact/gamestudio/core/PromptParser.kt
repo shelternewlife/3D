@@ -150,12 +150,45 @@ object PromptParser {
                 0.12f
             )
         )
+        val morphAliases = mapOf(
+            "jaw_width" to listOf("jaw width", "عرض الفك"),
+            "cheek_fullness" to listOf("cheek fullness", "full cheeks", "امتلاء الخدين"),
+            "cheekbone_prominence" to listOf("cheekbone prominence", "بروز عظمتي الوجنتين"),
+            "chin_projection" to listOf("chin projection", "بروز الذقن"),
+            "chin_width" to listOf("chin width", "عرض الذقن"),
+            "nose_width" to listOf("nose width", "عرض الأنف"),
+            "nose_length" to listOf("nose length", "طول الأنف"),
+            "nose_bridge" to listOf("nose bridge", "جسر الأنف"),
+            "lip_fullness" to listOf("lip fullness", "امتلاء الشفاه"),
+            "eye_spacing" to listOf("eye spacing", "المسافة بين العينين"),
+            "eye_size" to listOf("eye size", "حجم العينين"),
+            "brow_prominence" to listOf("brow prominence", "بروز الحاجبين"),
+            "forehead_height" to listOf("forehead height", "ارتفاع الجبهة"),
+            "head_width" to listOf("morph head width", "عرض الرأس"),
+            "neck_thickness" to listOf("neck thickness", "سماكة الرقبة"),
+            "shoulder_mass" to listOf("shoulder mass", "كتلة الكتفين"),
+            "chest_volume" to listOf("chest volume", "حجم الصدر"),
+            "waist_width" to listOf("morph waist width", "عرض الخصر"),
+            "belly_fullness" to listOf("belly fullness", "امتلاء البطن"),
+            "hip_width" to listOf("morph hip width", "عرض الوركين"),
+            "glute_volume" to listOf("glute volume", "حجم الأرداف"),
+            "upper_arm_volume" to listOf("upper arm volume", "حجم العضد"),
+            "forearm_volume" to listOf("forearm volume", "حجم الساعد"),
+            "thigh_volume" to listOf("thigh volume", "حجم الفخذ"),
+            "calf_volume" to listOf("calf volume", "حجم السمانة")
+        )
+        val morphWeights = morphAliases.mapNotNull { (id, aliases) ->
+            val labels = aliases.joinToString("|") { Regex.escape(it) }
+            val pattern = Regex("(?:$labels)\\s*(?:weight|strength|[:=]|بمقدار)?\\s*(0(?:\\.\\d+)?|1(?:\\.0+)?)", RegexOption.IGNORE_CASE)
+            val value = pattern.findAll(source).lastOrNull()?.groupValues?.getOrNull(1)?.toFloatOrNull()
+            value?.let { id to it.coerceIn(0f, 1f) }
+        }.toMap()
         return GameSpec(
             title = title, theme = theme, laneCount = lanes.coerceIn(3, 5),
             startSpeed = speed, obstacles = obstacles, originalPrompt = source,
             characterStyle = style, characterClothing = clothing, characterSkinTone = skin,
             characterHairStyle = hairStyle, characterHairColor = hairColor, characterOutfitStyle = outfitStyle,
-            bodyProportions = bodyProportions
+            bodyProportions = bodyProportions, morphWeights = morphWeights
         )
     }
 }

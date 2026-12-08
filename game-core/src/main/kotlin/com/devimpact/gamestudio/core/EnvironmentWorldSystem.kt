@@ -41,7 +41,8 @@ data class EnvironmentCollider(
     val center: Float3,
     val halfExtents: Float3,
     val surface: EnvironmentSurface,
-    val isTrigger: Boolean = false
+    val isTrigger: Boolean = false,
+    val doorId: String? = null
 ) {
     init {
         require(listOf(center.x,center.y,center.z,halfExtents.x,halfExtents.y,halfExtents.z).all { it.isFinite() })
@@ -62,6 +63,64 @@ data class EnvironmentNavigationRegion(
     }
 }
 
+@Serializable
+data class BuildingRoom(val id:String,val floorIndex:Int,val name:String,val purpose:String,val center:Float3,val halfExtents:Float3,val doorIds:List<String>,val fixtureIds:List<String>) {
+ init { require(id.isNotBlank() && floorIndex>=0 && name.isNotBlank() && purpose.isNotBlank()) }
+}
+@Serializable
+data class BuildingFixture(val id:String,val kind:String,val roomId:String,val center:Float3,val size:Float3) {
+ init { require(id.isNotBlank() && kind.isNotBlank() && roomId.isNotBlank()) }
+}
+@Serializable
+data class BuildingStair(val id:String,val fromRoomId:String,val toRoomId:String,val stepCount:Int,val width:Float,val runLength:Float,val rise:Float) {
+ init { require(id.isNotBlank() && fromRoomId.isNotBlank() && toRoomId.isNotBlank() && stepCount>=2 && width>0f && runLength>0f && rise>0f) }
+}
+@Serializable
+data class BuildingDoor(val id:String,val fromRoomId:String,val toRoomId:String,val hinge:Float3,val swingSign:Float,val vertexIndices:List<Int>,val closedVertices:List<Float3>,val collider:EnvironmentCollider,val isOpen:Boolean=false) {
+ init { require(id.isNotBlank() && fromRoomId.isNotBlank() && toRoomId.isNotBlank() && (swingSign==-1f || swingSign==1f)); require(vertexIndices.size==closedVertices.size && vertexIndices.isNotEmpty()) }
+}
+@Serializable
+data class BuildingInterior(val rooms:List<BuildingRoom>,val doors:List<BuildingDoor>,val stairs:List<BuildingStair>,val fixtures:List<BuildingFixture>) {
+ init { require(rooms.map{it.id}.distinct().size==rooms.size && doors.map{it.id}.distinct().size==doors.size); require(rooms.all{r->r.doorIds.all{id->doors.any{it.id==id}}}) }
+}
+object BuildingInteriorSystem {
+ fun setDoorOpen(asset:EnvironmentAsset,doorId:String,open:Boolean):EnvironmentAsset {
+  val interior=requireNotNull(asset.interior){"Asset has no generated building interior."}
+  val door=interior.doors.firstOrNull{it.id==doorId} ?: error("Unknown interior door: $doorId")
+  if(door.isOpen==open) return asset
+  val vertices=asset.mesh.vertices.toMutableList()
+  door.vertexIndices.forEachIndexed{index,vertexIndex->
+   val point=door.closedVertices[index]
+   if(open){val dx=point.x-door.hinge.x;val dz=point.z-door.hinge.z;val a=Math.toRadians(90.0*door.swingSign);val c=cos(a).toFloat();val sn=sin(a).toFloat()
+    vertices[vertexIndex]=Float3(door.hinge.x+dx*c+dz*sn,point.y,door.hinge.z-dx*sn+dz*c)
+   } else vertices[vertexIndex]=point
+  }
+  val doors=interior.doors.map{if(it.id==doorId)it.copy(isOpen=open) else it}
+  val mesh=asset.mesh.copy(vertices=vertices)
+  val colliders=asset.colliders.filter{it.doorId==null}+doors.filterNot{it.isOpen}.map{it.collider}
+  return asset.copy(mesh=mesh,normals=meshNormals(mesh),colliders=colliders,interior=interior.copy(doors=doors))
+ }
+ fun roomAt(asset:EnvironmentAsset,point:Float3):BuildingRoom?=asset.interior?.rooms?.firstOrNull{r->abs(point.x-r.center.x)<=r.halfExtents.x && abs(point.y-r.center.y)<=r.halfExtents.y && abs(point.z-r.center.z)<=r.halfExtents.z}
+ fun reachableRooms(asset:EnvironmentAsset,startRoomId:String):Set<String>{
+  val interior=requireNotNull(asset.interior);require(interior.rooms.any{it.id==startRoomId})
+  val seen=linkedSetOf(startRoomId);val queue=ArrayDeque<String>();queue.add(startRoomId)
+  while(queue.isNotEmpty()){val current=queue.removeFirst()
+   val neighbors=interior.doors.filter{it.isOpen && (it.fromRoomId==current || it.toRoomId==current)}.map{if(it.fromRoomId==current)it.toRoomId else it.fromRoomId}+
+    interior.stairs.filter{it.fromRoomId==current || it.toRoomId==current}.map{if(it.fromRoomId==current)it.toRoomId else it.fromRoomId}
+   neighbors.forEach{if(seen.add(it))queue.add(it)}
+  };return seen
+ }
+ private fun meshNormals(mesh:EditableMesh):List<Float3>{
+  val sums=MutableList(mesh.vertices.size){Float3()}
+  for(i in mesh.indices.indices step 3){val a=mesh.vertices[mesh.indices[i]];val b=mesh.vertices[mesh.indices[i+1]];val c=mesh.vertices[mesh.indices[i+2]]
+   val x=Float3(b.x-a.x,b.y-a.y,b.z-a.z);val y=Float3(c.x-a.x,c.y-a.y,c.z-a.z)
+   val n=Float3(x.y*y.z-x.z*y.y,x.z*y.x-x.x*y.z,x.x*y.y-x.y*y.x)
+   for(j in 0..2){val k=mesh.indices[i+j];val q=sums[k];sums[k]=Float3(q.x+n.x,q.y+n.y,q.z+n.z)}
+  }
+  return sums.map{val l=sqrt(it.x*it.x+it.y*it.y+it.z*it.z);if(l<1e-8f)Float3(0f,1f,0f) else Float3(it.x/l,it.y/l,it.z/l)}
+ }
+}
+
 /** A reusable, generated environment asset with render geometry and gameplay collision/navigation data. */
 @Serializable
 data class EnvironmentAsset(
@@ -73,7 +132,8 @@ data class EnvironmentAsset(
     val surface: EnvironmentSurface,
     val colliders: List<EnvironmentCollider> = emptyList(),
     val navigation: List<EnvironmentNavigationRegion> = emptyList(),
-    val metadata: Map<String,String> = emptyMap()
+    val metadata: Map<String,String> = emptyMap(),
+    val interior: BuildingInterior? = null
 ) {
     init {
         require(id.isNotBlank() && normals.size == mesh.vertices.size)
@@ -145,6 +205,10 @@ class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
     }
 
     fun document(): EnvironmentWorldDocument = EnvironmentWorldDocument(settings = settings, assets = assets)
+    fun setBuildingDoorOpen(assetId:String,doorId:String,open:Boolean){
+        val index=assets.indexOfFirst{it.id==assetId};require(index>=0){"Unknown environment asset: $assetId"}
+        assets=assets.toMutableList().also{it[index]=BuildingInteriorSystem.setDoorOpen(it[index],doorId,open)}
+    }
     var waterSimulation: WaterSimulationRuntime = WaterSimulationRuntime(settings)
         private set
 
@@ -387,43 +451,64 @@ object EnvironmentWorldSystem {
     }
 
     /** Procedural multi-storey architecture with facade openings, window frames, shopfronts and usable floor/nav metadata. */
-    fun generateBuilding(width: Float = 14f, depth: Float = 12f, floors: Int = 3, commercial: Boolean = false, id: String = if(commercial) "commercial-building" else "residential-building"): EnvironmentAsset {
-        require(width.isFinite() && width in 4f..100f && depth.isFinite() && depth in 4f..100f && floors in 1..40)
-        val height=floors*3.2f
-        val mesh=MeshAccumulator()
-        mesh.add(boxMesh(Float3(0f,height/2f,0f),Float3(width,height,depth)))
-        val floorCenters=(0 until floors).map { it*3.2f+1.55f }
-        val frontZ=depth/2f+0.015f
-        val windowW=(width/(if(commercial) 4f else 3.5f)).coerceIn(0.9f,2.1f)
-        val windowH=if(commercial) 1.7f else 1.35f
-        val columns=floor((width-2f)/(windowW+1.1f)).toInt().coerceAtLeast(1)
-        for(y in floorCenters) for(c in 0 until columns) {
-            val x=-width/2f+1f+(c+0.5f)*(width-2f)/columns
-            val sill=y-windowH/2f
-            mesh.add(boxMesh(Float3(x,y,frontZ+0.035f),Float3(windowW,windowH,0.07f)))
-            // Frame mullions and sill are actual facade geometry, not texture-only decoration.
-            mesh.add(boxMesh(Float3(x-windowW/2f+0.035f,y,frontZ+0.09f),Float3(0.07f,windowH+0.12f,0.08f)))
-            mesh.add(boxMesh(Float3(x+windowW/2f-0.035f,y,frontZ+0.09f),Float3(0.07f,windowH+0.12f,0.08f)))
-            mesh.add(boxMesh(Float3(x,sill,frontZ+0.1f),Float3(windowW+0.12f,0.08f,0.14f)))
-            if(!commercial && y>3f) mesh.add(boxMesh(Float3(x,y-windowH/2f-0.3f,frontZ+0.45f),Float3(windowW+0.35f,0.12f,0.8f)))
+    fun generateBuilding(width:Float=14f,depth:Float=12f,floors:Int=3,commercial:Boolean=false,id:String=if(commercial)"commercial-building" else "residential-building"):EnvironmentAsset{
+        require(width.isFinite() && width in 8f..100f && depth.isFinite() && depth in 8f..100f && floors in 1..40)
+        val fh=3.2f;val height=floors*fh;val wall=0.18f;val mesh=MeshAccumulator()
+        val colliders=mutableListOf<EnvironmentCollider>();val rooms=mutableListOf<BuildingRoom>();val doors=mutableListOf<BuildingDoor>();val stairs=mutableListOf<BuildingStair>();val fixtures=mutableListOf<BuildingFixture>()
+        fun solid(center:Float3,half:Float3){mesh.add(boxMesh(center,half));colliders+=EnvironmentCollider(center,half,EnvironmentSurface.BUILDING)}
+        fun addDoor(doorId:String,from:String,to:String,center:Float3,half:Float3,hinge:Float3,swing:Float){
+            val panel=boxMesh(center,half);val first=mesh.vertexCount;mesh.add(panel);val indices=(first until first+panel.vertices.size).toList()
+            val collider=EnvironmentCollider(center,half,EnvironmentSurface.BUILDING,doorId=doorId);colliders+=collider
+            doors+=BuildingDoor(doorId,from,to,hinge,swing,indices,panel.vertices,collider)
         }
-        val doorWidth=if(commercial) 2.1f else 1.15f
-        mesh.add(boxMesh(Float3(0f,1.1f,frontZ+0.06f),Float3(doorWidth,2.2f,0.12f)))
-        if(commercial) {
-            for(x in listOf(-width*0.3f,width*0.3f)) mesh.add(boxMesh(Float3(x,1.5f,frontZ+0.08f),Float3(width*0.2f,2.5f,0.1f)))
-            mesh.add(boxMesh(Float3(0f,3.05f,frontZ+0.12f),Float3(width*0.72f,0.28f,0.24f)))
+        for(f in 0 until floors){
+            val base=f*fh;solid(Float3(0f,base,0f),Float3(width/2f,0.12f,depth/2f))
+            val left="$id-room-$f-left";val right="$id-room-$f-right";val ld="$id-partition-$f"
+            rooms+=BuildingRoom(left,f,"Room ${f+1} A",if(commercial)"retail-office" else if(f==0)"living-kitchen" else "bedroom",Float3(-width/4f,base+1.6f,0f),Float3(width/4f-wall,1.42f,depth/2f-wall),listOf(ld),emptyList())
+            rooms+=BuildingRoom(right,f,"Room ${f+1} B",if(commercial)"office" else if(f==0)"dining-room" else "bedroom",Float3(width/4f,base+1.6f,0f),Float3(width/4f-wall,1.42f,depth/2f-wall),listOf(ld),emptyList())
+            solid(Float3(-width/2f+wall/2f,base+fh/2f,0f),Float3(wall/2f,fh/2f,depth/2f))
+            solid(Float3(width/2f-wall/2f,base+fh/2f,0f),Float3(wall/2f,fh/2f,depth/2f))
+            solid(Float3(0f,base+fh/2f,-depth/2f+wall/2f),Float3(width/2f,fh/2f,wall/2f))
+            if(f==0){
+                val entrance=if(commercial)2.1f else 1.35f;val side=(width-entrance)/2f
+                solid(Float3(-width/2f+side/2f,base+fh/2f,depth/2f-wall/2f),Float3(side/2f,fh/2f,wall/2f))
+                solid(Float3(width/2f-side/2f,base+fh/2f,depth/2f-wall/2f),Float3(side/2f,fh/2f,wall/2f))
+                solid(Float3(0f,base+fh-0.22f,depth/2f-wall/2f),Float3(entrance/2f,0.22f,wall/2f))
+                addDoor("$id-entry",left,"outside",Float3(0f,1.08f,depth/2f-wall/2f),Float3(entrance/2f,1.08f,0.055f),Float3(-entrance/2f,0f,depth/2f-wall/2f),1f)
+            }else solid(Float3(0f,base+fh/2f,depth/2f-wall/2f),Float3(width/2f,fh/2f,wall/2f))
+            solid(Float3(0f,base+fh/2f,-depth/4f-wall/2f),Float3(wall/2f,fh/2f,depth/4f-0.55f))
+            solid(Float3(0f,base+fh/2f,depth/4f+0.55f),Float3(wall/2f,fh/2f,depth/4f-0.55f))
+            solid(Float3(0f,base+fh-0.22f,0f),Float3(wall/2f,0.22f,0.55f))
+            addDoor(ld,left,right,Float3(0f,base+1.05f,0f),Float3(wall/2f,1.05f,0.5f),Float3(0f,base,-0.5f),-1f)
+            for(x in listOf(-width*0.28f,width*0.28f)){
+                mesh.add(boxMesh(Float3(x,base+2.05f,depth/2f+0.015f),Float3(0.72f,0.62f,0.025f)))
+                mesh.add(boxMesh(Float3(x-0.76f,base+2.05f,depth/2f+0.045f),Float3(0.035f,0.68f,0.04f)))
+                mesh.add(boxMesh(Float3(x+0.76f,base+2.05f,depth/2f+0.045f),Float3(0.035f,0.68f,0.04f)))
+            }
+            for((room,side) in listOf(left to -1f,right to 1f)){
+                val kind=if(commercial)"work-counter" else if(f==0)"kitchen-counter" else "bed"
+                val size=if(commercial)Float3(1.8f,0.48f,0.65f) else if(f==0)Float3(2f,0.52f,0.65f) else Float3(2.1f,0.28f,1.45f)
+                val center=Float3(side*width*0.25f,base+size.y,if(commercial)-depth*0.22f else depth*0.18f)
+                solid(center,Float3(size.x/2f,size.y,size.z/2f));fixtures+=BuildingFixture("$room-$kind",kind,room,center,size)
+                if(!commercial && f>0){val wc=Float3(center.x+side*1.45f,base+0.95f,-depth*0.22f);val ws=Float3(0.9f,1.9f,0.55f);solid(wc,Float3(ws.x/2f,ws.y/2f,ws.z/2f));fixtures+=BuildingFixture("$room-wardrobe","wardrobe",room,wc,ws)}
+            }
         }
-        mesh.add(boxMesh(Float3(0f,height+0.28f,0f),Float3(width+0.5f,0.55f,depth+0.5f)))
-        val boundsCenter=Float3(0f,height/2f,0f)
-        val bounds=Float3(width/2f,height/2f,depth/2f)
-        val navigation=(0 until floors).map { floorIndex ->
-            EnvironmentNavigationRegion(Float3(0f,floorIndex*3.2f+1.5f,0f),Float3(width/2f-0.5f,1.4f,depth/2f-0.5f),1f,true)
+        solid(Float3(0f,height+0.12f,0f),Float3(width/2f,0.12f,depth/2f))
+        if(floors>1)for(f in 0 until floors-1){
+            val count=12;val run=(depth-2f)/count;val rise=fh/count;val stairX=-width/2f+1.45f
+            for(step in 0 until count){val z=-depth/2f+0.9f+(step+0.5f)*run;val top=f*fh+(step+1)*rise;solid(Float3(stairX,top-0.09f,z),Float3(0.62f,0.09f,run/2f+0.015f))}
+            stairs+=BuildingStair("$id-stair-$f","$id-room-$f-left","$id-room-${f+1}-left",count,1.24f,depth-2f,fh)
         }
-        return EnvironmentAsset(id,if(commercial) EnvironmentAssetKind.COMMERCIAL_BUILDING else EnvironmentAssetKind.RESIDENTIAL_BUILDING,
-            mesh.toEditableMesh(),calculateNormals(mesh.toEditableMesh()),
-            EnvironmentPbrMaterial(if(commercial) "Commercial facade" else "Residential facade",if(commercial) Float3(0.48f,0.43f,0.35f) else Float3(0.66f,0.59f,0.48f),roughness=0.78f,textureSet="architectural-plaster-brick-glass-metal"),
-            EnvironmentSurface.BUILDING,listOf(EnvironmentCollider(boundsCenter,bounds,EnvironmentSurface.BUILDING)),
-            navigation,mapOf("floors" to floors.toString(),"floorHeightMeters" to "3.2","entranceWidthMeters" to doorWidth.toString(),"interiorLayout" to "stacked-walkable-floor-regions","buildingUse" to if(commercial) "commercial" else "residential"))
+        val roomDoors=doors.flatMap{listOf(it.fromRoomId to it.id,it.toRoomId to it.id)}.groupBy({it.first},{it.second})
+        val finalRooms=rooms.map{r->r.copy(doorIds=roomDoors[r.id].orEmpty(),fixtureIds=fixtures.filter{it.roomId==r.id}.map{it.id})}
+        val interior=BuildingInterior(finalRooms,doors,stairs,fixtures);val finalMesh=mesh.toEditableMesh()
+        return EnvironmentAsset(id=id,kind=if(commercial)EnvironmentAssetKind.COMMERCIAL_BUILDING else EnvironmentAssetKind.RESIDENTIAL_BUILDING,
+            mesh=finalMesh,normals=calculateNormals(finalMesh),
+            material=EnvironmentPbrMaterial(if(commercial)"Commercial facade" else "Residential facade",if(commercial)Float3(0.48f,0.43f,0.35f) else Float3(0.66f,0.59f,0.48f),roughness=0.78f,textureSet="architectural-plaster-brick-glass-metal"),
+            surface=EnvironmentSurface.BUILDING,colliders=colliders,
+            navigation=finalRooms.map{EnvironmentNavigationRegion(it.center,it.halfExtents,1f,true)},
+            metadata=mapOf("floors" to floors.toString(),"floorHeightMeters" to fh.toString(),"interiorLayout" to "generated-rooms-walls-doors-stairs-fixtures","buildingUse" to if(commercial)"commercial" else "residential","roomCount" to finalRooms.size.toString(),"doorCount" to doors.size.toString(),"stairFlights" to stairs.size.toString(),"fixtureCount" to fixtures.size.toString()),
+            interior=interior)
     }
 
     private fun terrainMaterial(biome:EnvironmentBiome)=when(biome) {
@@ -480,6 +565,7 @@ object EnvironmentWorldSystem {
 
     private class MeshAccumulator {
         private val vertices=mutableListOf<Float3>(); private val indices=mutableListOf<Int>()
+        val vertexCount:Int get()=vertices.size
         fun add(mesh:EditableMesh) { val offset=vertices.size; vertices.addAll(mesh.vertices); mesh.indices.forEach { indices+=it+offset } }
         fun toEditableMesh()=EditableMesh(vertices,indices)
     }

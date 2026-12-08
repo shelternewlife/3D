@@ -58,13 +58,27 @@ class EnvironmentWorldSystemTest {
     @Test fun residentialAndCommercialBuildingsGenerateUsableFloorRegions() {
         val home=EnvironmentWorldSystem.generateBuilding(floors=4)
         val shop=EnvironmentWorldSystem.generateBuilding(floors=2,commercial=true)
-        assertEquals(4,home.navigation.size)
-        assertEquals(2,shop.navigation.size)
-        assertTrue(home.mesh.vertices.size>8)
+        assertEquals(8,home.navigation.size)
+        assertEquals(4,shop.navigation.size)
+        assertTrue(home.mesh.vertices.size>300)
         assertTrue(shop.mesh.vertices.size>home.mesh.vertices.size/2)
-        assertTrue(home.colliders.isNotEmpty())
+        assertTrue(home.colliders.size>40)
         assertEquals("residential",home.metadata["buildingUse"])
         assertEquals("commercial",shop.metadata["buildingUse"])
+        val interior=assertNotNull(home.interior)
+        assertEquals(8,interior.rooms.size)
+        assertEquals(2,interior.stairs.size)
+        assertTrue(interior.fixtures.any{it.kind=="bed"})
+        val entry=interior.doors.first{it.id.endsWith("entry")}
+        val opened=BuildingInteriorSystem.setDoorOpen(home,entry.id,true)
+        assertEquals(0,opened.colliders.count{it.doorId==entry.id})
+        assertTrue(opened.interior!!.doors.first{it.id==entry.id}.isOpen)
+        val closed=BuildingInteriorSystem.setDoorOpen(opened,entry.id,false)
+        assertEquals(1,closed.colliders.count{it.doorId==entry.id})
+        val partition=interior.doors.first{it.id.contains("partition-0")}
+        assertFalse(BuildingInteriorSystem.reachableRooms(home,partition.fromRoomId).contains(partition.toRoomId))
+        val connected=BuildingInteriorSystem.setDoorOpen(home,partition.id,true)
+        assertTrue(BuildingInteriorSystem.reachableRooms(connected,partition.fromRoomId).contains(partition.toRoomId))
     }
 
     @Test fun completeEnvironmentDocumentRoundTripsWithGeneratedAssets() {

@@ -162,10 +162,13 @@ object ProceduralCharacterGenerator {
             }
         }
 
-        // Facial planes and skin micro-detail: eyelid folds, brows, nostrils, cheek variation and freckles.
+        // Facial planes, articulated-looking eyelid rims, brows and nostril creases.
         for (side in listOf(-1f, 1f)) {
             sphere(skinDetailMesh, side * 0.052f * headScale, 1.681f * headScale, -0.113f * headScale, 0.031f, 0.009f, 0.009f)
             limb(skinDetailMesh, Vec3(side * 0.025f * headScale, 1.704f * headScale, -0.112f * headScale), Vec3(side * 0.083f * headScale, 1.704f * headScale, -0.103f * headScale), 0.008f)
+            limb(skinDetailMesh, Vec3(side * 0.027f * headScale, 1.678f * headScale, -0.121f * headScale), Vec3(side * 0.077f * headScale, 1.676f * headScale, -0.116f * headScale), 0.0045f * headScale)
+            limb(skinDetailMesh, Vec3(side * 0.028f * headScale, 1.650f * headScale, -0.119f * headScale), Vec3(side * 0.076f * headScale, 1.651f * headScale, -0.114f * headScale), 0.0035f * headScale)
+            sphere(skinDetailMesh, side * 0.018f * headScale, 1.596f * headScale, -0.160f * headScale, 0.005f * headScale, 0.003f * headScale, 0.0025f * headScale)
             sphere(skinDetailMesh, side * 0.018f * headScale, 1.602f * headScale, -0.135f * headScale, 0.006f, 0.004f, 0.004f)
             sphere(skinDetailMesh, side * 0.072f * headScale, 1.61f * headScale, -0.105f * headScale, 0.028f, 0.018f, 0.009f)
             for (freckle in 0..4) {
@@ -174,7 +177,12 @@ object ProceduralCharacterGenerator {
                 sphere(skinDetailMesh, x, y, -0.116f * headScale, 0.0028f, 0.0028f, 0.002f)
             }
         }
-        sphere(lipMesh, 0f, 1.588f * headScale, -0.132f * headScale, 0.035f * headScale, 0.009f * headScale, 0.008f * headScale)
+        // Separate upper/lower lip volumes and mouth corners for independent morph control.
+        sphere(lipMesh, 0f, 1.592f * headScale, -0.137f * headScale, 0.034f * headScale, 0.006f * headScale, 0.009f * headScale)
+        sphere(lipMesh, 0f, 1.580f * headScale, -0.135f * headScale, 0.031f * headScale, 0.006f * headScale, 0.008f * headScale)
+        for (side in listOf(-1f, 1f)) {
+            sphere(lipMesh, side * 0.032f * headScale, 1.586f * headScale, -0.135f * headScale, 0.007f * headScale, 0.005f * headScale, 0.007f * headScale)
+        }
         sphere(skinDetailMesh, 0f, 1.615f * headScale, -0.139f * headScale, 0.012f, 0.018f, 0.012f)
         for (side in listOf(-1f, 1f)) {
             sphere(skinMesh, side * 0.137f * headScale, 1.64f * headScale, 0f, 0.025f, 0.047f, 0.032f)
@@ -247,6 +255,20 @@ object ProceduralCharacterGenerator {
         sphere(detailMesh, 0f, 0.79f, -0.137f, 0.022f, 0.018f, 0.008f)
         limb(detailMesh, Vec3(0f, 0.75f, -0.125f), Vec3(0f, 0.57f, -0.105f), 0.006f)
 
+        // Anatomical nose bridge, tip and alar wings are independent mesh geometry,
+        // so the corresponding facial morph targets deform real vertices.
+        sphere(skinMesh, 0f, 1.654f * headScale, -0.126f * headScale,
+            0.017f * headScale * bodyProportions.headWidth,
+            0.047f * headScale * bodyProportions.headHeight,
+            0.021f * headScale * bodyProportions.headDepth)
+        sphere(skinMesh, 0f, 1.610f * headScale, -0.158f * headScale,
+            0.029f * headScale * bodyProportions.headWidth,
+            0.022f * headScale * bodyProportions.headHeight,
+            0.026f * headScale * bodyProportions.headDepth)
+        for (side in listOf(-1f, 1f)) {
+            sphere(skinMesh, side * 0.023f * headScale, 1.608f * headScale, -0.143f * headScale,
+                0.017f * headScale, 0.014f * headScale, 0.018f * headScale)
+        }
         sphere(skinMesh, 0f, 1.625f * headScale, -0.135f * headScale, 0.023f, 0.032f, 0.028f)
         sphere(hairMesh, 0f, 1.575f * headScale, -0.126f * headScale, 0.036f, 0.006f, 0.008f)
 

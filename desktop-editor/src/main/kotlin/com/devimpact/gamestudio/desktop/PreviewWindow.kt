@@ -494,7 +494,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             garmentWaistUi = "%.3f".format(report.fittedPattern.waist)
                             garmentHipUi = "%.3f".format(report.fittedPattern.hip)
                             garmentLengthUi = "%.3f".format(report.fittedPattern.length)
-                            garmentFitReportUi = "Measured body (m) — chest %.3f · waist %.3f · hip %.3f · shoulder %.3f | Ease — %.3f / %.3f / %.3f".format(
+                            garmentFitReportUi = "Measured body (m) — height %.3f · chest %.3f · waist %.3f · hip %.3f · shoulder %.3f | Ease — %.3f / %.3f / %.3f".format(
+                                report.measurements.bodyHeight,
                                 report.measurements.chestCircumference,
                                 report.measurements.waistCircumference,
                                 report.measurements.hipCircumference,

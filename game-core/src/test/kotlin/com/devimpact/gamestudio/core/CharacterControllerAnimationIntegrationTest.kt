@@ -164,4 +164,41 @@ class CharacterControllerAnimationIntegrationTest {
         assertFalse(state.rightPlanted)
     }
 
+    @Test fun idleFeetRemainPlantedAcrossRepeatedStandingFrames() {
+        val (scene,id)=riggedCharacter()
+        scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f))
+        repeat(3) { scene.advanceRigAnimations(1f/60f) }
+        val initial=scene.find(id)!!.footPlantState!!
+        val leftAnchor=initial.leftAnchorWorld ?: error("Standing left foot was not locked.")
+        val rightAnchor=initial.rightAnchorWorld ?: error("Standing right foot was not locked.")
+        repeat(30) { scene.advanceRigAnimations(1f/60f) }
+        val final=scene.find(id)!!.footPlantState!!
+        assertTrue(final.leftPlanted && final.rightPlanted)
+        assertEquals(leftAnchor,final.leftAnchorWorld)
+        assertEquals(rightAnchor,final.rightAnchorWorld)
+        assertNotNull(final.leftContact)
+        assertNotNull(final.rightContact)
+    }
+
+    @Test fun plantedFootRemainsInWorldSpaceWhenCharacterRootMovesSlightly() {
+        val (scene,id)=riggedCharacter()
+        scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f,maxCorrection=0.6f))
+        scene.advanceRigAnimations(1f/60f)
+        val before=scene.find(id)!!
+        val anchor=before.footPlantState!!.leftAnchorWorld ?: error("Left stance foot was not locked.")
+        val footIndex=before.autoRig!!.bones.indexOfFirst { it.name=="Foot_L" }
+        val beforeFoot=AutoRigging.posedTail(before.autoRig!!,footIndex)
+        val moved=before.transform.copy(position=Float3(before.transform.position.x+0.04f,before.transform.position.y,before.transform.position.z))
+        scene.setTransform(id,moved)
+        scene.advanceRigAnimations(1f/60f)
+        val after=scene.find(id)!!
+        val afterAnchor=after.footPlantState!!.leftAnchorWorld
+        val afterFoot=AutoRigging.posedTail(after.autoRig!!,footIndex)
+        assertEquals(anchor,afterAnchor)
+        assertEquals(anchor.x,after.transform.position.x+afterFoot.x,0.025f)
+        assertEquals(anchor.y,after.transform.position.y+afterFoot.y,0.025f)
+        assertEquals(anchor.z,after.transform.position.z+afterFoot.z,0.025f)
+        assertTrue(beforeFoot.x.isFinite())
+    }
+
 }

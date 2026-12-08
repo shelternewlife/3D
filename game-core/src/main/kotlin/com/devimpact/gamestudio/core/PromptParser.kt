@@ -204,6 +204,7 @@ object PromptParser {
             "upper_lip_fullness" to listOf("امتلاء الشفة العليا"),
             "lower_lip_fullness" to listOf("امتلاء الشفة السفلى"),
             "mouth_corner_angle" to listOf("زاوية طرفي الفم", "ارتفاع زوايا الفم"),
+            "mouth_corner_drop" to listOf("انخفاض زوايا الفم", "تدلي طرفي الفم"),
             "philtrum_length" to listOf("طول النثرة", "طول المنطقة بين الأنف والشفة"),
             "jaw_angle" to listOf("زاوية الفك"),
             "chin_height" to listOf("ارتفاع الذقن"),

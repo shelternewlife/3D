@@ -44,6 +44,38 @@ class MorphTargetsTest {
     }
 
     @Test
+    fun asymmetricEyeMorphsOnlyAffectTheSelectedSide() {
+        val base = ProceduralCharacterGenerator.create()
+        val left = MorphTargets.buildTargets(base).first { it.id == "left_eye_width" }
+        val skin = base.primitives.first { it.name == "skin" }
+        val deltas = left.primitiveDeltas.getValue("skin")
+        assertTrue(deltas.indices.any { skin.vertices[it].position.x < 0f && deltas[it].x != 0f })
+        assertTrue(deltas.indices.filter { skin.vertices[it].position.x > 0f }.all { deltas[it] == Vec3() })
+    }
+
+    @Test
+    fun detailedFacialPromptControlsAreParsedInEnglishAndArabic() {
+        val spec = PromptParser.parse(
+            "eye width 0.65, left eye width 0.8, عرض العين اليمنى 0.45, nose tip projection 0.7, امتلاء الشفة العليا 0.55"
+        )
+        assertEquals(0.65f, spec.morphWeights["eye_width"])
+        assertEquals(0.8f, spec.morphWeights["left_eye_width"])
+        assertEquals(0.45f, spec.morphWeights["right_eye_width"])
+        assertEquals(0.7f, spec.morphWeights["nose_tip_projection"])
+        assertEquals(0.55f, spec.morphWeights["upper_lip_fullness"])
+    }
+
+    @Test
+    fun generatedFaceContainsNoseAndSeparateLipGeometry() {
+        val model = ProceduralCharacterGenerator.create()
+        val skin = model.primitives.first { it.name == "skin" }
+        val lips = model.primitives.first { it.name == "lips" }
+        assertTrue(skin.vertices.any { it.position.z < -0.17f && it.position.y > 1.55f })
+        assertTrue(lips.vertices.size > 0)
+        assertTrue(MorphTargets.definitions.filter { it.category == "Face" }.size >= 35)
+    }
+
+    @Test
     fun zeroWeightsPreserveOriginalModelAndUnknownTargetsAreRejected() {
         val base = ProceduralCharacterGenerator.create()
         assertSame(base, MorphTargets.apply(base, emptyMap()))

@@ -32,7 +32,7 @@ data class HumanTopologyReport(
     val animationReady: Boolean
 )
 
-data class HumanTopologyBuildResult(val mesh: EditableMesh, val rig: AutoRigComponent, val report: HumanTopologyReport)
+data class HumanTopologyBuildResult(val mesh: EditableMesh, val rig: AutoRigComponent, val report: HumanTopologyReport, val facialBlendShapes: FacialBlendShapeComponent? = null)
 
 /**
  * Builds deformation-oriented quad topology from an existing character surface.
@@ -45,7 +45,8 @@ object HumanAnimationTopology {
     fun build(
         source: EditableMesh,
         sourceRig: AutoRigComponent? = null,
-        settings: HumanTopologySettings = HumanTopologySettings()
+        settings: HumanTopologySettings = HumanTopologySettings(),
+        sourceMorphTargets: FacialBlendShapeComponent? = null
     ): HumanTopologyBuildResult {
         // Normalize coincident seams and discard degenerate/duplicate polygons before
         // placing anatomical cuts. The caller's mesh remains immutable.
@@ -53,12 +54,14 @@ object HumanAnimationTopology {
             source,
             HumanTopologyRebuildSettings(topology = settings)
         ).first
-        return buildPrepared(prepared, sourceRig, settings)
+        return buildPrepared(prepared, source, sourceRig, sourceMorphTargets, settings)
     }
 
     private fun buildPrepared(
         source: EditableMesh,
+        attributeSource: EditableMesh,
         sourceRig: AutoRigComponent?,
+        sourceMorphTargets: FacialBlendShapeComponent?,
         settings: HumanTopologySettings
     ): HumanTopologyBuildResult {
         require(source.vertices.size <= settings.maxVertices) { "Source mesh exceeds the configured topology vertex limit." }
@@ -74,8 +77,13 @@ object HumanAnimationTopology {
             polygons = cut
         }
         val quads = convertAllFacesToQuads(polygons, settings.maxVertices)
-        val resultMesh = quads.toEditableMesh()
-        val weights = bindWeights(resultMesh, rig.bones, settings.maxInfluences)
+        val geometricMesh = quads.toEditableMesh()
+        val transferred = MeshAttributeTransfer.transfer(
+            attributeSource, geometricMesh, sourceRig, sourceMorphTargets
+        )
+        val resultMesh = transferred.mesh
+        val weights = transferred.rig?.vertexWeights
+            ?: bindWeights(resultMesh, rig.bones, settings.maxInfluences)
         val reboundRig = rig.copy(vertexWeights = weights, bindVertexCount = resultMesh.vertices.size)
         val report = analyze(resultMesh, reboundRig, planes)
         require(report.boundaryEdgeCount == 0) {
@@ -96,7 +104,7 @@ object HumanAnimationTopology {
         require(report.anatomicalLoops.size >= 4) {
             "Only " + report.anatomicalLoops.size + " closed anatomical joint loops were found; adjust the source body mesh before binding."
         }
-        return HumanTopologyBuildResult(resultMesh, reboundRig, report)
+        return HumanTopologyBuildResult(resultMesh, reboundRig, report, transferred.facialBlendShapes)
     }
 
     fun analyze(mesh: EditableMesh, rig: AutoRigComponent? = null): HumanTopologyReport {

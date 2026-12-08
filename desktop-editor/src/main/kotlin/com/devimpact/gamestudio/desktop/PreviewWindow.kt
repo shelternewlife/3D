@@ -351,7 +351,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var blendLayerClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Walk") }
     var blendLayerBonesUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Spine,Chest,Shoulder_L,UpperArm_L,Forearm_L,Hand_L,Shoulder_R,UpperArm_R,Forearm_R,Hand_R") }
     var blendLayerWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
-    var lipSyncTrackUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.00=MBP,0.12=AA,0.28=EE,0.42=OH,0.58=FV") }
+    var lipSyncTrackUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("") }
     var lipSyncStatusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No speech audio loaded") }
     SideEffect {
         if (spec != null) canvas.update(spec)

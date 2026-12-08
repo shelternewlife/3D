@@ -23,7 +23,8 @@ data class GameSpec(
     val characterSkinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM,
     val characterHairStyle: CharacterHairStyle = CharacterHairStyle.SHORT,
     val characterHairColor: CharacterHairColor = CharacterHairColor.BLACK,
-    val characterOutfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL
+    val characterOutfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL,
+    val bodyProportions: HumanBodyProportions = HumanBodyProportions()
 ) {
     fun validate(): List<String> = buildList {
         if (title.isBlank()) add("Game title cannot be empty.")
@@ -51,7 +52,19 @@ data class GameSpec(
               "characterSkinTone": \${quote(characterSkinTone.name.lowercase())},
               "characterHairStyle": \${quote(characterHairStyle.name.lowercase())},
               "characterHairColor": \${quote(characterHairColor.name.lowercase())},
-              "characterOutfitStyle": \${quote(characterOutfitStyle.name.lowercase())}
+              "characterOutfitStyle": \${quote(characterOutfitStyle.name.lowercase())},
+              "bodyProportions": {
+                "height": ${bodyProportions.height},
+                "shoulderWidth": ${bodyProportions.shoulderWidth},
+                "chestWidth": ${bodyProportions.chestWidth},
+                "waistWidth": ${bodyProportions.waistWidth},
+                "hipWidth": ${bodyProportions.hipWidth},
+                "chestDepth": ${bodyProportions.chestDepth},
+                "armLength": ${bodyProportions.armLength},
+                "legLength": ${bodyProportions.legLength},
+                "muscularity": ${bodyProportions.muscularity},
+                "bodyFat": ${bodyProportions.bodyFat}
+              }
             }
         """.trimIndent()
     }

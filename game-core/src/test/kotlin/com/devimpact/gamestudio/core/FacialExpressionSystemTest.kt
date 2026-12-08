@@ -57,6 +57,49 @@ class FacialExpressionSystemTest {
     }
 
     @Test
+    fun independentEyeGazeAndEyelidTargetsAreGeneratedAndDeformVertices() {
+        val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+        val mesh = EditableMesh(
+            vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+            indices = skin.indices,
+            quadFaces = skin.quadFaces
+        )
+        val shapes = FacialBlendShapes.generate(mesh)
+        val required = listOf(
+            "left_eye_look_left", "left_eye_look_right", "left_eye_look_up", "left_eye_look_down",
+            "right_eye_look_left", "right_eye_look_right", "right_eye_look_up", "right_eye_look_down",
+            "upper_lid_left", "lower_lid_left", "upper_lid_right", "lower_lid_right"
+        )
+        assertTrue(required.all { it in shapes.targetDeltas })
+        required.forEach { target ->
+            val posed = FacialBlendShapes.deform(mesh, shapes.copy(weights = mapOf(target to 1f)))
+            assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != posed.vertices[it] }, target)
+            assertEquals(mesh.indices, posed.indices)
+        }
+    }
+
+    @Test
+    fun coordinatedGazeCanBeCombinedWithBlinkAndExpressions() {
+        val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+        val mesh = EditableMesh(
+            vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+            indices = skin.indices,
+            quadFaces = skin.quadFaces
+        )
+        val shapes = FacialBlendShapes.generate(mesh)
+        val combined = shapes.copy(weights = mapOf(
+            "left_eye_look_up" to 0.7f,
+            "upper_lid_left" to 0.3f,
+            "blink_right" to 0.8f,
+            "lower_lid_right" to 0.4f,
+            "smile" to 0.5f
+        ))
+        val posed = FacialBlendShapes.deform(mesh, combined)
+        assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != posed.vertices[it] })
+        assertEquals(mesh.indices, posed.indices)
+    }
+
+    @Test
     fun presetExpressionDeformsRealVerticesAndPreservesTopology() {
         val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
         val mesh = EditableMesh(

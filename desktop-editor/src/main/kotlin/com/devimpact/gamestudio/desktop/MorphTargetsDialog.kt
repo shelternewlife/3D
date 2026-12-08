@@ -52,7 +52,7 @@ fun MorphTargetsDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onApply(weights.filterValues { it > 0f }) }) { Text("Apply to Character") }
+            Button(onClick = { onApply(weights) }) { Text("Apply to Character") }
         },
         dismissButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

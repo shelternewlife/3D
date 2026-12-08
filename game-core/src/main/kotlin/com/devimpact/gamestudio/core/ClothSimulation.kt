@@ -97,7 +97,8 @@ object ClothSimulation {
             }
         }
         val constraints = mutableListOf<ClothDistanceConstraint>()
-        edges.values.forEach { (a, b) ->
+        edges.forEach { (key, edge) ->
+            val (a, b) = edge
             val rest = distance(mesh.vertices[a], mesh.vertices[b])
             constraints += ClothDistanceConstraint(a, b, rest, edgeKinds[key] ?: 0)
         }

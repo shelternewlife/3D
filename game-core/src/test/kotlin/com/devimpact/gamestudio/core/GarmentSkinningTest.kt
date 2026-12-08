@@ -46,6 +46,28 @@ class GarmentSkinningTest {
         assertTrue(clothState.positions.indices.any { index -> clothState.positions[index] != mesh.vertices[index] })
     }
 
+
+    @Test
+    fun boundGarmentWeightsAreRebuiltWhenCharacterSkeletonTopologyChanges() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Editable Rig")
+        val initialRig = scene.generateAutoRig(character.id)
+        val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TROUSERS))
+        scene.bindGarmentToCharacter(garment.id, character.id)
+
+        val updatedRig = scene.addBone(
+            character.id, "GarmentAccessory", 0,
+            Float3(0f, 0.2f, 0f), Float3(0f, 0.35f, 0f)
+        )
+        val refreshedBinding = garment.garmentSkinning!!
+
+        assertEquals(initialRig.bones.size + 1, updatedRig.bones.size)
+        assertEquals(updatedRig.bones.size, refreshedBinding.bindBones.size)
+        assertTrue(refreshedBinding.vertexWeights.all { influences ->
+            influences.all { it.boneIndex in updatedRig.bones.indices }
+        })
+    }
+
     @Test
     fun garmentSkinningRejectsChangedMeshGeometryUntilRebound() {
         val scene = GameObjectScene()

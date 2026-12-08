@@ -1952,6 +1952,20 @@ private class EmbeddedGameCanvas(
         glLightfv(GL_LIGHT0, GL_AMBIENT, floatBuffer(floatArrayOf(0.22f, 0.24f, 0.3f, 1f)))
         glLightfv(GL_LIGHT0, GL_DIFFUSE, floatBuffer(floatArrayOf(0.95f, 0.92f, 0.86f, 1f)))
         glLightfv(GL_LIGHT0, GL_SPECULAR, floatBuffer(floatArrayOf(1f, 1f, 1f, 1f)))
+        // Three real fixed-pipeline light sources: warm key, cool fill and warm rim.
+        glLightModeli(GL_LIGHT_MODEL_LOCAL_VIEWER, GL_TRUE)
+        glLightModeli(GL_LIGHT_MODEL_TWO_SIDE, GL_TRUE)
+        glLightModelfv(GL_LIGHT_MODEL_AMBIENT, floatBuffer(floatArrayOf(0.16f, 0.17f, 0.20f, 1f)))
+        glEnable(GL_LIGHT1)
+        glLightfv(GL_LIGHT1, GL_POSITION, floatBuffer(floatArrayOf(0.65f, 0.25f, 0.45f, 0f)))
+        glLightfv(GL_LIGHT1, GL_AMBIENT, floatBuffer(floatArrayOf(0.025f, 0.035f, 0.055f, 1f)))
+        glLightfv(GL_LIGHT1, GL_DIFFUSE, floatBuffer(floatArrayOf(0.30f, 0.43f, 0.62f, 1f)))
+        glLightfv(GL_LIGHT1, GL_SPECULAR, floatBuffer(floatArrayOf(0.34f, 0.46f, 0.68f, 1f)))
+        glEnable(GL_LIGHT2)
+        glLightfv(GL_LIGHT2, GL_POSITION, floatBuffer(floatArrayOf(-0.45f, 0.35f, -0.75f, 0f)))
+        glLightfv(GL_LIGHT2, GL_AMBIENT, floatBuffer(floatArrayOf(0.018f, 0.012f, 0.008f, 1f)))
+        glLightfv(GL_LIGHT2, GL_DIFFUSE, floatBuffer(floatArrayOf(0.58f, 0.34f, 0.20f, 1f)))
+        glLightfv(GL_LIGHT2, GL_SPECULAR, floatBuffer(floatArrayOf(0.62f, 0.40f, 0.24f, 1f)))
     }
 
     override fun paintGL() {

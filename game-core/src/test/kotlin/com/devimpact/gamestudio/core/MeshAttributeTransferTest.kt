@@ -10,7 +10,10 @@ class MeshAttributeTransferTest {
         val base = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
         val uv0 = base.vertices.map { p -> (p.x + 1f) * 0.5f to (p.y + 1f) * 0.5f }
         val uv1 = base.vertices.map { p -> p.z to p.x }
-        val source = base.copy(uvSets = mapOf(0 to uv0, 1 to uv1))
+        val source = base.copy(
+            uvSets = mapOf(0 to uv0, 1 to uv1),
+            cornerUvSets = mapOf(0 to base.indices.indices.map { it.toFloat() to (it * 2f).toFloat() })
+        )
         val rig = AutoRigging.generate(source)
         val morphs = FacialBlendShapes.generate(source)
 
@@ -20,6 +23,8 @@ class MeshAttributeTransferTest {
         assertEquals(result.mesh.vertices.size, result.mesh.uvSets[0]!!.size)
         assertEquals(result.mesh.vertices.size, result.mesh.uvSets[1]!!.size)
         assertTrue(result.mesh.uvSets.values.flatten().all { it.first.isFinite() && it.second.isFinite() })
+        assertEquals(result.mesh.indices.size, result.mesh.cornerUvSets[0]!!.size)
+        assertTrue(result.mesh.cornerUvSets[0]!!.all { it.first.isFinite() && it.second.isFinite() })
         assertEquals(result.mesh.vertices.size, result.rig.bindVertexCount)
         assertEquals(result.mesh.vertices.size, result.rig.vertexWeights.size)
         assertTrue(result.rig.vertexWeights.all { weights ->
@@ -80,6 +85,7 @@ class MeshAttributeTransferTest {
         val restored = scene.find(character.id)!!
 
         assertEquals(edited.vertices.size, restored.editableMesh!!.uvSets[0]!!.size)
+        assertEquals(edited.indices.size, restored.editableMesh!!.cornerUvSets[0]!!.size)
         assertEquals(edited.vertices.size, restored.autoRig!!.bindVertexCount)
         assertEquals(edited.vertices.size, restored.facialBlendShapes!!.bindVertexCount)
     }

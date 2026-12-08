@@ -457,6 +457,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun advanceVehicle(rootId: String, input: VehicleInput, deltaSeconds: Float): VehicleMotionState =
         VehicleSystem.advance(this, rootId, input, deltaSeconds)
 
+    fun setVehicleLighting(rootId: String, headlights: Boolean, emergency: Boolean) {
+        val root=entries[rootId] ?: error("Vehicle root not found.")
+        val vehicle=root.vehicle ?: error("GameObject is not a vehicle.")
+        vehicle.headLightIds.forEach { id -> entries[id]?.let { lamp -> lamp.light=lamp.light?.copy(enabled=headlights,intensity=if(headlights) 5f else 0f) } }
+        vehicle.emergencyLightIds.forEachIndexed { index,id ->
+            entries[id]?.let { lamp ->
+                val phaseOn=emergency && (index==0 || (vehicle.state.rotorAngleDegrees.toInt()/18)%2==0)
+                lamp.light=lamp.light?.copy(enabled=phaseOn,intensity=if(phaseOn) 8f else 0f)
+            }
+        }
+        root.vehicle=vehicle.copy(headLightsEnabled=headlights,emergencyLightsEnabled=emergency)
+    }
+
+    fun setVehicleSiren(rootId: String, enabled: Boolean) {
+        val root=entries[rootId] ?: error("Vehicle root not found.")
+        val vehicle=root.vehicle ?: error("GameObject is not a vehicle.")
+        require(vehicle.emergencyLightIds.isNotEmpty()) { "Siren is available only on emergency vehicles." }
+        root.vehicle=vehicle.copy(sirenEnabled=enabled)
+    }
+
+
     /** Stores player/AI input; advanceWorldPhysics consumes it on every fixed physics step. */
     fun setVehicleInput(rootId: String, input: VehicleInput) {
         val vehicle = entries[rootId] ?: error("Vehicle root not found.")

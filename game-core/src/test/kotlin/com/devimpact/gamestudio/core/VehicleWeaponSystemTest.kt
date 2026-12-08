@@ -180,4 +180,27 @@ class VehicleWeaponSystemTest {
         assertTrue(updated.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo < 80)
         assertTrue(updated.weaponLoadout!!.battleState.health.getValue(target.id).current < 180f)
     }
+
+    @Test fun combatAIStartsReloadWhenSelectedWeaponMagazineIsEmpty() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val loadout = vehicle.vehicle!!.weaponLoadout!!
+        val weapon = loadout.battleState.weapons.values.single()
+        val depleted = weapon.copy(magazineAmmo = 0)
+        val depletedState = loadout.battleState.copy(weapons = loadout.battleState.weapons + (weapon.id to depleted))
+        scene.find(built.rootId)!!.vehicle = vehicle.vehicle!!.copy(weaponLoadout = loadout.copy(battleState = depletedState))
+        val target = scene.create(GameObjectType.SPHERE, "Reload test hostile")
+        target.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 18f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 180f)
+        VehicleWeaponSystem.configureCombatAI(scene, built.rootId, VehicleCombatAIComponent(
+            enabled = true, hostileTargetIds = listOf(target.id), engagementRange = 100f
+        ))
+        scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f)
+        val updated = scene.find(built.rootId)!!.vehicle!!
+        val reloading = updated.weaponLoadout!!.battleState.weapons.values.single()
+        assertTrue(reloading.reloadRemainingSeconds > 0f)
+        assertEquals(VehicleCombatAIStatus.RELOADING, updated.combatAI!!.status)
+    }
 }

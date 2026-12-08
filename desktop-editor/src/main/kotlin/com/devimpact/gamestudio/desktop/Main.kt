@@ -292,6 +292,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showPreferencesDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showAnatomyProportionsDialog by remember { mutableStateOf(false) }
+    var showMorphTargetsDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
     var projectDirectory by remember { mutableStateOf<File?>(null) }
@@ -2803,6 +2804,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 ) {
                     Text("Independent Anatomical Body Proportions")
                 }
+                OutlinedButton(
+                    onClick = { showMorphTargetsDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Morph Targets / Blend Shapes (25 Controls)")
+                }
                 Button(
                     onClick = {
                         runCatching {
@@ -3594,6 +3601,34 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 onStatus = { status = it }
             )
         } else projectSettingsSection = null
+    }
+
+    if (showMorphTargetsDialog) {
+        MorphTargetsDialog(
+            initial = runCatching { PromptParser.parse(source).morphWeights }
+                .getOrElse { spec?.morphWeights ?: emptyMap() },
+            onDismiss = { showMorphTargetsDialog = false },
+            onApply = { weights ->
+                val labels = mapOf(
+                    "head_width" to "morph head width",
+                    "waist_width" to "morph waist width",
+                    "hip_width" to "morph hip width"
+                )
+                val explicit = weights.entries.sortedBy { it.key }.joinToString("\n") { (id, value) ->
+                    val target = MorphTargets.definitions.first { it.id == id }
+                    (labels[id] ?: target.label.lowercase()) + " " + value
+                }
+                val updatedSource = source.trimEnd() + "\n\nMORPH TARGET OVERRIDES\n" + explicit
+                setEditorText(updatedSource)
+                runCatching { PromptParser.parse(updatedSource) }
+                    .onSuccess { parsed ->
+                        spec = parsed
+                        status = "Blend shapes applied to the character mesh. The live 3D preview is rebuilding."
+                    }
+                    .onFailure { status = "Morph target values could not be applied: " + (it.message ?: it.javaClass.simpleName) }
+                showMorphTargetsDialog = false
+            }
+        )
     }
 
     if (showAnatomyProportionsDialog) {

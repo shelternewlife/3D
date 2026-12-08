@@ -1393,8 +1393,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     )
                     if (support != null) {
                         val slopeLimit = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
+                        // A steep triangle is a real obstruction to walking, not a missing floor
+                        // that the capsule may silently cross.
+                        if (support.third.y < slopeLimit) return false
                         val rise = support.second.y-currentFootY
-                        if (support.third.y >= slopeLimit && rise <= settings.stepHeight+0.001f &&
+                        if (rise <= settings.stepHeight+0.001f &&
                             rise >= -settings.stepDownDistance-0.001f) {
                             val steppedRootY = support.second.y+footOffset
                             if (!blocked(targetX,targetZ,steppedRootY)) {

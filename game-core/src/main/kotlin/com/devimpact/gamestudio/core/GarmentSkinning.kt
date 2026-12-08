@@ -1,7 +1,6 @@
 package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
-import kotlin.math.sqrt
 
 /**
  * Independent garment bind data. Weights and bind-space vertices belong to the garment,
@@ -74,7 +73,11 @@ object GarmentSkinning {
         }
         require(characterRig.bones.size == component.bindBones.size &&
             characterRig.bones.map { it.name } == component.bindBones.map { it.name } &&
-            characterRig.bones.map { it.parentIndex } == component.bindBones.map { it.parentIndex }) {
+            characterRig.bones.map { it.parentIndex } == component.bindBones.map { it.parentIndex } &&
+            characterRig.bones.indices.all { index ->
+                characterRig.bones[index].head == component.bindBones[index].head &&
+                    characterRig.bones[index].tail == component.bindBones[index].tail
+            }) {
             "The bound character skeleton changed. Rebind the garment to the updated skeleton."
         }
         val source = EditableMesh(

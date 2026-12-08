@@ -517,11 +517,11 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching { canvas.resetClothSimulation(); brushSettingsError = null }
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Reset Cloth") }
-                    Text("Fixed-step Verlet PBD · structural/shear/bend/seam/thickness constraints", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                    Text("Fixed-step PBD · character triangle-surface collision; profile fallback when no character mesh exists", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.Checkbox(checked = clothBodyCollisionUi, onCheckedChange = { clothBodyCollisionUi = it })
-                    Text("Body profile collision")
+                    Text("Character mesh collision (auto)")
                     androidx.compose.material3.Checkbox(checked = clothSelfCollisionUi, onCheckedChange = { clothSelfCollisionUi = it })
                     Text("Self collision")
                     androidx.compose.material3.Checkbox(checked = clothFloorCollisionUi, onCheckedChange = { clothFloorCollisionUi = it })
@@ -1124,6 +1124,7 @@ private class EmbeddedGameCanvas(
     private val hairCollisionSurfaceCache = ConcurrentHashMap<String, Pair<Int, List<HairCollisionTriangle>>>()
     private val clothSimulationStates = ConcurrentHashMap<String, Pair<Int, ClothSimulationState>>()
     private val clothSimulationFrames = ConcurrentHashMap<String, ClothSimulationFrame>()
+    private val clothBodyColliderCache = ConcurrentHashMap<String, ClothBodyCollider>()
     private val hairFallbackCollisionMeshCache = ConcurrentHashMap<String, Pair<GameObjectType, EditableMesh>>()
     private var selectedHairGuideId: String? = null
     private var hairBrush = HairGroomBrush.COMB
@@ -3320,7 +3321,23 @@ private class EmbeddedGameCanvas(
                 val clothState = if (existingCloth == null || existingCloth.first != geometryHash) {
                     ClothSimulation.createState(restMesh, cloth.settings, garment.pattern).also { clothSimulationStates[obj.id] = geometryHash to it }
                 } else existingCloth.second
-                val frame = ClothSimulation.step(restMesh, clothState, hairDeltaSeconds, garment.pattern, cloth.settings, -obj.transform.position.y, garment.shape)
+                val body = runtimeDocument.objects.asSequence()
+                    .filter { it.active && it.type == GameObjectType.CHARACTER && it.editableMesh != null && it.id != obj.id }
+                    .minByOrNull { candidate ->
+                        val dx = candidate.transform.position.x - obj.transform.position.x
+                        val dy = candidate.transform.position.y - obj.transform.position.y
+                        val dz = candidate.transform.position.z - obj.transform.position.z
+                        dx * dx + dy * dy + dz * dz
+                    }
+                val bodyCollider = body?.let { character ->
+                    val bodyMesh = deformObjectMesh(character, character.editableMesh!!)
+                    val cacheKey = character.id + ":" + bodyMesh.hashCode() + ":" + character.transform.hashCode() + ":" + obj.transform.hashCode()
+                    clothBodyColliderCache[cacheKey] ?: run {
+                        val localBody = meshInObjectSpace(bodyMesh, character.transform, obj.transform)
+                        ClothSimulation.createBodyCollider(localBody).also { clothBodyColliderCache[cacheKey] = it }
+                    }
+                }
+                val frame = ClothSimulation.step(restMesh, clothState, hairDeltaSeconds, garment.pattern, cloth.settings, -obj.transform.position.y, garment.shape, bodyCollider)
                 clothSimulationFrames[obj.id] = frame
             } else {
                 clothSimulationStates.remove(obj.id)
@@ -3802,6 +3819,50 @@ private class EmbeddedGameCanvas(
         }
         glLineWidth(1f)
         glEnable(GL_LIGHTING)
+    }
+
+
+    /** Converts a character's deformed editable surface into the garment object's local space. */
+    private fun meshInObjectSpace(mesh: EditableMesh, source: ObjectTransform, target: ObjectTransform): EditableMesh {
+        fun rotate(point: Float3, rotation: Float3): Float3 {
+            val rx = Math.toRadians(rotation.x.toDouble())
+            val ry = Math.toRadians(rotation.y.toDouble())
+            val rz = Math.toRadians(rotation.z.toDouble())
+            val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+            val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+            val cz = kotlin.math.cos(rz).toFloat(); val sz = kotlin.math.sin(rz).toFloat()
+            val x1 = point.x
+            val y1 = point.y * cx - point.z * sx
+            val z1 = point.y * sx + point.z * cx
+            val x2 = x1 * cy + z1 * sy
+            val y2 = y1
+            val z2 = -x1 * sy + z1 * cy
+            return Float3(x2 * cz - y2 * sz, x2 * sz + y2 * cz, z2)
+        }
+        fun inverseRotate(point: Float3, rotation: Float3): Float3 {
+            val rz = Math.toRadians(-rotation.z.toDouble())
+            val ry = Math.toRadians(-rotation.y.toDouble())
+            val rx = Math.toRadians(-rotation.x.toDouble())
+            val cz = kotlin.math.cos(rz).toFloat(); val sz = kotlin.math.sin(rz).toFloat()
+            val cy = kotlin.math.cos(ry).toFloat(); val sy = kotlin.math.sin(ry).toFloat()
+            val cx = kotlin.math.cos(rx).toFloat(); val sx = kotlin.math.sin(rx).toFloat()
+            val x1 = point.x * cz - point.y * sz
+            val y1 = point.x * sz + point.y * cz
+            val z1 = point.z
+            val x2 = x1 * cy + z1 * sy
+            val y2 = y1
+            val z2 = -x1 * sy + z1 * cy
+            return Float3(x2, y2 * cx - z2 * sx, y2 * sx + z2 * cx)
+        }
+        val transformed = mesh.vertices.map { vertex ->
+            val scaled = Float3(vertex.x * source.scale.x, vertex.y * source.scale.y, vertex.z * source.scale.z)
+            val rotated = rotate(scaled, source.rotationDegrees)
+            val world = Float3(rotated.x + source.position.x, rotated.y + source.position.y, rotated.z + source.position.z)
+            val relative = Float3(world.x - target.position.x, world.y - target.position.y, world.z - target.position.z)
+            val unrotated = inverseRotate(relative, target.rotationDegrees)
+            Float3(unrotated.x / target.scale.x, unrotated.y / target.scale.y, unrotated.z / target.scale.z)
+        }
+        return mesh.copy(vertices = transformed)
     }
 
     private fun deformObjectMesh(obj: GameObject, base: EditableMesh): EditableMesh {

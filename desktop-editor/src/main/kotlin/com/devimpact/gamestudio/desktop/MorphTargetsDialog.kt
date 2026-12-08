@@ -36,18 +36,22 @@ fun MorphTargetsDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 560.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                Text("Each slider deforms the character mesh. Values are blend weights from 0 to 1; multiple shapes blend together.")
-                MorphTargets.definitions.forEach { target ->
-                    val value = weights[target.id] ?: 0f
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(target.label)
-                        Text("%.2f".format(value))
+                Text("Face and body groups deform their corresponding mesh regions. Use 0.01 weight increments; asymmetric left/right controls are independent.")
+                MorphTargets.definitions.groupBy { it.category }.forEach { (category, targets) ->
+                    Text(category + " controls")
+                    targets.forEach { target ->
+                        val value = weights[target.id] ?: 0f
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(target.label)
+                            Text("%.2f".format(value))
+                        }
+                        Slider(
+                            value = value,
+                            onValueChange = { next -> weights = weights.toMutableMap().apply { put(target.id, next) } },
+                            valueRange = 0f..1f,
+                            steps = 99
+                        )
                     }
-                    Slider(
-                        value = value,
-                        onValueChange = { next -> weights = weights.toMutableMap().apply { put(target.id, next) } },
-                        valueRange = 0f..1f
-                    )
                 }
             }
         },

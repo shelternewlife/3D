@@ -57,71 +57,99 @@ object MorphTargets {
         }
     }
 
-    fun apply(model: GltfModel, weights: Map<String, Float>): GltfModel {
-        validate(weights)
-        if (weights.values.all { it == 0f }) return model
+    /** A true per-vertex blend shape: one position delta for every vertex of each affected primitive. */
+    data class VertexMorphTarget(
+        val id: String,
+        val primitiveDeltas: Map<String, List<Vec3>>
+    )
+
+    /**
+     * Builds reusable per-vertex deltas against this exact base model. A target set must be
+     * rebuilt if the base mesh topology or vertex order changes.
+     */
+    fun buildTargets(model: GltfModel): List<VertexMorphTarget> {
         val allPositions = model.primitives.flatMap { primitive -> primitive.vertices.map { it.position } }
-        if (allPositions.isEmpty()) return model
+        if (allPositions.isEmpty()) return definitions.map { VertexMorphTarget(it.id, emptyMap()) }
         val minX = allPositions.minOf { it.x }; val maxX = allPositions.maxOf { it.x }
         val minY = allPositions.minOf { it.y }; val maxY = allPositions.maxOf { it.y }
         val minZ = allPositions.minOf { it.z }; val maxZ = allPositions.maxOf { it.z }
-        val globalSize = Vec3(
+        val size = Vec3(
             (maxX - minX).coerceAtLeast(0.0001f),
             (maxY - minY).coerceAtLeast(0.0001f),
             (maxZ - minZ).coerceAtLeast(0.0001f)
         )
-        val globalCenter = Vec3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f)
-        val globalMin = Vec3(minX, minY, minZ)
-        val updated = model.primitives.map { primitive ->
-            val active = definitions.filter { it.id in weights && (weights[it.id] ?: 0f) > 0f && primitive.name in it.affectedMeshes }
-            if (active.isEmpty() || primitive.vertices.isEmpty()) primitive
-            else deform(primitive, active.associate { it to (weights[it.id] ?: 0f) }, globalMin, globalSize, globalCenter)
+        val center = Vec3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f)
+        return definitions.map { target ->
+            val deltas = model.primitives.asSequence()
+                .filter { it.name in target.affectedMeshes }
+                .associate { primitive ->
+                    primitive.name to primitive.vertices.map { vertex ->
+                        val p = vertex.position
+                        val normalized = Vec3(
+                            (p.x - center.x) / size.x + 0.5f,
+                            (p.y - minY) / size.y,
+                            (p.z - center.z) / size.z + 0.5f
+                        )
+                        val dx = (kotlin.math.abs(normalized.x - 0.5f) - target.center.x) / target.radius.x
+                        val dy = (normalized.y - target.center.y) / target.radius.y
+                        val dz = (normalized.z - target.center.z) / target.radius.z
+                        val falloff = exp(-0.5f * (dx * dx + dy * dy + dz * dz))
+                        Vec3(
+                            target.displacement.x * size.x * kotlin.math.sign(p.x),
+                            target.displacement.y * size.y,
+                            target.displacement.z * size.z * kotlin.math.sign(p.z)
+                        ) * falloff
+                    }
+                }
+            VertexMorphTarget(target.id, deltas)
         }
-        return model.copy(primitives = updated)
     }
 
-    private fun deform(
-        primitive: GltfPrimitive,
-        active: Map<Definition, Float>,
-        boundsMin: Vec3,
-        boundsSize: Vec3,
-        boundsCenter: Vec3
-    ): GltfPrimitive {
-        val positions = primitive.vertices.map { it.position }
-        val sx = boundsSize.x
-        val sy = boundsSize.y
-        val sz = boundsSize.z
-        val moved = positions.map { p ->
-            var delta = Vec3()
-            active.forEach { (target, amount) ->
-                val normalized = Vec3((p.x - boundsCenter.x) / sx + 0.5f, (p.y - boundsMin.y) / sy, (p.z - boundsCenter.z) / sz + 0.5f)
-                val dx = (kotlin.math.abs(normalized.x - 0.5f) - target.center.x) / target.radius.x
-                val dy = (normalized.y - target.center.y) / target.radius.y
-                val dz = (normalized.z - target.center.z) / target.radius.z
-                val falloff = exp(-0.5f * (dx * dx + dy * dy + dz * dz))
-                delta += Vec3(target.displacement.x * sx * kotlin.math.sign(p.x), target.displacement.y * sy, target.displacement.z * sz * kotlin.math.sign(p.z)) * (falloff * amount)
+    /** Applies weighted per-vertex deltas and recalculates normals on the deformed triangles. */
+    fun apply(model: GltfModel, weights: Map<String, Float>): GltfModel {
+        validate(weights)
+        if (weights.values.all { it == 0f }) return model
+        val targets = buildTargets(model).associateBy { it.id }
+        val updated = model.primitives.map { primitive ->
+            val active = weights.entries.filter { it.value > 0f && targets[it.key]?.primitiveDeltas?.containsKey(primitive.name) == true }
+            if (active.isEmpty() || primitive.vertices.isEmpty()) primitive
+            else {
+                val moved = primitive.vertices.mapIndexed { index, vertex ->
+                    var delta = Vec3()
+                    active.forEach { (id, amount) ->
+                        val deltas = targets.getValue(id).primitiveDeltas.getValue(primitive.name)
+                        if (deltas.size == primitive.vertices.size) delta += deltas[index] * amount
+                    }
+                    vertex.position + delta
+                }
+                val normalSums = MutableList(moved.size) { Vec3() }
+                val indices = primitive.indices
+                for (i in indices.indices step 3) {
+                    if (i + 2 >= indices.size) break
+                    val a = indices[i]; val b = indices[i + 1]; val c = indices[i + 2]
+                    if (a !in moved.indices || b !in moved.indices || c !in moved.indices) continue
+                    val ab = moved[b] - moved[a]
+                    val ac = moved[c] - moved[a]
+                    val n = Vec3(
+                        ab.y * ac.z - ab.z * ac.y,
+                        ab.z * ac.x - ab.x * ac.z,
+                        ab.x * ac.y - ab.y * ac.x
+                    )
+                    normalSums[a] = normalSums[a] + n
+                    normalSums[b] = normalSums[b] + n
+                    normalSums[c] = normalSums[c] + n
+                }
+                val vertices = primitive.vertices.mapIndexed { index, vertex ->
+                    val n = normalSums[index]
+                    val length = sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+                    val normal = if (length > 1e-8f && length.isFinite()) {
+                        Vec3(n.x / length, n.y / length, n.z / length)
+                    } else vertex.normal
+                    vertex.copy(position = moved[index], normal = normal)
+                }
+                primitive.copy(vertices = vertices)
             }
-            p + delta
         }
-        val normalSums = MutableList(moved.size) { Vec3() }
-        val indices = primitive.indices
-        for (i in indices.indices step 3) {
-            if (i + 2 >= indices.size) break
-            val a = indices[i]; val b = indices[i + 1]; val c = indices[i + 2]
-            if (a !in moved.indices || b !in moved.indices || c !in moved.indices) continue
-            val ab = moved[b] - moved[a]
-            val ac = moved[c] - moved[a]
-            val n = Vec3(ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x)
-            normalSums[a] = normalSums[a] + n
-            normalSums[b] = normalSums[b] + n
-            normalSums[c] = normalSums[c] + n
-        }
-        val vertices = primitive.vertices.mapIndexed { index, vertex ->
-            val n = normalSums[index]
-            val length = sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
-            val normal = if (length > 1e-8f && length.isFinite()) Vec3(n.x / length, n.y / length, n.z / length) else vertex.normal
-            vertex.copy(position = moved[index], normal = normal)
-        }
-        return primitive.copy(vertices = vertices)
+        return model.copy(primitives = updated)
     }
 }

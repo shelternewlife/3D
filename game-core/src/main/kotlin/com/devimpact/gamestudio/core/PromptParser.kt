@@ -177,7 +177,44 @@ object PromptParser {
             "thigh_volume" to listOf("thigh volume", "حجم الفخذ"),
             "calf_volume" to listOf("calf volume", "حجم السمانة")
         )
-        val morphWeights = morphAliases.mapNotNull { (id, aliases) ->
+        val facialArabicAliases = mapOf(
+            "eye_width" to listOf("عرض العينين"),
+            "eye_height" to listOf("ارتفاع العينين"),
+            "eye_depth" to listOf("عمق العينين"),
+            "eye_tilt" to listOf("ميل العينين"),
+            "left_eye_width" to listOf("عرض العين اليسرى"),
+            "right_eye_width" to listOf("عرض العين اليمنى"),
+            "left_eye_height" to listOf("ارتفاع العين اليسرى"),
+            "right_eye_height" to listOf("ارتفاع العين اليمنى"),
+            "upper_eyelid_fullness" to listOf("امتلاء الجفن العلوي"),
+            "lower_eyelid_fullness" to listOf("امتلاء الجفن السفلي"),
+            "eyelid_opening" to listOf("فتحة الجفن", "اتساع فتحة العين"),
+            "brow_height" to listOf("ارتفاع الحاجبين"),
+            "brow_angle" to listOf("زاوية الحاجبين", "ميل الحاجبين"),
+            "brow_thickness" to listOf("سماكة الحاجبين"),
+            "left_brow_height" to listOf("ارتفاع الحاجب الأيسر"),
+            "right_brow_height" to listOf("ارتفاع الحاجب الأيمن"),
+            "nose_bridge_width" to listOf("عرض جسر الأنف"),
+            "nose_bridge_projection" to listOf("بروز جسر الأنف"),
+            "nose_tip_projection" to listOf("بروز طرف الأنف"),
+            "nose_tip_rotation" to listOf("زاوية طرف الأنف"),
+            "nostril_width" to listOf("عرض فتحتي الأنف"),
+            "nostril_flare" to listOf("اتساع فتحتي الأنف"),
+            "mouth_width" to listOf("عرض الفم"),
+            "upper_lip_fullness" to listOf("امتلاء الشفة العليا"),
+            "lower_lip_fullness" to listOf("امتلاء الشفة السفلى"),
+            "mouth_corner_angle" to listOf("زاوية طرفي الفم", "ارتفاع زوايا الفم"),
+            "philtrum_length" to listOf("طول النثرة", "طول المنطقة بين الأنف والشفة"),
+            "jaw_angle" to listOf("زاوية الفك"),
+            "chin_height" to listOf("ارتفاع الذقن"),
+            "temple_width" to listOf("عرض الصدغين")
+        )
+        val expandedMorphAliases = morphAliases.toMutableMap()
+        MorphTargets.definitions.filter { it.category == "Face" }.forEach { target ->
+            expandedMorphAliases[target.id] = expandedMorphAliases[target.id].orEmpty() +
+                target.label.lowercase() + facialArabicAliases[target.id].orEmpty()
+        }
+        val morphWeights = expandedMorphAliases.mapNotNull { (id, aliases) ->
             val labels = aliases.joinToString("|") { Regex.escape(it) }
             val pattern = Regex("(?:$labels)\\s*(?:weight|strength|[:=]|بمقدار)?\\s*(0(?:\\.\\d+)?|1(?:\\.0+)?)", RegexOption.IGNORE_CASE)
             val value = pattern.findAll(source).lastOrNull()?.groupValues?.getOrNull(1)?.toFloatOrNull()

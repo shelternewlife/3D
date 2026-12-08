@@ -47,6 +47,20 @@ object HumanAnimationTopology {
         sourceRig: AutoRigComponent? = null,
         settings: HumanTopologySettings = HumanTopologySettings()
     ): HumanTopologyBuildResult {
+        // Normalize coincident seams and discard degenerate/duplicate polygons before
+        // placing anatomical cuts. The caller's mesh remains immutable.
+        val prepared = HumanTopologyRebuilder.preprocess(
+            source,
+            HumanTopologyRebuildSettings(topology = settings)
+        ).first
+        return buildPrepared(prepared, sourceRig, settings)
+    }
+
+    private fun buildPrepared(
+        source: EditableMesh,
+        sourceRig: AutoRigComponent?,
+        settings: HumanTopologySettings
+    ): HumanTopologyBuildResult {
         require(source.vertices.size <= settings.maxVertices) { "Source mesh exceeds the configured topology vertex limit." }
         val rig = sourceRig ?: AutoRigging.generate(source)
         require(rig.bones.isNotEmpty()) { "A valid character skeleton is required for anatomical loop placement." }

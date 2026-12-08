@@ -257,17 +257,22 @@ object ProceduralCharacterGenerator {
 
         // Anatomical nose bridge, tip and alar wings are independent mesh geometry,
         // so the corresponding facial morph targets deform real vertices.
-        sphere(skinMesh, 0f, 1.654f * headScale, -0.126f * headScale,
+        fun faceX(value: Float) = value * headScale * bodyProportions.headWidth
+        fun faceY(value: Float) = (1.64f + (value - 1.64f) * bodyProportions.headHeight) * headScale
+        fun faceZ(value: Float) = value * headScale * bodyProportions.headDepth
+        sphere(skinMesh, faceX(0f), faceY(1.654f), faceZ(-0.126f),
             0.017f * headScale * bodyProportions.headWidth,
             0.047f * headScale * bodyProportions.headHeight,
             0.021f * headScale * bodyProportions.headDepth)
-        sphere(skinMesh, 0f, 1.610f * headScale, -0.158f * headScale,
+        sphere(skinMesh, faceX(0f), faceY(1.610f), faceZ(-0.158f),
             0.029f * headScale * bodyProportions.headWidth,
             0.022f * headScale * bodyProportions.headHeight,
             0.026f * headScale * bodyProportions.headDepth)
         for (side in listOf(-1f, 1f)) {
-            sphere(skinMesh, side * 0.023f * headScale, 1.608f * headScale, -0.143f * headScale,
-                0.017f * headScale, 0.014f * headScale, 0.018f * headScale)
+            sphere(skinMesh, faceX(side * 0.023f), faceY(1.608f), faceZ(-0.143f),
+                0.017f * headScale * bodyProportions.headWidth,
+                0.014f * headScale * bodyProportions.headHeight,
+                0.018f * headScale * bodyProportions.headDepth)
         }
         sphere(skinMesh, 0f, 1.625f * headScale, -0.135f * headScale, 0.023f, 0.032f, 0.028f)
         sphere(hairMesh, 0f, 1.575f * headScale, -0.126f * headScale, 0.036f, 0.006f, 0.008f)

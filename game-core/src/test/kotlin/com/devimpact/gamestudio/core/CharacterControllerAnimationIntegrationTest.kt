@@ -324,4 +324,17 @@ class CharacterControllerAnimationIntegrationTest {
         assertThrows(IllegalArgumentException::class.java) { CharacterComponent(maximumSlopeDegrees=90f) }
     }
 
+    @Test fun characterTraversalSettingsCanBeChangedOnTheLiveSceneObject() {
+        val scene=GameObjectScene()
+        val character=scene.create(GameObjectType.CHARACTER,"Configurable Traverser")
+        val configured=CharacterComponent(
+            height=2f,radius=0.4f,stepHeight=0.5f,stepDownDistance=0.7f,maximumSlopeDegrees=45f
+        )
+        scene.setCharacterSettings(character.id,configured)
+        val updated=scene.find(character.id)!!
+        assertEquals(configured,updated.character)
+        assertEquals(0.4f,updated.collider!!.radius,0f)
+        assertEquals(2f,updated.collider!!.height,0f)
+    }
+
 }

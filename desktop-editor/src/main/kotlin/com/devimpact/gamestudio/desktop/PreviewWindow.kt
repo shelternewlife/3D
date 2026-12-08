@@ -324,6 +324,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var hairBrushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.65") }
     var hairDynamicsEnabledUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(true) }
     var hairWindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
+    var hairColorUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("3B2118") }
+    var hairRoughnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
@@ -520,7 +522,27 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching { canvas.setHairDynamics(hairDynamicsEnabledUi,hairWindUi.toFloatOrNull() ?: error("Wind must be between 0 and 8.")) }
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Wind") }
-                    Text("Verlet strands · gravity · inertia · wind · scalp collision", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                    Text("Verlet · gravity · wind · clumping · strand collision · scalp collision", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hairColorUi,
+                        onValueChange = { hairColorUi = it },
+                        label = { Text("Hair color HEX") },
+                        singleLine = true,
+                        modifier = Modifier.width(145.dp)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hairRoughnessUi,
+                        onValueChange = { hairRoughnessUi = it },
+                        label = { Text("Roughness 0.05-1") },
+                        singleLine = true,
+                        modifier = Modifier.width(145.dp)
+                    )
+                    Button(onClick = {
+                        runCatching { canvas.setHairAppearance(hairColorUi,hairRoughnessUi.toFloatOrNull() ?: error("Invalid hair roughness.")) }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Hair Material") }
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2255,6 +2277,24 @@ private class EmbeddedGameCanvas(
         }
     }
 
+    fun setHairAppearance(hexColor: String, roughness: Float) {
+        require(roughness.isFinite() && roughness in 0.05f..1f)
+        val hex=hexColor.trim().removePrefix("#")
+        require(hex.matches(Regex("[0-9a-fA-F]{6}"))) { "Hair color must be a six-digit hex value such as 3B2118." }
+        val red=hex.substring(0,2).toInt(16)/255f
+        val green=hex.substring(2,4).toInt(16)/255f
+        val blue=hex.substring(4,6).toInt(16)/255f
+        val id=selectedMeshObjectId ?: error("Select a character before changing hair appearance.")
+        val graph=GameObjectScene(latestGameObjectScene.get())
+        val obj=graph.find(id) ?: error("Selected character no longer exists.")
+        val current=obj.hairGroom ?: error("Generate hair guides before changing hair appearance.")
+        graph.updateHairGrooming(id,current.copy(settings=current.settings.copy(colorR=red,colorG=green,colorB=blue,roughness=roughness)))
+        latestGameObjectScene.set(graph.document())
+        hairGroomMeshCache.remove(id)
+        pendingEditorSceneChange=true
+        publishEditorScene()
+    }
+
     fun setHairDynamics(enabled: Boolean, windStrength: Float) {
         require(windStrength.isFinite() && windStrength in 0f..8f)
         hairDynamicsSettings = hairDynamicsSettings.copy(
@@ -2293,10 +2333,11 @@ private class EmbeddedGameCanvas(
         publishEditorScene()
     }
 
-    private fun drawHairGroomMesh(primitive: GltfPrimitive) {
+    private fun drawHairGroomMesh(primitive: GltfPrimitive, settings: HairGroomSettings) {
         glDisable(GL_TEXTURE_2D)
-        setMaterial(Material3D("groomed hair",Vec3(0.035f,0.022f,0.016f),roughness=0.82f))
-        glColor3f(0.035f,0.022f,0.016f)
+        val color = Vec3(settings.colorR,settings.colorG,settings.colorB)
+        setMaterial(Material3D("groomed hair",color,roughness=settings.roughness))
+        glColor3f(color.x,color.y,color.z)
         glBegin(GL_TRIANGLES)
         primitive.indices.forEach { index ->
             val vertex = primitive.vertices[index]
@@ -3191,7 +3232,7 @@ private class EmbeddedGameCanvas(
                     val cached = hairGroomMeshCache[obj.id]?.takeIf { it.first == meshKey }?.second
                         ?: HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=dynamicState?.let(HairDynamics::paths).orEmpty())
                             .also { hairGroomMeshCache[obj.id] = meshKey to it }
-                    drawHairGroomMesh(cached)
+                    drawHairGroomMesh(cached,groom.settings)
                 }
             }
             if (editorCameraControls && obj.id == selectedMeshObjectId) obj.hairGroom?.let(::drawHairGuideOverlay)

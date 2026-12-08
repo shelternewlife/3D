@@ -40,7 +40,8 @@ object PromptParser {
         val hairStyle = when {
             listOf("ponytail", "ذيل حصان", "ذيل الحصان", "queue de cheval").any(normalized::contains) -> CharacterHairStyle.PONYTAIL
             listOf("curly hair", "curly", "afro", "مجعد", "شعر مجعد", "bouclé").any(normalized::contains) -> CharacterHairStyle.CURLY
-            listOf("long hair", "long hairstyle", "شعر طويل", "cheveux longs").any(normalized::contains) -> CharacterHairStyle.LONG
+            listOf("long hair", "long hairstyle", "شعر طويل", "cheveux longs").any(normalized::contains) ||
+                (normalized.contains("long") && (normalized.contains("hair") || normalized.contains("شعر"))) -> CharacterHairStyle.LONG
             listOf("buzz cut", "shaved head", "حليق", "شعر محلوق", "rasé").any(normalized::contains) -> CharacterHairStyle.BUZZ
             else -> CharacterHairStyle.SHORT
         }

@@ -76,6 +76,19 @@ class AccessoryModelingTest {
         assertTrue(failure is IllegalArgumentException)
     }
 
+
+    @Test
+    fun removingCharacterRigDetachesAccessoriesInsteadOfLeavingBrokenBoneReferences() {
+        val (scene, character) = riggedScene()
+        val accessory = scene.createAccessory(character.id, AccessoryKind.NECKLACE)
+        scene.removeAutoRig(character.id)
+        assertNull(character.autoRig)
+        assertNull(accessory.parentId)
+        assertNull(accessory.accessory!!.characterId)
+        assertNotNull(accessory.editableMesh)
+        assertEquals(accessory, GameObjectScene(scene.document()).find(accessory.id))
+    }
+
     @Test
     fun accessoryCreationRejectsCharactersWithoutSkeletons() {
         val scene = GameObjectScene()

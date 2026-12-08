@@ -418,3 +418,39 @@ class HairGroomingTest {
         org.junit.Assert.assertTrue(strands.indices.isNotEmpty())
     }
 }
+
+
+class EditableHairStrandTest {
+    @org.junit.Test fun supportsSelectingMovingShapingCuttingDuplicatingAndDeletingIndividualStrands() {
+        val settings = HairGroomSettings(density = 32)
+        val guides = HairGrooming.createGuides(CharacterHairStyle.LONG, settings)
+        var component = HairGroomComponent(settings, guides)
+        val id = guides.first().id
+        component = HairGrooming.selectGuides(component, setOf(id))
+        org.junit.Assert.assertEquals(setOf(id), component.selectedGuideIds)
+        val moved = HairGrooming.moveGuideRoot(component, id, Vec3(0.01f, 0.02f, -0.01f))
+        org.junit.Assert.assertEquals(guides.first().rootX + 0.01f, moved.guides.first().rootX, 0.00001f)
+        val directed = HairGrooming.setGuideDirection(moved, id, Vec3(1f, 0.2f, 0.4f))
+        val lengthened = HairGrooming.setGuideLength(directed, id, 0.42f)
+        val curled = HairGrooming.setGuideCurl(lengthened, id, 0.8f)
+        val cut = HairGrooming.cutGuides(curled, setOf(id), 0.5f)
+        org.junit.Assert.assertEquals(0.21f, cut.guides.first().length, 0.00001f)
+        val duplicated = HairGrooming.duplicateGuides(cut, setOf(id))
+        org.junit.Assert.assertEquals(cut.guides.size + 1, duplicated.guides.size)
+        org.junit.Assert.assertEquals(1, duplicated.selectedGuideIds.size)
+        val deleted = HairGrooming.deleteGuides(duplicated, setOf(id))
+        org.junit.Assert.assertFalse(deleted.guides.any { it.id == id })
+        org.junit.Assert.assertTrue(deleted.selectedGuideIds.none { it == id })
+        org.junit.Assert.assertTrue(HairGrooming.rebuild(deleted).indices.isNotEmpty())
+    }
+
+    @org.junit.Test fun hairGroomingComponentCanBeAttachedToCharacterAndRemoved() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Groomed Character")
+        val settings = HairGroomSettings(density = 32)
+        scene.setHairGrooming(character.id, HairGroomComponent(settings, HairGrooming.createGuides(CharacterHairStyle.SHORT, settings)))
+        org.junit.Assert.assertEquals(32, scene.find(character.id)?.hairGroom?.guides?.size)
+        org.junit.Assert.assertTrue(scene.removeHairGrooming(character.id))
+        org.junit.Assert.assertNull(scene.find(character.id)?.hairGroom)
+    }
+}

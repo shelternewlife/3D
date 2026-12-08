@@ -134,7 +134,7 @@ data class WeaponBattleState(
 data class WeaponEvent(
     val type: WeaponEventType, val weaponId: String? = null,
     val sourceId: String? = null, val targetId: String? = null,
-    val amount: Float = 0f, val position: Float3? = null, val message: String = ""
+    val amount: Float = 0f, val position: Float3? = null, val direction: Float3? = null, val message: String = ""
 )
 data class WeaponOperation(val state: WeaponBattleState, val events: List<WeaponEvent> = emptyList()) {
     /** Ready-to-consume particles, audio cues and recoil generated from this operation's events. */
@@ -260,7 +260,7 @@ object WeaponSystem {
             burstRemaining = (weapon.burstRemaining - 1).coerceAtLeast(0)
         )
         var next = state.copy(weapons = state.weapons + (weapon.id to updatedWeapon), sequence = state.sequence + 1L)
-        val events = mutableListOf(WeaponEvent(WeaponEventType.FIRED, weapon.id, weapon.ownerId, amount = definition.recoil, position = muzzle))
+        val events = mutableListOf(WeaponEvent(WeaponEventType.FIRED, weapon.id, weapon.ownerId, amount = definition.recoil, position = muzzle, direction = weapon.aimDirection))
         if (definition.projectileSpeed > 0f) {
             val projectile = WeaponProjectile(
                 ownerId = weapon.ownerId, position = muzzle, velocity = scale(weapon.aimDirection, definition.projectileSpeed),

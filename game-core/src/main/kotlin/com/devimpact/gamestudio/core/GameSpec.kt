@@ -55,7 +55,10 @@ data class GameSpec(
               "characterHairStyle": \${quote(characterHairStyle.name.lowercase())},
               "characterHairColor": \${quote(characterHairColor.name.lowercase())},
               "characterOutfitStyle": \${quote(characterOutfitStyle.name.lowercase())},
-              "morphWeights": {\n                ${morphWeights.entries.sortedBy { it.key }.joinToString(",\\n") { (id, weight) -> quote(id) + ": " + weight }}\n              },\n              "bodyProportions": {
+              "morphWeights": {
+                ${morphWeights.entries.sortedBy { it.key }.joinToString(",\n") { (id, weight) -> quote(id) + ": " + weight }}
+              },
+              "bodyProportions": {
                 "height": ${bodyProportions.height},
                 "headWidth": ${bodyProportions.headWidth},
                 "headHeight": ${bodyProportions.headHeight},

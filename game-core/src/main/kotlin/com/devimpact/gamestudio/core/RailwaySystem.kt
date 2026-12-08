@@ -122,7 +122,7 @@ object RailwaySystem {
   var nextDistance=distance+speed*deltaSeconds;var nextDwell=dwell;var stationIndex=state.currentStationIndex
   if(station!=null && stop<=1f && speed<=0.2f){nextDwell=4f;speed=0f;nextDistance=station.distance;stationIndex=track.stations.indexOf(station)}
   val next=state.copy(trackIds=routeIds,currentTrackIndex=index,distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,stoppedBySignal=red!=null && speed<=0.01f)
-  train.railTrain=next;place(scene,trainId,state.trackIds[index],nextDistance.coerceAtMost(length))
+  train.railTrain=next;place(scene,trainId,routeIds[index],nextDistance.coerceAtMost(length))
   train.vehicle=train.vehicle!!.copy(state=train.vehicle!!.state.copy(speed=speed,headingDegrees=train.transform.rotationDegrees.y,grounded=true));return next
  }
  fun length(scene:GameObjectScene,trackId:String)=pathLength(scene.find(trackId)?.railTrack?.points?:error("Rail track not found."))

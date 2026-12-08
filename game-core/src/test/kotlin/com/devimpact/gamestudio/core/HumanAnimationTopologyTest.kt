@@ -21,6 +21,7 @@ class HumanAnimationTopologyTest {
         assertEquals(0, result.report.boundaryEdgeCount)
         assertEquals(0, result.report.nonManifoldEdgeCount)
         assertEquals(1, result.report.connectedComponentCount)
+        assertTrue(result.report.anatomicalLoops.size >= 4)
         assertTrue(result.report.animationReady)
     }
 
@@ -59,6 +60,22 @@ class HumanAnimationTopologyTest {
         val open = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 5)
         val failure = runCatching { HumanAnimationTopology.build(open) }.exceptionOrNull()
         assertTrue(failure is IllegalArgumentException)
+    }
+
+
+    @Test
+    fun sceneBuildReplacesCharacterMeshAndPersistsReboundRig() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Topology Character")
+        character.editableMesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+
+        val report = scene.buildHumanAnimationTopology(character.id)
+        val restored = GameObjectScene(scene.document()).find(character.id)!!
+
+        assertTrue(report.animationReady)
+        assertEquals(report.vertexCount, restored.editableMesh!!.vertices.size)
+        assertEquals(report.vertexCount, restored.autoRig!!.bindVertexCount)
+        assertEquals(report.vertexCount, restored.autoRig!!.vertexWeights.size)
     }
 
     @Test

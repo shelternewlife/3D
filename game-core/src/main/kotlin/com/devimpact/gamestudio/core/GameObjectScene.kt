@@ -485,12 +485,31 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         vehicle.vehicle = component.copy(input = input)
     }
 
+    /** Starts persistent waypoint-based autonomous driving for a vehicle. */
+    fun startVehicleAutopilot(
+        rootId: String,
+        destinations: List<Float3>,
+        targetSpeed: Float = 8f,
+        waypointRadius: Float = 2.5f
+    ) = VehicleNavigationSystem.start(this, rootId, destinations, targetSpeed, waypointRadius)
+
+    /** Cancels autonomous control and applies service braking before manual takeover. */
+    fun stopVehicleAutopilot(rootId: String) = VehicleNavigationSystem.stop(this, rootId)
+
+    /** Advances autonomous navigation and vehicle physics together on each fixed simulation step. */
     fun advanceVehicleSimulations(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
         entries.values.filter { it.active && it.vehicle != null }.map { it.id }.forEach { id ->
             val obj = entries[id] ?: return@forEach
-            if (obj.railTrain != null) RailwaySystem.advance(this, id, deltaSeconds)
-            else VehicleSystem.advance(this, id, obj.vehicle!!.input, deltaSeconds)
+            if (obj.railTrain != null) {
+                RailwaySystem.advance(this, id, deltaSeconds)
+            } else {
+                val vehicle = entries[id]?.vehicle ?: return@forEach
+                val input = if (vehicle.navigation?.enabled == true) {
+                    VehicleNavigationSystem.advance(this, id, deltaSeconds)
+                } else vehicle.input
+                VehicleSystem.advance(this, id, input, deltaSeconds)
+            }
         }
     }
 

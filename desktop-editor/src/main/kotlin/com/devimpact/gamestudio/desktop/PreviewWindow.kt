@@ -319,6 +319,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var brushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
     var brushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.28") }
     var brushSettingsError by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var hairDensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("220") }
+    var hairBrushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.16") }
+    var hairBrushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.65") }
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
@@ -390,7 +393,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
             )
             Column(Modifier.align(Alignment.TopEnd).padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG").forEach { tool ->
+                    listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG", "HAIR").forEach { tool ->
                         Button(onClick = { canvas.setEditorTool(tool) }) { Text(tool) }
                     }
                     Button(onClick = { canvas.chooseEnvironmentHdr() }) { Text("Load HDRI") }
@@ -439,6 +442,63 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         color = Color(0xFF9AA9C2),
                         style = MaterialTheme.typography.labelSmall
                     )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hairDensityUi,
+                        onValueChange = { hairDensityUi = it },
+                        label = { Text("Hair density") },
+                        singleLine = true,
+                        modifier = Modifier.width(112.dp)
+                    )
+                    Button(onClick = {
+                        runCatching { canvas.setHairDensity(hairDensityUi.toIntOrNull() ?: error("Density must be an integer from 24 to 1800.")) }
+                            .onSuccess { brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Density") }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hairBrushRadiusUi,
+                        onValueChange = { hairBrushRadiusUi = it },
+                        label = { Text("Hair radius") },
+                        singleLine = true,
+                        modifier = Modifier.width(100.dp)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hairBrushStrengthUi,
+                        onValueChange = { hairBrushStrengthUi = it },
+                        label = { Text("Hair strength") },
+                        singleLine = true,
+                        modifier = Modifier.width(110.dp)
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setHairBrush(
+                                HairGroomBrush.COMB,
+                                hairBrushRadiusUi.toFloatOrNull() ?: error("Invalid hair brush radius."),
+                                hairBrushStrengthUi.toFloatOrNull() ?: error("Invalid hair brush strength.")
+                            )
+                            canvas.setEditorTool("HAIR")
+                        }.onSuccess { brushSettingsError = null }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Comb") }
+                    listOf(
+                        "Lift" to HairGroomBrush.LIFT,
+                        "Flatten" to HairGroomBrush.FLATTEN,
+                        "Curl" to HairGroomBrush.CURL,
+                        "Lengthen" to HairGroomBrush.LENGTHEN,
+                        "Shorten" to HairGroomBrush.SHORTEN
+                    ).forEach { (label,brush) ->
+                        Button(onClick = {
+                            runCatching {
+                                canvas.setHairBrush(
+                                    brush,
+                                    hairBrushRadiusUi.toFloatOrNull() ?: error("Invalid hair brush radius."),
+                                    hairBrushStrengthUi.toFloatOrNull() ?: error("Invalid hair brush strength.")
+                                )
+                                canvas.setEditorTool("HAIR")
+                            }.onFailure { brushSettingsError = it.message }
+                        }) { Text(label) }
+                    }
+                    Text("Select a guide point, then drag to groom its surrounding strands.", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {

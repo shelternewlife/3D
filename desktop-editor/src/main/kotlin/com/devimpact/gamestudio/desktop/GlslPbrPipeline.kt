@@ -198,6 +198,7 @@ internal class GlslPbrPipeline {
     /** Loads a Radiance RGBE .hdr equirectangular environment map as a linear RGB16F texture. */
     fun loadEnvironmentHdr(file: File) {
         require(file.isFile && file.extension.equals("hdr", true)) { "Choose a Radiance .hdr environment image." }
+        require(GL.getCapabilities().GL_ARB_texture_float) { "This GPU does not support floating-point HDR textures." }
         val decoded = decodeRadianceHdr(file)
         val id = glGenTextures()
         glBindTexture(GL_TEXTURE_2D, id)
@@ -346,7 +347,7 @@ internal class GlslPbrPipeline {
                     val bl = scanline[x * 4 + 2].toInt() and 255
                     val e = scanline[x * 4 + 3].toInt() and 255
                     val scale = if (e == 0) 0f else 2.0.pow((e - 136).toDouble()).toFloat()
-                    val offset = (y * width + x) * 3
+                    val offset = ((height - 1 - y) * width + x) * 3
                     output[offset] = r * scale
                     output[offset + 1] = g * scale
                     output[offset + 2] = bl * scale
@@ -476,7 +477,7 @@ internal class GlslPbrPipeline {
             }
             void main() {
                 vec4 baseSample = uHasBaseColor == 1 ? texture2D(uBaseColorMap, vUvBase) : vec4(1.0);
-                vec3 albedo = max(uBaseColor * baseSample.rgb, vec3(0.0));
+                vec3 albedo = max(uBaseColor * pow(max(baseSample.rgb, vec3(0.0)), vec3(2.2)), vec3(0.0));
                 float metallic = uMetallic;
                 float roughness = uRoughness;
                 if (uHasMetallicRoughness == 1) {
@@ -524,7 +525,7 @@ internal class GlslPbrPipeline {
                 float ao = uHasOcclusion == 1 ? texture2D(uOcclusionMap, vUvOcclusion).r : 1.0;
                 ambient *= mix(1.0, ao, uOcclusionStrength);
                 vec3 emissive = uEmissive;
-                if (uHasEmissive == 1) emissive *= texture2D(uEmissiveMap, vUvEmissive).rgb;
+                if (uHasEmissive == 1) emissive *= pow(max(texture2D(uEmissiveMap, vUvEmissive).rgb, vec3(0.0)), vec3(2.2));
                 vec3 color = (direct + ambient + subsurface + emissive);
                 color = color * uExposure;
                 color = color / (color + vec3(1.0));

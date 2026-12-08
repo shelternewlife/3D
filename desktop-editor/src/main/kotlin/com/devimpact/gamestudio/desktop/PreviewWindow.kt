@@ -577,7 +577,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     Button(onClick={runCatching { brushSettingsError=canvas.chooseAndExportSelectedHairGlb() }.onFailure { brushSettingsError=it.message }}) { Text("Export Hair GLB") }
-                    Text("Surface collision uses the character's editable triangle mesh; LOD switches from strands to ribbon cards by camera distance.",color=Color(0xFF9AA9C2),style=MaterialTheme.typography.labelSmall)
+                    Text("Surface collision uses editable character topology or its rendered primitive; LOD switches from strands to ribbon cards by camera distance.",color=Color(0xFF9AA9C2),style=MaterialTheme.typography.labelSmall)
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {

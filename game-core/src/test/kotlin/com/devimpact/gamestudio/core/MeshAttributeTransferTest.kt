@@ -25,6 +25,7 @@ class MeshAttributeTransferTest {
         assertTrue(result.mesh.uvSets.values.flatten().all { it.first.isFinite() && it.second.isFinite() })
         assertEquals(result.mesh.indices.size, result.mesh.cornerUvSets[0]!!.size)
         assertTrue(result.mesh.cornerUvSets[0]!!.all { it.first.isFinite() && it.second.isFinite() })
+        assertTrue(result.mesh.cornerUvSets[0]!!.distinct().size > 1)
         assertEquals(result.mesh.vertices.size, result.rig.bindVertexCount)
         assertEquals(result.mesh.vertices.size, result.rig.vertexWeights.size)
         assertTrue(result.rig.vertexWeights.all { weights ->

@@ -534,7 +534,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             ?: character.mesh?.let { MeshSculpting.createFromPrimitive(it.primitive) }
             ?: error("The character has no measurable body mesh.")
         val measurements = GarmentFitting.measureCharacter(bodyMesh, character.transform, settings)
-        val report = GarmentFitting.fit(pattern, measurements, settings, garment.transform)
+        val currentShape = garment.garment!!.shape
+        val report = GarmentFitting.fit(pattern, measurements, settings, garment.transform, currentShape)
             .copy(characterId = character.id)
         val garmentBaseY = if (pattern.kind == GarmentKind.TROUSERS) {
             measurements.hipLevel - measurements.bodyHeight * settings.hipHeightFraction
@@ -547,7 +548,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             ),
             rotationDegrees = character.transform.rotationDegrees
         )
-        reshapeGarment(garmentId, report.fittedPattern, garment.garment!!.shape)
+        reshapeGarment(garmentId, report.fittedPattern, currentShape)
         garment.garmentFitReport = report
         return report
     }

@@ -1883,7 +1883,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val actualSpeed = sqrt(actualVx*actualVx+actualVz*actualVz)
             val speedSmoothing = 1f-kotlin.math.exp(-10f*dt)
             val smoothedSpeed = state.smoothedSpeed+(actualSpeed-state.smoothedSpeed)*speedSmoothing
-            val landedThisFrame = !state.grounded && grounded && vertical <= 0f
+            val landedThisFrame = !state.grounded && groundHit != null && walkableGround && preContactVerticalSpeed < 0f
             val travelledDistance = sqrt(
                 (obj.transform.position.x-current.x)*(obj.transform.position.x-current.x) +
                     (obj.transform.position.z-current.z)*(obj.transform.position.z-current.z)
@@ -1928,6 +1928,15 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     ("verticalSpeed" to vertical) + ("falling" to if (!grounded && vertical < -0.1f) 1f else 0f) +
                     ("jump" to if (state.jumpRequested && !grounded) 1f else 0f) +
                     ("gaitPhase" to gaitPhase) +
+                    ("surfaceMaterialIndex" to (obj.characterEnvironmentState?.surfacePreset?.ordinal ?: 0).toFloat()) +
+                    ("surfaceFriction" to (obj.characterEnvironmentState?.friction ?: 0.65f)) +
+                    ("surfaceTraction" to (obj.characterEnvironmentState?.traction ?: 0.8f)) +
+                    ("surfaceSpeedMultiplier" to (obj.characterEnvironmentState?.movementSpeedMultiplier ?: 1f)) +
+                    ("surfaceNormalX" to (obj.characterEnvironmentState?.surfaceNormal?.x ?: 0f)) +
+                    ("surfaceNormalY" to (obj.characterEnvironmentState?.surfaceNormal?.y ?: 1f)) +
+                    ("surfaceNormalZ" to (obj.characterEnvironmentState?.surfaceNormal?.z ?: 0f)) +
+                    ("footstepCount" to (obj.characterEnvironmentState?.footstepCount ?: 0).toFloat()) +
+                    ("landingImpactSpeed" to (obj.characterEnvironmentState?.landingImpactSpeed ?: 0f)) +
                     ("leftFootStance" to if (grounded && (actualSpeed <= 0.08f || leftStance)) 1f else 0f) +
                     ("rightFootStance" to if (grounded && (actualSpeed <= 0.08f || rightStance)) 1f else 0f))
                 val locomotionState = machine.states.firstOrNull { it.name.equals(machine.currentState,true) }

@@ -65,28 +65,47 @@ object PromptParser {
         val rawHeight = heightToken?.groupValues?.getOrNull(1)?.toFloatOrNull()
         val heightUnit = heightToken?.groupValues?.getOrNull(2)?.lowercase().orEmpty()
         val requestedHeight = rawHeight?.let { if (heightUnit == "cm" || it > 3f) it / 100f else it }?.coerceIn(1.35f, 2.25f) ?: 1.8f
+        fun dimension(
+            default: Float,
+            labels: List<String>,
+            broadTerms: List<String> = emptyList(),
+            narrowTerms: List<String> = emptyList(),
+            broadValue: Float = 1.2f,
+            narrowValue: Float = 0.82f
+        ): Float {
+            val labelPattern = labels.joinToString("|") { Regex.escape(it) }
+            val numeric = Regex("(?:$labelPattern)\\s*(?:[:=]|to|of|بمقدار)?\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+                .find(source)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+            if (numeric != null) return numeric.coerceIn(0.55f, 1.6f)
+            return when {
+                broadTerms.any(normalized::contains) -> broadValue
+                narrowTerms.any(normalized::contains) -> narrowValue
+                else -> default
+            }
+        }
         val bodyProportions = HumanBodyProportions(
             height = requestedHeight,
-            shoulderWidth = when {
-                hasAny("broad shoulders", "wide shoulders", "أكتاف عريضة", "كتفان عريضان") -> 1.24f
-                hasAny("narrow shoulders", "أكتاف ضيقة", "كتفان ضيقان") -> 0.82f
-                else -> 1f
-            },
-            chestWidth = when {
-                hasAny("broad chest", "wide chest", "صدر عريض", "صدر واسع") -> 1.2f
-                hasAny("narrow chest", "صدر ضيق") -> 0.84f
-                else -> 1f
-            },
-            waistWidth = when {
-                hasAny("slim waist", "narrow waist", "خصر نحيف", "خصر ضيق") -> 0.82f
-                hasAny("wide waist", "thick waist", "خصر عريض") -> 1.2f
-                else -> 1f
-            },
-            hipWidth = when {
-                hasAny("wide hips", "broad hips", "وركان عريضان", "حوض عريض") -> 1.2f
-                hasAny("narrow hips", "وركان ضيقان", "حوض ضيق") -> 0.84f
-                else -> 1f
-            },
+            headWidth = dimension(1f, listOf("head width", "عرض الرأس"), listOf("wide head", "broad head", "رأس عريض"), listOf("narrow head", "رأس ضيق")),
+            headHeight = dimension(1f, listOf("head height", "ارتفاع الرأس"), listOf("long head", "رأس طويل"), listOf("short head", "رأس قصير")),
+            headDepth = dimension(1f, listOf("head depth", "عمق الرأس"), listOf("deep head", "رأس عميق"), listOf("shallow head", "رأس مسطح")),
+            neckWidth = dimension(1f, listOf("neck width", "عرض الرقبة"), listOf("thick neck", "wide neck", "رقبة عريضة", "رقبة سميكة"), listOf("thin neck", "narrow neck", "رقبة نحيفة", "رقبة رفيعة")),
+            neckLength = dimension(1f, listOf("neck length", "طول الرقبة"), listOf("long neck", "رقبة طويلة"), listOf("short neck", "رقبة قصيرة")),
+            shoulderWidth = dimension(1f, listOf("shoulder width", "عرض الكتفين", "عرض الأكتاف"), listOf("broad shoulders", "wide shoulders", "أكتاف عريضة", "كتفان عريضان"), listOf("narrow shoulders", "أكتاف ضيقة", "كتفان ضيقان"), 1.24f, 0.82f),
+            shoulderDepth = dimension(1f, listOf("shoulder depth", "عمق الكتفين"), listOf("deep shoulders", "كتفان عميقان"), listOf("shallow shoulders", "كتفان مسطحان")),
+            chestWidth = dimension(1f, listOf("chest width", "عرض الصدر"), listOf("broad chest", "wide chest", "صدر عريض", "صدر واسع"), listOf("narrow chest", "صدر ضيق"), 1.2f, 0.84f),
+            chestDepth = dimension(1f, listOf("chest depth", "عمق الصدر"), listOf("deep chest", "صدر عميق"), listOf("shallow chest", "صدر مسطح")),
+            waistWidth = dimension(1f, listOf("waist width", "عرض الخصر"), listOf("wide waist", "thick waist", "خصر عريض"), listOf("slim waist", "narrow waist", "خصر نحيف", "خصر ضيق"), 1.2f, 0.82f),
+            waistDepth = dimension(1f, listOf("waist depth", "عمق الخصر"), listOf("deep waist", "خصر عميق"), listOf("shallow waist", "خصر مسطح")),
+            hipWidth = dimension(1f, listOf("hip width", "pelvis width", "عرض الحوض", "عرض الوركين"), listOf("wide hips", "broad hips", "wide pelvis", "وركان عريضان", "حوض عريض"), listOf("narrow hips", "narrow pelvis", "وركان ضيقان", "حوض ضيق"), 1.2f, 0.84f),
+            hipDepth = dimension(1f, listOf("hip depth", "pelvis depth", "عمق الحوض"), listOf("deep pelvis", "حوض عميق"), listOf("shallow pelvis", "حوض مسطح")),
+            upperArmLength = dimension(1f, listOf("upper arm length", "طول العضد"), listOf("long upper arms", "عضد طويل"), listOf("short upper arms", "عضد قصير")),
+            forearmLength = dimension(1f, listOf("forearm length", "طول الساعد"), listOf("long forearms", "ساعد طويل"), listOf("short forearms", "ساعد قصير")),
+            upperArmWidth = dimension(1f, listOf("upper arm width", "عرض العضد"), listOf("thick upper arms", "عضد عريض"), listOf("thin upper arms", "عضد نحيف")),
+            forearmWidth = dimension(1f, listOf("forearm width", "عرض الساعد"), listOf("thick forearms", "ساعد عريض"), listOf("thin forearms", "ساعد نحيف")),
+            upperLegLength = dimension(1f, listOf("thigh length", "upper leg length", "طول الفخذ"), listOf("long thighs", "فخذ طويل"), listOf("short thighs", "فخذ قصير")),
+            lowerLegLength = dimension(1f, listOf("lower leg length", "shin length", "طول أسفل الساق"), listOf("long lower legs", "ساق سفلية طويلة"), listOf("short lower legs", "ساق سفلية قصيرة")),
+            thighWidth = dimension(1f, listOf("thigh width", "عرض الفخذ"), listOf("thick thighs", "فخذان عريضان"), listOf("thin thighs", "فخذان نحيفان")),
+            calfWidth = dimension(1f, listOf("calf width", "عرض السمانة"), listOf("thick calves", "سمانة عريضة"), listOf("thin calves", "سمانة نحيفة")),
             armLength = when {
                 hasAny("long arms", "ذراعان طويلان", "أذرع طويلة") -> 1.18f
                 hasAny("short arms", "ذراعان قصيران", "أذرع قصيرة") -> 0.84f

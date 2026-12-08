@@ -333,6 +333,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showLightingDialog by remember { mutableStateOf(false) }
     var showEnvironmentDialog by remember { mutableStateOf(false) }
     var showEnvironmentAssetEditor by remember { mutableStateOf(false) }
+    var showVehicleEditorDialog by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var buildManagerInitialAction by remember { mutableStateOf<String?>(null) }
@@ -2616,6 +2617,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 showSceneManager = false
                                 showLightingDialog = false
                                 showEnvironmentDialog = false
+                                showVehicleEditorDialog = false
                                 showGridSettingsDialog = false
                                 showBuildManager = false
                                 showRunPreviewDialog = false
@@ -2966,6 +2968,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         }) { Text("Frame All") }
                         OutlinedButton(onClick = { showGameObjectEditor = true }) { Text("Hierarchy") }
                         OutlinedButton(onClick = { showSceneManager = true }) { Text("Scene Settings") }
+                        OutlinedButton(onClick = { showVehicleEditorDialog = true }) { Text("Vehicles") }
                         TextButton(onClick = { showSceneView = false }) { Text("Close") }
                     }
                     Box(
@@ -3144,6 +3147,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     if (showEnvironmentAssetEditor) {
         EnvironmentAssetEditorDialog(projectDirectory, gameObjectScene, { updateGameObjectScene(it) }, { status = it }, { showEnvironmentAssetEditor = false })
+    }
+
+    if (showVehicleEditorDialog) {
+        VehicleEditorDialog(
+            scene = gameObjectScene,
+            onSceneChange = { updateGameObjectScene(it) },
+            onStatus = { status = it },
+            onDismiss = { showVehicleEditorDialog = false }
+        )
     }
 
     if (showLightingDialog) {

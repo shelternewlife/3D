@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
+import kotlin.math.abs
 
 class GameObjectSceneTest {
     @Test fun createsEveryRequestedObjectWithItsRequiredComponent() {
@@ -251,6 +252,97 @@ class GameObjectSceneTest {
         assertTrue(scene.find(character.id)!!.transform.position.x > 4f)
         assertEquals(1f, scene.waterSurfaceSample(0f, 0f).waterDepth, 0.05f)
         assertNotNull(scene.find(building.id)?.collider)
+    }
+
+
+    @Test fun vehicleCatalogCreatesRealSceneGraphsForEverySupportedKind() {
+        VehicleKind.values().forEach { kind ->
+            val scene = GameObjectScene()
+            val result = scene.createVehicle(kind)
+            val root = scene.find(result.rootId)!!
+            assertNotNull(root.vehicle)
+            assertNotNull(root.rigidBody)
+            assertNotNull(root.collider)
+            assertNotNull(root.editableMesh)
+            assertTrue(result.partIds.isNotEmpty())
+            result.partIds.forEach { id ->
+                val part = scene.find(id)!!
+                assertEquals(root.id, part.parentId)
+                assertNotNull(part.editableMesh)
+                assertNotNull(part.vehiclePart)
+                assertNotNull(part.meshRenderer)
+            }
+        }
+    }
+
+    @Test fun roadVehicleThrottleSteeringBrakeAndWheelSpinAdvanceTogether() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.SPORTS_CAR)
+        repeat(8) { scene.advanceVehicle(built.rootId, VehicleInput(throttle=1f,steering=0.4f),0.1f) }
+        val moving = scene.find(built.rootId)!!
+        assertTrue(moving.vehicle!!.state.speed > 0f)
+        assertTrue(moving.transform.position.z > 0f)
+        assertTrue(abs(moving.vehicle!!.state.headingDegrees) > 0f)
+        assertTrue(moving.vehicle!!.state.wheelAngleDegrees > 0f)
+        val beforeBrake = moving.vehicle!!.state.speed
+        repeat(5) { scene.advanceVehicle(built.rootId, VehicleInput(brake=1f),0.1f) }
+        assertTrue(scene.find(built.rootId)!!.vehicle!!.state.speed < beforeBrake)
+    }
+
+    @Test fun aircraftAndSubmarineExposeThreeDimensionalVerticalControl() {
+        listOf(VehicleKind.HELICOPTER,VehicleKind.SUBMARINE,VehicleKind.ROCKET).forEach { kind ->
+            val scene = GameObjectScene()
+            val built = scene.createVehicle(kind)
+            repeat(5) { scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.5f,vertical=1f),0.1f) }
+            val vehicle = scene.find(built.rootId)!!
+            assertTrue(vehicle.transform.position.y > 0f)
+            assertTrue(vehicle.vehicle!!.state.velocity.y > 0f)
+        }
+    }
+
+    @Test fun vehicleComponentsAndGeneratedPartsSurviveSceneSaveRestore() {
+        val directory = Files.createTempDirectory("vehicle-scene-roundtrip").toFile()
+        try {
+            val scene = GameObjectScene()
+            val built = scene.createVehicle(VehicleKind.AMBULANCE,"Emergency Ambulance")
+            repeat(4) { scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.8f),0.1f) }
+            val scenes = File(directory,"scenes").apply { mkdirs() }
+            val file = File(scenes,"vehicles.scene.json")
+            GameObjectSceneStore.saveTo(directory,file,scene.document())
+            val restored = GameObjectSceneStore.readDocument(file)
+            val graph = GameObjectScene(restored)
+            val root = graph.find(built.rootId)!!
+            assertEquals(VehicleKind.AMBULANCE,root.vehicle!!.kind)
+            assertTrue(root.vehicle!!.state.speed > 0f)
+            assertEquals(built.partIds.size,graph.children(root.id).size)
+            assertTrue(graph.children(root.id).all { it.editableMesh != null })
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+
+    @Test fun worldPhysicsAdvancesVehicleUsingPersistedPlayerInput() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.ELECTRIC_SCOOTER)
+        scene.setVehicleInput(built.rootId,VehicleInput(throttle=1f,steering=0.25f))
+        repeat(10) { scene.advanceWorldPhysics(0.02f) }
+        val vehicle = scene.find(built.rootId)!!
+        assertTrue(vehicle.vehicle!!.state.speed > 0f)
+        assertTrue(vehicle.transform.position.z > 0f)
+        assertEquals(1f,vehicle.vehicle!!.input.throttle,0.0001f)
+    }
+
+
+    @Test fun vehicleStopsAtStaticSceneColliderInsteadOfPassingThrough() {
+        val scene = GameObjectScene()
+        val vehicle = scene.createVehicle(VehicleKind.SUV,position=Float3(0f,0f,-6f))
+        val wall = scene.create(GameObjectType.CUBE,"Barrier")
+        wall.transform = ObjectTransform(position=Float3(0f,1.5f,0f),scale=Float3(5f,3f,1f))
+        repeat(80) { scene.advanceVehicle(vehicle.rootId,VehicleInput(throttle=1f),0.1f) }
+        val stopped = scene.find(vehicle.rootId)!!
+        assertTrue(stopped.transform.position.z < -2f)
+        assertEquals(0f,stopped.vehicle!!.state.speed,0.0001f)
     }
 
 }

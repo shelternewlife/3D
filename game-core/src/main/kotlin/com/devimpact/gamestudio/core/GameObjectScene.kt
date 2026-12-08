@@ -358,10 +358,14 @@ data class GameObject(
     var bodyPhysicsConstraintSettings: BodyPhysicsConstraintSettings? = null,
     var bodyPhysicsConstraintState: BodyPhysicsConstraintState? = null,
     var surfacePhysics: SurfacePhysicsComponent? = null,
-    var characterEnvironmentState: CharacterEnvironmentState? = null
+    var characterEnvironmentState: CharacterEnvironmentState? = null,
+    var vehicle: VehicleComponent? = null,
+    var vehiclePart: VehiclePartComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
+        require(vehicle == null || (rigidBody != null && collider != null && mesh != null)) { "A vehicle root requires a renderable mesh, collider and rigid body." }
+        require(vehiclePart == null || (mesh != null && parentId != null)) { "A vehicle part must be a renderable child of its vehicle root." }
         require(rigidBody == null || collider != null) { "A Rigidbody requires a Collider." }
         require(accessory == null || (mesh != null && editableMesh != null)) {
             "An accessory requires a renderable object and editable mesh geometry."
@@ -442,6 +446,30 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 
     fun all(): List<GameObject> = entries.values.toList()
+
+    /** Creates a fully componentized procedural vehicle and its editable mesh parts. */
+    fun createVehicle(kind: VehicleKind, name: String = kind.name.replace('_', ' '), position: Float3 = Float3()): VehicleBuildResult =
+        VehicleSystem.create(this, kind, name, position)
+
+    /** Advances vehicle controls and synchronizes its wheel and rotor parts. */
+    fun advanceVehicle(rootId: String, input: VehicleInput, deltaSeconds: Float): VehicleMotionState =
+        VehicleSystem.advance(this, rootId, input, deltaSeconds)
+
+    /** Stores player/AI input; advanceWorldPhysics consumes it on every fixed physics step. */
+    fun setVehicleInput(rootId: String, input: VehicleInput) {
+        val vehicle = entries[rootId] ?: error("Vehicle root not found.")
+        val component = vehicle.vehicle ?: error("GameObject is not a vehicle.")
+        vehicle.vehicle = component.copy(input = input)
+    }
+
+    fun advanceVehicleSimulations(deltaSeconds: Float) {
+        require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
+        entries.values.filter { it.active && it.vehicle != null }.map { it.id }.forEach { id ->
+            val component = entries[id]?.vehicle ?: return@forEach
+            VehicleSystem.advance(this, id, component.input, deltaSeconds)
+        }
+    }
+
     fun roots(): List<GameObject> = entries.values.filter { it.parentId == null }
     fun find(id: String): GameObject? = entries[id]
     fun children(parentId: String): List<GameObject> = entries.values.filter { it.parentId == parentId }
@@ -483,6 +511,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 
     /** Binds a generated/persisted environment world directly to scene collision and water physics. */
+    fun vehicleGroundHeightAt(vehicleId: String, x: Float, z: Float, probeY: Float): Float =
+        sampleGroundContact(x,probeY,z,vehicleId,10000f)?.second?.y ?: 0f
+
+    fun environmentCollisionAt(center: Float3, halfExtents: Float3): Boolean =
+        environmentPhysicsColliders.any { collider ->
+            collider.surface == EnvironmentSurface.BUILDING &&
+                abs(center.x-collider.center.x) < halfExtents.x+collider.halfExtents.x &&
+                abs(center.y-collider.center.y) < halfExtents.y+collider.halfExtents.y &&
+                abs(center.z-collider.center.z) < halfExtents.z+collider.halfExtents.z
+        }
+
     fun attachEnvironmentWorld(world: EnvironmentWorldDocument) {
         setEnvironmentCollisionAssets(world.assets)
         configureWaterPhysics(world.settings)
@@ -517,7 +556,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val dt = total / steps
         repeat(steps) {
             waterSimulation.advance(dt)
-            entries.values.filter { it.active && it.rigidBody?.let { body -> !body.isKinematic } == true }
+            advanceVehicleSimulations(dt)
+            entries.values.filter { it.active && it.vehicle == null && it.rigidBody?.let { body -> !body.isKinematic } == true }
                 .forEach { bodyObject ->
                     val body = bodyObject.rigidBody ?: return@forEach
                     val collider = bodyObject.collider?.takeIf { it.enabled && !it.isTrigger } ?: return@forEach
@@ -552,14 +592,15 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     // Static scene colliders and generated environment colliders block horizontal travel.
                     fun overlapsStatic(x: Float, z: Float, y: Float): Boolean {
                         val sceneHit = entries.values.any { obstacle ->
-                            if (obstacle.id == bodyObject.id || !obstacle.active) false
+                            if (obstacle.id == bodyObject.id || !obstacle.active || obstacle.vehiclePart != null) false
                             else {
                                 val c = obstacle.collider
                                 if (c == null || !c.enabled || c.isTrigger || obstacle.rigidBody?.isKinematic == false) false
                                 else {
-                                    val hx = if (c.shape == ColliderShape.BOX) 0.5f*obstacle.transform.scale.x else c.radius*obstacle.transform.scale.x
-                                    val hz = if (c.shape == ColliderShape.BOX) 0.5f*obstacle.transform.scale.z else c.radius*obstacle.transform.scale.z
-                                    val hy = if (c.shape == ColliderShape.SPHERE) c.radius*obstacle.transform.scale.y else c.height*0.5f*obstacle.transform.scale.y
+                                    val vehicleSpec = obstacle.vehicle?.let { VehicleCatalog.spec(it.kind) }
+                                    val hx = vehicleSpec?.let { it.width*0.5f } ?: if (c.shape == ColliderShape.BOX) 0.5f*obstacle.transform.scale.x else c.radius*obstacle.transform.scale.x
+                                    val hz = vehicleSpec?.let { it.length*0.5f } ?: if (c.shape == ColliderShape.BOX) 0.5f*obstacle.transform.scale.z else c.radius*obstacle.transform.scale.z
+                                    val hy = vehicleSpec?.let { it.height*0.5f } ?: if (c.shape == ColliderShape.SPHERE) c.radius*obstacle.transform.scale.y else c.height*0.5f*obstacle.transform.scale.y
                                     abs(x-obstacle.transform.position.x) < half.x+hx &&
                                         abs(z-obstacle.transform.position.z) < half.z+hz &&
                                         y-half.y < obstacle.transform.position.y+hy &&
@@ -2204,7 +2245,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private fun sampleGroundHeight(x: Float,z: Float,ignoreId: String,referenceY: Float = 0f): Float {
         var height = 0f
         entries.values.forEach { surface ->
-            if (surface.id == ignoreId) return@forEach
+            if (surface.id == ignoreId || surface.vehiclePart != null) return@forEach
             val mesh = surface.editableMesh
             if (mesh != null && (surface.type == GameObjectType.TERRAIN || surface.collider?.enabled == true)) {
                 for (index in mesh.indices.indices step 3) {

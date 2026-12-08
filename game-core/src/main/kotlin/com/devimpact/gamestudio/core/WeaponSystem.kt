@@ -155,6 +155,10 @@ object WeaponSystem {
         return state.copy(weapons = state.weapons + (weaponId to instance))
     }
 
+    /** Scene-aware reload entry point: ammo timing and the attached character's hand animation start together. */
+    fun reload(scene: GameObjectScene, state: WeaponBattleState, weaponId: String): WeaponOperation =
+        scene.reloadWeapon(state,weaponId)
+
     fun reload(state: WeaponBattleState, weaponId: String): WeaponOperation {
         val weapon = state.weapons[weaponId] ?: error("Weapon instance does not exist.")
         if (weapon.reloadRemainingSeconds > 0f || weapon.magazineAmmo == weapon.definition.magazineCapacity || weapon.reserveAmmo == 0)

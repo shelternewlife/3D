@@ -1197,7 +1197,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                     maxVertices = humanTopologyMaxVerticesUi.toIntOrNull() ?: error("Vertex limit must be an integer.")
                                 )
                             )
-                            humanTopologyStatusUi = "Ready • ${report.vertexCount} vertices • ${report.quadFaceCount} quads • ${report.anatomicalLoops.size} closed joint loops • ${report.weightedVertexCount} weighted vertices"
+                            humanTopologyStatusUi = "Ready • ${report.vertexCount} vertices • ${report.quadFaceCount} quads • ${report.weightedVertexCount} weighted vertices • loops: ${report.anatomicalLoops.joinToString { it.name }}"
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Build Human Animation Topology") }

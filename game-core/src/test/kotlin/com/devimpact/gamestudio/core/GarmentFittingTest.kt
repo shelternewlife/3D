@@ -22,7 +22,7 @@ class GarmentFittingTest {
         val vertices = sections.flatMap { (y, radiusX, radiusZ) ->
             (0 until segments).map { index ->
                 val angle = 2.0 * PI * index / segments
-                Float3(cos(angle).toFloat() * radiusX, y, sin(angle).toFloat() * radiusZ)
+                Float3(cos(angle).toFloat() * radiusX, y - 0.5f, sin(angle).toFloat() * radiusZ)
             }
         }
         val indices = mutableListOf<Int>()
@@ -72,6 +72,7 @@ class GarmentFittingTest {
         assertEquals(report.measurements.waistCircumference + 0.08f, report.fittedPattern.waist, 0.002f)
         assertEquals(report.measurements.hipCircumference + 0.08f, report.fittedPattern.hip, 0.002f)
         assertEquals(report.fittedPattern, garment.garment!!.pattern)
+        assertEquals(report.measurements.waistLevel, garment.transform.position.y, 0.0001f)
         val restored = GameObjectScene(scene.document()).find(garment.id)!!
         assertEquals(character.id, restored.garmentFitReport!!.characterId)
         assertEquals(report.measurements, restored.garmentFitReport!!.measurements)

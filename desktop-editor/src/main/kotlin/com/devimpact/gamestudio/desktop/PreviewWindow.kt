@@ -3784,11 +3784,17 @@ private class EmbeddedGameCanvas(
                     val dx = tail.x - head.x
                     val dy = tail.y - head.y
                     val dz = tail.z - head.z
-                    val horizontal = kotlin.math.sqrt(dx * dx + dz * dz).coerceAtLeast(0.00001f)
+                    val length = kotlin.math.sqrt(dx * dx + dy * dy + dz * dz).coerceAtLeast(0.00001f)
+                    val axisX = dz / length
+                    val axisZ = -dx / length
+                    val axisLength = kotlin.math.sqrt(axisX * axisX + axisZ * axisZ)
                     glTranslatef(anchor.x, anchor.y, anchor.z)
-                    glRotatef(Math.toDegrees(kotlin.math.atan2(dx.toDouble(), dz.toDouble())).toFloat(), 0f, 1f, 0f)
-                    glRotatef(Math.toDegrees(kotlin.math.atan2(-dx.toDouble(), dy.toDouble())).toFloat(), 0f, 0f, 1f)
-                    glRotatef(Math.toDegrees(kotlin.math.atan2(dz.toDouble(), horizontal.toDouble())).toFloat(), 1f, 0f, 0f)
+                    if (axisLength > 0.00001f) {
+                        val angle = Math.toDegrees(kotlin.math.acos((dy / length).coerceIn(-1f, 1f).toDouble())).toFloat()
+                        glRotatef(angle, axisX / axisLength, 0f, axisZ / axisLength)
+                    } else if (dy < 0f) {
+                        glRotatef(180f, 1f, 0f, 0f)
+                    }
                     glTranslatef(attachment.offset.x, attachment.offset.y, attachment.offset.z)
                     glRotatef(attachment.rotationDegrees.x, 1f, 0f, 0f)
                     glRotatef(attachment.rotationDegrees.y, 0f, 1f, 0f)

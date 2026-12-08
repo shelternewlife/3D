@@ -559,6 +559,11 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = humanMotionAssetUi, onValueChange = { humanMotionAssetUi = it }, label = { Text("Motion asset ID") }, singleLine = true, modifier = Modifier.width(180.dp))
                     Button(onClick = { runCatching {
+                        canvas.installHumanLocomotionSet()
+                        rigClipNameUi = "Idle Relaxed"
+                        brushSettingsError = null
+                    }.onFailure { brushSettingsError = it.message } }) { Text("Install Locomotion Set") }
+                    Button(onClick = { runCatching {
                         rigClipNameUi = canvas.installHumanMotion(humanMotionAssetUi)
                         brushSettingsError = null
                     }.onFailure { brushSettingsError = it.message } }) { Text("Install Motion") }
@@ -922,6 +927,14 @@ private class EmbeddedGameCanvas(
         publishEditorScene()
         return clip.name
     }
+    fun installHumanLocomotionSet() {
+        val id = selectedMeshObjectId ?: error("Select a rigged character first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.installHumanLocomotionSet(id)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+    }
+
 
     fun installAndPlayHumanMotion(motionId: String, transitionSeconds: Float): String {
         val id = selectedMeshObjectId ?: error("Select a rigged character first.")

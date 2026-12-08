@@ -27,7 +27,7 @@ class GarmentModelingTest {
             GarmentShape(waistTaper = 0.18f, chestFullness = 0.12f, sleeveScale = 1.25f)
         )
         assertNotEquals(base.mesh.vertices, fitted.mesh.vertices)
-        assertNotEquals(base.mesh.indices, fitted.mesh.indices)
+        assertEquals(base.mesh.indices, fitted.mesh.indices)
     }
 
     @Test

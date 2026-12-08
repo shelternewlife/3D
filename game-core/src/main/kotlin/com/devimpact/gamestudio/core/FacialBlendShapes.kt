@@ -1,0 +1,126 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.exp
+
+@Serializable
+data class FacialBlendShapeComponent(
+    val bindVertexCount: Int,
+    val targetDeltas: Map<String, List<Float3>>,
+    val weights: Map<String, Float> = emptyMap()
+) {
+    init {
+        require(bindVertexCount >= 4)
+        require(targetDeltas.isNotEmpty())
+        require(targetDeltas.values.all { it.size == bindVertexCount })
+        require(weights.all { (id, value) -> id in targetDeltas && value.isFinite() && value in 0f..1f })
+    }
+}
+
+/**
+ * Stores true per-vertex expression deltas relative to the original bind mesh.
+ * Multiple expression targets are accumulated before a single mesh update.
+ */
+object FacialBlendShapes {
+    val expressionIds = listOf(
+        "smile", "frown", "blink_left", "blink_right",
+        "brow_raise", "brow_furrow", "jaw_open", "surprise"
+    )
+
+    fun generate(mesh: EditableMesh): FacialBlendShapeComponent {
+        require(mesh.vertices.size >= 4 && mesh.indices.size >= 3)
+        val minX = mesh.vertices.minOf { it.x }
+        val maxX = mesh.vertices.maxOf { it.x }
+        val minY = mesh.vertices.minOf { it.y }
+        val maxY = mesh.vertices.maxOf { it.y }
+        val minZ = mesh.vertices.minOf { it.z }
+        val maxZ = mesh.vertices.maxOf { it.z }
+        val width = (maxX - minX).coerceAtLeast(0.0001f)
+        val height = (maxY - minY).coerceAtLeast(0.0001f)
+        val depth = (maxZ - minZ).coerceAtLeast(0.0001f)
+        val centerX = (minX + maxX) * 0.5f
+        fun g(value: Float, center: Float, radius: Float): Float {
+            val d = (value - center) / radius
+            return exp(-0.5f * d * d)
+        }
+        val deltas = expressionIds.associateWith { id ->
+            mesh.vertices.map { p ->
+                val nx = (p.x - centerX) / width
+                val ny = (p.y - minY) / height
+                val front = g(p.z, minZ, depth * 0.22f)
+                val leftEye = g(nx, -0.145f, 0.085f) * g(ny, 0.925f, 0.025f) * front
+                val rightEye = g(nx, 0.145f, 0.085f) * g(ny, 0.925f, 0.025f) * front
+                val eyeVertical = ((ny - 0.925f) / 0.025f).coerceIn(-1f, 1f)
+                val leftMouth = g(nx, -0.105f, 0.055f) * g(ny, 0.875f, 0.025f) * front
+                val rightMouth = g(nx, 0.105f, 0.055f) * g(ny, 0.875f, 0.025f) * front
+                val mouth = g(nx, 0f, 0.105f) * g(ny, 0.875f, 0.035f) * front
+                val browL = g(nx, -0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
+                val browR = g(nx, 0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
+                val jaw = g(nx, 0f, 0.19f) * g(ny, 0.835f, 0.055f) * front
+                when (id) {
+                    "smile" -> Float3(
+                        (rightMouth - leftMouth) * width * 0.025f,
+                        (leftMouth + rightMouth) * height * 0.055f,
+                        (leftMouth + rightMouth) * depth * 0.018f
+                    )
+                    "frown" -> Float3(
+                        (leftMouth - rightMouth) * width * 0.018f,
+                        -(leftMouth + rightMouth) * height * 0.045f,
+                        0f
+                    )
+                    "blink_left" -> Float3(0f, -leftEye * eyeVertical * height * 0.018f, 0f)
+                    "blink_right" -> Float3(0f, -rightEye * eyeVertical * height * 0.018f, 0f)
+                    "brow_raise" -> Float3(0f, (browL + browR) * height * 0.055f, 0f)
+                    "brow_furrow" -> Float3(
+                        nx.sign * (browL + browR) * width * -0.012f,
+                        -(browL + browR) * height * 0.025f,
+                        0f
+                    )
+                    "jaw_open" -> Float3(0f, -jaw * height * 0.11f, jaw * depth * 0.025f)
+                    "surprise" -> Float3(
+                        0f,
+                        (browL + browR) * height * 0.075f - mouth * height * 0.09f,
+                        mouth * depth * 0.02f
+                    )
+                    else -> Float3()
+                }
+            }
+        }
+        require(deltas.values.any { target -> target.any { delta -> delta.x != 0f || delta.y != 0f || delta.z != 0f } }) {
+            "The selected mesh has no usable facial surface for expression blend shapes."
+        }
+        return FacialBlendShapeComponent(mesh.vertices.size, deltas)
+    }
+
+    fun setWeight(component: FacialBlendShapeComponent, expressionId: String, value: Float): FacialBlendShapeComponent {
+        require(expressionId in component.targetDeltas) { "Unknown facial expression: " + expressionId }
+        require(value.isFinite() && value in 0f..1f) { "Blend shape weights must be between 0 and 1." }
+        val updated = component.weights.toMutableMap()
+        if (value == 0f) updated.remove(expressionId) else updated[expressionId] = value
+        return component.copy(weights = updated)
+    }
+
+    fun reset(component: FacialBlendShapeComponent): FacialBlendShapeComponent = component.copy(weights = emptyMap())
+
+    fun deform(mesh: EditableMesh, component: FacialBlendShapeComponent): EditableMesh {
+        require(mesh.vertices.size == component.bindVertexCount) {
+            "Mesh topology changed after blend shape generation. Regenerate facial expressions."
+        }
+        if (component.weights.isEmpty()) return mesh
+        val active = component.weights.filterValues { it > 0f }
+        if (active.isEmpty()) return mesh
+        val moved = mesh.vertices.mapIndexed { index, position ->
+            var dx = 0f
+            var dy = 0f
+            var dz = 0f
+            active.forEach { (id, weight) ->
+                val delta = component.targetDeltas.getValue(id)[index]
+                dx += delta.x * weight
+                dy += delta.y * weight
+                dz += delta.z * weight
+            }
+            Float3(position.x + dx, position.y + dy, position.z + dz)
+        }
+        return mesh.copy(vertices = moved)
+    }
+}

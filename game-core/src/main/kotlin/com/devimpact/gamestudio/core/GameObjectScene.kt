@@ -624,9 +624,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 
     private fun transformLocalPointToWorld(point: Float3, transform: ObjectTransform): Float3 {
-        var x = point.x * transform.scale.x
-        var y = point.y * transform.scale.y
-        var z = point.z * transform.scale.z
+        var x = point.x.toDouble() * transform.scale.x
+        var y = point.y.toDouble() * transform.scale.y
+        var z = point.z.toDouble() * transform.scale.z
         val rx = Math.toRadians(transform.rotationDegrees.x.toDouble())
         val ry = Math.toRadians(transform.rotationDegrees.y.toDouble())
         val rz = Math.toRadians(transform.rotationDegrees.z.toDouble())

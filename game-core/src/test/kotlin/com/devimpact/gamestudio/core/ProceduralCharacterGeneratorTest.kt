@@ -262,4 +262,36 @@ class ProceduralCharacterGeneratorTest {
         assertEquals(0.9f, spec.bodyProportions.shoulderWidth, 0.0001f)
     }
 
+    @Test fun muscleMassAndBodyFatIndependentlyChangeGeneratedBodyAndClothingGeometry() {
+        val baseline = ProceduralCharacterGenerator.create()
+        val muscular = ProceduralCharacterGenerator.create(
+            bodyProportions = HumanBodyProportions(muscularity = 0.95f, bodyFat = 0.25f)
+        )
+        val highFat = ProceduralCharacterGenerator.create(
+            bodyProportions = HumanBodyProportions(muscularity = 0.35f, bodyFat = 0.9f)
+        )
+        val lowFat = ProceduralCharacterGenerator.create(
+            bodyProportions = HumanBodyProportions(muscularity = 0.35f, bodyFat = 0.05f)
+        )
+        val skin = { model: GltfModel -> model.primitives.first { it.name == "skin" }.vertices }
+        val clothing = { model: GltfModel -> model.primitives.first { it.name == "clothing" }.vertices }
+        assertNotEquals(skin(baseline), skin(muscular))
+        assertNotEquals(skin(baseline), skin(highFat))
+        assertNotEquals(skin(highFat), skin(lowFat))
+        assertNotEquals(clothing(baseline), clothing(muscular))
+        assertNotEquals(clothing(baseline), clothing(highFat))
+    }
+
+    @Test fun promptParserReadsNumericMuscleMassAndBodyFatAndAllowsLaterOverrides() {
+        val spec = PromptParser.parse("muscularity 0.9 body fat 0.12")
+        assertEquals(0.9f, spec.bodyProportions.muscularity, 0.0001f)
+        assertEquals(0.12f, spec.bodyProportions.bodyFat, 0.0001f)
+        val arabic = PromptParser.parse("الكتلة العضلية 0.85 ونسبة الدهون 0.08")
+        assertEquals(0.85f, arabic.bodyProportions.muscularity, 0.0001f)
+        assertEquals(0.08f, arabic.bodyProportions.bodyFat, 0.0001f)
+        val override = PromptParser.parse("muscularity 0.2 body fat 0.7 muscularity 0.8")
+        assertEquals(0.8f, override.bodyProportions.muscularity, 0.0001f)
+        assertEquals(0.7f, override.bodyProportions.bodyFat, 0.0001f)
+    }
+
 }

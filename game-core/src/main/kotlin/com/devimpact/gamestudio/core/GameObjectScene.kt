@@ -335,6 +335,12 @@ data class GameObject(
     init {
         require(id.isNotBlank() && name.isNotBlank())
         require(rigidBody == null || collider != null) { "A Rigidbody requires a Collider." }
+        require(accessory == null || (mesh != null && editableMesh != null)) {
+            "An accessory requires a renderable object and editable mesh geometry."
+        }
+        require(accessory?.characterId == null || parentId == accessory.characterId) {
+            "An attached accessory must be parented to its target character."
+        }
         when (type) {
             GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.PLANE,
             GameObjectType.CYLINDER, GameObjectType.CAPSULE, GameObjectType.CHARACTER ->
@@ -932,6 +938,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     fun removeAutoRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
+        entries.values.filter { it.accessory?.characterId == id }.map { it.id }.forEach(::detachAccessory)
         obj.autoRig = null
         obj.rigAnimation = null
         obj.animationStateMachine = null

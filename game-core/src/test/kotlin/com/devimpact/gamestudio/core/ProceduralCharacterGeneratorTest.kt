@@ -545,6 +545,35 @@ class HairDynamicsTest {
         }
     }
 
+    @Test fun nearbyStrandsRepelThroughSelfCollision() {
+        val a=HairGroomGuide(0.001f,1.92f,0f,0f,0.8f,0.2f,0.45f,id="collision-a")
+        val b=HairGroomGuide(0.004f,1.92f,0f,0f,0.8f,0.2f,0.45f,id="collision-b")
+        val guides=listOf(a,b)
+        var state=HairDynamics.createState(guides)
+        repeat(8) {
+            state=HairDynamics.step(state,guides,1f/30f,HairDynamicsSettings(
+                gravity=0f,wind=Vec3(),selfCollisionDistance=0.012f,clumpRadius=0.035f,clumpStrength=0f
+            ))
+        }
+        val pa=state.strands.getValue(a.id).positions[3]
+        val pb=state.strands.getValue(b.id).positions[3]
+        val distance=kotlin.math.sqrt((pa.x-pb.x)*(pa.x-pb.x)+(pa.y-pb.y)*(pa.y-pb.y)+(pa.z-pb.z)*(pa.z-pb.z))
+        assertTrue("Strands should be separated by self-collision",distance>0.006f)
+        assertEquals(Vec3(a.rootX,a.rootY,a.rootZ),state.strands.getValue(a.id).positions.first())
+        assertEquals(Vec3(b.rootX,b.rootY,b.rootZ),state.strands.getValue(b.id).positions.first())
+    }
+
+    @Test fun hairMaterialSettingsAreStoredInGeneratedPrimitive() {
+        val settings=HairGroomSettings(colorR=0.32f,colorG=0.12f,colorB=0.055f,roughness=0.31f)
+        val primitive=HairGrooming.generatePrimitive(listOf(guide()),settings)
+        assertEquals(0.32f,primitive.material.baseColor.x,0.0001f)
+        assertEquals(0.12f,primitive.material.baseColor.y,0.0001f)
+        assertEquals(0.055f,primitive.material.baseColor.z,0.0001f)
+        assertEquals(0.31f,primitive.material.roughness,0.0001f)
+        assertTrue(primitive.vertices.size>0)
+        assertTrue(primitive.indices.isNotEmpty())
+    }
+
     @Test fun dynamicPathsProduceDifferentActualStrandMesh() {
         val g=guide()
         val state=HairDynamics.createState(listOf(g))

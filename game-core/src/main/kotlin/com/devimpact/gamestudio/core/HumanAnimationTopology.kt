@@ -85,8 +85,10 @@ object HumanAnimationTopology {
         return HumanTopologyBuildResult(resultMesh, reboundRig, report)
     }
 
-    fun analyze(mesh: EditableMesh, rig: AutoRigComponent? = null): HumanTopologyReport =
-        analyze(mesh, rig, emptyList())
+    fun analyze(mesh: EditableMesh, rig: AutoRigComponent? = null): HumanTopologyReport {
+        val planes = rig?.let { jointPlanes(it, mesh, HumanTopologySettings()) }.orEmpty()
+        return analyze(mesh, rig, planes)
+    }
 
     private fun analyze(mesh: EditableMesh, rig: AutoRigComponent?, planes: List<JointPlane>): HumanTopologyReport {
         val topology = QuadMesh.fromEditableMesh(mesh)

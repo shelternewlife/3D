@@ -52,20 +52,20 @@ object HumanMotionLibrary {
         HumanMotionDefinition(
             HumanMotionAsset("run_forward", "Run Forward", "Locomotion", "Faster gait with stronger knee lift, arm drive and forward lean.", 0.72f, true, 30, listOf("run", "sprint", "forward")),
             listOf(
-                p("UpperArm_L" to v(z = 48f), "UpperArm_R" to v(z = -48f), "Forearm_L" to v(z = -48f), "Forearm_R" to v(z = -48f), "Thigh_L" to v(z = -42f), "Thigh_R" to v(z = 42f), "Shin_L" to v(z = 35f), "Shin_R" to v(z = 8f), "Spine" to v(z = -9f), "Chest" to v(z = -4f)),
-                p("UpperArm_L" to v(z = 5f), "UpperArm_R" to v(z = -5f), "Forearm_L" to v(z = -28f), "Forearm_R" to v(z = -28f), "Thigh_L" to v(z = 4f), "Thigh_R" to v(z = -4f), "Shin_L" to v(z = 12f), "Shin_R" to v(z = 12f), "Spine" to v(z = -7f)),
-                p("UpperArm_L" to v(z = -48f), "UpperArm_R" to v(z = 48f), "Forearm_L" to v(z = -48f), "Forearm_R" to v(z = -48f), "Thigh_L" to v(z = 42f), "Thigh_R" to v(z = -42f), "Shin_L" to v(z = 8f), "Shin_R" to v(z = 35f), "Spine" to v(z = -9f), "Chest" to v(z = -4f)),
-                p("UpperArm_L" to v(z = -5f), "UpperArm_R" to v(z = 5f), "Forearm_L" to v(z = -28f), "Forearm_R" to v(z = -28f), "Thigh_L" to v(z = -4f), "Thigh_R" to v(z = 4f), "Shin_L" to v(z = 12f), "Shin_R" to v(z = 12f), "Spine" to v(z = -7f)),
-                p("UpperArm_L" to v(z = 48f), "UpperArm_R" to v(z = -48f), "Forearm_L" to v(z = -48f), "Forearm_R" to v(z = -48f), "Thigh_L" to v(z = -42f), "Thigh_R" to v(z = 42f), "Shin_L" to v(z = 35f), "Shin_R" to v(z = 8f), "Spine" to v(z = -9f), "Chest" to v(z = -4f))
+                p("UpperArm_L" to v(z = 48f), "UpperArm_R" to v(z = -48f), "Forearm_L" to v(z = -48f), "Forearm_R" to v(z = -48f), "Thigh_L" to v(z = -42f), "Thigh_R" to v(z = 42f), "Shin_L" to v(z = -35f), "Shin_R" to v(z = -8f), "Spine" to v(z = -9f), "Chest" to v(z = -4f)),
+                p("UpperArm_L" to v(z = 5f), "UpperArm_R" to v(z = -5f), "Forearm_L" to v(z = -28f), "Forearm_R" to v(z = -28f), "Thigh_L" to v(z = 4f), "Thigh_R" to v(z = -4f), "Shin_L" to v(z = -12f), "Shin_R" to v(z = -12f), "Spine" to v(z = -7f)),
+                p("UpperArm_L" to v(z = -48f), "UpperArm_R" to v(z = 48f), "Forearm_L" to v(z = -48f), "Forearm_R" to v(z = -48f), "Thigh_L" to v(z = 42f), "Thigh_R" to v(z = -42f), "Shin_L" to v(z = -8f), "Shin_R" to v(z = -35f), "Spine" to v(z = -9f), "Chest" to v(z = -4f)),
+                p("UpperArm_L" to v(z = -5f), "UpperArm_R" to v(z = 5f), "Forearm_L" to v(z = -28f), "Forearm_R" to v(z = -28f), "Thigh_L" to v(z = -4f), "Thigh_R" to v(z = 4f), "Shin_L" to v(z = -12f), "Shin_R" to v(z = -12f), "Spine" to v(z = -7f)),
+                p("UpperArm_L" to v(z = 48f), "UpperArm_R" to v(z = -48f), "Forearm_L" to v(z = -48f), "Forearm_R" to v(z = -48f), "Thigh_L" to v(z = -42f), "Thigh_R" to v(z = 42f), "Shin_L" to v(z = -35f), "Shin_R" to v(z = -8f), "Spine" to v(z = -9f), "Chest" to v(z = -4f))
             )
         ),
         HumanMotionDefinition(
             HumanMotionAsset("jump_up", "Jump", "Locomotion", "Anticipation, take-off, airborne tuck and return to standing.", 1.1f, false, 30, listOf("jump", "airborne", "takeoff")),
             listOf(
                 p("Thigh_L" to v(z = -8f), "Thigh_R" to v(z = 8f), "Shin_L" to v(z = 8f), "Shin_R" to v(z = 8f), "Spine" to v(z = 8f)),
-                p("UpperArm_L" to v(z = 45f), "UpperArm_R" to v(z = -45f), "Thigh_L" to v(z = -20f), "Thigh_R" to v(z = 20f), "Shin_L" to v(z = 12f), "Shin_R" to v(z = 12f), "Spine" to v(z = -5f)),
-                p("UpperArm_L" to v(z = 65f), "UpperArm_R" to v(z = -65f), "Thigh_L" to v(z = -12f), "Thigh_R" to v(z = 12f), "Shin_L" to v(z = 18f), "Shin_R" to v(z = 18f), "Spine" to v(z = -3f)),
-                p("UpperArm_L" to v(z = 35f), "UpperArm_R" to v(z = -35f), "Thigh_L" to v(z = -38f), "Thigh_R" to v(z = 38f), "Shin_L" to v(z = 55f), "Shin_R" to v(z = 55f), "Spine" to v(z = 4f)),
+                p("UpperArm_L" to v(z = 45f), "UpperArm_R" to v(z = -45f), "Thigh_L" to v(z = -20f), "Thigh_R" to v(z = 20f), "Shin_L" to v(z = -12f), "Shin_R" to v(z = -12f), "Spine" to v(z = -5f)),
+                p("UpperArm_L" to v(z = 65f), "UpperArm_R" to v(z = -65f), "Thigh_L" to v(z = -12f), "Thigh_R" to v(z = 12f), "Shin_L" to v(z = -18f), "Shin_R" to v(z = -18f), "Spine" to v(z = -3f)),
+                p("UpperArm_L" to v(z = 35f), "UpperArm_R" to v(z = -35f), "Thigh_L" to v(z = -38f), "Thigh_R" to v(z = 38f), "Shin_L" to v(z = -55f), "Shin_R" to v(z = -55f), "Spine" to v(z = 4f)),
                 p("UpperArm_L" to v(z = 12f), "UpperArm_R" to v(z = -12f), "Thigh_L" to v(z = -8f), "Thigh_R" to v(z = 8f), "Shin_L" to v(z = 5f), "Shin_R" to v(z = 5f), "Spine" to v(z = 0f))
             )
         ),
@@ -74,7 +74,7 @@ object HumanMotionLibrary {
             listOf(
                 p("Spine" to v(z = 0f), "UpperArm_L" to v(z = 0f), "UpperArm_R" to v(z = 0f)),
                 p("Spine" to v(z = 16f), "Chest" to v(z = 12f), "UpperArm_L" to v(z = 55f), "UpperArm_R" to v(z = -55f), "Forearm_L" to v(z = -25f), "Forearm_R" to v(z = -25f), "Thigh_L" to v(z = -15f), "Thigh_R" to v(z = 15f)),
-                p("Spine" to v(z = 28f), "Chest" to v(z = 18f), "UpperArm_L" to v(z = 72f), "UpperArm_R" to v(z = -72f), "Forearm_L" to v(z = -55f), "Forearm_R" to v(z = -55f), "Thigh_L" to v(z = -25f), "Thigh_R" to v(z = 25f), "Shin_L" to v(z = 25f), "Shin_R" to v(z = 25f)),
+                p("Spine" to v(z = 28f), "Chest" to v(z = 18f), "UpperArm_L" to v(z = 72f), "UpperArm_R" to v(z = -72f), "Forearm_L" to v(z = -55f), "Forearm_R" to v(z = -55f), "Thigh_L" to v(z = -25f), "Thigh_R" to v(z = 25f), "Shin_L" to v(z = -25f), "Shin_R" to v(z = -25f)),
                 p("Spine" to v(z = 35f), "UpperArm_L" to v(z = 45f), "UpperArm_R" to v(z = -45f), "Forearm_L" to v(z = -40f), "Forearm_R" to v(z = -40f), "Thigh_L" to v(z = -20f), "Thigh_R" to v(z = 20f))
             )
         ),
@@ -82,18 +82,18 @@ object HumanMotionLibrary {
             HumanMotionAsset("land_soft", "Soft Landing", "Locomotion", "Absorbs impact through hips, knees and torso before recovery.", 0.65f, false, 30, listOf("land", "impact", "recovery")),
             listOf(
                 p("Thigh_L" to v(z = -5f), "Thigh_R" to v(z = 5f)),
-                p("Thigh_L" to v(z = -38f), "Thigh_R" to v(z = 38f), "Shin_L" to v(z = 68f), "Shin_R" to v(z = 68f), "Spine" to v(z = 12f), "UpperArm_L" to v(z = 35f), "UpperArm_R" to v(z = -35f)),
-                p("Thigh_L" to v(z = -28f), "Thigh_R" to v(z = 28f), "Shin_L" to v(z = 52f), "Shin_R" to v(z = 52f), "Spine" to v(z = 7f)),
-                p("Thigh_L" to v(z = -8f), "Thigh_R" to v(z = 8f), "Shin_L" to v(z = 12f), "Shin_R" to v(z = 12f), "Spine" to v(z = 0f))
+                p("Thigh_L" to v(z = -38f), "Thigh_R" to v(z = 38f), "Shin_L" to v(z = -68f), "Shin_R" to v(z = -68f), "Spine" to v(z = 12f), "UpperArm_L" to v(z = 35f), "UpperArm_R" to v(z = -35f)),
+                p("Thigh_L" to v(z = -28f), "Thigh_R" to v(z = 28f), "Shin_L" to v(z = -52f), "Shin_R" to v(z = -52f), "Spine" to v(z = 7f)),
+                p("Thigh_L" to v(z = -8f), "Thigh_R" to v(z = 8f), "Shin_L" to v(z = -12f), "Shin_R" to v(z = -12f), "Spine" to v(z = 0f))
             )
         ),
         HumanMotionDefinition(
             HumanMotionAsset("crouch_down", "Crouch", "Body", "Controlled lowering of hips with knee and torso flexion.", 0.55f, false, 30, listOf("crouch", "squat", "body")),
             listOf(
                 p("Thigh_L" to v(z = 0f), "Thigh_R" to v(z = 0f), "Shin_L" to v(z = 0f), "Shin_R" to v(z = 0f)),
-                p("Thigh_L" to v(z = -25f), "Thigh_R" to v(z = 25f), "Shin_L" to v(z = 45f), "Shin_R" to v(z = 45f), "Spine" to v(z = 8f), "Chest" to v(z = 3f)),
-                p("Thigh_L" to v(z = -45f), "Thigh_R" to v(z = 45f), "Shin_L" to v(z = 85f), "Shin_R" to v(z = 85f), "Spine" to v(z = 12f), "Chest" to v(z = 5f), "UpperArm_L" to v(z = 15f), "UpperArm_R" to v(z = -15f)),
-                p("Thigh_L" to v(z = -45f), "Thigh_R" to v(z = 45f), "Shin_L" to v(z = 85f), "Shin_R" to v(z = 85f), "Spine" to v(z = 12f), "Chest" to v(z = 5f), "UpperArm_L" to v(z = 15f), "UpperArm_R" to v(z = -15f))
+                p("Thigh_L" to v(z = -25f), "Thigh_R" to v(z = 25f), "Shin_L" to v(z = -45f), "Shin_R" to v(z = -45f), "Spine" to v(z = 8f), "Chest" to v(z = 3f)),
+                p("Thigh_L" to v(z = -45f), "Thigh_R" to v(z = 45f), "Shin_L" to v(z = -85f), "Shin_R" to v(z = -85f), "Spine" to v(z = 12f), "Chest" to v(z = 5f), "UpperArm_L" to v(z = 15f), "UpperArm_R" to v(z = -15f)),
+                p("Thigh_L" to v(z = -45f), "Thigh_R" to v(z = 45f), "Shin_L" to v(z = -85f), "Shin_R" to v(z = -85f), "Spine" to v(z = 12f), "Chest" to v(z = 5f), "UpperArm_L" to v(z = 15f), "UpperArm_R" to v(z = -15f))
             )
         ),
         HumanMotionDefinition(
@@ -119,9 +119,9 @@ object HumanMotionLibrary {
             HumanMotionAsset("kick_right", "Right Kick", "Combat", "Right-leg front kick with hip lift, knee extension and recovery.", 0.85f, false, 30, listOf("kick", "combat", "right")),
             listOf(
                 p("Thigh_R" to v(z = 0f), "Shin_R" to v(z = 5f), "UpperArm_L" to v(z = 18f), "UpperArm_R" to v(z = -18f)),
-                p("Thigh_R" to v(z = -48f), "Shin_R" to v(z = 72f), "Spine" to v(z = -5f)),
+                p("Thigh_R" to v(z = -48f), "Shin_R" to v(z = -72f), "Spine" to v(z = -5f)),
                 p("Thigh_R" to v(z = -72f), "Shin_R" to v(z = 8f), "Spine" to v(z = -10f), "UpperArm_L" to v(z = 28f), "UpperArm_R" to v(z = -28f)),
-                p("Thigh_R" to v(z = -35f), "Shin_R" to v(z = 45f), "Spine" to v(z = -4f)),
+                p("Thigh_R" to v(z = -35f), "Shin_R" to v(z = -45f), "Spine" to v(z = -4f)),
                 p("Thigh_R" to v(z = 0f), "Shin_R" to v(z = 5f), "Spine" to v(z = 0f))
             )
         ),

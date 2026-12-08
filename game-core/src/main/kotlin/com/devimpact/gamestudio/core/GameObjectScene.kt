@@ -568,13 +568,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun createAccessory(
         characterId: String,
         kind: AccessoryKind,
-        name: String = kind.name.lowercase().replaceFirstChar { it.uppercase() }
+        name: String = kind.name.lowercase().replaceFirstChar { it.uppercase() },
+        boneName: String = AccessoryModeling.defaultBone(kind)
     ): GameObject {
         val character = entries[characterId] ?: error("Character object does not exist.")
         require(character.type == GameObjectType.CHARACTER) { "Accessories can only attach to a CHARACTER object." }
         val rig = character.autoRig ?: error("Generate the character skeleton before creating attached accessories.")
-        val boneName = AccessoryModeling.defaultBone(kind)
-        require(rig.bones.any { it.name.equals(boneName, ignoreCase = true) }) {
+        require(boneName.isNotBlank() && rig.bones.any { it.name.equals(boneName, ignoreCase = true) }) {
             "The character skeleton does not contain the required $boneName attachment bone."
         }
         val bodyHeight = character.editableMesh?.let { mesh ->

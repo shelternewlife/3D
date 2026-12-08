@@ -984,6 +984,9 @@ private class EmbeddedGameCanvas(
     private val hairGroomMeshCache = ConcurrentHashMap<String, Pair<Int, GltfPrimitive>>()
     private val hairDynamicsStates = ConcurrentHashMap<String, Pair<Int, HairSimulationState>>()
     @Volatile private var hairDynamicsSettings = HairDynamicsSettings()
+    @Volatile private var hairAdvancedSettings = HairAdvancedSettings()
+    private val hairAdvancedFrames = ConcurrentHashMap<String, HairAdvancedFrame>()
+    private val hairCollisionSurfaceCache = ConcurrentHashMap<String, Pair<Int, List<HairCollisionTriangle>>>()
     private var selectedHairGuideId: String? = null
     private var hairBrush = HairGroomBrush.COMB
     private var hairBrushRadius = 0.16f
@@ -2312,6 +2315,32 @@ private class EmbeddedGameCanvas(
         hairGroomMeshCache.clear()
     }
 
+    fun setHairAdvancedPhysics(wetness: Float, friction: Float, entanglement: Float, collisionRadius: Float) {
+        hairAdvancedSettings = HairAdvancedSettings(wetness=wetness,friction=friction,entanglement=entanglement,collisionRadius=collisionRadius)
+    }
+
+    fun exportSelectedHairGlb(file: File) {
+        require(file.name.endsWith(".glb",ignoreCase=true)) { "Choose a .glb file." }
+        val id=selectedMeshObjectId ?: error("Select a character with groomed hair first.")
+        val obj=GameObjectScene(latestGameObjectScene.get()).find(id) ?: error("Selected character no longer exists.")
+        val groom=obj.hairGroom ?: error("The selected character has no groomed hair.")
+        require(groom.guides.isNotEmpty()) { "There are no hair guides to export." }
+        val state=hairDynamicsStates[id]?.takeIf { it.first==groom.guides.hashCode() }?.second
+        val primitive=HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=state?.let(HairDynamics::paths).orEmpty())
+        file.writeBytes(HairGlbExporter.export(primitive,state))
+    }
+
+    private fun hairCollisionTriangles(mesh: EditableMesh?): List<HairCollisionTriangle> {
+        if(mesh==null) return emptyList()
+        val key=mesh.hashCode().toString()
+        return hairCollisionSurfaceCache[key]?.second ?: run {
+            val vertices=mesh.vertices
+            val triangles=mesh.indices.chunked(3).map { tri -> HairCollisionTriangle(Vec3(vertices[tri[0]].x,vertices[tri[0]].y,vertices[tri[0]].z),Vec3(vertices[tri[1]].x,vertices[tri[1]].y,vertices[tri[1]].z),Vec3(vertices[tri[2]].x,vertices[tri[2]].y,vertices[tri[2]].z)) }
+            hairCollisionSurfaceCache[key]=mesh.hashCode() to triangles
+            triangles
+        }
+    }
+
     fun setHairAppearance(hexColor: String, roughness: Float) {
         require(roughness.isFinite() && roughness in 0.05f..1f)
         val hex=hexColor.trim().removePrefix("#")
@@ -3067,10 +3096,13 @@ private class EmbeddedGameCanvas(
                 val guideHash = groom.guides.hashCode()
                 val existing = hairDynamicsStates[obj.id]
                 val initial = if (existing == null || existing.first != guideHash) HairDynamics.createState(groom.guides) else existing.second
-                val stepped = HairDynamics.step(initial,groom.guides,hairDeltaSeconds,hairDynamicsSettings)
-                hairDynamicsStates[obj.id] = guideHash to stepped
+                val surface = hairCollisionTriangles(obj.editableMesh)
+                val frame = HairAdvancedSimulation.step(initial,groom.guides,hairDeltaSeconds,hairDynamicsSettings,hairAdvancedSettings,surface)
+                hairDynamicsStates[obj.id] = guideHash to frame.simulation
+                hairAdvancedFrames[obj.id] = frame
             } else if (groom == null || !hairDynamicsSettings.enabled) {
                 hairDynamicsStates.remove(obj.id)
+                hairAdvancedFrames.remove(obj.id)
             }
         }
         val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource?.enabled == true }.map { it.id }.toSet()
@@ -3263,11 +3295,17 @@ private class EmbeddedGameCanvas(
                 val groom = obj.hairGroom!!
                 if (groom.guides.isNotEmpty()) {
                     val dynamicState = hairDynamicsStates[obj.id]?.takeIf { it.first == groom.guides.hashCode() }?.second
-                    val meshKey = 31*groom.hashCode() + (dynamicState?.hashCode() ?: 0)
-                    val cached = hairGroomMeshCache[obj.id]?.takeIf { it.first == meshKey }?.second
-                        ?: HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=dynamicState?.let(HairDynamics::paths).orEmpty())
-                            .also { hairGroomMeshCache[obj.id] = meshKey to it }
-                    drawHairGroomMesh(cached,groom.settings)
+                    val paths=dynamicState?.let(HairDynamics::paths).orEmpty()
+                    val cameraPosition=lastEditorCamera?.position
+                    val objectPosition=obj.transform.position
+                    val cameraDistance=if(cameraPosition==null) 0f else sqrt((cameraPosition.x-objectPosition.x)*(cameraPosition.x-objectPosition.x)+(cameraPosition.y-objectPosition.y)*(cameraPosition.y-objectPosition.y)+(cameraPosition.z-objectPosition.z)*(cameraPosition.z-objectPosition.z))
+                    val lod=HairLodSystem.build(groom.guides,groom.settings,cameraDistance,paths)
+                    val primitive=lod.primitive
+                    if(primitive!=null) {
+                        val meshKey=31*groom.hashCode()+(dynamicState?.hashCode()?:0)+lod.mode.hashCode()
+                        val cached=hairGroomMeshCache[obj.id]?.takeIf { it.first==meshKey }?.second ?: primitive.also { hairGroomMeshCache[obj.id]=meshKey to it }
+                        drawHairGroomMesh(cached,groom.settings)
+                    }
                 }
             }
             if (editorCameraControls && obj.id == selectedMeshObjectId) obj.hairGroom?.let(::drawHairGuideOverlay)

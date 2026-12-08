@@ -1519,18 +1519,39 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.transform = obj.transform.copy(position=obj.transform.position.copy(y=y))
             val actualVx = (obj.transform.position.x-current.x)/dt
             val actualVz = (obj.transform.position.z-current.z)/dt
+            val actualSpeed = sqrt(actualVx*actualVx+actualVz*actualVz)
+            val travelledDistance = sqrt(
+                (obj.transform.position.x-current.x)*(obj.transform.position.x-current.x) +
+                    (obj.transform.position.z-current.z)*(obj.transform.position.z-current.z)
+            )
+            val gaitPhase = if (grounded && actualSpeed > 0.08f)
+                (state.gaitPhase+travelledDistance/settings.strideLength)%1f else state.gaitPhase
+            val leftStance = gaitPhase < settings.stanceRatio
+            val rightPhase = (gaitPhase+0.5f)%1f
+            val rightStance = rightPhase < settings.stanceRatio
             obj.characterControllerState = state.copy(
                 velocity=Float3(actualVx,vertical,actualVz),verticalVelocity=vertical,
-                grounded=grounded,jumpRequested=false
+                grounded=grounded,jumpRequested=false,gaitPhase=gaitPhase
             )
             obj.animationStateMachine?.let { machine ->
-                val speed = sqrt(actualVx*actualVx+actualVz*actualVz)
                 obj.animationStateMachine = machine.copy(parameters=machine.parameters +
-                    ("speed" to speed) + ("grounded" to if (grounded) 1f else 0f) +
+                    ("speed" to actualSpeed) + ("grounded" to if (grounded) 1f else 0f) +
                     ("directionX" to if (settings.moveSpeed > 0f) (actualVx/settings.moveSpeed).coerceIn(-1f,1f) else 0f) +
                     ("directionZ" to if (settings.moveSpeed > 0f) (actualVz/settings.moveSpeed).coerceIn(-1f,1f) else 0f) +
                     ("verticalSpeed" to vertical) + ("falling" to if (!grounded && vertical < -0.1f) 1f else 0f) +
-                    ("jump" to if (state.jumpRequested && !grounded) 1f else 0f))
+                    ("jump" to if (state.jumpRequested && !grounded) 1f else 0f) +
+                    ("gaitPhase" to gaitPhase) +
+                    ("leftFootStance" to if (grounded && (actualSpeed <= 0.08f || leftStance)) 1f else 0f) +
+                    ("rightFootStance" to if (grounded && (actualSpeed <= 0.08f || rightStance)) 1f else 0f))
+                val locomotionState = machine.states.firstOrNull { it.name.equals(machine.currentState,true) }
+                val animation = obj.rigAnimation
+                if (locomotionState != null && animation?.playing == true &&
+                    (machine.currentState.equals("Walk",true) || machine.currentState.equals("Run",true)) &&
+                    actualSpeed > 0.08f) {
+                    val synchronizedSpeed = locomotionState.speed*
+                        (actualSpeed/settings.gaitReferenceSpeed).coerceIn(0.1f,3.5f)
+                    obj.rigAnimation = animation.copy(speed=synchronizedSpeed)
+                }
             }
         }
     }

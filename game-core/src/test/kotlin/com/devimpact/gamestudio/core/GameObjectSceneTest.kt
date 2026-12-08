@@ -232,8 +232,12 @@ class GameObjectSceneTest {
         val falling = scene.create(GameObjectType.CUBE, "Falling crate")
         falling.transform = falling.transform.copy(position = Float3(0f, 3f, 0f))
         scene.addComponent(falling.id, "RIGIDBODY")
+        val generatedTerrain = EnvironmentWorldSystem.generateTerrain(
+            EnvironmentWorldSettings(terrainResolution = 8, terrainAmplitude = 0f)
+        )
+        scene.setEnvironmentCollisionAssets(listOf(generatedTerrain))
         scene.configureWaterPhysics(
-            EnvironmentWorldSettings(seaLevel = 0f, waveAmplitude = 0f, tideAmplitude = 0f),
+            EnvironmentWorldSettings(seaLevel = 1f, waveAmplitude = 0f, tideAmplitude = 0f),
             WaterSimulationSettings(gridResolution = 8)
         )
         val character = scene.create(GameObjectType.CHARACTER, "Player")
@@ -244,7 +248,7 @@ class GameObjectSceneTest {
         assertTrue(falling.transform.position.y < 3f)
         assertNotNull(scene.find(road.id)?.surfacePhysics)
         assertTrue(scene.find(character.id)!!.transform.position.x > 4f)
-        assertTrue(scene.waterSurfaceSample(0f, 0f).waterDepth >= 0f)
+        assertEquals(1f, scene.waterSurfaceSample(0f, 0f).waterDepth, 0.05f)
         assertNotNull(scene.find(building.id)?.collider)
     }
 

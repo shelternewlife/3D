@@ -258,12 +258,28 @@ object WeaponSystem {
 
     fun load(file: File): WeaponBattleState = json.decodeFromString(file.readText(Charsets.UTF_8))
 
+    /** Resolves parented hardpoint anchors into world-space muzzle positions. */
+    private fun worldPosition(scene: GameObjectScene, objectId: String): Float3? {
+        var current = scene.find(objectId) ?: return null
+        var position = current.transform.position
+        var parentId = current.parentId
+        val visited = mutableSetOf(current.id)
+        while (parentId != null) {
+            if (!visited.add(parentId)) return null
+            current = scene.find(parentId) ?: return null
+            position = Float3(position.x + current.transform.position.x,
+                position.y + current.transform.position.y, position.z + current.transform.position.z)
+            parentId = current.parentId
+        }
+        return position
+    }
+
     private fun discharge(scene: GameObjectScene, state: WeaponBattleState, current: WeaponInstance, key: String): WeaponOperation {
         val weapon = current
         if (weapon.reloadRemainingSeconds > 0f || weapon.cooldownSeconds > 0f) return WeaponOperation(state)
         if (weapon.magazineAmmo <= 0)
             return WeaponOperation(state, listOf(WeaponEvent(WeaponEventType.EMPTY, weapon.id, weapon.ownerId, message = "Magazine empty")))
-        val muzzle = scene.find(weapon.ownerId)?.transform?.position ?: error("Weapon owner is not in the scene.")
+        val muzzle = worldPosition(scene, weapon.ownerId) ?: error("Weapon owner is not in the scene.")
         val definition = weapon.definition
         val updatedWeapon = weapon.copy(
             magazineAmmo = weapon.magazineAmmo - 1,

@@ -536,6 +536,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val measurements = GarmentFitting.measureCharacter(bodyMesh, character.transform, settings)
         val report = GarmentFitting.fit(pattern, measurements, settings, garment.transform)
             .copy(characterId = character.id)
+        val garmentBaseY = if (pattern.kind == GarmentKind.TROUSERS) {
+            measurements.hipLevel - measurements.bodyHeight * settings.hipHeightFraction
+        } else measurements.waistLevel
+        garment.transform = garment.transform.copy(
+            position = Float3(
+                character.transform.position.x,
+                character.transform.position.y + garmentBaseY,
+                character.transform.position.z
+            ),
+            rotationDegrees = character.transform.rotationDegrees
+        )
         reshapeGarment(garmentId, report.fittedPattern, garment.garment!!.shape)
         garment.garmentFitReport = report
         return report

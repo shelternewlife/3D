@@ -76,7 +76,7 @@ object HairGrooming {
 
 
     fun createCurve(points: List<Vec3>, radius: Float = 0.0028f, resolution: Int = 16): HairCurve =
-        HairCurve(controlPoints = points.map(HairCurvePoint::from), radius = radius, resolution = resolution)
+        HairCurve(controlPoints = points.map { HairCurvePoint.from(it) }, radius = radius, resolution = resolution)
 
     fun addCurve(component: HairGroomComponent, curve: HairCurve): HairGroomComponent {
         require(component.curves.none { it.id == curve.id }) { "Hair curve ID already exists." }
@@ -164,7 +164,7 @@ object HairGrooming {
                     val nx=ux*cos(angle).toFloat()+vx*sin(angle).toFloat()
                     val ny=uy*cos(angle).toFloat()+vy*sin(angle).toFloat()
                     val nz=uz*cos(angle).toFloat()+vz*sin(angle).toFloat()
-                    vertices += GltfVertex(Vec3((center.x+nx*radius)*headScale,(center.y+ny*radius)*headScale,(center.z+nz*radius)*headScale),Vec3(nx,ny,nz),(side.toFloat()/sides) to t)
+                    vertices += GltfVertex(Vec3(center.x*headScale+nx*radius,center.y*headScale+ny*radius,center.z*headScale+nz*radius),Vec3(nx,ny,nz),(side.toFloat()/sides) to t)
                 }
             }
             for(section in 0 until sections) for(side in 0 until sides) {

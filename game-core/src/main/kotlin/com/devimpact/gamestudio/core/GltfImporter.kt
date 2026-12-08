@@ -59,7 +59,9 @@ data class GltfPrimitive(
     val mode: Int = 4,
     val hasSkinAttributes: Boolean = false,
     /** Authoritative polygon faces retained by procedural/editing meshes; glTF indices remain triangulated. */
-    val quadFaces: List<List<Int>> = emptyList()
+    val quadFaces: List<List<Int>> = emptyList(),
+    /** Named boundary loops used by facial deformation and topology-aware editing tools. */
+    val quadFeatureLoops: Map<String, List<Int>> = emptyMap()
 )
 data class GltfNode(
     val name: String,

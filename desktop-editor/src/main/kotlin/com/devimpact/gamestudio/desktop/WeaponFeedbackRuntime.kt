@@ -21,6 +21,20 @@ object WeaponFeedbackRuntime : AutoCloseable {
         start()
     }
 
+    /** Fire through the authoritative combat simulation and immediately dispatch its feedback. */
+    fun fire(scene: GameObjectScene, state: WeaponBattleState, weaponId: String, aimDirection: Float3): WeaponOperation {
+        val operation = WeaponSystem.fire(scene, state, weaponId, aimDirection)
+        submit(operation)
+        return operation
+    }
+
+    /** Advance combat simulation and dispatch impact/reload-complete feedback generated this frame. */
+    fun advance(scene: GameObjectScene, state: WeaponBattleState, deltaSeconds: Float): WeaponOperation {
+        val operation = WeaponSystem.advance(scene, state, deltaSeconds)
+        submit(operation)
+        return operation
+    }
+
     @Synchronized
     fun submit(operation: WeaponOperation) {
         val incoming = operation.feedback

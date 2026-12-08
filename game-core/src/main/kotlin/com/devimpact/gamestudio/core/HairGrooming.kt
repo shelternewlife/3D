@@ -184,6 +184,51 @@ object HairGrooming {
         return copy(curves = curves.map { if (it.id == id) update(it) else it })
     }
 
+
+    /** Rebuild the guide distribution at an exact density. Existing guide edits are intentionally regenerated. */
+    fun setDensity(component: HairGroomComponent, style: CharacterHairStyle, density: Int): HairGroomComponent {
+        require(density in 24..1800)
+        val updatedSettings = component.settings.copy(density = density)
+        val regenerated = createGuides(style, updatedSettings)
+        return component.copy(settings = updatedSettings, guides = regenerated, selectedGuideIds = emptySet())
+    }
+
+    /** Set a normalized global flow vector and apply it to every existing guide. */
+    fun setFlowDirection(component: HairGroomComponent, direction: Vec3): HairGroomComponent {
+        require(listOf(direction.x, direction.y, direction.z).all { it.isFinite() })
+        val magnitude = sqrt(direction.x*direction.x + direction.y*direction.y + direction.z*direction.z)
+        require(magnitude > 0.0001f) { "Hair flow direction cannot be zero." }
+        val x = direction.x / magnitude
+        val y = direction.y / magnitude
+        val z = direction.z / magnitude
+        val updatedSettings = component.settings.copy(flowX = x, flowY = y, flowZ = z)
+        return component.copy(settings = updatedSettings, guides = component.guides.map {
+            it.copy(flowX = x, flowY = y, flowZ = z)
+        })
+    }
+
+    /** Directional combing changes only guides inside the brush radius with a smooth radial falloff. */
+    fun combGuides(component: HairGroomComponent, center: Vec3, radius: Float, direction: Vec3, strength: Float): HairGroomComponent {
+        require(radius.isFinite() && radius > 0f && strength.isFinite() && strength in 0f..1f)
+        require(listOf(center.x, center.y, center.z, direction.x, direction.y, direction.z).all { it.isFinite() })
+        val magnitude = sqrt(direction.x*direction.x + direction.y*direction.y + direction.z*direction.z)
+        require(magnitude > 0.0001f)
+        val dx = direction.x/magnitude; val dy = direction.y/magnitude; val dz = direction.z/magnitude
+        val updated = component.guides.map { guide ->
+            val ox=guide.rootX-center.x; val oy=guide.rootY-center.y; val oz=guide.rootZ-center.z
+            val distance=sqrt(ox*ox+oy*oy+oz*oz)
+            if(distance >= radius) guide else {
+                val falloff=(1f-distance/radius)*strength
+                val nx=guide.flowX*(1f-falloff)+dx*falloff
+                val ny=guide.flowY*(1f-falloff)+dy*falloff
+                val nz=guide.flowZ*(1f-falloff)+dz*falloff
+                val n=sqrt(nx*nx+ny*ny+nz*nz).coerceAtLeast(0.0001f)
+                guide.copy(flowX=nx/n,flowY=ny/n,flowZ=nz/n)
+            }
+        }
+        return component.copy(guides = updated)
+    }
+
     fun selectGuides(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
         require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }
         return component.copy(selectedGuideIds = ids)

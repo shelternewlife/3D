@@ -26,7 +26,12 @@ object FacialBlendShapes {
     val expressionIds = listOf(
         "smile", "frown", "blink_left", "blink_right",
         "brow_raise", "brow_furrow", "jaw_open", "surprise",
-        "viseme_mbp", "viseme_fv", "viseme_aa", "viseme_ee", "viseme_oh", "viseme_oo"
+        "viseme_mbp", "viseme_fv", "viseme_aa", "viseme_ee", "viseme_oh", "viseme_oo",
+        "smile_left", "smile_right", "cheek_raise_left", "cheek_raise_right",
+        "brow_raise_left", "brow_raise_right", "brow_furrow_left", "brow_furrow_right",
+        "eye_wide_left", "eye_wide_right", "eye_squint_left", "eye_squint_right",
+        "upper_lip_raise", "lip_press", "nose_wrinkle", "sneer_left", "sneer_right",
+        "pout", "jaw_shift_left", "jaw_shift_right"
     )
 
     fun generate(mesh: EditableMesh): FacialBlendShapeComponent {
@@ -63,6 +68,13 @@ object FacialBlendShapes {
                 val lowerLip = g(nx, 0f, 0.105f) * g(ny, 0.859f, 0.014f) * front
                 val mouthCorners = g(kotlin.math.abs(nx), 0.105f, 0.035f) * g(ny, 0.875f, 0.022f) * front
                 val mouthOpening = g(nx, 0f, 0.075f) * g(ny, 0.875f, 0.028f) * front
+                val cheekL = g(nx, -0.19f, 0.075f) * g(ny, 0.885f, 0.045f) * front
+                val cheekR = g(nx, 0.19f, 0.075f) * g(ny, 0.885f, 0.045f) * front
+                val nose = g(nx, 0f, 0.07f) * g(ny, 0.915f, 0.025f) * front
+                val eyeL = g(nx, -0.145f, 0.085f) * g(ny, 0.925f, 0.025f) * front
+                val eyeR = g(nx, 0.145f, 0.085f) * g(ny, 0.925f, 0.025f) * front
+                val browCenterL = g(nx, -0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
+                val browCenterR = g(nx, 0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
                 when (id) {
                     "smile" -> Float3(
                         (rightMouth - leftMouth) * width * 0.025f,
@@ -98,6 +110,26 @@ object FacialBlendShapes {
                     "viseme_ee" -> Float3(nx.sign * mouthCorners * width * 0.035f, mouthCorners * height * 0.012f, mouthOpening * depth * 0.012f)
                     "viseme_oh" -> Float3(-nx * mouthOpening * width * 0.16f, (ny - 0.875f) * mouthOpening * height * 0.38f, mouthOpening * depth * 0.035f)
                     "viseme_oo" -> Float3(-nx * mouthOpening * width * 0.22f, (ny - 0.875f) * mouthOpening * height * 0.24f, mouthOpening * depth * 0.05f)
+                    "smile_left" -> Float3(-leftMouth * width * 0.035f, leftMouth * height * 0.06f, leftMouth * depth * 0.012f)
+                    "smile_right" -> Float3(rightMouth * width * 0.035f, rightMouth * height * 0.06f, rightMouth * depth * 0.012f)
+                    "cheek_raise_left" -> Float3(0f, cheekL * height * 0.035f, cheekL * depth * 0.012f)
+                    "cheek_raise_right" -> Float3(0f, cheekR * height * 0.035f, cheekR * depth * 0.012f)
+                    "brow_raise_left" -> Float3(0f, browCenterL * height * 0.065f, 0f)
+                    "brow_raise_right" -> Float3(0f, browCenterR * height * 0.065f, 0f)
+                    "brow_furrow_left" -> Float3(nx.sign * browCenterL * width * 0.014f, -browCenterL * height * 0.032f, 0f)
+                    "brow_furrow_right" -> Float3(nx.sign * browCenterR * width * -0.014f, -browCenterR * height * 0.032f, 0f)
+                    "eye_wide_left" -> Float3(0f, eyeL * eyeVertical * height * 0.022f, 0f)
+                    "eye_wide_right" -> Float3(0f, eyeR * eyeVertical * height * 0.022f, 0f)
+                    "eye_squint_left" -> Float3(0f, -eyeL * eyeVertical * height * 0.012f, 0f)
+                    "eye_squint_right" -> Float3(0f, -eyeR * eyeVertical * height * 0.012f, 0f)
+                    "upper_lip_raise" -> Float3(0f, upperLip * height * 0.032f, upperLip * depth * 0.012f)
+                    "lip_press" -> Float3(0f, if (ny >= 0.875f) -upperLip * height * 0.012f else lowerLip * height * 0.012f, -mouthOpening * depth * 0.012f)
+                    "nose_wrinkle" -> Float3(nx.sign * nose * width * 0.012f, nose * height * 0.018f, nose * depth * 0.012f)
+                    "sneer_left" -> Float3(-leftMouth * width * 0.025f, (upperLip + leftMouth) * height * 0.045f, leftMouth * depth * 0.015f)
+                    "sneer_right" -> Float3(rightMouth * width * 0.025f, (upperLip + rightMouth) * height * 0.045f, rightMouth * depth * 0.015f)
+                    "pout" -> Float3(-nx * mouthOpening * width * 0.10f, (ny - 0.875f) * mouthOpening * height * 0.12f, mouthOpening * depth * 0.065f)
+                    "jaw_shift_left" -> Float3(-jaw * width * 0.055f, -jaw * height * 0.012f, 0f)
+                    "jaw_shift_right" -> Float3(jaw * width * 0.055f, -jaw * height * 0.012f, 0f)
                     else -> Float3()
                 }
             }

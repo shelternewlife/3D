@@ -637,12 +637,21 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun setAccessoryAttachment(
         accessoryId: String,
         offset: Float3,
-        rotationDegrees: Float3 = Float3()
+        rotationDegrees: Float3 = Float3(),
+        boneName: String? = null
     ) {
         val accessory = entries[accessoryId] ?: error("Accessory object does not exist.")
         val component = accessory.accessory ?: error("The selected mesh has no accessory metadata.")
         require(listOf(offset.x, offset.y, offset.z, rotationDegrees.x, rotationDegrees.y, rotationDegrees.z).all { it.isFinite() })
-        accessory.accessory = component.copy(offset = offset, rotationDegrees = rotationDegrees)
+        val targetBone = boneName ?: component.boneName
+        require(targetBone.isNotBlank())
+        component.characterId?.let { characterId ->
+            val rig = entries[characterId]?.autoRig ?: error("The accessory target character no longer has a skeleton.")
+            require(rig.bones.any { it.name.equals(targetBone, ignoreCase = true) }) {
+                "The target skeleton does not contain the $targetBone bone."
+            }
+        }
+        accessory.accessory = component.copy(offset = offset, rotationDegrees = rotationDegrees, boneName = targetBone)
     }
 
     /** Binds an independently weighted garment mesh to a character's existing skeleton. */

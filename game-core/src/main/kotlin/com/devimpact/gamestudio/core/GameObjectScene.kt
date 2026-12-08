@@ -537,9 +537,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val currentShape = garment.garment!!.shape
         val report = GarmentFitting.fit(pattern, measurements, settings, garment.transform, currentShape)
             .copy(characterId = character.id)
-        val garmentBaseY = if (pattern.kind == GarmentKind.TROUSERS) {
-            measurements.hipLevel - measurements.bodyHeight * settings.hipHeightFraction
-        } else measurements.waistLevel
+        val fittedLengthWorld = report.fittedPattern.length * currentShape.lengthScale * garment.transform.scale.y
+        val bodyBottomY = measurements.hipLevel - measurements.bodyHeight * settings.hipHeightFraction
+        val garmentBaseY = when (pattern.kind) {
+            GarmentKind.TOP -> measurements.hipLevel
+            GarmentKind.SKIRT -> measurements.waistLevel - fittedLengthWorld
+            GarmentKind.TROUSERS -> bodyBottomY
+        }
         garment.transform = garment.transform.copy(
             position = Float3(
                 character.transform.position.x,

@@ -75,6 +75,44 @@ data class HairGroomComponent(
 object HairGrooming {
 
 
+
+    fun setDensity(component: HairGroomComponent, style: CharacterHairStyle, density: Int): HairGroomComponent {
+        require(density in 24..1800)
+        val updatedSettings = component.settings.copy(density = density)
+        val regenerated = createGuides(style, updatedSettings)
+        return component.copy(settings = updatedSettings, guides = regenerated, selectedGuideIds = emptySet())
+    }
+
+    fun setFlowDirection(component: HairGroomComponent, direction: Vec3): HairGroomComponent {
+        require(listOf(direction.x, direction.y, direction.z).all { it.isFinite() })
+        val magnitude = sqrt(direction.x*direction.x + direction.y*direction.y + direction.z*direction.z)
+        require(magnitude > 0.0001f) { "Hair flow direction cannot be zero." }
+        val x = direction.x/magnitude; val y = direction.y/magnitude; val z = direction.z/magnitude
+        val settings = component.settings.copy(flowX=x, flowY=y, flowZ=z)
+        return component.copy(settings=settings, guides=component.guides.map { it.copy(flowX=x, flowY=y, flowZ=z) })
+    }
+
+    fun combGuides(component: HairGroomComponent, center: Vec3, radius: Float, direction: Vec3, strength: Float): HairGroomComponent {
+        require(radius.isFinite() && radius > 0f && strength.isFinite() && strength in 0f..1f)
+        require(listOf(center.x,center.y,center.z,direction.x,direction.y,direction.z).all { it.isFinite() })
+        val magnitude=sqrt(direction.x*direction.x+direction.y*direction.y+direction.z*direction.z)
+        require(magnitude > 0.0001f)
+        val dx=direction.x/magnitude; val dy=direction.y/magnitude; val dz=direction.z/magnitude
+        val guides=component.guides.map { guide ->
+            val ox=guide.rootX-center.x; val oy=guide.rootY-center.y; val oz=guide.rootZ-center.z
+            val distance=sqrt(ox*ox+oy*oy+oz*oz)
+            if(distance >= radius) guide else {
+                val amount=(1f-distance/radius)*strength
+                val x=guide.flowX*(1f-amount)+dx*amount
+                val y=guide.flowY*(1f-amount)+dy*amount
+                val z=guide.flowZ*(1f-amount)+dz*amount
+                val n=sqrt(x*x+y*y+z*z).coerceAtLeast(0.0001f)
+                guide.copy(flowX=x/n,flowY=y/n,flowZ=z/n)
+            }
+        }
+        return component.copy(guides=guides)
+    }
+
     fun selectGuides(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
         require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }
         return component.copy(selectedGuideIds = ids)

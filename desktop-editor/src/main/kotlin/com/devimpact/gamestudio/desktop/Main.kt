@@ -3610,13 +3610,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             onDismiss = { showMorphTargetsDialog = false },
             onApply = { weights ->
                 val labels = mapOf(
-                    "head_width" to "morph head width",
-                    "waist_width" to "morph waist width",
-                    "hip_width" to "morph hip width"
+                    "head_width" to "head shape width",
+                    "waist_width" to "waist shape width",
+                    "hip_width" to "hip shape width"
                 )
-                val explicit = weights.entries.sortedBy { it.key }.joinToString("\n") { (id, value) ->
-                    val target = MorphTargets.definitions.first { it.id == id }
-                    (labels[id] ?: target.label.lowercase()) + " " + value
+                val explicit = MorphTargets.definitions.joinToString("\n") { target ->
+                    (labels[target.id] ?: target.label.lowercase()) + " " + (weights[target.id] ?: 0f)
                 }
                 val updatedSource = source.trimEnd() + "\n\nMORPH TARGET OVERRIDES\n" + explicit
                 setEditorText(updatedSource)

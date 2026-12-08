@@ -148,8 +148,9 @@ object HairAdvancedSimulation {
                         nearby.distinct().forEach { triangle ->
                             val nearest=closestPointOnTriangle(points[particle],triangle)
                             val faceNormal=triangleNormal(triangle)
-                            val reference=prior ?: points[particle]
-                            val referenceSide=dot(sub(reference,nearest),faceNormal)
+                            val rootReference=Vec3(guide.rootX,guide.rootY,guide.rootZ)
+                            val rootSide=dot(sub(rootReference,nearest),faceNormal)
+                            val referenceSide=if(abs(rootSide)>0.00001f) rootSide else dot(sub(points[particle],points[particle-1]),faceNormal)
                             val orientedNormal=if(referenceSide>=0f) faceNormal else mul(faceNormal,-1f)
                             val signedDistance=dot(sub(points[particle],nearest),orientedNormal)
                             val distance=abs(signedDistance)

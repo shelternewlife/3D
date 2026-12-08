@@ -957,14 +957,30 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.mesh != null) { "Editable geometry requires a mesh component." }
         val previous = obj.editableMesh
-        if (previous != null && (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices || previous.quadFaces != geometry.quadFaces)) {
-            obj.autoRig = null
+        val topologyChanged = previous != null &&
+            (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices || previous.quadFaces != geometry.quadFaces)
+        var acceptedGeometry = geometry
+        if (topologyChanged) {
+            val hasTransferableAttributes = previous!!.uvSets.isNotEmpty() ||
+                obj.autoRig != null || obj.facialBlendShapes != null
+            if (hasTransferableAttributes) {
+                // Reject a destructive edit if its new surface cannot be mapped back
+                // to the old one within the transfer tolerance; never silently drop data.
+                val transferred = MeshAttributeTransfer.transfer(
+                    previous, geometry, obj.autoRig, obj.facialBlendShapes
+                )
+                acceptedGeometry = transferred.mesh
+                obj.autoRig = transferred.rig
+                obj.facialBlendShapes = transferred.facialBlendShapes
+            } else {
+                obj.autoRig = null
+                obj.facialBlendShapes = null
+            }
             obj.facialRig = null
-            obj.facialBlendShapes = null
             obj.rigAnimation = null
             obj.animationStateMachine = null
         }
-        obj.editableMesh = geometry
+        obj.editableMesh = acceptedGeometry
     }
 
     /** Adds or updates a non-destructive Catmull-Clark modifier without replacing control geometry. */

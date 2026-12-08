@@ -50,6 +50,37 @@ class DefenseConstructionSystemTest {
         assertTrue(complete.structures.single { it.kind == DefenseStructureKind.BUNKER }.objectIds.size >= 5)
     }
 
+
+    @Test fun fenceAndDoorAreRealCollidableObjectsAndDoorOperates() {
+        val scene = GameObjectScene()
+        val base = DefenseConstructionSystem.buildBase(scene)
+        val fenced = DefenseConstructionSystem.addFence(scene, base, Float3(-5f, 0f, 0f), Float3(5f, 0f, 0f))
+        val withDoor = DefenseConstructionSystem.addDoor(scene, fenced, Float3(0f, 0f, 2f))
+        val door = withDoor.structures.single { it.kind == DefenseStructureKind.DOOR }
+        assertTrue(door.objectIds.map { scene.find(it)!! }.all { it.mesh != null && it.collider?.enabled == true })
+        val opened = DefenseConstructionSystem.setDoorOpen(scene, withDoor, door.id, true)
+        assertTrue(opened.structures.single { it.id == door.id }.gateOpen)
+        assertFalse(scene.find(door.objectIds.single())!!.collider!!.enabled)
+        val closed = DefenseConstructionSystem.setDoorOpen(scene, opened, door.id, false)
+        assertTrue(scene.find(door.objectIds.single())!!.collider!!.enabled)
+        assertTrue(closed.structures.any { it.kind == DefenseStructureKind.FENCE })
+    }
+
+    @Test fun destroyedWallSpawnsPhysicsDebrisAndCanBeRepaired() {
+        val scene = GameObjectScene()
+        val base = DefenseConstructionSystem.buildBase(scene)
+        val wall = base.structures.first { it.kind == DefenseStructureKind.WALL }
+        val before = scene.all().size
+        val destroyed = DefenseConstructionSystem.applyDamage(scene, base, wall.id, wall.maxHealth)
+        assertTrue(scene.all().size > before)
+        val debris = scene.all().filter { it.name.endsWith("-debris") }
+        assertTrue(debris.isNotEmpty())
+        assertTrue(debris.all { it.rigidBody != null && it.collider?.enabled == true })
+        val repaired = DefenseConstructionSystem.repair(scene, destroyed, wall.id, wall.maxHealth)
+        assertEquals(wall.maxHealth, repaired.structures.first { it.id == wall.id }.health, 0.001f)
+        assertTrue(scene.find(wall.objectIds.single())!!.active)
+    }
+
     @Test fun baseStateAndScenePersist() {
         val scene = GameObjectScene()
         val base = DefenseConstructionSystem.buildBase(scene)

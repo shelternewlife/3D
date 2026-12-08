@@ -473,6 +473,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         garment.mesh = garment.mesh?.copy(color = Float3(0.24f, 0.38f, 0.72f))
         garment.material = MaterialComponent(color = Float3(0.24f, 0.38f, 0.72f), metallic = 0f, roughness = 0.82f)
         garment.collider = null
+        // Tops and skirts are placed at the pelvis/waist; trousers extend upward from the feet.
+        garment.transform = ObjectTransform(
+            position = if (pattern.kind == GarmentKind.TROUSERS) Float3() else Float3(0f, 0.88f, 0f)
+        )
         return garment
     }
 

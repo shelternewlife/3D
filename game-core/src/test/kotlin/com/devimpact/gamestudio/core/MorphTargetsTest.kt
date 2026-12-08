@@ -51,6 +51,8 @@ class MorphTargetsTest {
         val deltas = left.primitiveDeltas.getValue("skin")
         assertTrue(deltas.indices.any { skin.vertices[it].position.x < 0f && deltas[it].x != 0f })
         assertTrue(deltas.indices.filter { skin.vertices[it].position.x > 0f }.all { deltas[it] == Vec3() })
+        assertTrue(left.primitiveDeltas.getValue("eye-white").any { it.x != 0f })
+        assertTrue(left.primitiveDeltas.getValue("pupil").any { it.x != 0f })
     }
 
     @Test
@@ -105,5 +107,7 @@ class MorphTargetsTest {
         assertTrue(MorphTargets.definitions.any { it.id == "nose_width" })
         assertTrue(MorphTargets.definitions.any { it.id == "hip_width" })
         assertTrue(MorphTargets.definitions.all { it.affectedMeshes.isNotEmpty() })
+        val meshNames = ProceduralCharacterGenerator.create().primitives.map { it.name }.toSet()
+        assertTrue(MorphTargets.definitions.all { target -> target.affectedMeshes.any { it in meshNames } })
     }
 }

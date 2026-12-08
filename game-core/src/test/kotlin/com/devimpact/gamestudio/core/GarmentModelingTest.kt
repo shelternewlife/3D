@@ -42,6 +42,17 @@ class GarmentModelingTest {
         val restored = GameObjectScene(scene.document()).find(garment.id)!!
         assertEquals(garment.editableMesh, restored.editableMesh)
         assertEquals(garment.material, restored.material)
+        assertEquals(garment.garment, restored.garment)
+    }
+
+    @Test
+    fun selectedGarmentCanBeReshapedUsingItsPersistedPattern() {
+        val scene = GameObjectScene()
+        val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TOP))
+        val before = garment.editableMesh
+        val changed = scene.reshapeGarment(garment.id, GarmentShape(waistTaper = 0.28f, chestFullness = 0.1f))
+        assertNotEquals(before, changed.mesh)
+        assertEquals(GarmentShape(waistTaper = 0.28f, chestFullness = 0.1f), scene.find(garment.id)!!.garment!!.shape)
     }
 
     @Test

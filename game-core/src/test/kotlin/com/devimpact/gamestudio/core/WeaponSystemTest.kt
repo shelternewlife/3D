@@ -68,6 +68,44 @@ class WeaponSystemTest {
         assertTrue(advanced.state.health.getValue(target.id).current < 100f)
     }
 
+
+    @Test fun zeroSpreadKeepsEveryPelletOnTheAimAxis() {
+        val directions = WeaponSystem.calculateShotDirections(Float3(0f, 0f, 4f), 0f, 8, 123L)
+        assertEquals(8, directions.size)
+        directions.forEach {
+            assertEquals(0f, it.x, 0.000001f)
+            assertEquals(0f, it.y, 0.000001f)
+            assertEquals(1f, it.z, 0.000001f)
+        }
+    }
+
+    @Test fun spreadIsDeterministicForReplayButVariesAcrossSeedsAndPellets() {
+        val first = WeaponSystem.calculateShotDirections(Float3(0f, 0f, 1f), 7f, 12, 100L)
+        val replay = WeaponSystem.calculateShotDirections(Float3(0f, 0f, 1f), 7f, 12, 100L)
+        val nextShot = WeaponSystem.calculateShotDirections(Float3(0f, 0f, 1f), 7f, 12, 101L)
+        assertEquals(first, replay)
+        assertNotEquals(first, nextShot)
+        assertTrue(first.distinct().size > 1)
+        first.forEach { direction ->
+            val cosine = direction.z.coerceIn(-1f, 1f)
+            val angleDegrees = Math.toDegrees(kotlin.math.acos(cosine).toDouble())
+            assertTrue("Pellet escaped configured spread cone: $angleDegrees", angleDegrees <= 7.001)
+            assertEquals(1f, kotlin.math.sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z), 0.0001f)
+        }
+    }
+
+    @Test fun shotgunUsesSeparateSpreadDirectionsForItsPellets() {
+        val (scene, shooter) = targetScene()
+        val target = scene.all().first { it.name == "Target" }
+        target.transform = ObjectTransform(Float3(0.8f, 0f, 10f))
+        val shotgun = WeaponCatalog.find("shotgun")!!
+        val state = WeaponSystem.equip(WeaponBattleState(), "shotgun-spread", shooter.id, shotgun)
+        val fired = WeaponSystem.fire(scene, state, "shotgun-spread", Float3(0f, 0f, 1f))
+        assertEquals(7, fired.state.weapons.getValue("shotgun-spread").magazineAmmo)
+        assertTrue(fired.events.any { it.type == WeaponEventType.FIRED })
+        assertTrue(fired.events.any { it.type == WeaponEventType.HIT })
+    }
+
     @Test fun weaponBattleStatePersistsAcrossJsonSaveAndLoad() {
         val (_, shooter) = targetScene()
         val state = WeaponSystem.equip(WeaponBattleState(), "rifle-1", shooter.id, WeaponCatalog.find("rifle")!!)

@@ -259,4 +259,20 @@ class VehicleDynamicsTest {
         assertThrows(IllegalArgumentException::class.java) { scene.setVehicleSiren(built.rootId,true) }
     }
 
+    @Test fun emergencyBeaconLightsAlternateDuringVehicleSimulation() {
+        val scene=GameObjectScene()
+        val built=scene.createVehicle(VehicleKind.POLICE_CAR)
+        scene.setVehicleLighting(built.rootId,headlights=true,emergency=true)
+        val vehicle=scene.find(built.rootId)!!.vehicle!!
+        val first=scene.find(vehicle.emergencyLightIds[0])!!.light!!
+        val second=scene.find(vehicle.emergencyLightIds[1])!!.light!!
+        assertTrue(first.enabled)
+        assertFalse(second.enabled)
+        scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.2f),0.5f)
+        val afterFirst=scene.find(vehicle.emergencyLightIds[0])!!.light!!
+        val afterSecond=scene.find(vehicle.emergencyLightIds[1])!!.light!!
+        assertFalse(afterFirst.enabled)
+        assertTrue(afterSecond.enabled)
+    }
+
 }

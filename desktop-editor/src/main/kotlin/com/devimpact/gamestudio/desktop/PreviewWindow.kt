@@ -1154,10 +1154,14 @@ private class EmbeddedGameCanvas(
         require(transitionSeconds.isFinite() && transitionSeconds in 0f..10f) { "Transition duration must be between 0 and 10 seconds." }
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
-        val component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        var component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
         val target = FacialExpressionSystem.weights(expressionId, intensity)
-        require(target.keys.all { it in component.targetDeltas }) {
-            "The selected facial blend shapes do not contain all expression targets. Regenerate Blend Shapes."
+        if (!component.targetDeltas.keys.containsAll(target.keys)) {
+            val previousWeights = component.weights
+            component = graph.generateFacialBlendShapes(id).copy(
+                weights = previousWeights.filterKeys { it in FacialBlendShapes.expressionIds }
+            )
+            graph.find(id)!!.facialBlendShapes = component
         }
         val from = component.weights
         graph.setFacialExpressionWeights(id, target)

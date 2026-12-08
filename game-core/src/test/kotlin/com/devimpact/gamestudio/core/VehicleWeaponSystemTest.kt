@@ -134,4 +134,27 @@ class VehicleWeaponSystemTest {
         assertEquals(80, updated.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo)
         assertEquals(VehicleCombatAIStatus.SEARCHING, updated.combatAI!!.status)
     }
+
+    @Test fun combatAIWillNotFireThroughAnotherRegisteredEntity() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val friendly = scene.create(GameObjectType.SPHERE, "Friendly blocker")
+        friendly.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 9f))
+        friendly.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.4f, height = 2f)
+        val hostile = scene.create(GameObjectType.SPHERE, "Hostile behind friendly")
+        hostile.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 18f))
+        hostile.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, friendly.id, maximumHealth = 180f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, hostile.id, maximumHealth = 180f)
+        VehicleWeaponSystem.configureCombatAI(scene, built.rootId, VehicleCombatAIComponent(
+            enabled = true, hostileTargetIds = listOf(hostile.id), engagementRange = 100f,
+            decisionIntervalSeconds = 0.05f
+        ))
+        scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f)
+        val updated = scene.find(built.rootId)!!.vehicle!!
+        assertEquals(80, updated.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo)
+        assertEquals(180f, updated.weaponLoadout!!.battleState.health.getValue(hostile.id).current)
+        assertEquals(VehicleCombatAIStatus.NO_USABLE_WEAPON, updated.combatAI!!.status)
+    }
 }

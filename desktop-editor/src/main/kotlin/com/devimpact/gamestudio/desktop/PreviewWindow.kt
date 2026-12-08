@@ -2872,7 +2872,7 @@ private class EmbeddedGameCanvas(
 
         drawSceneGrid(objectScene.settings)
         if (!sceneOnly) drawSceneBase(scene, spec)
-        drawGameObjectScene(objectScene, elapsedSeconds, simulationDt)
+        drawGameObjectScene(objectScene, elapsedSeconds, simulationDt, if (editorCameraControls) dt else simulationDt)
         importedModel.get()?.let { gltfRenderer.draw(it, elapsedSeconds) }
         if (!sceneOnly) {
         val player = frame.player
@@ -2983,7 +2983,7 @@ private class EmbeddedGameCanvas(
         glEnable(GL_LIGHTING)
     }
 
-    private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
+    private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float, hairDeltaSeconds: Float = deltaSeconds) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
         runtimeDocument.objects.forEach { obj ->
             val groom = obj.hairGroom
@@ -2991,7 +2991,7 @@ private class EmbeddedGameCanvas(
                 val guideHash = groom.guides.hashCode()
                 val existing = hairDynamicsStates[obj.id]
                 val initial = if (existing == null || existing.first != guideHash) HairDynamics.createState(groom.guides) else existing.second
-                val stepped = HairDynamics.step(initial,groom.guides,deltaSeconds,hairDynamicsSettings)
+                val stepped = HairDynamics.step(initial,groom.guides,hairDeltaSeconds,hairDynamicsSettings)
                 hairDynamicsStates[obj.id] = guideHash to stepped
             } else if (groom == null || !hairDynamicsSettings.enabled) {
                 hairDynamicsStates.remove(obj.id)

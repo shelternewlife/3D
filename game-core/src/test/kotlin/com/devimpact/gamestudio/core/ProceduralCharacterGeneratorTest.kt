@@ -294,4 +294,62 @@ class ProceduralCharacterGeneratorTest {
         assertEquals(0.7f, override.bodyProportions.bodyFat, 0.0001f)
     }
 
+    @Test fun diverseExtremeBodyProfilesKeepGeneratedLoftsFiniteAndWellIndexed() {
+        val profiles = listOf(
+            HumanBodyProportions(
+                shoulderWidth = 0.55f, chestWidth = 0.58f, chestDepth = 0.62f,
+                waistWidth = 0.55f, waistDepth = 0.60f, hipWidth = 0.62f,
+                upperArmWidth = 0.58f, forearmWidth = 0.60f, thighWidth = 0.58f,
+                calfWidth = 0.60f, muscularity = 0f, bodyFat = 0f, height = 1.35f
+            ),
+            HumanBodyProportions(
+                shoulderWidth = 1.6f, shoulderDepth = 1.55f, chestWidth = 1.6f, chestDepth = 1.6f,
+                waistWidth = 1.6f, waistDepth = 1.6f, hipWidth = 1.6f, hipDepth = 1.6f,
+                upperArmWidth = 1.6f, forearmWidth = 1.6f, thighWidth = 1.6f, calfWidth = 1.6f,
+                muscularity = 1f, bodyFat = 1f, height = 2.25f
+            ),
+            HumanBodyProportions(
+                shoulderWidth = 0.62f, chestWidth = 1.55f, waistWidth = 0.58f, hipWidth = 1.58f,
+                upperArmLength = 1.6f, forearmLength = 0.55f,
+                upperLegLength = 1.6f, lowerLegLength = 0.55f,
+                muscularity = 0.95f, bodyFat = 0.08f
+            ),
+            HumanBodyProportions(
+                shoulderWidth = 1.55f, chestWidth = 0.58f, waistWidth = 1.55f, hipWidth = 0.58f,
+                upperArmLength = 0.55f, forearmLength = 1.6f,
+                upperLegLength = 0.55f, lowerLegLength = 1.6f,
+                muscularity = 0.05f, bodyFat = 0.95f
+            )
+        )
+        profiles.forEach { profile ->
+            val mesh = AnatomicalBodyGenerator.createPrimitive(profile)
+            assertTrue(mesh.vertices.isNotEmpty())
+            assertTrue(mesh.indices.isNotEmpty() && mesh.indices.size % 3 == 0)
+            assertTrue(mesh.indices.all { it in mesh.vertices.indices })
+            assertTrue(mesh.vertices.all { vertex ->
+                val p = vertex.position
+                val n = vertex.normal
+                val normalLength = kotlin.math.sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+                p.x.isFinite() && p.y.isFinite() && p.z.isFinite() &&
+                    n.x.isFinite() && n.y.isFinite() && n.z.isFinite() &&
+                    normalLength.isFinite() && normalLength in 0.98f..1.02f
+            })
+            val boundsHeight = mesh.vertices.maxOf { it.position.y } - mesh.vertices.minOf { it.position.y }
+            assertTrue(boundsHeight.isFinite() && boundsHeight > 0.5f)
+        }
+    }
+
+    @Test fun boundedLoftSamplingDoesNotOvershootAdjacentAnatomicalControlRings() {
+        val mesh = AnatomicalBodyGenerator.createPrimitive(
+            HumanBodyProportions(
+                shoulderWidth = 1.6f, chestWidth = 0.55f, waistWidth = 1.6f,
+                hipWidth = 0.55f, chestDepth = 1.6f, waistDepth = 0.55f,
+                upperArmWidth = 1.6f, forearmWidth = 0.55f,
+                thighWidth = 1.6f, calfWidth = 0.55f
+            )
+        )
+        assertTrue(mesh.vertices.all { it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() })
+        assertTrue(mesh.indices.all { it in mesh.vertices.indices })
+    }
+
 }

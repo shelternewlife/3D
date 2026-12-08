@@ -74,3 +74,37 @@ data class FootPlantState(
     val leftContact: FootGroundContact? = null,
     val rightContact: FootGroundContact? = null
 )
+
+
+@Serializable
+data class CharacterBalanceSettings(
+    val enabled: Boolean = true,
+    val maximumLeanDegrees: Float = 18f,
+    val response: Float = 9f,
+    val supportRadius: Float = 0.12f,
+    val pelvisContribution: Float = 0.55f
+) {
+    init {
+        require(maximumLeanDegrees.isFinite() && maximumLeanDegrees in 0f..45f)
+        require(response.isFinite() && response in 0.1f..30f)
+        require(supportRadius.isFinite() && supportRadius in 0.01f..0.5f)
+        require(pelvisContribution.isFinite() && pelvisContribution in 0f..1f)
+    }
+}
+
+@Serializable
+data class CharacterBalanceState(
+    val centerOfMassWorld: Float3 = Float3(),
+    val supportCenterWorld: Float3 = Float3(),
+    val stabilityMargin: Float = 0f,
+    val leanPitchDegrees: Float = 0f,
+    val leanRollDegrees: Float = 0f,
+    val previousVelocity: Float3 = Float3(),
+    val initialized: Boolean = false
+) {
+    init {
+        require(listOf(centerOfMassWorld.x,centerOfMassWorld.y,centerOfMassWorld.z,
+            supportCenterWorld.x,supportCenterWorld.y,supportCenterWorld.z,stabilityMargin,
+            leanPitchDegrees,leanRollDegrees,previousVelocity.x,previousVelocity.y,previousVelocity.z).all { it.isFinite() })
+    }
+}

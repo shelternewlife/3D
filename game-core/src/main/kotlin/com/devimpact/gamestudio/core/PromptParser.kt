@@ -83,11 +83,22 @@ object PromptParser {
                 else -> default
             }
         }
-        fun composition(default: Float, labels: List<String>, terms: List<String>, value: Float): Float {
+        fun composition(
+            default: Float,
+            labels: List<String>,
+            terms: List<String>,
+            value: Float,
+            fallbackTerms: List<String> = emptyList(),
+            fallbackValue: Float = default
+        ): Float {
             val labelPattern = labels.joinToString("|") { Regex.escape(it) }
             val numeric = Regex("(?:$labelPattern)\\s*(?:[:=]|to|of|بمقدار)?\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
                 .findAll(source).lastOrNull()?.groupValues?.getOrNull(1)?.toFloatOrNull()
-            return numeric?.coerceIn(0f, 1f) ?: if (terms.any(normalized::contains)) value else default
+            return numeric?.coerceIn(0f, 1f) ?: when {
+                terms.any(normalized::contains) -> value
+                fallbackTerms.any(normalized::contains) -> fallbackValue
+                else -> default
+            }
         }
         val bodyProportions = HumanBodyProportions(
             height = requestedHeight,
@@ -127,13 +138,17 @@ object PromptParser {
                 listOf("muscularity", "muscle mass", "muscle level", "الكتلة العضلية", "نسبة العضلات", "مستوى العضلات"),
                 listOf("muscular", "bodybuilder", "highly muscular", "عضلي", "مفتول العضلات", "كتلة عضلية كبيرة"),
                 0.82f
-            ).let { parsed -> if (parsed == 0.35f && hasAny("slim build", "lean build", "نحيف البنية", "رشيق البنية")) 0.12f else parsed },
+                listOf("slim build", "lean build", "نحيف البنية", "رشيق البنية"),
+                0.12f
+            ),
             bodyFat = composition(
                 0.25f,
                 listOf("body fat", "fat mass", "fat level", "نسبة الدهون", "الدهون", "مستوى الدهون"),
                 listOf("stocky", "heavyset", "heavy build", "ممتلئ الجسم", "بدين", "دهون مرتفعة"),
                 0.72f
-            ).let { parsed -> if (parsed == 0.25f && hasAny("lean build", "slim build", "lean physique", "slim physique", "نحيف البنية", "قليل الدهون")) 0.12f else parsed }
+                listOf("lean build", "slim build", "lean physique", "slim physique", "نحيف البنية", "قليل الدهون"),
+                0.12f
+            )
         )
         return GameSpec(
             title = title, theme = theme, laneCount = lanes.coerceIn(3, 5),

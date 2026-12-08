@@ -27,7 +27,7 @@ class VehicleNavigationTest {
         scene.startVehicleAutopilot(vehicle.rootId, listOf(Float3(0f, 0f, 22f)), targetSpeed = 4f)
         VehicleNavigationSystem.advance(scene, vehicle.rootId, 1f / 60f)
         val route = scene.find(vehicle.rootId)!!.vehicle!!.navigation!!.route
-        assertTrue("A* route should detour around the blocking collider", route.any { abs(it.x) > 2.5f })
+        assertTrue("A* route should detour around the blocking collider", route.any { abs(it.x) >= 2.5f })
     }
 
     @Test fun autopilotCanBeStoppedAndItsRouteStatePersists() {

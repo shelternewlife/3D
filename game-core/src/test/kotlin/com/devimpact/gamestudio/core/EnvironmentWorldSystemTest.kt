@@ -1,0 +1,82 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.*
+import org.junit.Test
+
+class EnvironmentWorldSystemTest {
+    @Test fun dayNightLightingAndTideAdvanceDeterministically() {
+        val settings=EnvironmentWorldSettings(timeOfDayHours=12f,dayLengthSeconds=1200f)
+        val noon=EnvironmentWorldSystem.lighting(settings)
+        val night=EnvironmentWorldSystem.lighting(settings,300f)
+        assertTrue(noon.sunIntensity>night.sunIntensity)
+        assertTrue(night.starsVisibility>noon.starsVisibility)
+        assertNotEquals(noon.tideLevel,night.tideLevel,0.001f)
+        assertTrue(listOf(noon.sunDirection.x,noon.sunDirection.y,noon.sunDirection.z).all(Float::isFinite))
+    }
+
+    @Test fun biomeTerrainIsARealSampledHeightfieldWithNormalsAndUv() {
+        val grass=EnvironmentWorldSystem.generateTerrain(EnvironmentWorldSettings(biome=EnvironmentBiome.GRASSLAND,terrainResolution=24))
+        val mountains=EnvironmentWorldSystem.generateTerrain(EnvironmentWorldSettings(biome=EnvironmentBiome.MOUNTAIN,terrainResolution=24))
+        assertEquals(625,grass.mesh.vertices.size)
+        assertEquals(grass.mesh.vertices.size,grass.normals.size)
+        assertTrue(grass.mesh.uvSets.containsKey(0))
+        assertTrue(grass.mesh.vertices.map { it.y }.distinct().size>20)
+        val grassRange=grass.mesh.vertices.maxOf { it.y }-grass.mesh.vertices.minOf { it.y }
+        val mountainRange=mountains.mesh.vertices.maxOf { it.y }-mountains.mesh.vertices.minOf { it.y }
+        assertTrue(mountainRange>grassRange)
+        assertTrue(grass.colliders.isNotEmpty() && grass.navigation.isNotEmpty())
+    }
+
+    @Test fun waterSurfaceRespondsToTimeAndHasTriggerVolume() {
+        val settings=EnvironmentWorldSettings(waveAmplitude=0.8f,tideAmplitude=0.4f)
+        val water=EnvironmentWorldSystem.generateWater(settings,80f,60f,resolution=12)
+        val first=EnvironmentWorldSystem.waterHeight(settings,4f,8f,0f)
+        val later=EnvironmentWorldSystem.waterHeight(settings,4f,8f,90f)
+        assertNotEquals(first,later,0.001f)
+        assertEquals(EnvironmentSurface.WATER,water.surface)
+        assertTrue(water.colliders.single().isTrigger)
+        assertTrue(water.material.textureSet.contains("water"))
+    }
+
+    @Test fun roadSidewalkAndRailwayHaveGeometryCollisionAndNavigationSemantics() {
+        val path=listOf(Float3(-20f,0f,0f),Float3(0f,0.2f,5f),Float3(20f,0f,8f))
+        val road=EnvironmentWorldSystem.generateRoad(path)
+        val sidewalk=EnvironmentWorldSystem.generateRoad(path,2f,0.15f,true)
+        val railway=EnvironmentWorldSystem.generateRailway(path)
+        assertTrue(road.mesh.triangleCount>10 && road.colliders.isNotEmpty() && road.navigation.single().walkable)
+        assertEquals(EnvironmentAssetKind.SIDEWALK,sidewalk.kind)
+        assertEquals(EnvironmentSurface.CONCRETE,sidewalk.surface)
+        assertTrue(railway.mesh.vertices.size>road.mesh.vertices.size)
+        assertEquals("2",railway.metadata["railCount"])
+        assertEquals("false",railway.navigation.single().walkable.toString())
+    }
+
+    @Test fun residentialAndCommercialBuildingsGenerateUsableFloorRegions() {
+        val home=EnvironmentWorldSystem.generateBuilding(floors=4)
+        val shop=EnvironmentWorldSystem.generateBuilding(floors=2,commercial=true)
+        assertEquals(4,home.navigation.size)
+        assertEquals(2,shop.navigation.size)
+        assertTrue(home.mesh.vertices.size>8)
+        assertTrue(shop.mesh.vertices.size>home.mesh.vertices.size/2)
+        assertTrue(home.colliders.isNotEmpty())
+        assertEquals("residential",home.metadata["buildingUse"])
+        assertEquals("commercial",shop.metadata["buildingUse"])
+    }
+
+    @Test fun completeEnvironmentDocumentRoundTripsWithGeneratedAssets() {
+        val settings=EnvironmentWorldSettings(seed=77,biome=EnvironmentBiome.DESERT,terrainResolution=12)
+        val assets=listOf(
+            EnvironmentWorldSystem.generateTerrain(settings),
+            EnvironmentWorldSystem.generateWater(settings,30f,30f,pond=true,resolution=8),
+            EnvironmentWorldSystem.generateBuilding(floors=2)
+        )
+        val json=Json { encodeDefaults=true }
+        val original=EnvironmentWorldDocument(settings=settings,assets=assets)
+        val restored=json.decodeFromString<EnvironmentWorldDocument>(json.encodeToString(original))
+        assertEquals(original,restored)
+        assertEquals(3,restored.assets.size)
+    }
+}

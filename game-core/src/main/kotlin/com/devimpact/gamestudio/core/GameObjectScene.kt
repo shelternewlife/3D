@@ -1561,15 +1561,16 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val probeY = solePoint.y + settings.probeDistance
             val hit = sampleGroundContact(
                 solePoint.x,probeY,solePoint.z,obj.id,
-                settings.probeDistance + settings.maximumPenetration
+                settings.probeDistance + max(settings.releaseTolerance,settings.maximumPenetration)
             ) ?: return Triple(false,null,null)
 
             val surfaceId = hit.first
             val groundY = hit.second.y
             val gap = solePoint.y-groundY
+            val allowedGap = if (previousPlanted) settings.releaseTolerance else settings.contactTolerance
             val normal = hit.third
             val minimumNormalY = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
-            if (gap > settings.contactTolerance || gap < -settings.maximumPenetration || normal.y < minimumNormalY) {
+            if (gap > allowedGap || gap < -settings.maximumPenetration || normal.y < minimumNormalY) {
                 return Triple(false,null,null)
             }
 
@@ -1590,7 +1591,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val dx=anchor.x-currentWorld.x
             val dy=anchor.y-currentWorld.y
             val dz=anchor.z-currentWorld.z
-            if (sqrt(dx*dx+dy*dy+dz*dz) > settings.maxCorrection) return Triple(true,anchor,contact)
+            // A planted foot must be reachable by the leg chain. If not, this is swing/release, not a valid lock.
+            if (sqrt(dx*dx+dy*dy+dz*dz) > settings.maxCorrection) return Triple(false,null,null)
 
             val targetLocal = characterLocalPoint(obj,anchor)
             val knee = AutoRigging.posedTail(rig,indices[1])

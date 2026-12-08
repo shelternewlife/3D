@@ -308,6 +308,10 @@ object VehicleSystem {
         } else {
             (input.steering*v.steeringRate*(abs(speed)/v.maxSpeed).coerceIn(0f,1f)*PI.toFloat()/180f)
         }
+        if (airVehicle && abs(speed) > 5f) {
+            val bankRadians=Math.toRadians(v.state.rollDegrees.toDouble()).toFloat()
+            yawRate += 9.81f*tan(bankRadians)/abs(speed)
+        }
         val lateralDemand=abs(speed*yawRate)
         val lateralLimited=roadLike && lateralDemand>gripAcceleration
         if(lateralLimited && abs(speed)>0.01f) yawRate*=gripAcceleration/lateralDemand

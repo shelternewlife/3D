@@ -388,6 +388,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     listOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG").forEach { tool ->
                         Button(onClick = { canvas.setEditorTool(tool) }) { Text(tool) }
                     }
+                    Button(onClick = { canvas.chooseEnvironmentHdr() }) { Text("Load HDRI") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(
@@ -1769,6 +1770,7 @@ private class EmbeddedGameCanvas(
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
+    private val pendingEnvironmentHdr = AtomicReference<File?>(null)
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
     private var lastCoinCount = 0
@@ -1927,6 +1929,18 @@ private class EmbeddedGameCanvas(
         }
     }
 
+    /** Queues an HDRI file for upload on the OpenGL render thread. */
+    fun chooseEnvironmentHdr() {
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Load Radiance HDR Environment"
+            fileFilter = FileNameExtensionFilter("Radiance HDR environment (*.hdr)", "hdr")
+            isAcceptAllFileFilterUsed = false
+        }
+        if (chooser.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
+            pendingEnvironmentHdr.set(chooser.selectedFile)
+        }
+    }
+
     fun stop() { pressedGameKeys.clear(); repaintTimer.stop(); audioClips.values.forEach { runCatching { it.stop(); it.close() } }; audioClips.clear(); startedAudioSources.clear(); suppressedAudioSources.clear(); sceneRuntime.reset() }
 
     override fun initGL() {
@@ -1982,6 +1996,10 @@ private class EmbeddedGameCanvas(
             lastFrameNanos = 0L
         }
         processRunCommand()
+        pendingEnvironmentHdr.getAndSet(null)?.let { hdrFile ->
+            runCatching { gltfRenderer.loadEnvironmentHdr(hdrFile) }
+                .onFailure { renderFailure.set("HDRI load failed: " + (it.message ?: it.javaClass.simpleName)) }
+        }
         val now = System.nanoTime()
         val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
         lastFrameNanos = now

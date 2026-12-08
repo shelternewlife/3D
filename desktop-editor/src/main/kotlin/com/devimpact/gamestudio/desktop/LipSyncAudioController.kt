@@ -80,7 +80,7 @@ class LipSyncAudioController : AutoCloseable {
         }
         val index = (time * envelopeRate).toInt().coerceIn(0, (amplitudeEnvelope.size - 1).coerceAtLeast(0))
         val amplitude = amplitudeEnvelope.getOrNull(index) ?: 0f
-        val weights = sampleVisemes(time).filterKeys { it != "REST" }
+        val weights = sampleVisemes(time)
         return LipSyncFrame(time, amplitude, weights, playing)
     }
 

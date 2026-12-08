@@ -1171,6 +1171,7 @@ private class EmbeddedGameCanvas(
             "Choose one gaze direction at a time; gaze magnitude must not exceed 1."
         }
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         var component = graph.find(id)?.facialBlendShapes ?: graph.generateFacialBlendShapes(id)
         val prefix = if (side == "left") "left_eye" else "right_eye"
@@ -1198,6 +1199,7 @@ private class EmbeddedGameCanvas(
         require(side == "left" || side == "right")
         require(amount.isFinite() && amount in 0f..1f)
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         var component = graph.find(id)?.facialBlendShapes ?: graph.generateFacialBlendShapes(id)
         val updated = component.weights.toMutableMap()
@@ -1222,6 +1224,7 @@ private class EmbeddedGameCanvas(
 
     fun resetEyeGaze() {
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         val component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
         val updated = component.weights.filterKeys {

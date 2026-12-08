@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * indexed triangle geometry in separate glTF primitives, not viewport-only decoration.
  */
 object ProceduralCharacterGenerator {
-    private data class Surface(val vertices: MutableList<GltfVertex> = mutableListOf(), val indices: MutableList<Int> = mutableListOf(), val quadFaces: MutableList<List<Int>> = mutableListOf())
+    private data class Surface(val vertices: MutableList<GltfVertex> = mutableListOf(), val indices: MutableList<Int> = mutableListOf(), val quadFaces: MutableList<List<Int>> = mutableListOf(), val quadFeatureLoops: MutableMap<String, List<Int>> = mutableMapOf())
     private data class Slot(val name: String, val color: Vec3, val metallic: Float = 0f, val roughness: Float = 0.72f)
 
     fun create(
@@ -147,6 +147,10 @@ object ProceduralCharacterGenerator {
         val faceEditable = facialTopology.mesh.toEditableMesh()
         faceEditable.indices.forEach { skinMesh.indices += faceVertexBase + it }
         facialTopology.mesh.faces.forEach { face -> skinMesh.quadFaces += face.map { faceVertexBase + it } }
+        skinMesh.quadFeatureLoops["left-eye"] = facialTopology.loops.leftEye.map { faceVertexBase + it }
+        skinMesh.quadFeatureLoops["right-eye"] = facialTopology.loops.rightEye.map { faceVertexBase + it }
+        skinMesh.quadFeatureLoops["mouth"] = facialTopology.loops.mouth.map { faceVertexBase + it }
+        skinMesh.quadFeatureLoops["face-outline"] = facialTopology.loops.outer.map { faceVertexBase + it }
 
         // Hair cap, temples and nape. Each selected style adds distinct volume geometry.
         sphere(hairMesh, 0f, 1.765f * headScale, 0.012f, 0.139f * headScale, 0.055f * headScale, 0.132f * headScale)
@@ -340,7 +344,8 @@ object ProceduralCharacterGenerator {
                 indices = surface.indices.toIntArray(),
                 material = GltfMaterial(slots[index].name, slots[index].color, metallic = slots[index].metallic, roughness = slots[index].roughness),
                 meshIndex = index,
-                quadFaces = surface.quadFaces.toList()
+                quadFaces = surface.quadFaces.toList(),
+                quadFeatureLoops = surface.quadFeatureLoops.toMap()
             )
         }
         val nodes = primitives.indices.map { index ->

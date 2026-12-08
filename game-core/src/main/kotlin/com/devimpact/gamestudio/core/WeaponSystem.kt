@@ -250,11 +250,21 @@ object WeaponSystem {
     }
 
     /** Direction from a weapon's actual muzzle to a target's world-space origin. */
-    fun directionToTarget(scene: GameObjectScene, state: WeaponBattleState, weaponId: String, targetId: String): Float3? {
+    fun directionToTarget(
+        scene: GameObjectScene, state: WeaponBattleState, weaponId: String, targetId: String,
+        leadSeconds: Float = 0f
+    ): Float3? {
+        require(leadSeconds.isFinite() && leadSeconds in 0f..10f)
         val weapon = state.weapons[weaponId] ?: return null
         val target = scene.find(targetId) ?: return null
         val origin = worldPosition(scene, weapon.ownerId) ?: return null
-        val offset = subtract(target.transform.position, origin)
+        val velocity = target.vehicle?.state?.velocity ?: target.rigidBody?.linearVelocity ?: Float3()
+        val predicted = Float3(
+            target.transform.position.x + velocity.x * leadSeconds,
+            target.transform.position.y + velocity.y * leadSeconds,
+            target.transform.position.z + velocity.z * leadSeconds
+        )
+        val offset = subtract(predicted, origin)
         val distance = length(offset)
         if (!distance.isFinite() || distance <= 0.001f || distance > weapon.definition.maximumRange) return null
         return normalize(offset)

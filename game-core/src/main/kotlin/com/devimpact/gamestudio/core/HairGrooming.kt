@@ -328,7 +328,7 @@ object HairGrooming {
             name = "hair-strands",
             vertices = vertices,
             indices = indices.toIntArray(),
-            material = GltfMaterial("hair-strands", Vec3(settings.colorR,settings.colorG,settings.colorB), roughness = settings.roughness)
+            material = GltfMaterial("hair-strands", Vec3(settings.colorR,settings.colorG,settings.colorB), metallic = 0f, roughness = settings.roughness)
         )
     }
 }

@@ -484,6 +484,23 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { canvas.runTopologyOperation("AUTO_RIG_REMOVE") }) { Text("Remove Skeleton") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { canvas.generateFacialRig(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Generate Facial Rig") }
+                    Button(onClick = { runCatching { canvas.resetFacialPose(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Reset Facial Pose") }
+                    Button(onClick = { runCatching { canvas.removeFacialRig(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Remove Facial Rig") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("jaw_open" to "Jaw", "smile_left" to "Smile L", "smile_right" to "Smile R", "blink_left" to "Blink L", "blink_right" to "Blink R").forEach { (control,label) ->
+                        Button(onClick = { runCatching { canvas.adjustFacialControl(control,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
+                        Button(onClick = { runCatching { canvas.adjustFacialControl(control,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("brow_raise_left" to "Brow L", "brow_raise_right" to "Brow R").forEach { (control,label) ->
+                        Button(onClick = { runCatching { canvas.adjustFacialControl(control,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
+                        Button(onClick = { runCatching { canvas.adjustFacialControl(control,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(rigSelectedBoneUi, color = Color(0xFF8BE9FD))
                     Button(onClick = { canvas.setRigTransformMode("MOVE") }) { Text("Move Gizmo") }
                     Button(onClick = { canvas.setRigTransformMode("ROTATE") }) { Text("Rotate Gizmo") }
@@ -924,6 +941,54 @@ private class EmbeddedGameCanvas(
         graph.setBoneRotation(id, index, Float3(x, y, z))
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun generateFacialRig() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.generateFacialRig(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun adjustFacialControl(control: String, delta: Float) {
+        require(delta.isFinite())
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val rig = graph.find(id)?.facialRig ?: error("Generate a facial rig first.")
+        val current = when(control) {
+            "jaw_open" -> rig.jawOpen
+            "smile_left" -> rig.smileLeft
+            "smile_right" -> rig.smileRight
+            "blink_left" -> rig.blinkLeft
+            "blink_right" -> rig.blinkRight
+            "brow_raise_left" -> rig.browRaiseLeft
+            "brow_raise_right" -> rig.browRaiseRight
+            else -> error("Unknown facial control: " + control)
+        }
+        graph.setFacialControl(id,control,(current+delta).coerceIn(0f,1f))
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun resetFacialPose() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.resetFacialPose(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun removeFacialRig() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.removeFacialRig(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
         publishEditorScene()
     }
 
@@ -2504,11 +2569,11 @@ private class EmbeddedGameCanvas(
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
                     val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); if (!drawSubdivisionPreview(obj)) {
                         val source = obj.editableMesh
-                        if (source != null) drawEditableMesh(obj.autoRig?.let { runCatching { AutoRigging.deform(source, it) }.getOrNull() } ?: source)
+                        if (source != null) drawEditableMesh(deformObjectMesh(obj, source))
                         else drawPrimitive(filter?.primitive ?: m.primitive)
                     } }
                 }
-                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val source=obj.editableMesh; if(source != null) drawEditableMesh(obj.autoRig?.let { runCatching { AutoRigging.deform(source,it) }.getOrNull() } ?: source) else drawTerrain(obj.terrain!!) } }
+                GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val source=obj.editableMesh; if(source != null) drawEditableMesh(deformObjectMesh(obj, source)) else drawTerrain(obj.terrain!!) } }
                 GameObjectType.CHARACTER -> {
                     if (obj.meshFilter?.visible != false) {
                         val m = obj.mesh!!
@@ -2521,7 +2586,7 @@ private class EmbeddedGameCanvas(
                             Unit
                         } else if (obj.editableMesh != null) {
                             val source = obj.editableMesh!!
-                            drawEditableMesh(obj.autoRig?.let { runCatching { AutoRigging.deform(source, it) }.getOrNull() } ?: source)
+                            drawEditableMesh(deformObjectMesh(obj, source))
                         } else {
                             val radius = settings.radius
                             val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
@@ -2813,13 +2878,18 @@ private class EmbeddedGameCanvas(
         glEnable(GL_LIGHTING)
     }
 
+    private fun deformObjectMesh(obj: GameObject, base: EditableMesh): EditableMesh {
+        var result = base
+        obj.autoRig?.let { result = AutoRigging.deform(result,it) }
+        obj.facialRig?.let { result = FacialRigging.deform(result,it) }
+        return result
+    }
+
     private fun drawSubdivisionPreview(obj: GameObject): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false
-        val rig = obj.autoRig
-        if (rig != null) {
-            val skinned = AutoRigging.deform(base, rig)
-            val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(skinned), modifier.levels, modifier.smoothness).toEditableMesh()
+        if (obj.autoRig != null || obj.facialRig != null) {
+            val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(deformObjectMesh(obj,base)), modifier.levels, modifier.smoothness).toEditableMesh()
             drawEditableMesh(evaluated)
             return true
         }

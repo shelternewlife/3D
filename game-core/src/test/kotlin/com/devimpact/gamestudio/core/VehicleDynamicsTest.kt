@@ -268,7 +268,8 @@ class VehicleDynamicsTest {
         val second=scene.find(vehicle.emergencyLightIds[1])!!.light!!
         assertTrue(first.enabled)
         assertFalse(second.enabled)
-        scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.2f),0.5f)
+        scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.2f),0.25f)
+        scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.2f),0.25f)
         val afterFirst=scene.find(vehicle.emergencyLightIds[0])!!.light!!
         val afterSecond=scene.find(vehicle.emergencyLightIds[1])!!.light!!
         assertFalse(afterFirst.enabled)

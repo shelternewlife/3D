@@ -54,7 +54,7 @@ data class ClothSimulationComponent(
 internal data class ClothDistanceConstraint(
     val a: Int,
     val b: Int,
-    val restLength: Float,
+    var restLength: Float,
     val kind: Int
 )
 
@@ -233,6 +233,9 @@ object ClothSimulation {
      */
     fun applySkinningPose(state: ClothSimulationState, posedGarment: EditableMesh) {
         require(posedGarment.vertices.size == state.positions.size) { "Skinned garment topology does not match the cloth simulation state." }
+        state.constraints.forEach { constraint ->
+            constraint.restLength = distance(posedGarment.vertices[constraint.a], posedGarment.vertices[constraint.b])
+        }
         posedGarment.vertices.indices.forEach { index ->
             val current = posedGarment.vertices[index]
             val previousPose = state.previousSkinningPose[index]

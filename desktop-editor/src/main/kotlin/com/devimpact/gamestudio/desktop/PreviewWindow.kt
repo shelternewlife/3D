@@ -322,6 +322,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var hairDensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("220") }
     var hairBrushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.16") }
     var hairBrushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.65") }
+    var hairDynamicsEnabledUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(true) }
+    var hairWindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
@@ -499,6 +501,26 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         }) { Text(label) }
                     }
                     Text("Select a guide point, then drag to groom its surrounding strands.", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(onClick = {
+                        val next = !hairDynamicsEnabledUi
+                        runCatching { canvas.setHairDynamics(next,hairWindUi.toFloatOrNull() ?: error("Wind must be between 0 and 8.")) }
+                            .onSuccess { hairDynamicsEnabledUi = next; brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text(if (hairDynamicsEnabledUi) "Hair Physics ON" else "Hair Physics OFF") }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = hairWindUi,
+                        onValueChange = { hairWindUi = it },
+                        label = { Text("Wind strength 0-8") },
+                        singleLine = true,
+                        modifier = Modifier.width(145.dp)
+                    )
+                    Button(onClick = {
+                        runCatching { canvas.setHairDynamics(hairDynamicsEnabledUi,hairWindUi.toFloatOrNull() ?: error("Wind must be between 0 and 8.")) }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Wind") }
+                    Text("Verlet strands · gravity · inertia · wind · scalp collision", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {

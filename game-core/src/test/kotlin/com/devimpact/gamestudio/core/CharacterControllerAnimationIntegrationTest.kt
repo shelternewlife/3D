@@ -454,6 +454,18 @@ class CharacterControllerAnimationIntegrationTest {
         ))
         assertEquals("Landing",machine.states.first { it.name=="Landing" }.clipName)
         assertFalse(machine.states.first { it.name=="Landing" }.loop)
+        assertTrue(scene.requestCharacterJump(id))
+        scene.advanceCharacterControllers(0.05f)
+        scene.advanceRigAnimations(0.05f)
+        var usedDedicatedLandingClip=false
+        repeat(100) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+            val character=scene.find(id)!!
+            if(character.animationStateMachine!!.currentState=="Landing" &&
+                character.rigAnimation!!.activeClip=="Landing") usedDedicatedLandingClip=true
+        }
+        assertTrue("The touchdown state must play the mapped Landing clip.",usedDedicatedLandingClip)
     }
 
 }

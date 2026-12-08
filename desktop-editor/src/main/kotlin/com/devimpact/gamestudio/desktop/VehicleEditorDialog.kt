@@ -65,10 +65,15 @@ internal fun VehicleEditorDialog(
             if (activeVehicle != null) {
                 val keyboardInput = VehicleControlMapper.fromKeyboard(latestPressedKeys)
                 val input = VehicleControlMapper.combine(keyboardInput, pad, activeVehicle.vehicle!!.mobility)
-                if (VehicleControlMapper.hasActiveInput(input)) {
+                val motion = activeVehicle.vehicle!!.state
+                val stillMoving = motion.speed > 0.01f ||
+                    kotlin.math.abs(motion.velocity.x) + kotlin.math.abs(motion.velocity.y) +
+                    kotlin.math.abs(motion.velocity.z) > 0.01f ||
+                    kotlin.math.abs(motion.yawRateDegrees) > 0.01f
+                if (VehicleControlMapper.hasActiveInput(input) || stillMoving) {
                     runCatching {
                         val graph = GameObjectScene(current)
-                        graph.advanceVehicle(activeVehicle.id, input, 1f / 30f)
+                        graph.advanceVehicle(activeVehicle.id, input, 1f / 60f)
                         val updated = graph.document()
                         document = updated
                         latestOnSceneChange(updated)

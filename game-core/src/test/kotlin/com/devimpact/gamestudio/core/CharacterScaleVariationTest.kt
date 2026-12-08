@@ -2,7 +2,6 @@ package com.devimpact.gamestudio.core
 
 import org.junit.Assert.*
 import org.junit.Test
-import kotlin.math.abs
 
 /**
  * Regression matrix for character rigs and runtime movement across materially
@@ -137,7 +136,7 @@ class CharacterScaleVariationTest {
             assertTrue(body.name, moved.transform.position.x > 0f)
             assertTrue(body.name, moved.characterControllerState!!.velocity.x.isFinite())
             assertTrue(body.name, moved.autoRig!!.bones.all {
-                listOf(it.rotationDegrees.x, it.rotationDegrees.y, it.rotationDegrees.z).all(Float::isFinite)
+                listOf(it.rotationDegrees.x, it.rotationDegrees.y, it.rotationDegrees.z).all { it.isFinite() }
             })
             val contacts = listOfNotNull(
                 moved.footPlantState?.leftContact,
@@ -174,7 +173,7 @@ class CharacterScaleVariationTest {
             assertNotNull(body.name, restored.characterControllerState)
             assertEquals(body.name, scene.find(character.id)!!.autoRig!!.vertexWeights,
                 restored.autoRig!!.vertexWeights)
-            assertTrue(body.name, abs(restored.characterControllerState!!.velocity.x) >= 0f)
+            assertTrue(body.name, restored.characterControllerState!!.velocity.x.isFinite())
         }
     }
 }

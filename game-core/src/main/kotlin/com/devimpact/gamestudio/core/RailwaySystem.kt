@@ -26,13 +26,13 @@ import kotlinx.serialization.Serializable
 @Serializable data class RailTrainComponent(
  val trackIds:List<String> = emptyList(),val currentTrackIndex:Int=0,val distance:Float=0f,val speed:Float=0f,val requestedSpeed:Float=20f,
  val acceleration:Float=1.8f,val serviceBrake:Float=3.5f,val dwellRemaining:Float=0f,
- val currentStationIndex:Int=-1,val stoppedBySignal:Boolean=false
+ val currentStationIndex:Int=-1,val currentStationTrackIndex:Int=-1,val stoppedBySignal:Boolean=false
 ) {
  init {
   require(trackIds.size<=128 && currentTrackIndex>=0 && (trackIds.isEmpty() || currentTrackIndex<trackIds.size) && distance.isFinite() && distance>=0f && speed.isFinite() && speed>=0f)
   require(requestedSpeed.isFinite() && requestedSpeed in 0f..160f)
   require(acceleration.isFinite() && acceleration in 0.1f..20f && serviceBrake.isFinite() && serviceBrake in 0.1f..30f)
-  require(dwellRemaining.isFinite() && dwellRemaining>=0f)
+  require(dwellRemaining.isFinite() && dwellRemaining>=0f && currentStationTrackIndex>=-1)
  }
 }
 data class RailTrackBuildResult(val trackId:String,val railObjectIds:List<String>,val length:Float)
@@ -113,7 +113,7 @@ object RailwaySystem {
    routeIds=routeIds+nextId;distance-=length;index++;track=scene.find(nextId)?.railTrack?:error("Selected switch branch is missing.");length=pathLength(track.points)
   }
   val dwell=(state.dwellRemaining-deltaSeconds).coerceAtLeast(0f)
-  val station=track.stations.firstOrNull{it.distance>=distance && it.distance-distance<=max(0.5f,state.speed*deltaSeconds+0.5f)}
+  val station=track.stations.withIndex().firstOrNull{(i,s)->s.distance>=distance && !(state.currentStationTrackIndex==index && state.currentStationIndex==i) && s.distance-distance<=max(0.5f,state.speed*deltaSeconds+0.5f)}?.value
   val signal=track.signals.firstOrNull{it.distance>=distance && it.distance-distance<=max(1f,state.speed*state.speed/(2f*state.serviceBrake)+2f)}
   val red=signal?.takeIf{it.aspect==RailSignalAspect.RED};val stop=min(station?.distance?:Float.POSITIVE_INFINITY,red?.distance?:Float.POSITIVE_INFINITY)-distance
   val limit=min(train.vehicle!!.maxSpeed,min(track.speedLimit,state.requestedSpeed))
@@ -123,7 +123,7 @@ object RailwaySystem {
   if(dwell>0f)speed=0f
   var nextDistance=distance+speed*deltaSeconds;var nextDwell=dwell;var stationIndex=state.currentStationIndex
   if(station!=null && stop<=1f && speed<=0.2f){nextDwell=4f;speed=0f;nextDistance=station.distance;stationIndex=track.stations.indexOf(station)}
-  val next=state.copy(trackIds=routeIds,currentTrackIndex=index,distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,stoppedBySignal=red!=null && speed<=0.01f)
+  val next=state.copy(trackIds=routeIds,currentTrackIndex=index,distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,currentStationTrackIndex=if(stationIndex>=0)index else state.currentStationTrackIndex,stoppedBySignal=red!=null && speed<=0.01f)
   train.railTrain=next;place(scene,trainId,routeIds[index],nextDistance.coerceAtMost(length))
   train.vehicle=train.vehicle!!.copy(state=train.vehicle!!.state.copy(speed=speed,headingDegrees=train.transform.rotationDegrees.y,grounded=true));return next
  }

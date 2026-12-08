@@ -75,6 +75,10 @@ class MorphTargetsTest {
         val lips = model.primitives.first { it.name == "lips" }
         assertTrue(skin.vertices.any { it.position.z < -0.17f && it.position.y > 1.55f })
         assertTrue(lips.vertices.size > 0)
+        val noseChanged = MorphTargets.apply(model, mapOf("nose_tip_projection" to 1f))
+        val lipsChanged = MorphTargets.apply(model, mapOf("upper_lip_fullness" to 1f))
+        assertNotEquals(skin.vertices, noseChanged.primitives.first { it.name == "skin" }.vertices)
+        assertNotEquals(lips.vertices, lipsChanged.primitives.first { it.name == "lips" }.vertices)
         assertTrue(MorphTargets.definitions.filter { it.category == "Face" }.size >= 35)
     }
 

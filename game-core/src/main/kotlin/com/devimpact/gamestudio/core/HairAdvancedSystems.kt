@@ -90,34 +90,34 @@ object HairAdvancedSimulation {
                 val candidateSet=LinkedHashSet<Int>()
                 for(cx in minX..maxX) for(cy in minY..maxY) for(cz in minZ..maxZ) candidateSet.addAll(buckets[Triple(cx,cy,cz)].orEmpty())
                 candidateSet.forEach candidate@ { otherIndex ->
-                        if(otherIndex<=index) return@candidate
-                        val other=segments[otherIndex]
-                        if(other.guideId==segment.guideId && abs(other.segment-segment.segment)<=1) return@candidate
-                        val pairKey=(index.toLong() shl 32) or (otherIndex.toLong() and 0xffffffffL)
-                        if(!processed.add(pairKey)) return@candidate
-                        val closest=closestSegmentPoints(segment.a,segment.b,other.a,other.b)
-                        val dx=closest.first.x-closest.second.x
-                        val dy=closest.first.y-closest.second.y
-                        val dz=closest.first.z-closest.second.z
-                        val distance=sqrt(dx*dx+dy*dy+dz*dz)
-                        val target=advanced.collisionRadius*2f
-                        if(distance < target) {
-                            val amount=(target-distance)*0.5f/distance.coerceAtLeast(0.00001f)
-                            val correction=Vec3(dx*amount,dy*amount,dz*amount)
-                            val aPoints=positions[segment.guideId] ?: return@candidate
-                            val bPoints=positions[other.guideId] ?: return@candidate
-                            val ca=Vec3(correction.x,correction.y,correction.z)
-                            moveSegmentEndpoints(aPoints,segment.segment,ca,-1f,closest.third)
-                            moveSegmentEndpoints(bPoints,other.segment,ca,1f,closest.fourth)
-                            strandPairs++
-         else if(advanced.entanglement>0f && distance < target*3f) {
-                            val pull=(distance-target)*advanced.entanglement*0.035f/distance.coerceAtLeast(0.0001f)
-                            val correction=Vec3(dx*pull,dy*pull,dz*pull)
-                            val aPoints=positions[segment.guideId] ?: return@candidate
-                            val bPoints=positions[other.guideId] ?: return@candidate
-                            moveSegmentEndpoints(aPoints,segment.segment,correction,1f,closest.third)
-                            moveSegmentEndpoints(bPoints,other.segment,correction,-1f,closest.fourth)
-                        }
+                    if(otherIndex<=index) return@candidate
+                    val other=segments[otherIndex]
+                    if(other.guideId==segment.guideId && abs(other.segment-segment.segment)<=1) return@candidate
+                    val pairKey=(index.toLong() shl 32) or (otherIndex.toLong() and 0xffffffffL)
+                    if(!processed.add(pairKey)) return@candidate
+                    val closest=closestSegmentPoints(segment.a,segment.b,other.a,other.b)
+                    val dx=closest.first.x-closest.second.x
+                    val dy=closest.first.y-closest.second.y
+                    val dz=closest.first.z-closest.second.z
+                    val distance=sqrt(dx*dx+dy*dy+dz*dz)
+                    val target=advanced.collisionRadius*2f
+                    if(distance < target) {
+                        val amount=(target-distance)*0.5f/distance.coerceAtLeast(0.00001f)
+                        val correction=Vec3(dx*amount,dy*amount,dz*amount)
+                        val aPoints=positions[segment.guideId] ?: return@candidate
+                        val bPoints=positions[other.guideId] ?: return@candidate
+                        moveSegmentEndpoints(aPoints,segment.segment,correction,-1f,closest.third)
+                        moveSegmentEndpoints(bPoints,other.segment,correction,1f,closest.fourth)
+                        strandPairs++
+                    } else if(advanced.entanglement>0f && distance < target*3f) {
+                        val pull=(distance-target)*advanced.entanglement*0.035f/distance.coerceAtLeast(0.0001f)
+                        val correction=Vec3(dx*pull,dy*pull,dz*pull)
+                        val aPoints=positions[segment.guideId] ?: return@candidate
+                        val bPoints=positions[other.guideId] ?: return@candidate
+                        moveSegmentEndpoints(aPoints,segment.segment,correction,1f,closest.third)
+                        moveSegmentEndpoints(bPoints,other.segment,correction,-1f,closest.fourth)
+                    }
+                }
             }
 
             // Continuous strand-vs-triangle surface contact, not a spherical-head proxy.

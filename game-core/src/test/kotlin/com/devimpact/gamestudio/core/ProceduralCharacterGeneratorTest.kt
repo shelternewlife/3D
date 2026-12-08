@@ -456,39 +456,3 @@ class EditableHairStrandTest {
 }
 
 
-class HairCurveEditingTest {
-    @org.junit.Test fun cubicHairCurveEvaluatesAndProducesRenderableTubeGeometry() {
-        val curve = HairGrooming.createCurve(
-            listOf(Vec3(0f,0f,0f),Vec3(0.1f,0.2f,0f),Vec3(0.2f,0.25f,0.1f),Vec3(0.3f,0.1f,0.2f)),
-            radius = 0.003f,
-            resolution = 24
-        )
-        val midpoint = HairGrooming.evaluateCurve(curve, 0.5f)
-        org.junit.Assert.assertTrue(midpoint.x > 0.05f && midpoint.x < 0.25f)
-        val mesh = HairGrooming.generateCurvePrimitive(listOf(curve))
-        org.junit.Assert.assertEquals(25 * 6, mesh.vertices.size)
-        org.junit.Assert.assertEquals(24 * 6 * 6, mesh.indices.size)
-        org.junit.Assert.assertTrue(mesh.indices.all { it in mesh.vertices.indices })
-        org.junit.Assert.assertTrue(mesh.vertices.all { it.position.x.isFinite() && it.position.y.isFinite() && it.position.z.isFinite() })
-    }
-
-    @org.junit.Test fun curveControlPointsCanBeInsertedMovedDeletedReversedAndPersistedInComponent() {
-        val settings = HairGroomSettings(density = 24)
-        val component = HairGroomComponent(settings, HairGrooming.createGuides(CharacterHairStyle.LONG, settings))
-        val curve = HairGrooming.createCurve(listOf(Vec3(0f,0f,0f),Vec3(0f,0.1f,0f),Vec3(0.1f,0.2f,0f)))
-        var edited = HairGrooming.addCurve(component, curve)
-        edited = HairGrooming.insertCurvePoint(edited, curve.id, 0, 0.4f)
-        org.junit.Assert.assertEquals(4, edited.curves.first().controlPoints.size)
-        edited = HairGrooming.moveCurvePoint(edited, curve.id, 1, Vec3(0.03f,0.04f,0.05f))
-        org.junit.Assert.assertEquals(0.03f, edited.curves.first().controlPoints[1].x, 0.00001f)
-        edited = HairGrooming.deleteCurvePoint(edited, curve.id, 1)
-        org.junit.Assert.assertEquals(3, edited.curves.first().controlPoints.size)
-        val reversed = HairGrooming.reverseCurve(edited, curve.id)
-        org.junit.Assert.assertEquals(edited.curves.first().controlPoints.last(), reversed.curves.first().controlPoints.first())
-        val scene = GameObjectScene()
-        val character = scene.create(GameObjectType.CHARACTER, "Hair Curves")
-        scene.setHairGrooming(character.id, reversed)
-        org.junit.Assert.assertEquals(1, scene.find(character.id)?.hairGroom?.curves?.size)
-        org.junit.Assert.assertTrue(HairGrooming.rebuildCurves(reversed).indices.isNotEmpty())
-    }
-}

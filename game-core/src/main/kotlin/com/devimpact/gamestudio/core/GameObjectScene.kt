@@ -463,7 +463,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         vehicle.headLightIds.forEach { id -> entries[id]?.let { lamp -> lamp.light=lamp.light?.copy(enabled=headlights,intensity=if(headlights) 5f else 0f) } }
         vehicle.emergencyLightIds.forEachIndexed { index,id ->
             entries[id]?.let { lamp ->
-                val phaseOn=emergency && (index==0 || (vehicle.state.rotorAngleDegrees.toInt()/18)%2==0)
+                val phaseOn=emergency && (if(index==0) vehicle.emergencyFlashPhaseSeconds<0.4f else vehicle.emergencyFlashPhaseSeconds>=0.4f)
                 lamp.light=lamp.light?.copy(enabled=phaseOn,intensity=if(phaseOn) 8f else 0f)
             }
         }

@@ -161,4 +161,27 @@ class ProceduralCharacterGeneratorTest {
         }
     }
 
+    @Test fun promptParserAndProjectSerializationPreserveAnatomicalControls() {
+        val spec = PromptParser.parse(
+            "Create a 1.9m muscular human with broad shoulders, broad chest, slim waist, wide hips and long legs"
+        )
+        assertEquals(1.9f, spec.bodyProportions.height, 0.0001f)
+        assertEquals(1.24f, spec.bodyProportions.shoulderWidth, 0.0001f)
+        assertEquals(1.2f, spec.bodyProportions.chestWidth, 0.0001f)
+        assertEquals(0.82f, spec.bodyProportions.waistWidth, 0.0001f)
+        assertEquals(1.2f, spec.bodyProportions.hipWidth, 0.0001f)
+        assertEquals(1.18f, spec.bodyProportions.legLength, 0.0001f)
+        assertEquals(0.82f, spec.bodyProportions.muscularity, 0.0001f)
+        val json = spec.toJson()
+        assertTrue(json.contains("\"bodyProportions\""))
+        assertTrue(json.contains("\"shoulderWidth\": 1.24"))
+        assertTrue(json.contains("\"bodyFat\": 0.25"))
+
+        val arabic = PromptParser.parse("شخصية بطول 185 سم ذات أكتاف عريضة وخصر نحيف وعضلية")
+        assertEquals(1.85f, arabic.bodyProportions.height, 0.0001f)
+        assertEquals(1.24f, arabic.bodyProportions.shoulderWidth, 0.0001f)
+        assertEquals(0.82f, arabic.bodyProportions.waistWidth, 0.0001f)
+        assertEquals(0.82f, arabic.bodyProportions.muscularity, 0.0001f)
+    }
+
 }

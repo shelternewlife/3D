@@ -2,6 +2,7 @@ package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
 import kotlin.math.exp
+import kotlin.math.sign
 
 @Serializable
 data class FacialBlendShapeComponent(

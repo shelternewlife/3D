@@ -67,9 +67,10 @@ class AccessoryModelingTest {
         val accessory = scene.createAccessory(character.id, AccessoryKind.BACKPACK)
         val offset = Float3(.02f, .03f, -.04f)
         val rotation = Float3(5f, 10f, 15f)
-        scene.setAccessoryAttachment(accessory.id, offset, rotation)
+        scene.setAccessoryAttachment(accessory.id, offset, rotation, "Hand_R")
         assertEquals(offset, accessory.accessory!!.offset)
         assertEquals(rotation, accessory.accessory!!.rotationDegrees)
+        assertEquals("Hand_R", accessory.accessory!!.boneName)
         val failure = runCatching {
             scene.setAccessoryAttachment(accessory.id, Float3(Float.NaN, 0f, 0f))
         }.exceptionOrNull()

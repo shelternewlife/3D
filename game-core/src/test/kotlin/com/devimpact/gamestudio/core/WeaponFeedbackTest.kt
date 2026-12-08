@@ -6,13 +6,15 @@ import org.junit.jupiter.api.Test
 class WeaponFeedbackTest {
     @Test fun firingProducesMuzzleCasingTracerSoundAndRecoil() {
         val frame = WeaponFeedbackSystem.fromEvents(listOf(
-            WeaponEvent(WeaponEventType.FIRED, "rifle-1", "character-1", amount = 0.6f, position = Float3(1f, 2f, 3f))
+            WeaponEvent(WeaponEventType.FIRED, "rifle-1", "character-1", amount = 0.6f, position = Float3(1f, 2f, 3f), direction = Float3(1f, 0f, 0f))
         ))
         assertTrue(frame.particles.any { it.kind == WeaponFeedbackKind.MUZZLE_FLASH })
         assertTrue(frame.particles.any { it.kind == WeaponFeedbackKind.EJECTED_CASING })
         assertTrue(frame.particles.any { it.kind == WeaponFeedbackKind.TRACER })
         assertTrue(frame.audioCues.contains(WeaponAudioCue.SHOT))
         assertEquals(0.6f, WeaponFeedbackSystem.totalRecoil(frame, "character-1"), 0.0001f)
+        assertEquals(90f, frame.particles.first { it.kind == WeaponFeedbackKind.TRACER }.velocity.x, 0.0001f)
+        assertEquals(-1f, frame.recoilImpulses.single().direction.x, 0.0001f)
     }
 
     @Test fun impactAndEmptyMagazineProduceDistinctFeedback() {

@@ -19,7 +19,8 @@ object ProceduralCharacterGenerator {
         skinTone: CharacterSkinTone = CharacterSkinTone.MEDIUM,
         hairStyle: CharacterHairStyle = CharacterHairStyle.SHORT,
         hairColor: CharacterHairColor = CharacterHairColor.BLACK,
-        outfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL
+        outfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL,
+        bodyProportions: HumanBodyProportions = HumanBodyProportions()
     ): GltfModel {
         val cartoon = style == CharacterStyle.CARTOON
         val headScale = if (cartoon) 1.2f else 1f
@@ -91,7 +92,14 @@ object ProceduralCharacterGenerator {
             ellipsoid(mesh, (start + end) * 0.5f, Vec3(radius, length * 0.5f + radius * 0.25f, radius), delta)
         }
 
-        // Anatomical base volumes.
+        // The body underneath the outfit is generated as proportion-aware ring geometry.
+        // Clothing remains a separate outer surface and does not replace the anatomical base.
+        val anatomicalBody = AnatomicalBodyGenerator.createPrimitive(bodyProportions)
+        val anatomicalBase = skinMesh.vertices.size
+        skinMesh.vertices.addAll(anatomicalBody.vertices)
+        anatomicalBody.indices.forEach { skinMesh.indices += anatomicalBase + it }
+
+        // Garment base volumes.
         sphere(clothesMesh, 0f, 1.08f, 0f, 0.255f, 0.34f, 0.145f)
         sphere(clothesMesh, 0f, 0.79f, 0f, 0.205f, 0.17f, 0.13f)
         sphere(skinMesh, 0f, 1.42f, 0f, 0.085f, 0.12f, 0.085f)
@@ -159,11 +167,9 @@ object ProceduralCharacterGenerator {
             sphere(hairMesh, side * 0.052f * headScale, 1.705f * headScale, -0.111f * headScale, 0.031f, 0.008f, 0.009f)
             // Upper sleeves and lower arms.
             limb(clothesMesh, Vec3(side * 0.22f, 1.36f, 0f), Vec3(side * 0.34f, 0.98f, -0.005f), 0.075f)
-            limb(skinMesh, Vec3(side * 0.34f, 0.98f, -0.005f), Vec3(side * 0.37f, 0.83f, -0.015f), 0.047f)
             sphere(skinMesh, side * 0.37f, 0.81f, -0.018f, 0.052f, 0.07f, 0.035f)
             // Trousers, lower legs, footwear.
             limb(clothesMesh, Vec3(side * 0.115f, 0.78f, 0f), Vec3(side * 0.14f, 0.39f, 0f), 0.105f)
-            limb(skinMesh, Vec3(side * 0.14f, 0.39f, 0f), Vec3(side * 0.145f, 0.105f, -0.005f), 0.067f)
             sphere(shoesMesh, side * 0.145f, 0.055f, -0.065f, 0.085f, 0.052f, 0.15f)
             // Garment cuffs and shoe soles are separate, editable material geometry.
             limb(detailMesh, Vec3(side * 0.34f, 1.01f, -0.005f), Vec3(side * 0.35f, 0.96f, -0.005f), 0.078f)

@@ -66,12 +66,13 @@ object WeaponFeedbackSystem {
                     val weaponId = event.weaponId ?: return@forEach
                     val ownerId = event.sourceId ?: return@forEach
                     val magnitude = event.amount.coerceAtLeast(0f)
+                    val aim = event.direction ?: Float3(0f, 0f, 1f)
                     particles += WeaponFeedbackParticle(WeaponFeedbackKind.MUZZLE_FLASH, point, Float3(), 0.075f, 0.22f + magnitude * 0.12f, 1f)
                     particles += WeaponFeedbackParticle(WeaponFeedbackKind.MUZZLE_SMOKE, point, Float3(0f, 0.45f, 0.12f), 0.42f, 0.09f, 0.55f)
                     particles += WeaponFeedbackParticle(WeaponFeedbackKind.EJECTED_CASING, point, Float3(-0.8f, 1.4f, -0.25f), 0.7f, 0.035f, 0.8f)
-                    particles += WeaponFeedbackParticle(WeaponFeedbackKind.TRACER, point, Float3(0f, 0f, 1f), 0.12f, 0.025f, 0.75f)
+                    particles += WeaponFeedbackParticle(WeaponFeedbackKind.TRACER, point, Float3(aim.x * 90f, aim.y * 90f, aim.z * 90f), 0.12f, 0.025f, 0.75f)
                     audio += WeaponAudioCue.SHOT
-                    recoil += WeaponRecoilImpulse(weaponId, ownerId, Float3(0f, 0f, -1f), magnitude, magnitude * 0.35f, 0.18f)
+                    recoil += WeaponRecoilImpulse(weaponId, ownerId, Float3(-aim.x, -aim.y, -aim.z), magnitude, magnitude * 0.35f, 0.18f)
                 }
                 WeaponEventType.EMPTY -> audio += WeaponAudioCue.EMPTY_CLICK
                 WeaponEventType.HIT -> {

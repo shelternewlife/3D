@@ -167,6 +167,7 @@ class CharacterControllerAnimationIntegrationTest {
     @Test fun idleFeetRemainPlantedAcrossRepeatedStandingFrames() {
         val (scene,id)=riggedCharacter()
         scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f))
+        scene.advanceCharacterControllers(1f/60f)
         repeat(3) { scene.advanceRigAnimations(1f/60f) }
         val initial=scene.find(id)!!.footPlantState!!
         val leftAnchor=initial.leftAnchorWorld ?: error("Standing left foot was not locked.")
@@ -183,12 +184,14 @@ class CharacterControllerAnimationIntegrationTest {
     @Test fun plantedFootRemainsInWorldSpaceWhenCharacterRootMovesSlightly() {
         val (scene,id)=riggedCharacter()
         scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f,maxCorrection=0.6f))
+        scene.advanceCharacterControllers(1f/60f)
         scene.advanceRigAnimations(1f/60f)
         val before=scene.find(id)!!
         val anchor=before.footPlantState!!.leftAnchorWorld ?: error("Left stance foot was not locked.")
         val footIndex=before.autoRig!!.bones.indexOfFirst { it.name=="Foot_L" }
         val beforeFoot=AutoRigging.posedTail(before.autoRig!!,footIndex)
-        val moved=before.transform.copy(position=Float3(before.transform.position.x+0.04f,before.transform.position.y,before.transform.position.z))
+        assertEquals(anchor.x,before.transform.position.x+beforeFoot.x,0.025f)
+        val moved=before.transform.copy(position=Float3(before.transform.position.x+0.04f,before.transform.position.y+0.06f,before.transform.position.z))
         scene.setTransform(id,moved)
         scene.advanceRigAnimations(1f/60f)
         val after=scene.find(id)!!
@@ -198,7 +201,6 @@ class CharacterControllerAnimationIntegrationTest {
         assertEquals(anchor.x,after.transform.position.x+afterFoot.x,0.025f)
         assertEquals(anchor.y,after.transform.position.y+afterFoot.y,0.025f)
         assertEquals(anchor.z,after.transform.position.z+afterFoot.z,0.025f)
-        assertTrue(beforeFoot.x.isFinite())
     }
 
 }

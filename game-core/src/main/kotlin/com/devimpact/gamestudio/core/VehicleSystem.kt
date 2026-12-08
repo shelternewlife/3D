@@ -118,7 +118,8 @@ import kotlinx.serialization.Serializable
     val emergencyLightIds: List<String> = emptyList(),
     val headLightsEnabled: Boolean = false,
     val emergencyLightsEnabled: Boolean = false,
-    val sirenEnabled: Boolean = false
+    val sirenEnabled: Boolean = false,
+    val emergencyFlashPhaseSeconds: Float = 0f
 ) {
     init {
         require(exteriorModelPath == null || exteriorModelPath.length <= 4096)
@@ -128,6 +129,7 @@ import kotlinx.serialization.Serializable
         require(maxSpeed.isFinite() && maxSpeed > 0f && acceleration.isFinite() && acceleration > 0f)
         require(braking.isFinite() && braking > 0f && steeringRate.isFinite() && steeringRate >= 0f)
         require(wheelRadius.isFinite() && wheelRadius >= 0f)
+        require(emergencyFlashPhaseSeconds.isFinite() && emergencyFlashPhaseSeconds in 0f..0.8f)
     }
 }
 data class VehicleSpec(
@@ -538,7 +540,16 @@ object VehicleSystem {
         )
         root.transform=root.transform.copy(position=finalPosition,rotationDegrees=Float3(if(airVehicle || v.mobility in setOf(VehicleMobility.WATER,VehicleMobility.SUBMERGED))pitchDegrees else input.pitch*20f,heading+if(v.mobility in setOf(VehicleMobility.WATER,VehicleMobility.SUBMERGED))0f else input.steering*15f,if(airVehicle || v.mobility in setOf(VehicleMobility.WATER,VehicleMobility.SUBMERGED))-rollDegrees else input.roll*20f))
         root.rigidBody=root.rigidBody?.copy(linearVelocity=actualVelocity)
-        root.vehicle=v.copy(input=input,state=state)
+        val flashPhase=(v.emergencyFlashPhaseSeconds+dt)%0.8f
+        root.vehicle=v.copy(input=input,state=state,emergencyFlashPhaseSeconds=flashPhase)
+        if(v.emergencyLightsEnabled) {
+            v.emergencyLightIds.forEachIndexed { index,id ->
+                scene.find(id)?.let { lamp ->
+                    val active=(index==0 && flashPhase<0.4f) || (index==1 && flashPhase>=0.4f)
+                    lamp.light=lamp.light?.copy(enabled=active,intensity=if(active) 8f else 0f)
+                }
+            }
+        }
         v.wheelPartIds.forEachIndexed { index,id ->
             scene.find(id)?.let { wheel ->
                 val compression=state.suspensionCompression.getOrNull(index) ?: 0.5f

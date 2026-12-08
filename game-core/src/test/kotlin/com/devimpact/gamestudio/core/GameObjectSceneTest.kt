@@ -219,4 +219,33 @@ class GameObjectSceneTest {
         assertEquals(document.settings, updated.settings)
     }
 
+
+    @Test fun unifiedWorldPhysicsConnectsTerrainRoadBuildingsWaterAndCharacters() {
+        val scene = GameObjectScene()
+        val terrain = scene.create(GameObjectType.TERRAIN, "Terrain")
+        terrain.transform = terrain.transform.copy(position = Float3(0f, -1f, 0f))
+        val road = scene.create(GameObjectType.CUBE, "Road")
+        road.transform = road.transform.copy(position = Float3(4f, 0f, 0f), scale = Float3(8f, 0.2f, 4f))
+        scene.setSurfacePreset(road.id, SurfaceMaterialPreset.ASPHALT)
+        val building = scene.create(GameObjectType.CUBE, "Building")
+        building.transform = building.transform.copy(position = Float3(8f, 2f, 0f), scale = Float3(2f, 4f, 2f))
+        val falling = scene.create(GameObjectType.CUBE, "Falling crate")
+        falling.transform = falling.transform.copy(position = Float3(0f, 3f, 0f))
+        scene.addComponent(falling.id, "RIGIDBODY")
+        scene.configureWaterPhysics(
+            EnvironmentWorldSettings(seaLevel = 0f, waveAmplitude = 0f, tideAmplitude = 0f),
+            WaterSimulationSettings(gridResolution = 8)
+        )
+        val character = scene.create(GameObjectType.CHARACTER, "Player")
+        character.transform = character.transform.copy(position = Float3(4f, 1.2f, 0f))
+        scene.enableCharacterController(character.id)
+        scene.setCharacterMoveInput(character.id, Float3(1f, 0f, 0f))
+        scene.advanceWorldPhysics(0.2f)
+        assertTrue(falling.transform.position.y < 3f)
+        assertNotNull(scene.find(road.id)?.surfacePhysics)
+        assertTrue(scene.find(character.id)!!.transform.position.x > 4f)
+        assertTrue(scene.waterSurfaceSample(0f, 0f).waterDepth >= 0f)
+        assertNotNull(scene.find(building.id)?.collider)
+    }
+
 }

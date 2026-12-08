@@ -52,7 +52,9 @@ data class CharacterEnvironmentState(
     val grounded: Boolean = true,
     val landingImpactSpeed: Float = 0f,
     val landingCount: Int = 0,
-    val footstepCount: Int = 0
+    val footstepCount: Int = 0,
+    val inWater: Boolean = false,
+    val submergedFraction: Float = 0f
 ) {
     init {
         require(friction.isFinite() && friction in 0f..4f)
@@ -60,6 +62,7 @@ data class CharacterEnvironmentState(
         require(movementSpeedMultiplier.isFinite() && movementSpeedMultiplier in 0.1f..2f)
         require(landingImpactSpeed.isFinite() && landingImpactSpeed >= 0f)
         require(landingCount >= 0 && footstepCount >= 0)
+        require(submergedFraction.isFinite() && submergedFraction in 0f..1f)
         require(listOf(surfaceNormal.x,surfaceNormal.y,surfaceNormal.z).all { it.isFinite() })
     }
 }

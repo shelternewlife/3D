@@ -157,6 +157,26 @@ internal fun VehicleEditorDialog(
                         OutlinedButton(onClick = { clearVehicleModel(true) }, enabled = selected?.vehicle?.interiorModelPath != null, modifier = Modifier.fillMaxWidth()) { Text("Clear interior model") }
                         Text("Model paths currently refer to files on this computer; move assets with the project before sharing it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         Divider()
+                        if (selected != null && selected.vehicle!!.mobility in setOf(VehicleMobility.WATER, VehicleMobility.SUBMERGED)) {
+                            val setup = selected.vehicle!!.dynamics
+                            val motion = selected.vehicle!!.state
+                            Text("Hydrodynamics • hull and propulsion", style = MaterialTheme.typography.titleMedium)
+                            Text("Waterline target: " + "%.2f".format(setup.hullWaterlineFraction))
+                            Slider(setup.hullWaterlineFraction, { value -> updateDynamics { it.copy(hullWaterlineFraction=value) } }, valueRange=0.2f..0.8f)
+                            Text("Hull drag: " + "%.2f".format(setup.hullDragCoefficient))
+                            Slider(setup.hullDragCoefficient, { value -> updateDynamics { it.copy(hullDragCoefficient=value) } }, valueRange=0.1f..2.5f)
+                            Text("Lateral water resistance: " + "%.2f".format(setup.lateralWaterDragCoefficient))
+                            Slider(setup.lateralWaterDragCoefficient, { value -> updateDynamics { it.copy(lateralWaterDragCoefficient=value) } }, valueRange=0.2f..6f)
+                            Text("Rudder effectiveness: " + "%.2f".format(setup.waterRudderEffectiveness))
+                            Slider(setup.waterRudderEffectiveness, { value -> updateDynamics { it.copy(waterRudderEffectiveness=value) } }, valueRange=0.2f..5f)
+                            Text("Propeller efficiency: " + "%.2f".format(setup.propellerEfficiency))
+                            Slider(setup.propellerEfficiency, { value -> updateDynamics { it.copy(propellerEfficiency=value) } }, valueRange=0.2f..1f)
+                            Text("Ballast trim: " + "%.2f".format(setup.ballastTrim))
+                            Slider(setup.ballastTrim, { value -> updateDynamics { it.copy(ballastTrim=value) } }, valueRange=-0.3f..0.3f)
+                            Text("Buoyancy: " + "%.0f".format(motion.buoyancyForceNewtons) + " N • Drag: " + "%.0f".format(motion.hydrodynamicDragNewtons) + " N")
+                            Text("Immersion: " + "%.0f".format(motion.submergedFraction*100f) + "% • Thrust: " + "%.0f".format(motion.propulsiveThrustNewtons) + " N")
+                            Text("Hydrostatic pressure: " + "%.0f".format(motion.waterPressurePascals) + " Pa • Cavitation: " + if(motion.cavitating) "YES" else "no")
+                        }
                         if (selected != null && selected.vehicle!!.mobility == VehicleMobility.AIR) {
                             val setup = selected.vehicle!!.dynamics
                             val motion = selected.vehicle!!.state

@@ -182,6 +182,7 @@ object VehicleWeaponSystem {
         data class Candidate(val targetId: String, val mountId: String, val weaponId: String, val aim: Float3, val distance: Float, val score: Float)
         val candidates = mutableListOf<Candidate>()
         val reloadCandidates = mutableListOf<Pair<String, String>>()
+        var hasInRangeHostile = false
         ai.hostileTargetIds.forEach { targetId ->
             val target = scene.find(targetId) ?: return@forEach
             val health = state.health[targetId] ?: return@forEach
@@ -191,6 +192,7 @@ object VehicleWeaponSystem {
             val dz = target.transform.position.z - root.transform.position.z
             val distance = sqrt(dx * dx + dy * dy + dz * dz)
             if (!distance.isFinite() || distance <= 0.001f || distance > ai.engagementRange) return@forEach
+            hasInRangeHostile = true
             val aim = Float3(dx / distance, dy / distance, dz / distance)
             loadout.mountIds.forEach { mountId ->
                 val mount = scene.find(mountId) ?: return@forEach
@@ -202,7 +204,7 @@ object VehicleWeaponSystem {
                     (!ai.allowExplosives && definition.damageType == WeaponDamageType.EXPLOSIVE) ||
                     !isMountWithinTraverseArc(root, component, aim)) return@forEach
                 if (weapon.magazineAmmo <= 0) {
-                    if (weapon.reserveAmmo > 0 && weapon.reloadRemainingSeconds <= 0f) reloadCandidates += mountId to targetId
+                    if (weapon.reserveAmmo > 0) reloadCandidates += mountId to targetId
                     return@forEach
                 }
                 if (!WeaponSystem.canHitTarget(scene, state, component.weaponId, targetId)) return@forEach
@@ -239,8 +241,8 @@ object VehicleWeaponSystem {
             }
             state = releaseAITriggers(scene, loadout.mountIds, state)
             val status = if (ai.hostileTargetIds.isEmpty()) VehicleCombatAIStatus.NO_TARGET
-                else if (candidates.isEmpty()) VehicleCombatAIStatus.SEARCHING
-                else VehicleCombatAIStatus.NO_USABLE_WEAPON
+                else if (hasInRangeHostile) VehicleCombatAIStatus.NO_USABLE_WEAPON
+                else VehicleCombatAIStatus.SEARCHING
             root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = state),
                 combatAI = ai.copy(currentTargetId = null, selectedMountId = null,
                     decisionTimerSeconds = ai.decisionIntervalSeconds, status = status))

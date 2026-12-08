@@ -313,6 +313,7 @@ class CharacterControllerAnimationIntegrationTest {
         assertTrue("A slope above 50 degrees must not be traversed uphill.",stopped.transform.position.x<0.3f)
         assertTrue("The controller should remain supported and slide downhill.",stopped.characterControllerState!!.grounded)
         assertTrue("Gravity projected onto this rising +X slope should slide toward -X.",stopped.transform.position.x<0f)
+        assertTrue("The root must continue following the sloped surface while sliding.",stopped.transform.position.y<0.9f)
     }
 
     @Test fun characterTraversalSettingsRejectInvalidStepAndSlopeValues() {

@@ -132,6 +132,43 @@ object VehicleWeaponSystem {
         ))
     }
 
+    fun setTrigger(scene: GameObjectScene, vehicleId: String, mountId: String, held: Boolean, aimDirection: Float3) {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: error("Vehicle has no installed weapon loadout.")
+        require(mountId in loadout.mountIds) { "Mount does not belong to this vehicle." }
+        val mount = scene.find(mountId) ?: error("Weapon hardpoint no longer exists.")
+        val component = mount.vehicleWeaponMount ?: error("Object is not a weapon hardpoint.")
+        val state = if (held && isAimWithinMountLimits(root, mount, component, aimDirection)) {
+            WeaponSystem.setTrigger(loadout.battleState, component.weaponId, true, aimDirection)
+        } else {
+            WeaponSystem.setTrigger(loadout.battleState, component.weaponId, false, aimDirection)
+        }
+        root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = state))
+    }
+
+    /** Consumes weapon controls from the same input frame used to drive the vehicle. */
+    fun applyInput(scene: GameObjectScene, vehicleId: String, input: VehicleInput): List<WeaponEvent> {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val loadout = root.vehicle?.weaponLoadout ?: return emptyList()
+        val selected = input.weaponMountId ?: loadout.mountIds.firstOrNull()
+        if (selected == null) return emptyList()
+        require(selected in loadout.mountIds) { "Selected weapon mount does not belong to this vehicle." }
+        val events = mutableListOf<WeaponEvent>()
+        setTrigger(scene, vehicleId, selected, input.weaponTriggerHeld, input.weaponAimDirection)
+        if (input.weaponTriggerHeld) {
+            val mount = scene.find(selected)!!
+            val component = mount.vehicleWeaponMount!!
+            val vehicle = scene.find(vehicleId)!!.vehicle!!
+            val current = vehicle.weaponLoadout!!.battleState.weapons[component.weaponId]
+            if (current?.magazineAmmo == 0 && current.reloadRemainingSeconds <= 0f) {
+                events += WeaponEvent(WeaponEventType.EMPTY, component.weaponId, mount.id, message = "Magazine empty")
+            }
+        }
+        if (input.weaponReloadRequested) events += reload(scene, vehicleId, selected).events
+        return events
+    }
+
     fun fire(scene: GameObjectScene, vehicleId: String, mountId: String, aimDirection: Float3): WeaponOperation {
         val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
         val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
@@ -139,14 +176,7 @@ object VehicleWeaponSystem {
         require(mountId in loadout.mountIds) { "Mount does not belong to this vehicle." }
         val mount = scene.find(mountId) ?: error("Weapon hardpoint no longer exists.")
         val component = mount.vehicleWeaponMount ?: error("Object is not a weapon hardpoint.")
-        val length = sqrt(aimDirection.x * aimDirection.x + aimDirection.y * aimDirection.y + aimDirection.z * aimDirection.z)
-        require(length > 0.0001f && length.isFinite()) { "Aim direction must be non-zero." }
-        val yaw = Math.toDegrees(atan2(aimDirection.x.toDouble(), aimDirection.z.toDouble())).toFloat()
-        val relativeYaw = normalizeAngle(yaw - root.transform.rotationDegrees.y - mount.transform.rotationDegrees.y)
-        val elevation = Math.toDegrees(atan2(aimDirection.y.toDouble(),
-            sqrt(aimDirection.x * aimDirection.x + aimDirection.z * aimDirection.z).toDouble())).toFloat()
-        if (kotlin.math.abs(relativeYaw) > component.maxTraverseDegrees ||
-            elevation !in component.minElevationDegrees..component.maxElevationDegrees) {
+        if (!isAimWithinMountLimits(root, mount, component, aimDirection)) {
             return WeaponOperation(loadout.battleState, listOf(WeaponEvent(WeaponEventType.BLOCKED,
                 component.weaponId, mount.id, message = "Aim is outside the hardpoint traverse/elevation limits.")))
         }
@@ -180,6 +210,19 @@ object VehicleWeaponSystem {
         val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
         vehicle.weaponLoadout?.mountIds?.forEach { scene.remove(it) }
         root.vehicle = vehicle.copy(weaponLoadout = null)
+    }
+
+    private fun isAimWithinMountLimits(
+        root: GameObject, mount: GameObject, component: VehicleWeaponMountComponent, direction: Float3
+    ): Boolean {
+        val length = sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z)
+        if (length <= 0.0001f || !length.isFinite()) return false
+        val yaw = Math.toDegrees(atan2(direction.x.toDouble(), direction.z.toDouble())).toFloat()
+        val relativeYaw = normalizeAngle(yaw - root.transform.rotationDegrees.y - mount.transform.rotationDegrees.y)
+        val elevation = Math.toDegrees(atan2(direction.y.toDouble(),
+            sqrt(direction.x * direction.x + direction.z * direction.z).toDouble())).toFloat()
+        return kotlin.math.abs(relativeYaw) <= component.maxTraverseDegrees &&
+            elevation in component.minElevationDegrees..component.maxElevationDegrees
     }
 
     private fun normalizeAngle(value: Float): Float {

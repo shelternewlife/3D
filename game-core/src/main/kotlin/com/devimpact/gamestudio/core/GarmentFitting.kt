@@ -59,8 +59,12 @@ object GarmentFitting {
         characterTransform: ObjectTransform,
         settings: GarmentFitSettings = GarmentFitSettings()
     ): CharacterBodyMeasurements {
-        require(mesh.vertices.size >= 3 && mesh.indices.size >= 3 && mesh.indices.size % 3 == 0) {
+        require(mesh.vertices.size >= 3 && mesh.indices.size >= 3 && mesh.indices.size % 3 == 0 &&
+            mesh.indices.all { it in mesh.vertices.indices }) {
             "Character needs a valid editable triangle mesh before measurements can be calculated."
+        }
+        require(mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() }) {
+            "Character mesh contains non-finite vertex coordinates."
         }
         val scale = characterTransform.scale
         require(abs(scale.x) > 0.0001f && abs(scale.y) > 0.0001f && abs(scale.z) > 0.0001f) {

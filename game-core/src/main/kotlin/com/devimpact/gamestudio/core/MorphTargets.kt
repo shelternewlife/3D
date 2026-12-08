@@ -69,7 +69,7 @@ object MorphTargets {
         Definition("upper_lip_fullness", "Upper lip fullness", Vec3(0f, 0.888f, 0.13f), Vec3(0.075f, 0.012f, 0.05f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
         Definition("lower_lip_fullness", "Lower lip fullness", Vec3(0f, 0.876f, 0.13f), Vec3(0.075f, 0.012f, 0.05f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
         Definition("mouth_corner_angle", "Mouth corner angle", Vec3(0.04f, 0.882f, 0.13f), Vec3(0.025f, 0.018f, 0.05f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.CORNER_LIFT),
-        Definition("mouth_corner_drop", "Mouth corner drop", Vec3(0.15f, 0.882f, 0.13f), Vec3(0.035f, 0.018f, 0.05f), Vec3(0f, -0.012f, 0f), face, "Face", Direction.CORNER_LIFT),
+        Definition("mouth_corner_drop", "Mouth corner drop", Vec3(0.04f, 0.882f, 0.13f), Vec3(0.025f, 0.018f, 0.05f), Vec3(0f, -0.012f, 0f), face, "Face", Direction.CORNER_LIFT),
         Definition("philtrum_length", "Philtrum length", Vec3(0f, 0.895f, 0.13f), Vec3(0.035f, 0.025f, 0.05f), Vec3(0f, 0.010f, 0f), face, "Face", Direction.VERTICAL),
         Definition("jaw_angle", "Jaw angle", Vec3(0.16f, 0.835f, 0.18f), Vec3(0.06f, 0.035f, 0.07f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("chin_height", "Chin height", Vec3(0f, 0.815f, 0.15f), Vec3(0.07f, 0.025f, 0.07f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),

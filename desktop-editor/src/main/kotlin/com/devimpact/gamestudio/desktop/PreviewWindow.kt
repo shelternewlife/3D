@@ -4048,6 +4048,7 @@ private class EmbeddedGameCanvas(
             glPopMatrix()
         }
         runtimeDocument.objects.filter { it.parentId==null }.forEach(::drawObject)
+        WeaponFeedbackRuntime.tickAndRender(deltaSeconds)
     }
 
     /** Visualizes the actual light type, direction, range and spot cone in local space. */

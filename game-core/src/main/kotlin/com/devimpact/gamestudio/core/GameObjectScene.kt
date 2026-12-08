@@ -1559,10 +1559,23 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val tailWorld = characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
             val solePoint = if (headWorld.y < tailWorld.y) headWorld else tailWorld
             val probeY = solePoint.y + settings.probeDistance
-            val hit = sampleGroundContact(
-                solePoint.x,probeY,solePoint.z,obj.id,
-                settings.probeDistance + max(settings.releaseTolerance,settings.maximumPenetration)
-            ) ?: return Triple(false,null,null)
+            val probeDepth = settings.probeDistance + max(settings.releaseTolerance,settings.maximumPenetration)
+
+            // Sample heel, center and toe along the actual foot-bone direction. The highest
+            // valid support height prevents the sole from cutting through a raised ridge.
+            val footAxisX = tailWorld.x-headWorld.x
+            val footAxisZ = tailWorld.z-headWorld.z
+            val axisLength = sqrt(footAxisX*footAxisX+footAxisZ*footAxisZ)
+            val axisX = if (axisLength > 1e-5f) footAxisX/axisLength else 1f
+            val axisZ = if (axisLength > 1e-5f) footAxisZ/axisLength else 0f
+            val offsets = if (settings.terrainProbeRadius <= 1e-6f) listOf(0f)
+                else listOf(-settings.terrainProbeRadius,0f,settings.terrainProbeRadius)
+            val supportHits = offsets.mapNotNull { offset ->
+                sampleGroundContact(
+                    solePoint.x+axisX*offset,probeY,solePoint.z+axisZ*offset,obj.id,probeDepth
+                )
+            }
+            val hit = supportHits.maxByOrNull { it.second.y } ?: return Triple(false,null,null)
 
             val surfaceId = hit.first
             val groundY = hit.second.y
@@ -1582,11 +1595,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 penetration = (-gap).coerceAtLeast(0f)
             )
             val keepAnchor = previousPlanted && previousAnchor != null && previousContact?.surfaceId == surfaceId
-            val anchor = if (keepAnchor) previousAnchor!! else Float3(
-                hit.second.x + normal.x*settings.soleOffset,
-                hit.second.y + normal.y*settings.soleOffset,
-                hit.second.z + normal.z*settings.soleOffset
+            val terrainAdjustedTarget = Float3(
+                solePoint.x + normal.x*settings.soleOffset,
+                groundY + normal.y*settings.soleOffset,
+                solePoint.z + normal.z*settings.soleOffset
             )
+            val anchor = if (keepAnchor) previousAnchor!! else terrainAdjustedTarget
             val currentWorld = characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
             val dx=anchor.x-currentWorld.x
             val dy=anchor.y-currentWorld.y

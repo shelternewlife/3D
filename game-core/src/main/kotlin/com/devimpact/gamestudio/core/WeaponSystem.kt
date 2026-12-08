@@ -270,13 +270,15 @@ object WeaponSystem {
         )
         val events = mutableListOf(WeaponEvent(WeaponEventType.FIRED, weapon.id, weapon.ownerId, amount = definition.recoil, position = muzzle, direction = shotDirections.first()))
         if (definition.projectileSpeed > 0f) {
-            val projectile = WeaponProjectile(
-                ownerId = weapon.ownerId, position = muzzle, velocity = scale(shotDirections.first(), definition.projectileSpeed),
-                remainingSeconds = definition.projectileLifetime, radius = definition.projectileRadius,
-                damage = definition.damage, damageType = definition.damageType,
-                splashRadius = definition.splashRadius, armorPiercing = definition.armorPiercing
-            )
-            next = next.copy(projectiles = next.projectiles + projectile)
+            val projectiles = shotDirections.map { shotDirection ->
+                WeaponProjectile(
+                    ownerId = weapon.ownerId, position = muzzle, velocity = scale(shotDirection, definition.projectileSpeed),
+                    remainingSeconds = definition.projectileLifetime, radius = definition.projectileRadius,
+                    damage = definition.damage, damageType = definition.damageType,
+                    splashRadius = definition.splashRadius, armorPiercing = definition.armorPiercing
+                )
+            }
+            next = next.copy(projectiles = next.projectiles + projectiles)
         } else shotDirections.forEach { shotDirection ->
             val hit = raycast(scene, next, weapon.ownerId, muzzle, shotDirection, definition.maximumRange)
             if (hit != null) {

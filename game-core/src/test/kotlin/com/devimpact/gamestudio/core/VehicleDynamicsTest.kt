@@ -179,4 +179,16 @@ class VehicleDynamicsTest {
         assertTrue(restored.state.stalled)
     }
 
+    @Test fun aircraftBankProducesCoordinatedYawWithoutRudderInput() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.AIRPLANE)
+        val root = scene.find(built.rootId)!!
+        root.vehicle = root.vehicle!!.copy(
+            state = VehicleMotionState(speed=60f,rollDegrees=30f,velocity=Float3(0f,0f,60f))
+        )
+        val state = scene.advanceVehicle(built.rootId, VehicleInput(throttle=0.3f), 0.1f)
+        assertTrue(state.yawRateDegrees > 0f)
+        assertTrue(state.headingDegrees > 0f)
+    }
+
 }

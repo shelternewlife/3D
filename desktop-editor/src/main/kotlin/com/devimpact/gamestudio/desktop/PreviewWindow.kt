@@ -489,7 +489,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { runCatching { canvas.removeFacialRig(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Remove Facial Rig") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    listOf("jaw_open" to "Jaw", "smile_left" to "Smile L", "smile_right" to "Smile R", "blink_left" to "Blink L", "blink_right" to "Blink R").forEach { (control,label) ->
+                    listOf("jaw_open" to "Jaw", "smile_left" to "Smile L", "smile_right" to "Smile R").forEach { (control,label) ->
+                        Button(onClick = { runCatching { canvas.adjustFacialControl(control,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
+                        Button(onClick = { runCatching { canvas.adjustFacialControl(control,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("blink_left" to "Blink L", "blink_right" to "Blink R").forEach { (control,label) ->
                         Button(onClick = { runCatching { canvas.adjustFacialControl(control,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
                         Button(onClick = { runCatching { canvas.adjustFacialControl(control,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
                     }

@@ -75,7 +75,10 @@ class MeshAttributeTransferTest {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER, "Edited Attribute Character")
         val base = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
-        val source = base.copy(uvSets = mapOf(0 to base.vertices.map { it.x to it.y }))
+        val source = base.copy(
+            uvSets = mapOf(0 to base.vertices.map { it.x to it.y }),
+            cornerUvSets = mapOf(0 to base.indices.indices.map { it.toFloat() to it.toFloat() })
+        )
         character.editableMesh = source
         character.autoRig = AutoRigging.generate(source)
         character.facialBlendShapes = FacialBlendShapes.generate(source)

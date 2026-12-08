@@ -158,7 +158,7 @@ object ClothSimulation {
             val centers = components.map(::centroid)
             val layerSize = if (components.size % 2 == 0) components.size / 2 else components.size
             val layerOffsets = if (layerSize == components.size) listOf(0) else listOf(0, layerSize)
-            layerOffsets.forEach { layerOffset ->
+            layerOffsets.forEach layerLoop@{ layerOffset ->
                 for (left in layerOffset until layerOffset + layerSize) for (right in left + 1 until layerOffset + layerSize) {
                 if (distance(centers[left], centers[right]) < 0.035f) continue
                 val candidates = mutableListOf<Triple<Float, Int, Int>>()
@@ -170,8 +170,8 @@ object ClothSimulation {
                 }
                 val usedA = mutableSetOf<Int>()
                 val usedB = mutableSetOf<Int>()
-                candidates.sortedBy { it.first }.forEach { (rest, a, b) ->
-                    if (usedA.size >= 24) return@forEach
+                candidates.sortedBy { it.first }.forEach candidateLoop@{ (rest, a, b) ->
+                    if (usedA.size >= 24) return@candidateLoop
                     if (a !in usedA && b !in usedB) {
                         usedA.add(a)
                         usedB.add(b)

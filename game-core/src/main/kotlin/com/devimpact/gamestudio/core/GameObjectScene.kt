@@ -1707,6 +1707,21 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             previousAnchor: Float3?,
             previousContact: FootGroundContact?
         ): Triple<Boolean,Float3?,FootGroundContact?> {
+            val controller = obj.characterControllerState
+            if (controller?.enabled == true) {
+                if (!controller.grounded) return Triple(false,null,null)
+                val horizontalSpeed = sqrt(
+                    controller.velocity.x*controller.velocity.x+controller.velocity.z*controller.velocity.z
+                )
+                if (horizontalSpeed > 0.08f) {
+                    val cyclePhase = if (side.equals("L",true)) controller.gaitPhase
+                        else (controller.gaitPhase+0.5f)%1f
+                    val stanceRatio = obj.character?.stanceRatio ?: 0.62f
+                    // During swing the authored locomotion clip owns the foot trajectory.
+                    // During stance, world-space IK takes over and prevents ground sliding.
+                    if (cyclePhase >= stanceRatio) return Triple(false,null,null)
+                }
+            }
             val chainNames = listOf("Thigh_"+side,"Shin_"+side,"Foot_"+side)
             val indices = chainNames.map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }
             if (indices.any { it < 0 }) return Triple(false,null,null)

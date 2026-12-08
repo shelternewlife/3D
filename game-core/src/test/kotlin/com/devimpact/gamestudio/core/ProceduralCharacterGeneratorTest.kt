@@ -456,3 +456,49 @@ class EditableHairStrandTest {
 }
 
 
+
+
+class HairDensityAndFlowTest {
+    @Test fun densityChangesActualGuideCountAndGeneratedStrandGeometry() {
+        val base = HairGroomComponent()
+        val sparse = HairGrooming.setDensity(base, CharacterHairStyle.SHORT, 48)
+        val dense = HairGrooming.setDensity(base, CharacterHairStyle.SHORT, 360)
+        assertEquals(48, sparse.guides.size)
+        assertEquals(360, dense.guides.size)
+        assertEquals(48, sparse.settings.density)
+        assertEquals(360, dense.settings.density)
+        assertTrue(HairGrooming.rebuild(dense).vertices.size > HairGrooming.rebuild(sparse).vertices.size)
+    }
+
+    @Test fun globalFlowDirectionChangesEveryGuideAndIsNormalized() {
+        val component = HairGroomComponent(
+            settings = HairGroomSettings(density = 48),
+            guides = HairGrooming.createGuides(CharacterHairStyle.LONG, HairGroomSettings(density = 48))
+        )
+        val flowed = HairGrooming.setFlowDirection(component, Vec3(1f, 2f, 2f))
+        assertEquals(1f, flowed.settings.flowX, 0.00001f)
+        assertEquals(2f / 3f, flowed.settings.flowY, 0.00001f)
+        assertEquals(2f / 3f, flowed.settings.flowZ, 0.00001f)
+        assertTrue(flowed.guides.all { guide ->
+            kotlin.math.abs(guide.flowX - 1f/3f) < 0.00001f &&
+            kotlin.math.abs(guide.flowY - 2f/3f) < 0.00001f &&
+            kotlin.math.abs(guide.flowZ - 2f/3f) < 0.00001f
+        })
+        assertTrue(HairGrooming.rebuild(flowed).indices.isNotEmpty())
+    }
+
+    @Test fun directionalCombOnlyAffectsGuidesInsideBrushRadius() {
+        val settings = HairGroomSettings(density = 48)
+        val component = HairGroomComponent(settings, HairGrooming.createGuides(CharacterHairStyle.SHORT, settings))
+        val target = component.guides.first()
+        val changed = HairGrooming.combGuides(
+            component,
+            Vec3(target.rootX, target.rootY, target.rootZ),
+            0.05f,
+            Vec3(1f, 0f, 0f),
+            1f
+        )
+        assertNotEquals(target.flowX, changed.guides.first().flowX)
+        assertEquals(component.guides.last(), changed.guides.last())
+    }
+}

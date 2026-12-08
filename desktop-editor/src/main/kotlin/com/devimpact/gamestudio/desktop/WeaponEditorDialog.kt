@@ -299,11 +299,12 @@ internal fun WeaponEditorDialog(
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){WeaponNumberField("Rotate X",rx,{rx=it},Modifier.weight(1f));WeaponNumberField("Rotate Y",ry,{ry=it},Modifier.weight(1f));WeaponNumberField("Rotate Z",rz,{rz=it},Modifier.weight(1f))}
                             Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
                                 Button(onClick={runCatching{
-                                    require(!isNew&&selected!=null){"Save the weapon definition before generating its model."}
+                                    require(!isNew){"Save the weapon definition before generating its model."}
+                                    val definition=selected ?: throw IllegalStateException("Select a weapon definition.")
                                     val graph=GameObjectScene(scene);val target=characterId?:throw IllegalStateException("Select a rigged character.")
-                                    val created=graph.createWeapon(target,selected,hand)
+                                    val created=graph.createWeapon(target,definition,hand)
                                     graph.setWeaponAttachment(created.id,Float3(ox.toFloat(),oy.toFloat(),oz.toFloat()),Float3(rx.toFloat(),ry.toFloat(),rz.toFloat()),hand)
-                                    onSceneChange(graph.document());onSelectObject(created.id);onStatus("Generated editable 3D model for ${selected.displayName} and equipped it to $hand.");error=null
+                                    onSceneChange(graph.document());onSelectObject(created.id);onStatus("Generated editable 3D model for ${definition.displayName} and equipped it to $hand.");error=null
                                 }.onFailure{error=it.message?:"Could not create weapon model."}},enabled=selected!=null&&!isNew&&rigged.isNotEmpty()){Text("Create 3D model and equip")}
                                 OutlinedButton(onClick={runCatching{
                                     val w=currentWeapon?:throw IllegalStateException("Select a weapon scene object in Hierarchy.")
@@ -311,7 +312,7 @@ internal fun WeaponEditorDialog(
                                     onSceneChange(graph.document());onSelectObject(w.id);onStatus("Weapon attached to $hand.");error=null
                                 }.onFailure{error=it.message?:"Could not attach weapon."}},enabled=currentWeapon!=null&&rigged.isNotEmpty()){Text("Attach selected weapon")}
                                 OutlinedButton(onClick={runCatching{
-                                    val w=currentWeapon?:error("Select a weapon scene object in Hierarchy.");val graph=GameObjectScene(scene);graph.detachWeapon(w.id)
+                                    val w=currentWeapon?:throw IllegalStateException("Select a weapon scene object in Hierarchy.");val graph=GameObjectScene(scene);graph.detachWeapon(w.id)
                                     onSceneChange(graph.document());onSelectObject(w.id);onStatus("Weapon detached; editable mesh retained.");error=null
                                 }.onFailure{error=it.message?:"Could not detach weapon."}},enabled=currentWeapon?.weaponAttachment?.characterId!=null){Text("Detach selected weapon")}
                             }

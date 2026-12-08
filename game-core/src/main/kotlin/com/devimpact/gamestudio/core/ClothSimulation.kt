@@ -67,7 +67,7 @@ data class ClothSimulationFrame(
 
 /**
  * Real vertex-mass cloth simulation over an EditableMesh.
- * Uses fixed-step Verlet integration, iterative distance constraints (structural, shear and bend),
+ * Uses fixed-step Verlet integration, iterative PBD distance constraints (structural, shear and bend),
  * garment-body profile collision, optional spatial-hash self collision and floor contact.
  * The source mesh is never mutated; every frame returns a new geometry snapshot.
  */
@@ -266,7 +266,7 @@ object ClothSimulation {
                     if (other >= index || other in state.neighbors[index]) return@neighborLoop
                     val delta = sub(p, state.positions[other])
                     val d = length(delta)
-                    if (d in EPSILON until diameter) {
+                    if (d > EPSILON && d < diameter) {
                         val correction = mul(delta, (diameter - d) / d * 0.5f)
                         if (index !in state.pinnedVertices) state.positions[index] = add(state.positions[index], correction)
                         if (other !in state.pinnedVertices) state.positions[other] = sub(state.positions[other], correction)

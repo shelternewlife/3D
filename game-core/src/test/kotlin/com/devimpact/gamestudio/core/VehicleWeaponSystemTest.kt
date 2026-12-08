@@ -60,4 +60,23 @@ class VehicleWeaponSystemTest {
         assertTrue(result.events.any { it.type == WeaponEventType.BLOCKED })
         assertEquals(2, result.state.weapons.values.first { it.id.endsWith("left-missile") }.magazineAmmo)
     }
+
+    @Test fun vehicleInputDrivesMountedWeaponFiringDuringPhysicsAdvance() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val mountId = vehicle.vehicle!!.weaponLoadout!!.mountIds.single()
+        val target = scene.create(GameObjectType.SPHERE, "Input-driven target")
+        target.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 18f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 150f)
+        scene.advanceVehicle(built.rootId, VehicleInput(
+            weaponMountId = mountId,
+            weaponTriggerHeld = true,
+            weaponAimDirection = Float3(0f, 0f, 1f)
+        ), 0.05f)
+        val loadout = scene.find(built.rootId)!!.vehicle!!.weaponLoadout!!
+        assertEquals(79, loadout.battleState.weapons.values.single().magazineAmmo)
+        assertTrue(loadout.battleState.health.getValue(target.id).current < 150f)
+    }
 }

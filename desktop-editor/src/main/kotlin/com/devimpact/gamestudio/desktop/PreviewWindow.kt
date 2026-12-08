@@ -326,6 +326,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var garmentLengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.62") }
     var garmentWaistShapeUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var garmentFlareUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var clothEnabledUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(false) }
+    var clothWindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.8") }
+    var clothGravityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("9.81") }
+    var clothDampingUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.992") }
+    var clothBendUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.22") }
+    var clothIterationsUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("7") }
     var hairDensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("220") }
     var hairBrushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.16") }
     var hairBrushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.65") }
@@ -456,6 +462,41 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Shape To Selected") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = {
+                        runCatching {
+                            val next = !clothEnabledUi
+                            canvas.setClothSimulation(next, ClothSimulationSettings(
+                                wind = Float3(clothWindUi.toFloatOrNull() ?: error("Cloth wind must be numeric."), 0f, 0.25f),
+                                gravity = Float3(0f, -(clothGravityUi.toFloatOrNull() ?: error("Gravity must be numeric.")), 0f),
+                                damping = clothDampingUi.toFloatOrNull() ?: error("Damping must be numeric."),
+                                bendStiffness = clothBendUi.toFloatOrNull() ?: error("Bend stiffness must be numeric."),
+                                iterations = clothIterationsUi.toIntOrNull() ?: error("Iterations must be an integer.")
+                            ))
+                            clothEnabledUi = next
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text(if (clothEnabledUi) "Stop Cloth" else "Start Cloth") }
+                    androidx.compose.material3.OutlinedTextField(value = clothWindUi, onValueChange = { clothWindUi = it }, label = { Text("Wind") }, singleLine = true, modifier = Modifier.width(78.dp))
+                    androidx.compose.material3.OutlinedTextField(value = clothGravityUi, onValueChange = { clothGravityUi = it }, label = { Text("Gravity") }, singleLine = true, modifier = Modifier.width(82.dp))
+                    androidx.compose.material3.OutlinedTextField(value = clothDampingUi, onValueChange = { clothDampingUi = it }, label = { Text("Damping") }, singleLine = true, modifier = Modifier.width(82.dp))
+                    androidx.compose.material3.OutlinedTextField(value = clothBendUi, onValueChange = { clothBendUi = it }, label = { Text("Bend") }, singleLine = true, modifier = Modifier.width(72.dp))
+                    androidx.compose.material3.OutlinedTextField(value = clothIterationsUi, onValueChange = { clothIterationsUi = it }, label = { Text("Solver steps") }, singleLine = true, modifier = Modifier.width(92.dp))
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setClothSimulation(clothEnabledUi, ClothSimulationSettings(
+                                wind = Float3(clothWindUi.toFloatOrNull() ?: error("Cloth wind must be numeric."), 0f, 0.25f),
+                                gravity = Float3(0f, -(clothGravityUi.toFloatOrNull() ?: error("Gravity must be numeric.")), 0f),
+                                damping = clothDampingUi.toFloatOrNull() ?: error("Damping must be numeric."),
+                                bendStiffness = clothBendUi.toFloatOrNull() ?: error("Bend stiffness must be numeric."),
+                                iterations = clothIterationsUi.toIntOrNull() ?: error("Iterations must be an integer.")
+                            ))
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Physics") }
+                    Button(onClick = { canvas.resetClothSimulation() }) { Text("Reset Cloth") }
+                    Text("Verlet · structural/shear/bend constraints · body/floor/self collision", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(
@@ -1049,6 +1090,8 @@ private class EmbeddedGameCanvas(
     @Volatile private var hairAdvancedSettings = HairAdvancedSettings()
     private val hairAdvancedFrames = ConcurrentHashMap<String, HairAdvancedFrame>()
     private val hairCollisionSurfaceCache = ConcurrentHashMap<String, Pair<Int, List<HairCollisionTriangle>>>()
+    private val clothSimulationStates = ConcurrentHashMap<String, Pair<Int, ClothSimulationState>>()
+    private val clothSimulationFrames = ConcurrentHashMap<String, ClothSimulationFrame>()
     private val hairFallbackCollisionMeshCache = ConcurrentHashMap<String, Pair<GameObjectType, EditableMesh>>()
     private var selectedHairGuideId: String? = null
     private var hairBrush = HairGroomBrush.COMB
@@ -1209,6 +1252,27 @@ private class EmbeddedGameCanvas(
         subdivisionPreviewCache.remove(id)
         pendingEditorSceneChange = true
         publishEditorScene()
+    }
+
+    fun setClothSimulation(enabled: Boolean, settings: ClothSimulationSettings) {
+        val id = selectedMeshObjectId ?: error("Select a generated garment first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val obj = graph.find(id) ?: error("Selected garment no longer exists.")
+        val current = obj.clothSimulation ?: ClothSimulationComponent()
+        graph.setClothSimulation(id, current.copy(enabled = enabled, settings = settings))
+        latestGameObjectScene.set(graph.document())
+        if (!enabled) {
+            clothSimulationStates.remove(id)
+            clothSimulationFrames.remove(id)
+        }
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
+    fun resetClothSimulation() {
+        val id = selectedMeshObjectId ?: error("Select a garment first.")
+        clothSimulationStates.remove(id)
+        clothSimulationFrames.remove(id)
     }
 
     /** Creates and selects a dimensioned garment mesh in the active scene. */
@@ -3215,6 +3279,21 @@ private class EmbeddedGameCanvas(
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float, hairDeltaSeconds: Float = deltaSeconds) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
         runtimeDocument.objects.forEach { obj ->
+            val cloth = obj.clothSimulation
+            val garment = obj.garment
+            val restMesh = obj.editableMesh
+            if (obj.active && cloth?.enabled == true && garment != null && restMesh != null) {
+                val geometryHash = 31 * restMesh.vertices.hashCode() + restMesh.indices.hashCode()
+                val existingCloth = clothSimulationStates[obj.id]
+                val clothState = if (existingCloth == null || existingCloth.first != geometryHash) {
+                    ClothSimulation.createState(restMesh, cloth.settings).also { clothSimulationStates[obj.id] = geometryHash to it }
+                } else existingCloth.second
+                val frame = ClothSimulation.step(restMesh, clothState, deltaSeconds, garment.pattern, cloth.settings, -obj.transform.position.y)
+                clothSimulationFrames[obj.id] = frame
+            } else {
+                clothSimulationStates.remove(obj.id)
+                clothSimulationFrames.remove(obj.id)
+            }
             val groom = obj.hairGroom
             if (obj.type == GameObjectType.CHARACTER && groom != null && groom.visible && hairDynamicsSettings.enabled) {
                 val guideHash = groom.guides.hashCode()
@@ -3360,7 +3439,10 @@ private class EmbeddedGameCanvas(
                 obj.type in setOf(GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM) || obj.light != null) {
                 when(obj.type) {
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
-                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); if (!drawSubdivisionPreview(obj)) {
+                    val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val clothMesh = clothSimulationFrames[obj.id]?.mesh
+                    if (clothMesh != null) {
+                        drawEditableMesh(deformObjectMesh(obj, clothMesh))
+                    } else if (!drawSubdivisionPreview(obj)) {
                         val source = obj.editableMesh
                         if (source != null) drawEditableMesh(deformObjectMesh(obj, source))
                         else drawPrimitive(filter?.primitive ?: m.primitive)

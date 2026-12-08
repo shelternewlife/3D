@@ -35,10 +35,17 @@ class VehicleNavigationTest {
         val vehicle = scene.createVehicle(VehicleKind.PICKUP)
         scene.startVehicleAutopilot(vehicle.rootId, listOf(Float3(12f, 0f, 30f), Float3(18f, 0f, 42f)), targetSpeed = 9f)
         VehicleNavigationSystem.advance(scene, vehicle.rootId, 1f / 60f)
-        val saved = GameObjectScene(scene.document()).find(vehicle.rootId)!!.vehicle!!.navigation!!
-        assertTrue(saved.enabled)
-        assertEquals(2, saved.destinations.size)
-        assertEquals(9f, saved.targetSpeed, 0.0001f)
+        val directory = java.nio.file.Files.createTempDirectory("vehicle-autopilot").toFile()
+        try {
+            GameObjectSceneStore.save(directory, scene)
+            val saved = GameObjectSceneStore.load(directory).find(vehicle.rootId)!!.vehicle!!.navigation!!
+            assertTrue(saved.enabled)
+            assertEquals(2, saved.destinations.size)
+            assertEquals(9f, saved.targetSpeed, 0.0001f)
+            assertTrue(saved.route.isNotEmpty())
+        } finally {
+            directory.deleteRecursively()
+        }
         scene.stopVehicleAutopilot(vehicle.rootId)
         val stopped = scene.find(vehicle.rootId)!!.vehicle!!
         assertFalse(stopped.navigation!!.enabled)

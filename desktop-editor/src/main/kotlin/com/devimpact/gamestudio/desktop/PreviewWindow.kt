@@ -331,6 +331,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var accessoryOffsetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var accessoryOffsetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var accessoryOffsetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var accessoryBoneUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("") }
+    var accessoryRotationXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var accessoryRotationYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var accessoryRotationZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var clothEnabledUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(false) }
     var clothWindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.8") }
     var clothGravityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("9.81") }
@@ -487,11 +491,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     ).forEach { (kind, label) ->
                         Button(onClick = {
                             runCatching {
-                                val accessory = canvas.createAccessoryForSelectedCharacter(kind)
+                                val accessory = canvas.createAccessoryForSelectedCharacter(kind, accessoryBoneUi.ifBlank { AccessoryModeling.defaultBone(kind) })
                                 accessory.accessory?.offset?.let {
                                     accessoryOffsetXUi = it.x.toString()
                                     accessoryOffsetYUi = it.y.toString()
                                     accessoryOffsetZUi = it.z.toString()
+                                }
+                                accessoryBoneUi = accessory.accessory?.boneName.orEmpty()
+                                accessory.accessory?.rotationDegrees?.let {
+                                    accessoryRotationXUi = it.x.toString()
+                                    accessoryRotationYUi = it.y.toString()
+                                    accessoryRotationZUi = it.z.toString()
                                 }
                                 brushSettingsError = null
                             }.onFailure { brushSettingsError = it.message }
@@ -522,15 +532,24 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     }) { Text("Detach") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = accessoryRotationXUi, onValueChange = { accessoryRotationXUi = it }, label = { Text("Rotate X") }, singleLine = true, modifier = Modifier.width(84.dp))
+                    androidx.compose.material3.OutlinedTextField(value = accessoryRotationYUi, onValueChange = { accessoryRotationYUi = it }, label = { Text("Rotate Y") }, singleLine = true, modifier = Modifier.width(84.dp))
+                    androidx.compose.material3.OutlinedTextField(value = accessoryRotationZUi, onValueChange = { accessoryRotationZUi = it }, label = { Text("Rotate Z") }, singleLine = true, modifier = Modifier.width(84.dp))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = accessoryOffsetXUi, onValueChange = { accessoryOffsetXUi = it }, label = { Text("Offset X") }, singleLine = true, modifier = Modifier.width(76.dp))
                     androidx.compose.material3.OutlinedTextField(value = accessoryOffsetYUi, onValueChange = { accessoryOffsetYUi = it }, label = { Text("Offset Y") }, singleLine = true, modifier = Modifier.width(76.dp))
                     androidx.compose.material3.OutlinedTextField(value = accessoryOffsetZUi, onValueChange = { accessoryOffsetZUi = it }, label = { Text("Offset Z") }, singleLine = true, modifier = Modifier.width(76.dp))
+                    androidx.compose.material3.OutlinedTextField(value = accessoryBoneUi, onValueChange = { accessoryBoneUi = it }, label = { Text("Bone") }, singleLine = true, modifier = Modifier.width(100.dp))
                     Button(onClick = {
                         runCatching {
                             canvas.setSelectedAccessoryOffset(
                                 accessoryOffsetXUi.toFloatOrNull() ?: error("Accessory X offset must be numeric."),
                                 accessoryOffsetYUi.toFloatOrNull() ?: error("Accessory Y offset must be numeric."),
-                                accessoryOffsetZUi.toFloatOrNull() ?: error("Accessory Z offset must be numeric.")
+                                accessoryOffsetZUi.toFloatOrNull() ?: error("Accessory Z offset must be numeric."),
+                                accessoryRotationXUi.toFloatOrNull() ?: error("Accessory X rotation must be numeric."),
+                                accessoryRotationYUi.toFloatOrNull() ?: error("Accessory Y rotation must be numeric."),
+                                accessoryRotationZUi.toFloatOrNull() ?: error("Accessory Z rotation must be numeric.")
                             )
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
@@ -1519,7 +1538,7 @@ private class EmbeddedGameCanvas(
         framedCamera = null
     }
 
-    fun createAccessoryForSelectedCharacter(kind: AccessoryKind): GameObject {
+    fun createAccessoryForSelectedCharacter(kind: AccessoryKind, boneName: String = AccessoryModeling.defaultBone(kind)): GameObject {
         val graph = GameObjectScene(latestGameObjectScene.get())
         val selected = selectedMeshObjectId?.let { graph.find(it) }
         val characterId = when {
@@ -1527,7 +1546,7 @@ private class EmbeddedGameCanvas(
             selected?.accessory?.characterId != null -> selected.accessory!!.characterId!!
             else -> latestGameObjectScene.get().objects.firstOrNull { it.active && it.type == GameObjectType.CHARACTER && it.autoRig != null }?.id
         } ?: error("Select a character with a generated skeleton first.")
-        val accessory = graph.createAccessory(characterId, kind)
+        val accessory = graph.createAccessory(characterId, kind, boneName = boneName)
         latestGameObjectScene.set(graph.document())
         selectedObjectRef.set(accessory.id)
         selectedMeshObjectId = accessory.id
@@ -1540,12 +1559,12 @@ private class EmbeddedGameCanvas(
         return accessory
     }
 
-    fun setSelectedAccessoryOffset(x: Float, y: Float, z: Float) {
+    fun setSelectedAccessoryOffset(x: Float, y: Float, z: Float, rotationX: Float, rotationY: Float, rotationZ: Float) {
         val id = selectedMeshObjectId ?: error("Select an accessory first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         val accessory = graph.find(id) ?: error("Selected accessory no longer exists.")
         val component = accessory.accessory ?: error("Selected object is not an accessory.")
-        graph.setAccessoryAttachment(id, Float3(x, y, z), component.rotationDegrees)
+        graph.setAccessoryAttachment(id, Float3(x, y, z), Float3(rotationX, rotationY, rotationZ))
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()

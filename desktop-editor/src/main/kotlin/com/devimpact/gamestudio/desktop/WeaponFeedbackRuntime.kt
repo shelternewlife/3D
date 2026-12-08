@@ -28,6 +28,13 @@ object WeaponFeedbackRuntime : AutoCloseable {
         return operation
     }
 
+    /** Start ammo reload and the character animation, then dispatch the reload sound cue. */
+    fun reload(scene: GameObjectScene, state: WeaponBattleState, weaponId: String): WeaponOperation {
+        val operation = WeaponSystem.reload(scene, state, weaponId)
+        submit(operation)
+        return operation
+    }
+
     /** Advance combat simulation and dispatch impact/reload-complete feedback generated this frame. */
     fun advance(scene: GameObjectScene, state: WeaponBattleState, deltaSeconds: Float): WeaponOperation {
         val operation = WeaponSystem.advance(scene, state, deltaSeconds)

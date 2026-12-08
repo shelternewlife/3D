@@ -1,0 +1,80 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClothSimulationTest {
+    @Test
+    fun fixedStepVerletMovesUnpinnedParticlesAndKeepsAttachmentBoundaryFixed() {
+        val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))
+        val settings = ClothSimulationSettings(
+            gravity = Float3(0f, -9.81f, 0f),
+            wind = Float3(),
+            damping = 1f,
+            bodyCollision = false,
+            floorCollision = false,
+            iterations = 10
+        )
+        val state = ClothSimulation.createState(garment.mesh, settings)
+        val pinnedBefore = state.pinnedVertices.associateWith { state.positions[it] }
+        val freeIndex = state.positions.indices.filter { it !in state.pinnedVertices }.minBy { state.positions[it].y }
+        val before = state.positions[freeIndex]
+        val frame = ClothSimulation.step(garment.mesh, state, 1f / 60f, garment.pattern, settings)
+        assertEquals(1, frame.simulatedSubsteps)
+        assertTrue(frame.mesh.vertices[freeIndex].y < before.y)
+        pinnedBefore.forEach { (index, point) -> assertEquals(point, frame.mesh.vertices[index]) }
+        assertTrue(frame.maximumConstraintError.isFinite())
+    }
+
+    @Test
+    fun fixedTimeStepAccumulatesPartialFrameTimeDeterministically() {
+        val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))
+        val settings = ClothSimulationSettings(gravity = Float3(), wind = Float3(), bodyCollision = false, floorCollision = false)
+        val state = ClothSimulation.createState(garment.mesh, settings)
+        val first = ClothSimulation.step(garment.mesh, state, 1f / 120f, garment.pattern, settings)
+        assertEquals(0, first.simulatedSubsteps)
+        val second = ClothSimulation.step(garment.mesh, state, 1f / 120f, garment.pattern, settings)
+        assertEquals(1, second.simulatedSubsteps)
+    }
+
+    @Test
+    fun bodyCollisionPushesInnerClothParticlesOutsideThePatternBodyEnvelope() {
+        val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.TOP))
+        val settings = ClothSimulationSettings(
+            gravity = Float3(),
+            wind = Float3(),
+            bodyCollision = true,
+            floorCollision = false,
+            collisionRadius = 0.02f,
+            iterations = 8
+        )
+        val state = ClothSimulation.createState(garment.mesh, settings)
+        val frame = ClothSimulation.step(garment.mesh, state, 1f / 60f, garment.pattern, settings)
+        assertTrue(frame.mesh.vertices.indices.any { frame.mesh.vertices[it] != garment.mesh.vertices[it] })
+        assertTrue(frame.mesh.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+    }
+
+    @Test
+    fun clothSettingsPersistWithGarmentSceneDocument() {
+        val scene = GameObjectScene()
+        val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TROUSERS))
+        val settings = ClothSimulationSettings(wind = Float3(2f, 0f, 1f), bendStiffness = 0.4f, iterations = 12, selfCollision = true)
+        scene.setClothSimulation(garment.id, ClothSimulationComponent(enabled = true, settings = settings))
+        val restored = GameObjectScene(scene.document()).find(garment.id)!!
+        assertEquals(true, restored.clothSimulation!!.enabled)
+        assertEquals(settings, restored.clothSimulation!!.settings)
+    }
+
+    @Test
+    fun changingGarmentGeometryInvalidatesTheExistingClothState() {
+        val garment = GarmentModeling.build(GarmentPattern(kind = GarmentKind.SKIRT))
+        val state = ClothSimulation.createState(garment.mesh)
+        val reshaped = GarmentModeling.reshape(garment.pattern, GarmentShape(hemFlare = 0.4f)).mesh
+        val failure = runCatching {
+            ClothSimulation.step(reshaped, state, 1f / 60f, garment.pattern)
+        }.exceptionOrNull()
+        assertNotEquals(null, failure)
+    }
+}

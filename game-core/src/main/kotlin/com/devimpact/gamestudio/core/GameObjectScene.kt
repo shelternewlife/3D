@@ -319,6 +319,7 @@ data class GameObject(
     var subdivisionModifier: SubdivisionModifierComponent? = null,
     var autoRig: AutoRigComponent? = null,
     var facialRig: FacialRigComponent? = null,
+    var facialBlendShapes: FacialBlendShapeComponent? = null,
     var rigAnimation: RigAnimationComponent? = null,
     var animationStateMachine: AnimationStateMachineComponent? = null,
     var characterControllerState: CharacterControllerState? = null,
@@ -642,6 +643,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         if (previous != null && (previous.vertices.size != geometry.vertices.size || previous.indices != geometry.indices || previous.quadFaces != geometry.quadFaces)) {
             obj.autoRig = null
             obj.facialRig = null
+            obj.facialBlendShapes = null
             obj.rigAnimation = null
             obj.animationStateMachine = null
         }
@@ -703,6 +705,32 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun removeFacialRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         obj.facialRig = null
+    }
+
+    /** Builds and persists reusable vertex-delta targets for facial expressions. */
+    fun generateFacialBlendShapes(id: String): FacialBlendShapeComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Facial blend shapes require a mesh object." }
+        val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
+        obj.editableMesh = mesh
+        return FacialBlendShapes.generate(mesh).also { obj.facialBlendShapes = it }
+    }
+
+    fun setFacialBlendShapeWeight(id: String, expressionId: String, value: Float): FacialBlendShapeComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val component = obj.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        return FacialBlendShapes.setWeight(component, expressionId, value).also { obj.facialBlendShapes = it }
+    }
+
+    fun resetFacialBlendShapes(id: String): FacialBlendShapeComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val component = obj.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        return FacialBlendShapes.reset(component).also { obj.facialBlendShapes = it }
+    }
+
+    fun removeFacialBlendShapes(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.facialBlendShapes = null
     }
 
     fun addBone(id: String, name: String, parentIndex: Int, head: Float3, tail: Float3): AutoRigComponent {

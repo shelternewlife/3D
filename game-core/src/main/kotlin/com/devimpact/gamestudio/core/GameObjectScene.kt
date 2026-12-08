@@ -949,6 +949,43 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         weapon.weaponAttachment=WeaponAttachmentComponent(definition.id,definition.displayName,characterId,boneName,offset=WeaponModeling.defaultOffset(definition.weaponClass),rotationDegrees=WeaponModeling.defaultRotation(definition.weaponClass))
         return weapon
     }
+    /** Starts a real skeletal reload clip on a character whose modeled weapon is attached. */
+    fun playWeaponReloadAnimation(characterId: String, weaponInstanceId: String, durationSeconds: Float): RigAnimationClip {
+        val character = entries[characterId] ?: error("Reloading character does not exist.")
+        require(character.type == GameObjectType.CHARACTER) { "Reload animation target must be a CHARACTER." }
+        val rig = character.autoRig ?: error("Generate the character skeleton before playing a reload animation.")
+        require(entries.values.any { it.weaponAttachment?.characterId == characterId }) {
+            "Attach a modeled weapon to this character before playing its reload animation."
+        }
+        val safeId = weaponInstanceId.filter { it.isLetterOrDigit() || it == '_' || it == '-' }.take(28)
+        require(safeId.isNotBlank()) { "Weapon instance ID must contain letters or digits." }
+        val clipName = "Reload_$safeId"
+        val clip = HandWeaponAnimation.createReloadClip(rig,durationSeconds,clipName)
+        val state = character.rigAnimation ?: RigAnimationComponent()
+        val retained = state.clips.filterNot { it.name.equals(clipName,true) }
+        require(retained.size < 128) { "The rig has reached its 128-clip limit." }
+        character.rigAnimation = state.copy(clips = retained + clip)
+        playRigAnimation(characterId,clipName,minOf(0.12f,durationSeconds*0.08f),loop=false,speed=1f)
+        return clip
+    }
+
+    /** WeaponSystem reload plus the matching character hand/finger animation in one scene operation. */
+    fun reloadWeapon(state: WeaponBattleState, weaponInstanceId: String): WeaponOperation {
+        val weapon = state.weapons[weaponInstanceId] ?: error("Weapon instance does not exist.")
+        val operation = WeaponSystem.reload(state,weaponInstanceId)
+        if (operation.events.any { it.type == WeaponEventType.RELOADING }) {
+            val character = entries[weapon.ownerId]
+            val hasMatchingModel = entries.values.any {
+                val attachment = it.weaponAttachment
+                attachment?.characterId == weapon.ownerId && attachment.definitionId == weapon.definition.id
+            }
+            if (character?.autoRig != null && hasMatchingModel) {
+                playWeaponReloadAnimation(weapon.ownerId,weaponInstanceId,weapon.definition.reloadSeconds)
+            }
+        }
+        return operation
+    }
+
     fun detachWeapon(id:String){
         val weapon=entries[id]?:error("Weapon scene object does not exist.")
         val a=weapon.weaponAttachment?:error("Selected object is not a modeled weapon.")
@@ -1599,11 +1636,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun generateAutoRig(id: String): AutoRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.mesh != null) { "Automatic rigging requires a mesh object." }
-        val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
-        obj.editableMesh = mesh
+        val currentMesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
+        // Repeated generation starts from the original body surface, never from previously
+        // appended procedural finger geometry.
+        val mesh = obj.autoRig?.let { HandWeaponAnimation.stripGeneratedHandGeometry(currentMesh,it) } ?: currentMesh
         obj.rigAnimation = null
         obj.animationStateMachine = null
-        return AutoRigging.generate(mesh).also {
+        val built = if (obj.type == GameObjectType.CHARACTER) {
+            HandWeaponAnimation.buildRiggedCharacterMesh(mesh).also { obj.editableMesh = it.mesh }
+        } else {
+            obj.editableMesh = mesh
+            HandRigBuildResult(mesh,AutoRigging.generate(mesh))
+        }
+        return built.rig.also {
             obj.autoRig = it
             obj.bodyPartCollisionSettings = obj.bodyPartCollisionSettings ?: BodyPartCollisionSettings()
             obj.bodyPartCollisionState = BodyPartCollisionState()
@@ -1617,6 +1662,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val obj = entries[id] ?: error("GameObject does not exist.")
         entries.values.filter { it.accessory?.characterId == id }.map { it.id }.forEach(::detachAccessory)
         entries.values.filter { it.weaponAttachment?.characterId == id }.map { it.id }.forEach(::detachWeapon)
+        obj.autoRig?.let { rig ->
+            obj.editableMesh?.let { mesh -> obj.editableMesh = HandWeaponAnimation.stripGeneratedHandGeometry(mesh,rig) }
+        }
         obj.autoRig = null
         obj.bodyPartCollisionState = BodyPartCollisionState()
         obj.bodyPhysicsConstraintState = BodyPhysicsConstraintState()

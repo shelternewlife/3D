@@ -326,7 +326,8 @@ data class GameObject(
     var footIkSettings: FootIkSettings? = null,
     var footPlantState: FootPlantState? = null,
     var hairGroom: HairGroomComponent? = null,
-    var garment: GarmentComponent? = null
+    var garment: GarmentComponent? = null,
+    var clothSimulation: ClothSimulationComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -475,6 +476,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         garment.material = MaterialComponent(color = Float3(0.24f, 0.38f, 0.72f), metallic = 0f, roughness = 0.82f)
         garment.collider = null
         garment.garment = GarmentComponent(pattern, shape)
+        garment.clothSimulation = ClothSimulationComponent()
         // Tops and skirts are placed at the pelvis/waist; trousers extend upward from the feet.
         garment.transform = ObjectTransform(
             position = if (pattern.kind == GarmentKind.TROUSERS) Float3() else Float3(0f, 0.88f, 0f)
@@ -490,6 +492,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         garment.editableMesh = result.mesh
         garment.garment = GarmentComponent(pattern, shape)
         return result
+    }
+
+    /** Stores validated cloth solver settings on an existing generated garment. */
+    fun setClothSimulation(id: String, component: ClothSimulationComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.garment != null && obj.editableMesh != null) { "Cloth Simulation requires a generated garment with editable geometry." }
+        obj.clothSimulation = component
     }
 
     /** Applies live fitting controls to an existing garment using its persisted source measurements. */

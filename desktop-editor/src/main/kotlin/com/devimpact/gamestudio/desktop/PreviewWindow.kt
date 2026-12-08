@@ -1993,8 +1993,10 @@ private class EmbeddedGameCanvas(
     private fun handleEditorPress(event: MouseEvent) {
         if (editorTool.get() == "HAIR") {
             val hit = raycast(event.x,event.y)
-            val id = selectedMeshObjectId ?: hit?.objectId ?: return
-            val graph = GameObjectScene(latestGameObjectScene.get())
+            val docBefore = latestGameObjectScene.get()
+            val selected = selectedMeshObjectId?.let { GameObjectScene(docBefore).find(it) }
+            val id = (selected?.takeIf { it.type == GameObjectType.CHARACTER }?.id ?: hit?.objectId) ?: return
+            val graph = GameObjectScene(docBefore)
             val obj = graph.find(id) ?: return
             if (obj.type != GameObjectType.CHARACTER) return
             var component = obj.hairGroom
@@ -2251,12 +2253,15 @@ private class EmbeddedGameCanvas(
         graph.setHairGrooming(id,updated)
         latestGameObjectScene.set(graph.document())
         hairGroomMeshCache.remove(id)
+        selectedHairGuideId = null
+        editorTool.set("HAIR")
         pendingEditorSceneChange = true
         publishEditorScene()
     }
 
     private fun drawHairGroomMesh(primitive: GltfPrimitive) {
         glDisable(GL_TEXTURE_2D)
+        setMaterial(Material3D("groomed hair",Vec3(0.035f,0.022f,0.016f),roughness=0.82f))
         glColor3f(0.035f,0.022f,0.016f)
         glBegin(GL_TRIANGLES)
         primitive.indices.forEach { index ->

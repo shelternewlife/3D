@@ -84,11 +84,23 @@ object AutoRigging {
             raw.map { VertexBoneWeight(it.first,it.second/total) }
         }
         val limits = bones.mapIndexedNotNull { index, bone ->
-            when (bone.name) {
-                "Forearm_L", "Forearm_R" -> BoneJointLimit(index,Float3(-12f,-12f,-150f),Float3(12f,12f,8f))
-                "Shin_L", "Shin_R" -> BoneJointLimit(index,Float3(-10f,-10f,-155f),Float3(10f,10f,10f))
+            val n=bone.name.lowercase()
+            val range=when {
+                n.contains("pelvis") -> Float3(-35f,-25f,-30f) to Float3(35f,25f,30f)
+                n.contains("spine") -> Float3(-30f,-25f,-25f) to Float3(30f,25f,25f)
+                n.contains("chest") -> Float3(-35f,-30f,-30f) to Float3(35f,30f,30f)
+                n.contains("neck") -> Float3(-35f,-45f,-35f) to Float3(35f,45f,35f)
+                n.contains("head") -> Float3(-45f,-60f,-45f) to Float3(45f,60f,45f)
+                n.contains("shoulder") -> Float3(-55f,-65f,-65f) to Float3(55f,65f,65f)
+                n.contains("upperarm") -> Float3(-120f,-100f,-120f) to Float3(120f,100f,120f)
+                n.contains("forearm") -> Float3(-12f,-12f,-150f) to Float3(12f,12f,8f)
+                n.contains("hand") -> Float3(-70f,-45f,-55f) to Float3(70f,45f,55f)
+                n.contains("thigh") -> Float3(-100f,-50f,-65f) to Float3(100f,50f,65f)
+                n.contains("shin") -> Float3(-10f,-10f,-155f) to Float3(10f,10f,10f)
+                n.contains("foot") -> Float3(-45f,-35f,-35f) to Float3(45f,35f,35f)
                 else -> null
             }
+            range?.let { BoneJointLimit(index,it.first,it.second) }
         }
         return AutoRigComponent(bones,weights,mesh.vertices.size,limits)
     }

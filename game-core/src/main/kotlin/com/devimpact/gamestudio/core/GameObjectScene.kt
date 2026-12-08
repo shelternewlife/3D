@@ -354,7 +354,9 @@ data class GameObject(
     var bodyPartCollisionSettings: BodyPartCollisionSettings? = null,
     var bodyPartCollisionState: BodyPartCollisionState? = null,
     var secondaryMotionSettings: SecondaryMotionSettings? = null,
-    var secondaryMotionState: SecondaryMotionState? = null
+    var secondaryMotionState: SecondaryMotionState? = null,
+    var bodyPhysicsConstraintSettings: BodyPhysicsConstraintSettings? = null,
+    var bodyPhysicsConstraintState: BodyPhysicsConstraintState? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -1243,6 +1245,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.autoRig = it
             obj.bodyPartCollisionSettings = obj.bodyPartCollisionSettings ?: BodyPartCollisionSettings()
             obj.bodyPartCollisionState = BodyPartCollisionState()
+            obj.bodyPhysicsConstraintSettings = obj.bodyPhysicsConstraintSettings ?: BodyPhysicsConstraintSettings()
+            obj.bodyPhysicsConstraintState = BodyPhysicsConstraintState()
             refreshBoundGarmentSkinning(id)
         }
     }
@@ -1252,6 +1256,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         entries.values.filter { it.accessory?.characterId == id }.map { it.id }.forEach(::detachAccessory)
         obj.autoRig = null
         obj.bodyPartCollisionState = BodyPartCollisionState()
+        obj.bodyPhysicsConstraintState = BodyPhysicsConstraintState()
         obj.rigAnimation = null
         obj.animationStateMachine = null
         entries.values.filter { it.garmentSkinning?.characterId == id }.forEach { it.garmentSkinning = null }
@@ -1573,6 +1578,54 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 ("bodyCollisionContacts" to result.state.contacts.size.toFloat()) +
                 ("bodyCollisionMaxPenetration" to result.state.maximumPenetration) +
                 ("bodyCollisionCorrections" to result.state.correctedPairs.toFloat()))
+        }
+    }
+
+    /** Configures hard joint limits and damped angular-velocity constraints for a character rig. */
+    fun setBodyPhysicsConstraintSettings(id: String, settings: BodyPhysicsConstraintSettings) {
+        val obj=entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate or import a skeleton before configuring body physics constraints." }
+        obj.bodyPhysicsConstraintSettings=settings
+        if(!settings.enabled) obj.bodyPhysicsConstraintState=BodyPhysicsConstraintState()
+    }
+
+    fun disableBodyPhysicsConstraints(id: String) {
+        val obj=entries[id] ?: error("GameObject does not exist.")
+        val current=obj.bodyPhysicsConstraintSettings ?: BodyPhysicsConstraintSettings()
+        obj.bodyPhysicsConstraintSettings=current.copy(enabled=false)
+        obj.bodyPhysicsConstraintState=BodyPhysicsConstraintState()
+    }
+
+    fun enableBodyPhysicsConstraints(id: String, settings: BodyPhysicsConstraintSettings = BodyPhysicsConstraintSettings()) {
+        setBodyPhysicsConstraintSettings(id,settings.copy(enabled=true))
+    }
+
+    /** Runs the physical joint solver immediately after a manual pose edit or timeline scrub. */
+    fun updateBodyPhysicsConstraints(id: String, deltaSeconds: Float = 1f/60f): BodyPhysicsConstraintState {
+        val obj=entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate or import a skeleton before solving body physics constraints." }
+        if(obj.bodyPhysicsConstraintSettings==null) obj.bodyPhysicsConstraintSettings=BodyPhysicsConstraintSettings()
+        applyBodyPhysicsConstraints(obj,deltaSeconds)
+        return obj.bodyPhysicsConstraintState ?: BodyPhysicsConstraintState()
+    }
+
+    private fun applyBodyPhysicsConstraints(obj: GameObject, deltaSeconds: Float) {
+        val settings=obj.bodyPhysicsConstraintSettings ?: return
+        val rig=obj.autoRig ?: return
+        if(!settings.enabled) {
+            obj.bodyPhysicsConstraintState=BodyPhysicsConstraintState()
+            return
+        }
+        val result=BodyPhysicsConstraintSolver.solve(
+            rig,settings,obj.bodyPhysicsConstraintState ?: BodyPhysicsConstraintState(),deltaSeconds
+        )
+        obj.autoRig=result.rig
+        obj.bodyPhysicsConstraintState=result.state
+        obj.animationStateMachine?.let { machine ->
+            obj.animationStateMachine=machine.copy(parameters=machine.parameters+
+                ("bodyConstraintJoints" to result.state.constrainedJoints.toFloat())+
+                ("bodyConstraintLimitViolation" to result.state.maximumLimitViolationDegrees)+
+                ("bodyConstraintSpeedViolationDegreesPerSecond" to result.state.maximumAngularSpeedViolationDegreesPerSecond))
         }
     }
 
@@ -2238,6 +2291,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             applyCharacterBalance(obj,deltaSeconds)
             applyCharacterFootIk(obj)
             applyBodyPartCollisions(obj)
+            applyBodyPhysicsConstraints(obj,deltaSeconds)
         }
         // Bone-attached secondary objects consume the final animated, balanced and collision-corrected pose.
         advanceSecondaryMotion(deltaSeconds)

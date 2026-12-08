@@ -68,7 +68,8 @@ data class ClothSimulationState internal constructor(
     internal val triangles: List<Triple<Int, Int, Int>>,
     internal var accumulator: Float = 0f,
     internal val wrinkleOffsets: MutableList<Float> = MutableList(positions.size) { 0f },
-    internal var elapsedSimulationTime: Float = 0f
+    internal var elapsedSimulationTime: Float = 0f,
+    internal val previousSkinningPose: MutableList<Float3> = positions.toMutableList()
 )
 
 data class ClothSimulationFrame(
@@ -223,6 +224,31 @@ object ClothSimulation {
             if (magnitude <= EPSILON) null else ClothBodyTriangle(a, b, c, mul(cross, 1f / magnitude))
         }
         return ClothBodyCollider(triangles, topologyHash(mesh))
+    }
+
+    /**
+     * Carries the cloth particles with the garment's changing skeletal pose.
+     * The incremental pose delta is applied to both Verlet buffers, preserving cloth
+     * velocity and folds while the character animates.
+     */
+    fun applySkinningPose(state: ClothSimulationState, posedGarment: EditableMesh) {
+        require(posedGarment.vertices.size == state.positions.size) { "Skinned garment topology does not match the cloth simulation state." }
+        posedGarment.vertices.indices.forEach { index ->
+            val current = posedGarment.vertices[index]
+            val previousPose = state.previousSkinningPose[index]
+            val delta = Float3(current.x - previousPose.x, current.y - previousPose.y, current.z - previousPose.z)
+            state.positions[index] = Float3(
+                state.positions[index].x + delta.x,
+                state.positions[index].y + delta.y,
+                state.positions[index].z + delta.z
+            )
+            state.previous[index] = Float3(
+                state.previous[index].x + delta.x,
+                state.previous[index].y + delta.y,
+                state.previous[index].z + delta.z
+            )
+            state.previousSkinningPose[index] = current
+        }
     }
 
     fun step(

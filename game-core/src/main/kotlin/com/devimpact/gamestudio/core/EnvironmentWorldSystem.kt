@@ -134,8 +134,17 @@ data class EnvironmentWorldDocument(
 class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
     var settings: EnvironmentWorldSettings = settings
         private set
+    var assets: List<EnvironmentAsset> = emptyList()
+        private set
     var elapsedSeconds: Float = 0f
         private set
+
+    fun setAssets(next: List<EnvironmentAsset>) {
+        require(next.map { it.id }.distinct().size == next.size)
+        assets = next.toList()
+    }
+
+    fun document(): EnvironmentWorldDocument = EnvironmentWorldDocument(settings = settings, assets = assets)
     var waterSimulation: WaterSimulationRuntime = WaterSimulationRuntime(settings)
         private set
 

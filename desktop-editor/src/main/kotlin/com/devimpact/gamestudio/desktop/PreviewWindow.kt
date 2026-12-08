@@ -3106,7 +3106,9 @@ private class EmbeddedGameCanvas(
     private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
     private val skyAtmosphere = GlslSkyAtmosphere()
-    private val environmentWorldRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings())
+    private val environmentWorldRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings()).apply {
+        setAssets(listOf(EnvironmentWorldSystem.generateTerrain(settings)))
+    }
     private val pendingEnvironmentHdr = AtomicReference<File?>(null)
     private var lastFrameNanos = 0L
     private var elapsedSeconds = 0f
@@ -3350,15 +3352,21 @@ private class EmbeddedGameCanvas(
         val frame = if (simulationDt > 0f) engine.update(simulationDt) else engine.snapshot()
         val animated = runAnimation.update(simulationDt)
         var objectScene = latestGameObjectScene.get()
-        val hasCharacterRuntime = simulationDt > 0f && objectScene.objects.any { it.characterControllerState?.enabled == true }
+        val hasWorldPhysics = simulationDt > 0f && objectScene.objects.any {
+            it.characterControllerState?.enabled == true ||
+                (it.rigidBody?.isKinematic == false && it.collider?.enabled == true)
+        }
         val hasAnimationRuntime = objectScene.objects.any {
             it.rigAnimation?.playing == true || it.animationStateMachine?.enabled == true || it.footIkSettings?.enabled == true
         }
         val advanceEditorAnimation = editorCameraControls && dt > 0f && hasAnimationRuntime
-        if (hasCharacterRuntime || advanceEditorAnimation) {
+        if (hasWorldPhysics || advanceEditorAnimation) {
             val animationScene = GameObjectScene(objectScene)
-            if (hasCharacterRuntime) animationScene.advanceCharacterControllers(simulationDt)
-            val animationDelta = if (hasCharacterRuntime) simulationDt else dt
+            if (hasWorldPhysics) {
+                animationScene.attachEnvironmentWorld(environmentWorldRuntime.document())
+                animationScene.advanceWorldPhysics(simulationDt)
+            }
+            val animationDelta = if (hasWorldPhysics) simulationDt else dt
             if (hasAnimationRuntime) animationScene.advanceRigAnimations(animationDelta)
             objectScene = animationScene.document()
             latestGameObjectScene.set(objectScene)

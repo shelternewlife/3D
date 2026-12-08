@@ -1124,7 +1124,7 @@ private class EmbeddedGameCanvas(
     private val hairCollisionSurfaceCache = ConcurrentHashMap<String, Pair<Int, List<HairCollisionTriangle>>>()
     private val clothSimulationStates = ConcurrentHashMap<String, Pair<Int, ClothSimulationState>>()
     private val clothSimulationFrames = ConcurrentHashMap<String, ClothSimulationFrame>()
-    private val clothBodyColliderCache = ConcurrentHashMap<String, ClothBodyCollider>()
+    private val clothBodyColliderCache = ConcurrentHashMap<String, Pair<Int, ClothBodyCollider>>()
     private val hairFallbackCollisionMeshCache = ConcurrentHashMap<String, Pair<GameObjectType, EditableMesh>>()
     private var selectedHairGuideId: String? = null
     private var hairBrush = HairGroomBrush.COMB
@@ -3331,10 +3331,10 @@ private class EmbeddedGameCanvas(
                     }
                 val bodyCollider = body?.let { character ->
                     val bodyMesh = deformObjectMesh(character, character.editableMesh!!)
-                    val cacheKey = character.id + ":" + bodyMesh.hashCode() + ":" + character.transform.hashCode() + ":" + obj.transform.hashCode()
-                    clothBodyColliderCache[cacheKey] ?: run {
+                    val cacheKey = character.id + ":" + obj.id + ":" + character.transform.hashCode() + ":" + obj.transform.hashCode()
+                    clothBodyColliderCache[cacheKey]?.takeIf { it.first == bodyMesh.hashCode() }?.second ?: run {
                         val localBody = meshInObjectSpace(bodyMesh, character.transform, obj.transform)
-                        ClothSimulation.createBodyCollider(localBody).also { clothBodyColliderCache[cacheKey] = it }
+                        ClothSimulation.createBodyCollider(localBody).also { clothBodyColliderCache[cacheKey] = bodyMesh.hashCode() to it }
                     }
                 }
                 val frame = ClothSimulation.step(restMesh, clothState, hairDeltaSeconds, garment.pattern, cloth.settings, -obj.transform.position.y, garment.shape, bodyCollider)

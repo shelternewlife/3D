@@ -213,12 +213,12 @@ object AnatomicalBodyGenerator {
                 val t = step.toFloat() / subdivisions
                 sampled += Ring(
                     Vec3(
-                        catmull(p0.center.x, p1.center.x, p2.center.x, p3.center.x, t),
-                        catmull(p0.center.y, p1.center.y, p2.center.y, p3.center.y, t),
-                        catmull(p0.center.z, p1.center.z, p2.center.z, p3.center.z, t)
+                        boundedCatmull(p0.center.x, p1.center.x, p2.center.x, p3.center.x, t),
+                        boundedCatmull(p0.center.y, p1.center.y, p2.center.y, p3.center.y, t),
+                        boundedCatmull(p0.center.z, p1.center.z, p2.center.z, p3.center.z, t)
                     ),
-                    catmull(p0.radiusX, p1.radiusX, p2.radiusX, p3.radiusX, t).coerceAtLeast(0.002f),
-                    catmull(p0.radiusZ, p1.radiusZ, p2.radiusZ, p3.radiusZ, t).coerceAtLeast(0.002f)
+                    boundedCatmull(p0.radiusX, p1.radiusX, p2.radiusX, p3.radiusX, t).coerceAtLeast(0.002f),
+                    boundedCatmull(p0.radiusZ, p1.radiusZ, p2.radiusZ, p3.radiusZ, t).coerceAtLeast(0.002f)
                 )
             }
         }
@@ -227,16 +227,19 @@ object AnatomicalBodyGenerator {
         sampled.forEachIndexed { ringIndex, ring ->
             val previous = sampled[(ringIndex - 1).coerceAtLeast(0)].center
             val next = sampled[(ringIndex + 1).coerceAtMost(sampled.lastIndex)].center
-            val tangent = normalize(next - previous)
+            val current = ring.center
+            val rawTangent = next - previous
+            val tangentFallback = if (ringIndex < sampled.lastIndex) next - current else current - previous
+            val tangent = normalize(rawTangent, normalize(tangentFallback, Vec3(0f, 1f, 0f)))
             val reference = if (abs(tangent.z) < 0.9f) Vec3(0f, 0f, 1f) else Vec3(0f, 1f, 0f)
-            val right = normalize(cross(reference, tangent))
-            val forward = normalize(cross(tangent, right))
+            val right = normalize(cross(reference, tangent), Vec3(1f, 0f, 0f))
+            val forward = normalize(cross(tangent, right), Vec3(0f, 0f, 1f))
             for (segment in 0..radialSegments) {
                 val angle = 2.0 * Math.PI * segment / radialSegments
                 val c = cos(angle).toFloat()
                 val s = sin(angle).toFloat()
                 val position = ring.center + right * (c * ring.radiusX) + forward * (s * ring.radiusZ)
-                val normal = normalize(right * (c / ring.radiusX) + forward * (s / ring.radiusZ))
+                val normal = normalize(right * (c / ring.radiusX) + forward * (s / ring.radiusZ), right)
                 vertices += GltfVertex(position, normal, segment.toFloat() / radialSegments to (1f - ringIndex.toFloat() / sampled.size))
             }
         }
@@ -255,16 +258,24 @@ object AnatomicalBodyGenerator {
         }
     }
 
-    private fun catmull(p0: Float, p1: Float, p2: Float, p3: Float, t: Float): Float {
+    /**
+     * Catmull-Rom interpolation bounded to the adjacent control values. The bounded
+     * profile prevents overshoot at narrow waists, elbows, knees and abrupt body-shape
+     * transitions while retaining smooth interpolation between rings.
+     */
+    private fun boundedCatmull(p0: Float, p1: Float, p2: Float, p3: Float, t: Float): Float {
         val t2 = t * t
         val t3 = t2 * t
-        return 0.5f * ((2f * p1) + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
+        val value = 0.5f * ((2f * p1) + (-p0 + p2) * t + (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
             (-p0 + 3f * p1 - 3f * p2 + p3) * t3)
+        return value.coerceIn(minOf(p1, p2), maxOf(p1, p2))
     }
 
-    private fun normalize(value: Vec3): Vec3 {
-        val length = sqrt(value.x * value.x + value.y * value.y + value.z * value.z).coerceAtLeast(0.000001f)
-        return value * (1f / length)
+    private fun normalize(value: Vec3, fallback: Vec3 = Vec3(0f, 1f, 0f)): Vec3 {
+        val lengthSquared = value.x * value.x + value.y * value.y + value.z * value.z
+        if (!lengthSquared.isFinite() || lengthSquared < 1e-12f) return fallback
+        val inverseLength = 1f / sqrt(lengthSquared)
+        return value * inverseLength
     }
 
     private fun cross(a: Vec3, b: Vec3) = Vec3(

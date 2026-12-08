@@ -585,4 +585,53 @@ class HairDynamicsTest {
         assertEquals(straightMesh.indices.size,bentMesh.indices.size)
         assertNotEquals(straightMesh.vertices.last().position.x,bentMesh.vertices.last().position.x)
     }
+
+    @Test fun continuousSegmentCollisionFindsCrossingSegmentsAtDifferentParameters() {
+        val a=HairGroomGuide(-0.05f,2f,0f,1f,0f,0f,0.12f,id="cross-a")
+        val b=HairGroomGuide(0f,2f,-0.05f,0f,0f,1f,0.12f,id="cross-b")
+        val frame=HairAdvancedSimulation.step(
+            HairDynamics.createState(listOf(a,b)),listOf(a,b),1f/60f,
+            HairDynamicsSettings(gravity=0f,wind=Vec3()),
+            HairAdvancedSettings(collisionRadius=0.018f,entanglement=0f)
+        )
+        assertTrue("Crossing line segments must be detected",frame.collidingStrandPairs>0)
+        assertTrue(frame.simulation.strands.values.all { it.positions.all { p -> p.x.isFinite() && p.y.isFinite() && p.z.isFinite() } })
+    }
+
+    @Test fun hairCollidesWithActualTriangleSurfaceAndWetnessIsApplied() {
+        val guide=HairGroomGuide(0.5f,1.91f,0f,0f,-1f,0f,0.1f,id="surface-contact")
+        val surface=listOf(
+            HairCollisionTriangle(Vec3(0.4f,1.9f,-0.2f),Vec3(0.7f,1.9f,-0.2f),Vec3(0.7f,1.9f,0.2f)),
+            HairCollisionTriangle(Vec3(0.4f,1.9f,-0.2f),Vec3(0.7f,1.9f,0.2f),Vec3(0.4f,1.9f,0.2f))
+        )
+        val frame=HairAdvancedSimulation.step(
+            HairDynamics.createState(listOf(guide)),listOf(guide),1f/60f,
+            HairDynamicsSettings(gravity=0f,wind=Vec3()),
+            HairAdvancedSettings(wetness=0.8f,friction=0.7f,collisionRadius=0.025f),
+            surface
+        )
+        assertTrue("Hair must contact the supplied character surface triangles",frame.collidingSurfaceParticles>0)
+        assertEquals(0.8f,frame.wetness,0.0001f)
+    }
+
+    @Test fun hairCardsLodAndGlbExportProduceUsableGeometry() {
+        val guides=(0 until 40).map { index ->
+            HairGroomGuide(index*0.004f,1.8f,0f,0f,0.8f,0.2f,0.22f,id="lod-$index")
+        }
+        val settings=HairGroomSettings(density=40)
+        val paths=HairDynamics.paths(HairDynamics.createState(guides))
+        val close=HairLodSystem.build(guides,settings,1f,paths)
+        val distant=HairLodSystem.build(guides,settings,20f,paths)
+        assertEquals(HairRenderMode.FULL_STRANDS,close.mode)
+        assertEquals(HairRenderMode.HAIR_CARDS,distant.mode)
+        assertNotNull(distant.primitive)
+        assertTrue(distant.primitive!!.indices.isNotEmpty())
+        val glb=HairGlbExporter.export(distant.primitive!!,HairDynamics.createState(guides))
+        assertEquals(0x46546C67,java.nio.ByteBuffer.wrap(glb).order(java.nio.ByteOrder.LITTLE_ENDIAN).int)
+        val imported=GltfImporter.load(glb)
+        assertTrue(imported.vertexCount>0)
+        assertTrue(imported.triangleCount>0)
+        assertEquals(1,imported.primitives.size)
+    }
+
 }

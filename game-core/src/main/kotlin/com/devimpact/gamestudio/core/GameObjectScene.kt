@@ -1386,7 +1386,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             // as a full-height wall, while still rejecting steps above the configured limit.
             fun moveAcrossAxis(targetX: Float,targetZ: Float): Boolean {
                 val currentFootY = y-footOffset
-                if (grounded && vertical <= 0f) {
+                if (vertical <= 0f) {
                     val probeY = currentFootY+settings.stepHeight
                     val probeDepth = settings.stepHeight+settings.stepDownDistance
                     val centerSupport = sampleGroundContact(targetX,probeY,targetZ,obj.id,probeDepth)

@@ -40,6 +40,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val skyAtmosphere = GlesSkyAtmosphere()
     private val environmentRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings())
     private var sunDirectionLocation = -1
+    private var sunIntensityLocation = -1
     private var moonDirectionLocation = -1
     private var ambientIntensityLocation = -1
     private var moonIntensityLocation = -1
@@ -174,6 +175,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             uniform vec3 uMaterial;
             uniform vec3 uCamera;
             uniform vec3 uSunDirection;
+            uniform float uSunIntensity;
             uniform vec3 uMoonDirection;
             uniform float uAmbientIntensity;
             uniform float uMoonIntensity;
@@ -239,7 +241,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vdoth, 5.0);
                 vec3 specular = distribution * geometry * fresnel / max(4.0 * ndotv * max(ndotl, 0.001), 0.001);
                 vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * base / 3.14159265;
-                vec3 direct = (diffuse + specular) * ndotl;
+                vec3 direct = (diffuse + specular) * ndotl * uSunIntensity;
                 vec3 ambient = base * (uAmbientIntensity * occlusion);
                 vec3 moonLight = base * max(dot(n, normalize(uMoonDirection)), 0.0) * uMoonIntensity * 0.42;
                 vec3 emissiveSample = uHasEmissiveTexture == 1
@@ -266,6 +268,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         jointMatricesLocation = GLES30.glGetUniformLocation(program, "uJointMatrices[0]")
         skinningLocation = GLES30.glGetUniformLocation(program, "uSkinning")
         sunDirectionLocation = GLES30.glGetUniformLocation(program, "uSunDirection")
+        sunIntensityLocation = GLES30.glGetUniformLocation(program, "uSunIntensity")
         moonDirectionLocation = GLES30.glGetUniformLocation(program, "uMoonDirection")
         ambientIntensityLocation = GLES30.glGetUniformLocation(program, "uAmbientIntensity")
         moonIntensityLocation = GLES30.glGetUniformLocation(program, "uMoonIntensity")
@@ -414,6 +417,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUseProgram(program)
         if (sunDirectionLocation >= 0) GLES30.glUniform3f(sunDirectionLocation,
             skyLighting.sunDirection.x, skyLighting.sunDirection.y, skyLighting.sunDirection.z)
+        if (sunIntensityLocation >= 0) GLES30.glUniform1f(sunIntensityLocation, skyLighting.sunIntensity)
         if (moonDirectionLocation >= 0) GLES30.glUniform3f(moonDirectionLocation,
             skyLighting.moonDirection.x, skyLighting.moonDirection.y, skyLighting.moonDirection.z)
         if (ambientIntensityLocation >= 0) GLES30.glUniform1f(ambientIntensityLocation,

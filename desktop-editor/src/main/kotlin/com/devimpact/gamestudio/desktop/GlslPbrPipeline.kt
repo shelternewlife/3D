@@ -559,7 +559,7 @@ internal class GlslPbrPipeline {
                 float moonNdotL = max(dot(N, moonDirection), 0.0);
                 vec3 moonDirect = albedo * (1.0 - metallic) * vec3(0.22, 0.29, 0.46) * moonNdotL * uMoonIntensity * 0.8;
                 float wrap = max((dot(-N, L) + 0.42) / 1.42, 0.0);
-                vec3 subsurface = uSubsurfaceColor * pow(wrap, 2.0) * (1.0 - metallic) * uSubsurface * 0.85;
+                vec3 subsurface = uSubsurfaceColor * pow(wrap, 2.0) * (1.0 - metallic) * uSubsurface * 0.85 * uSunIntensity;
                 vec3 ambient = albedo * (0.012 + uSkyAmbientIntensity * 0.065);
                 if (uHasEnvironment == 1) {
                     vec3 irradiance = texture2D(uEnvironmentMap, environmentUv(N)).rgb;

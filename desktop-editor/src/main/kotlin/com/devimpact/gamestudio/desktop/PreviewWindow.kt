@@ -3577,6 +3577,17 @@ private class EmbeddedGameCanvas(
                 0.34f * skyLighting.moonIntensity, 0.42f * skyLighting.moonIntensity,
                 0.62f * skyLighting.moonIntensity, 1f
             )))
+            val twilight = (1f - kotlin.math.abs(skyLighting.sunDirection.y) / 0.22f).coerceIn(0f, 1f)
+            glLightfv(GL_LIGHT2, GL_POSITION, floatBuffer(floatArrayOf(
+                -skyLighting.sunDirection.x, skyLighting.sunDirection.y,
+                -skyLighting.sunDirection.z, 0f
+            )))
+            glLightfv(GL_LIGHT2, GL_DIFFUSE, floatBuffer(floatArrayOf(
+                0.58f * twilight, 0.34f * twilight, 0.20f * twilight, 1f
+            )))
+            glLightfv(GL_LIGHT2, GL_SPECULAR, floatBuffer(floatArrayOf(
+                0.62f * twilight, 0.40f * twilight, 0.24f * twilight, 1f
+            )))
             glFogfv(GL_FOG_COLOR, floatBuffer(floatArrayOf(
                 skyLighting.skyHorizonColor.x, skyLighting.skyHorizonColor.y,
                 skyLighting.skyHorizonColor.z, 1f

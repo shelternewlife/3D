@@ -84,6 +84,13 @@ class EnvironmentWorldSystemTest {
         assertFalse(BuildingInteriorSystem.reachableRooms(home,partition.fromRoomId).contains(partition.toRoomId))
         val connected=BuildingInteriorSystem.setDoorOpen(home,partition.id,true)
         assertTrue(BuildingInteriorSystem.reachableRooms(connected,partition.fromRoomId).contains(partition.toRoomId))
+        val scene=GameObjectScene()
+        val buildingObject=scene.instantiateEnvironmentAsset(home)
+        assertEquals(home.mesh,buildingObject.editableMesh)
+        assertEquals(null,buildingObject.collider)
+        val openedObject=scene.setEnvironmentDoorOpen(home.id,partition.id,true)
+        assertNotEquals(buildingObject.editableMesh,openedObject.editableMesh)
+        assertTrue(scene.find(openedObject.id)!!.editableMesh!!.vertices.isNotEmpty())
     }
 
     @Test fun completeEnvironmentDocumentRoundTripsWithGeneratedAssets() {

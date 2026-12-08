@@ -91,10 +91,19 @@ data class CharacterComponent(
     val radius: Float = 0.35f,
     val moveSpeed: Float = 5f,
     val jumpHeight: Float = 1.2f,
-    val gravity: Float = 9.81f
+    val gravity: Float = 9.81f,
+    /** Maximum vertical rise accepted by one grounded movement step, in world units. */
+    val stepHeight: Float = 0.35f,
+    /** Maximum downward support change followed without entering a fall, in world units per frame. */
+    val stepDownDistance: Float = 0.55f,
+    /** Maximum ground-normal angle accepted for walking rather than sliding/blocking. */
+    val maximumSlopeDegrees: Float = 50f
 ) {
     init {
         require(height > 0f && radius > 0f && moveSpeed >= 0f && jumpHeight >= 0f && gravity > 0f)
+        require(stepHeight.isFinite() && stepHeight in 0f..1f)
+        require(stepDownDistance.isFinite() && stepDownDistance in 0f..2f)
+        require(maximumSlopeDegrees.isFinite() && maximumSlopeDegrees in 0f..89f)
     }
 }
 

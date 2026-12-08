@@ -203,4 +203,42 @@ class CharacterControllerAnimationIntegrationTest {
         assertEquals(anchor.z,after.transform.position.z+afterFoot.z,0.025f)
     }
 
+    @Test fun footHeightAdaptsToSlopedTerrainWithHeelCenterToeProbes() {
+        val scene=GameObjectScene()
+        val terrain=scene.create(GameObjectType.TERRAIN,"Sloped Foot Terrain")
+        val base=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,4)
+        val slope=base.copy(vertices=base.vertices.map { point ->
+            Float3(point.x,point.x*0.25f,point.z)
+        })
+        scene.setEditableMesh(terrain.id,slope)
+        scene.setTransform(terrain.id,ObjectTransform(Float3(0f,0.15f,0f)))
+
+        val character=scene.create(GameObjectType.CHARACTER,"Terrain Walker")
+        scene.setEditableMesh(character.id,MeshSculpting.createFromPrimitive(GameObjectType.CAPSULE))
+        scene.generateAutoRig(character.id)
+        scene.enableCharacterController(character.id,FootIkSettings(
+            enabled=true,weight=1f,terrainProbeRadius=0.12f,soleOffset=0.025f
+        ))
+        scene.advanceRigAnimations(1f/60f)
+
+        val result=scene.find(character.id)!!
+        val left=result.footPlantState!!.leftContact ?: error("Left foot did not sample sloped terrain.")
+        val right=result.footPlantState!!.rightContact ?: error("Right foot did not sample sloped terrain.")
+        assertEquals(terrain.id,left.surfaceId)
+        assertEquals(terrain.id,right.surfaceId)
+        assertEquals(0.15f+left.pointWorld.x*0.25f,left.pointWorld.y,0.015f)
+        assertEquals(0.15f+right.pointWorld.x*0.25f,right.pointWorld.y,0.015f)
+        assertTrue(left.normalWorld.x < -0.1f)
+        assertTrue(right.normalWorld.x < -0.1f)
+        assertTrue(result.footPlantState!!.leftPlanted && result.footPlantState!!.rightPlanted)
+    }
+
+    @Test fun terrainProbeRadiusIsValidatedAndCanBeDisabledForPointSampling() {
+        assertEquals(0f,FootIkSettings(terrainProbeRadius=0f).terrainProbeRadius,0f)
+        assertEquals(0.075f,FootIkSettings().terrainProbeRadius,0f)
+        assertThrows(IllegalArgumentException::class.java) {
+            FootIkSettings(terrainProbeRadius=0.3f)
+        }
+    }
+
 }

@@ -147,9 +147,9 @@ object FacialBlendShapes {
                     "right_eye_look_right" -> Float3(eyeR * width * 0.018f, 0f, eyeR * depth * 0.008f)
                     "right_eye_look_up" -> Float3(0f, eyeR * height * 0.012f, eyeR * depth * 0.006f)
                     "right_eye_look_down" -> Float3(0f, -eyeR * height * 0.012f, eyeR * depth * 0.006f)
-                    "upper_lid_left" -> Float3(0f, -upperLidL * height * 0.018f, 0f)
+                    "upper_lid_left" -> Float3(0f, upperLidL * height * 0.018f, 0f)
                     "lower_lid_left" -> Float3(0f, lowerLidL * height * 0.010f, 0f)
-                    "upper_lid_right" -> Float3(0f, -upperLidR * height * 0.018f, 0f)
+                    "upper_lid_right" -> Float3(0f, upperLidR * height * 0.018f, 0f)
                     "lower_lid_right" -> Float3(0f, lowerLidR * height * 0.010f, 0f)
                     else -> Float3()
                 }

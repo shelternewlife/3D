@@ -60,27 +60,41 @@ object MorphTargets {
     fun apply(model: GltfModel, weights: Map<String, Float>): GltfModel {
         validate(weights)
         if (weights.values.all { it == 0f }) return model
+        val allPositions = model.primitives.flatMap { primitive -> primitive.vertices.map { it.position } }
+        if (allPositions.isEmpty()) return model
+        val minX = allPositions.minOf { it.x }; val maxX = allPositions.maxOf { it.x }
+        val minY = allPositions.minOf { it.y }; val maxY = allPositions.maxOf { it.y }
+        val minZ = allPositions.minOf { it.z }; val maxZ = allPositions.maxOf { it.z }
+        val globalSize = Vec3(
+            (maxX - minX).coerceAtLeast(0.0001f),
+            (maxY - minY).coerceAtLeast(0.0001f),
+            (maxZ - minZ).coerceAtLeast(0.0001f)
+        )
+        val globalCenter = Vec3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f)
+        val globalMin = Vec3(minX, minY, minZ)
         val updated = model.primitives.map { primitive ->
             val active = definitions.filter { it.id in weights && (weights[it.id] ?: 0f) > 0f && primitive.name in it.affectedMeshes }
             if (active.isEmpty() || primitive.vertices.isEmpty()) primitive
-            else deform(primitive, active.associate { it to (weights[it.id] ?: 0f) })
+            else deform(primitive, active.associate { it to (weights[it.id] ?: 0f) }, globalMin, globalSize, globalCenter)
         }
         return model.copy(primitives = updated)
     }
 
-    private fun deform(primitive: GltfPrimitive, active: Map<Definition, Float>): GltfPrimitive {
+    private fun deform(
+        primitive: GltfPrimitive,
+        active: Map<Definition, Float>,
+        boundsMin: Vec3,
+        boundsSize: Vec3,
+        boundsCenter: Vec3
+    ): GltfPrimitive {
         val positions = primitive.vertices.map { it.position }
-        val minX = positions.minOf { it.x }; val maxX = positions.maxOf { it.x }
-        val minY = positions.minOf { it.y }; val maxY = positions.maxOf { it.y }
-        val minZ = positions.minOf { it.z }; val maxZ = positions.maxOf { it.z }
-        val sx = (maxX - minX).coerceAtLeast(0.0001f)
-        val sy = (maxY - minY).coerceAtLeast(0.0001f)
-        val sz = (maxZ - minZ).coerceAtLeast(0.0001f)
-        val center = Vec3((minX + maxX) * 0.5f, (minY + maxY) * 0.5f, (minZ + maxZ) * 0.5f)
+        val sx = boundsSize.x
+        val sy = boundsSize.y
+        val sz = boundsSize.z
         val moved = positions.map { p ->
             var delta = Vec3()
             active.forEach { (target, amount) ->
-                val normalized = Vec3((p.x - center.x) / sx + 0.5f, (p.y - minY) / sy, (p.z - center.z) / sz)
+                val normalized = Vec3((p.x - boundsCenter.x) / sx + 0.5f, (p.y - boundsMin.y) / sy, (p.z - boundsCenter.z) / sz + 0.5f)
                 val dx = (kotlin.math.abs(normalized.x - 0.5f) - target.center.x) / target.radius.x
                 val dy = (normalized.y - target.center.y) / target.radius.y
                 val dz = (normalized.z - target.center.z) / target.radius.z

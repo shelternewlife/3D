@@ -113,7 +113,12 @@ import kotlinx.serialization.Serializable
     val interiorModelPath: String? = null,
     val assetScale: Float = 1f,
     val assetOffset: Float3 = Float3(),
-    val assetRotationDegrees: Float3 = Float3()
+    val assetRotationDegrees: Float3 = Float3(),
+    val headLightIds: List<String> = emptyList(),
+    val emergencyLightIds: List<String> = emptyList(),
+    val headLightsEnabled: Boolean = false,
+    val emergencyLightsEnabled: Boolean = false,
+    val sirenEnabled: Boolean = false
 ) {
     init {
         require(exteriorModelPath == null || exteriorModelPath.length <= 4096)
@@ -283,7 +288,22 @@ object VehicleSystem {
             wheels+=p.id
         }
         val rotors=parts.filter{it.vehiclePart?.role==VehiclePartRole.ROTOR || it.vehiclePart?.role==VehiclePartRole.PROPELLER}.map{it.id}
-        val component=VehicleComponent(kind,s.mobility,s.maxSpeed,s.acceleration,s.braking,s.steeringRate,s.wheelRadius,wheels,rotors,state=VehicleMotionState(grounded=s.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.RAIL,VehicleMobility.BOARD)))
+        val headLights=mutableListOf<String>()
+        repeat(2) { side ->
+            val lamp=scene.create(GameObjectType.LIGHT, "$name headlight ${side+1}", root.id)
+            lamp.transform=ObjectTransform(Float3(if(side==0)-s.width*0.28f else s.width*0.28f,s.height*0.02f,s.length*0.48f))
+            lamp.light=LightComponent(kind="SPOT",color=Float3(1f,0.94f,0.78f),intensity=0f,range=32f,spotAngleDegrees=34f,enabled=false)
+            headLights+=lamp.id
+        }
+        val emergencyLights=mutableListOf<String>()
+        val emergencyKind=kind in setOf(VehicleKind.AMBULANCE,VehicleKind.POLICE_CAR,VehicleKind.POLICE_SUV,VehicleKind.FIRE_ENGINE,VehicleKind.FIRE_RESCUE,VehicleKind.CIVIL_DEFENCE)
+        if(emergencyKind) repeat(2) { side ->
+            val lamp=scene.create(GameObjectType.LIGHT, "$name emergency beacon ${side+1}", root.id)
+            lamp.transform=ObjectTransform(Float3(if(side==0)-s.width*0.22f else s.width*0.22f,s.height*0.82f,0f))
+            lamp.light=LightComponent(kind="POINT",color=if(side==0) Float3(1f,0.04f,0.02f) else Float3(0.02f,0.18f,1f),intensity=0f,range=18f,enabled=false)
+            emergencyLights+=lamp.id
+        }
+        val component=VehicleComponent(kind,s.mobility,s.maxSpeed,s.acceleration,s.braking,s.steeringRate,s.wheelRadius,wheels,rotors,state=VehicleMotionState(grounded=s.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.RAIL,VehicleMobility.BOARD)),headLightIds=headLights,emergencyLightIds=emergencyLights)
         root.vehicle=component
         return VehicleBuildResult(root.id,parts.map{it.id},component)
     }

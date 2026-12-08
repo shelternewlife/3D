@@ -13,6 +13,7 @@ data class MeshAttributeTransferResult(
 )
 
 object MeshAttributeTransfer {
+    private data class SourceTriangle(val vertices: IntArray, val cornerOffset: Int)
     private data class Sample(val triangle: IntArray, val barycentric: FloatArray, val distanceSquared: Float)
 
     /**
@@ -38,13 +39,13 @@ object MeshAttributeTransfer {
         val diagonal = length(bounds).coerceAtLeast(1e-5f)
         val maxDistanceSquared = (diagonal * maximumDistanceRelative) * (diagonal * maximumDistanceRelative)
         val samples = destination.vertices.map { point ->
-            triangles.asSequence().map { triangle ->
+            triangles.asSequence().map { sourceTriangle ->
                 closestPointBarycentric(
                     point,
-                    source.vertices[triangle[0]],
-                    source.vertices[triangle[1]],
-                    source.vertices[triangle[2]]
-                ).let { (weights, distanceSquared) -> Sample(triangle, weights, distanceSquared) }
+                    source.vertices[sourceTriangle.vertices[0]],
+                    source.vertices[sourceTriangle.vertices[1]],
+                    source.vertices[sourceTriangle.vertices[2]]
+                ).let { (weights, distanceSquared) -> Sample(sourceTriangle.vertices, weights, distanceSquared) }
             }.minByOrNull { it.distanceSquared }!!
         }
         val tooFar = samples.indexOfFirst { it.distanceSquared > maxDistanceSquared }
@@ -56,7 +57,35 @@ object MeshAttributeTransfer {
             require(values.size == source.vertices.size) { "UV set $setIndex does not match source vertex count." }
             samples.map { sample -> interpolatePair(values, sample) }
         }
-        val mesh = destination.copy(uvSets = uvSets)
+        val cornerUvSets = source.cornerUvSets.mapValues { (setIndex, values) ->
+            require(values.size == source.indices.size) { "Corner UV set $setIndex does not match source triangle corners." }
+            val sourceTriangles = sourceTriangles(source)
+            destination.indices.chunked(3).flatMap { targetTriangle ->
+                val center = Float3(
+                    targetTriangle.map { destination.vertices[it].x }.average().toFloat(),
+                    targetTriangle.map { destination.vertices[it].y }.average().toFloat(),
+                    targetTriangle.map { destination.vertices[it].z }.average().toFloat()
+                )
+                val selected = sourceTriangles.minByOrNull { triangle ->
+                    closestPointBarycentric(
+                        center,
+                        source.vertices[triangle.vertices[0]],
+                        source.vertices[triangle.vertices[1]],
+                        source.vertices[triangle.vertices[2]]
+                    ).second
+                }!!
+                targetTriangle.map { vertex ->
+                    val (_, barycentric) = closestPointBarycentric(
+                        destination.vertices[vertex],
+                        source.vertices[selected.vertices[0]],
+                        source.vertices[selected.vertices[1]],
+                        source.vertices[selected.vertices[2]]
+                    )
+                    interpolateCornerPair(values, selected.cornerOffset, barycentric)
+                }
+            }
+        }
+        val mesh = destination.copy(uvSets = uvSets, cornerUvSets = cornerUvSets)
 
         val rig = sourceRig?.let { original ->
             if (original.bindVertexCount != source.vertices.size || original.vertexWeights.size != source.vertices.size) {
@@ -99,11 +128,9 @@ object MeshAttributeTransfer {
         )
     }
 
-    private fun sourceTriangles(mesh: EditableMesh): List<IntArray> {
-        val faces = if (mesh.quadFaces.isNotEmpty()) mesh.quadFaces else mesh.indices.chunked(3)
-        return faces.flatMap { face ->
-            (1 until face.lastIndex).map { i -> intArrayOf(face[0], face[i], face[i + 1]) }
-        }.filter { triangle ->
+    private fun sourceTriangles(mesh: EditableMesh): List<SourceTriangle> =
+        mesh.indices.chunked(3).mapIndexedNotNull { triangleIndex, values ->
+            val triangle = values.toIntArray()
             val a = mesh.vertices[triangle[0]]
             val b = mesh.vertices[triangle[1]]
             val c = mesh.vertices[triangle[2]]
@@ -114,8 +141,19 @@ object MeshAttributeTransfer {
                 ab.z * ac.x - ab.x * ac.z,
                 ab.x * ac.y - ab.y * ac.x
             )
-            dot(areaVector, areaVector) > 1e-16f
+            if (dot(areaVector, areaVector) > 1e-16f) SourceTriangle(triangle, triangleIndex * 3) else null
         }
+
+    private fun interpolateCornerPair(
+        values: List<Pair<Float, Float>>,
+        offset: Int,
+        weights: FloatArray
+    ): Pair<Float, Float> {
+        val a = values[offset]
+        val b = values[offset + 1]
+        val c = values[offset + 2]
+        return (a.first * weights[0] + b.first * weights[1] + c.first * weights[2]) to
+            (a.second * weights[0] + b.second * weights[1] + c.second * weights[2])
     }
 
     private fun interpolate(values: List<Float3>, sample: Sample): Float3 {

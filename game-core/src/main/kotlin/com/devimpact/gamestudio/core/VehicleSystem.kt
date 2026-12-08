@@ -27,10 +27,38 @@ import kotlinx.serialization.Serializable
 ) {
     init { require(listOf(throttle,steering,brake,vertical,pitch,roll).all { it.isFinite() && it in -1f..1f }) }
 }
+@Serializable data class VehicleDynamicsTuning(
+    val suspensionStiffness: Float = 32f,
+    val suspensionDamping: Float = 9f,
+    val suspensionTravel: Float = 0.28f,
+    val tireGrip: Float = 1.05f,
+    val rollingResistance: Float = 0.018f,
+    val absEnabled: Boolean = true,
+    val tractionControlEnabled: Boolean = true,
+    val frontBrakeBias: Float = 0.62f
+) {
+    init {
+        require(suspensionStiffness.isFinite() && suspensionStiffness in 1f..120f)
+        require(suspensionDamping.isFinite() && suspensionDamping in 0f..40f)
+        require(suspensionTravel.isFinite() && suspensionTravel in 0.02f..1.5f)
+        require(tireGrip.isFinite() && tireGrip in 0.1f..3f)
+        require(rollingResistance.isFinite() && rollingResistance in 0f..0.5f)
+        require(frontBrakeBias.isFinite() && frontBrakeBias in 0.2f..0.8f)
+    }
+}
 @Serializable data class VehicleMotionState(
     val velocity: Float3 = Float3(), val speed: Float = 0f, val headingDegrees: Float = 0f,
     val wheelAngleDegrees: Float = 0f, val rotorAngleDegrees: Float = 0f,
-    val throttle: Float = 0f, val grounded: Boolean = true
+    val throttle: Float = 0f, val grounded: Boolean = true,
+    val lateralVelocity: Float = 0f,
+    val yawRateDegrees: Float = 0f,
+    val suspensionCompression: List<Float> = emptyList(),
+    val wheelContactCount: Int = 0,
+    val absActive: Boolean = false,
+    val tractionControlActive: Boolean = false,
+    val tireSlipRatio: Float = 0f,
+    val frontWheelLocked: Boolean = false,
+    val rearWheelLocked: Boolean = false
 )
 @Serializable data class VehicleComponent(
     val kind: VehicleKind, val mobility: VehicleMobility, val maxSpeed: Float,
@@ -38,6 +66,7 @@ import kotlinx.serialization.Serializable
     val wheelPartIds: List<String> = emptyList(), val rotorPartIds: List<String> = emptyList(),
     val input: VehicleInput = VehicleInput(),
     val state: VehicleMotionState = VehicleMotionState(),
+    val dynamics: VehicleDynamicsTuning = VehicleDynamicsTuning(),
     /** Optional authored glTF/GLB assets. Paths are resolved on the editor machine. */
     val exteriorModelPath: String? = null,
     val interiorModelPath: String? = null,
@@ -225,21 +254,47 @@ object VehicleSystem {
         val spec=VehicleCatalog.spec(v.kind)
         if(deltaSeconds==0f)return v.state
         val dt=deltaSeconds
+        val tuning=v.dynamics
+        val roadLike=v.mobility==VehicleMobility.ROAD || v.mobility==VehicleMobility.BOARD
         val throttle=v.state.throttle+(input.throttle-v.state.throttle)*(1f-exp(-dt*4f))
-        val brake=input.brake*v.braking
-        val speed=(v.state.speed+(throttle*v.acceleration-sign(v.state.speed)*brake)*dt).coerceIn(-v.maxSpeed*0.35f,v.maxSpeed)
-        val heading=v.state.headingDegrees+input.steering*v.steeringRate*(abs(speed)/v.maxSpeed).coerceIn(0f,1f)*dt
-        val a=Math.toRadians(heading.toDouble())
-        val f=Float3(sin(a).toFloat(),0f,cos(a).toFloat())
-        val verticalVelocity=when(v.mobility) {
-            VehicleMobility.WATER -> v.state.velocity.y + ((0.25f-root.transform.position.y)*2.2f-v.state.velocity.y*0.9f)*dt
-            VehicleMobility.AIR,VehicleMobility.SPACE,VehicleMobility.SUBMERGED,VehicleMobility.HOVER ->
-                v.state.velocity.y+input.vertical*v.acceleration*dt
-            else -> 0f
+        val gripAcceleration=tuning.tireGrip*9.81f
+        val demandedDrive=abs(throttle*v.acceleration)
+        val tractionLimited=roadLike && tuning.tractionControlEnabled && demandedDrive>gripAcceleration && abs(v.state.speed)>1f
+        val effectiveThrottle=if(tractionLimited) throttle*(gripAcceleration/demandedDrive) else throttle
+        val requestedBrake=input.brake*v.braking
+        val loadTransfer=(requestedBrake/(9.81f*spec.length.coerceAtLeast(1f))*0.5f).coerceIn(0f,0.22f)
+        val frontBrakeCapacity=gripAcceleration*(0.5f+loadTransfer)
+        val rearBrakeCapacity=gripAcceleration*(0.5f-loadTransfer)
+        val frontBrakeLock=roadLike && requestedBrake*tuning.frontBrakeBias>frontBrakeCapacity
+        val rearBrakeLock=roadLike && requestedBrake*(1f-tuning.frontBrakeBias)>rearBrakeCapacity
+        val absActive=roadLike && tuning.absEnabled && (frontBrakeLock || rearBrakeLock) && abs(v.state.speed)>0.5f
+        val effectiveBrake=if(absActive)min(requestedBrake,gripAcceleration) else requestedBrake
+        val frontWheelLocked=frontBrakeLock && !tuning.absEnabled
+        val rearWheelLocked=rearBrakeLock && !tuning.absEnabled
+        val rolling=if(roadLike) tuning.rollingResistance*abs(v.state.speed) else 0f
+        val rawSpeed=v.state.speed+(effectiveThrottle*v.acceleration-sign(v.state.speed)*(effectiveBrake+rolling))*dt
+        val brakingThroughZero=input.brake>0f && abs(v.state.speed)>0.001f && sign(rawSpeed)!=sign(v.state.speed)
+        val speed=if(brakingThroughZero)0f else rawSpeed.coerceIn(-v.maxSpeed*0.35f,v.maxSpeed)
+        val wheelbase=(spec.length*0.58f).coerceAtLeast(0.8f)
+        val steeringAngle=input.steering*0.55f
+        var yawRate=if(roadLike && v.mobility==VehicleMobility.ROAD) {
+            (speed/wheelbase*tan(steeringAngle)).toFloat()
+        } else {
+            (input.steering*v.steeringRate*(abs(speed)/v.maxSpeed).coerceIn(0f,1f)*PI.toFloat()/180f)
         }
-        var velocity=Float3(f.x*speed,verticalVelocity,f.z*speed)
+        val lateralDemand=abs(speed*yawRate)
+        val lateralLimited=roadLike && lateralDemand>gripAcceleration
+        if(lateralLimited && abs(speed)>0.01f) yawRate*=gripAcceleration/lateralDemand
+        val heading=v.state.headingDegrees+Math.toDegrees(yawRate.toDouble()).toFloat()*dt
+        val a=Math.toRadians(heading.toDouble())
+        val forward=Float3(sin(a).toFloat(),0f,cos(a).toFloat())
+        val right=Float3(cos(a).toFloat(),0f,-sin(a).toFloat())
+        val lateralAcceleration=(-v.state.lateralVelocity*min(12f,tuning.tireGrip*7f))
+            .coerceIn(-gripAcceleration,gripAcceleration)
+        val lateralVelocity=if(roadLike) v.state.lateralVelocity+lateralAcceleration*dt else 0f
+        var velocity=Float3(forward.x*speed+right.x*lateralVelocity,0f,forward.z*speed+right.z*lateralVelocity)
         val p=root.transform.position
-        var next=Float3(p.x+velocity.x*dt,p.y+velocity.y*dt,p.z+velocity.z*dt)
+        var next=Float3(p.x+velocity.x*dt,p.y,p.z+velocity.z*dt)
         val halfX=spec.width*0.5f
         val halfZ=spec.length*0.5f
         val blocked=scene.environmentCollisionAt(next,Float3(halfX,spec.height*0.5f,halfZ)) || scene.all().any { obstacle ->
@@ -261,19 +316,88 @@ object VehicleSystem {
         }
         if(blocked) { next=Float3(p.x,p.y,p.z); velocity=Float3(); }
         val grounded=v.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.RAIL,VehicleMobility.BOARD)
+        var verticalVelocity=v.state.velocity.y
+        var suspension=emptyList<Float>()
+        var contactCount=0
         val finalPosition=when(v.mobility) {
-            VehicleMobility.ROAD,VehicleMobility.RAIL,VehicleMobility.BOARD -> next.copy(y=scene.vehicleGroundHeightAt(root.id,next.x,next.z,next.y+spec.height+2f)+spec.height*0.5f)
-            VehicleMobility.WATER -> next.copy(y=max(0f,next.y))
-            else -> next
+            VehicleMobility.ROAD,VehicleMobility.BOARD -> {
+                val wheelSamples=v.wheelPartIds.mapNotNull { wheelId ->
+                    val wheel=scene.find(wheelId) ?: return@mapNotNull null
+                    val local=wheel.transform.position
+                    val wx=p.x+local.x*cos(a).toFloat()+local.z*sin(a).toFloat()
+                    val wz=p.z-local.x*sin(a).toFloat()+local.z*cos(a).toFloat()
+                    val ground=scene.vehicleGroundHeightAt(root.id,wx,wz,p.y+spec.height+2f)
+                    val wheelCenterY=p.y-spec.height*0.25f
+                    Triple(ground,wheelCenterY,wheelId)
+                }
+                contactCount=wheelSamples.count { (ground,wheelY,_) ->
+                    wheelY-v.wheelRadius<=ground+tuning.suspensionTravel && wheelY+v.wheelRadius>=ground-tuning.suspensionTravel
+                }
+                if(wheelSamples.isEmpty()) {
+                    next.copy(y=scene.vehicleGroundHeightAt(root.id,next.x,next.z,next.y+spec.height+2f)+spec.height*0.5f)
+                } else {
+                    val meanGround=wheelSamples.map { it.first }.average().toFloat()
+                    val targetY=meanGround+spec.height*0.5f
+                    val springAcceleration=((targetY-p.y)*tuning.suspensionStiffness-verticalVelocity*tuning.suspensionDamping)
+                        .coerceIn(-35f,35f)
+                    verticalVelocity=(verticalVelocity+springAcceleration*dt).coerceIn(-8f,8f)
+                    var sprungY=p.y+verticalVelocity*dt
+                    val minY=targetY-tuning.suspensionTravel
+                    if(sprungY<minY) { sprungY=minY; verticalVelocity=max(0f,verticalVelocity) }
+                    if(abs(sprungY-targetY)<0.002f && abs(verticalVelocity)<0.02f) { sprungY=targetY; verticalVelocity=0f }
+                    suspension=wheelSamples.map { (ground,wheelY,_) ->
+                        ((ground+v.wheelRadius+tuning.suspensionTravel*0.5f-wheelY)/tuning.suspensionTravel).coerceIn(0f,1f)
+                    }
+                    next.copy(y=sprungY)
+                }
+            }
+            VehicleMobility.RAIL -> next.copy(y=scene.vehicleGroundHeightAt(root.id,next.x,next.z,next.y+spec.height+2f)+spec.height*0.5f)
+            VehicleMobility.WATER -> {
+                verticalVelocity=v.state.velocity.y+((0.25f-p.y)*2.2f-v.state.velocity.y*0.9f)*dt
+                next.copy(y=max(0f,p.y+verticalVelocity*dt))
+            }
+            VehicleMobility.AIR,VehicleMobility.SPACE,VehicleMobility.SUBMERGED,VehicleMobility.HOVER -> {
+                verticalVelocity=v.state.velocity.y+input.vertical*v.acceleration*dt
+                next.copy(y=p.y+verticalVelocity*dt)
+            }
         }
         val actualSpeed=if(blocked) 0f else speed
-        val state=VehicleMotionState(velocity,actualSpeed,heading,
-            v.state.wheelAngleDegrees+if(v.wheelRadius>0f)Math.toDegrees((actualSpeed*dt/v.wheelRadius).toDouble()).toFloat() else 0f,
-            (v.state.rotorAngleDegrees+dt*if(abs(throttle)>0.05f)900f else 120f)%360f,throttle,grounded)
+        if(blocked) { verticalVelocity=0f }
+        val actualVelocity=if(blocked)Float3() else Float3(velocity.x,verticalVelocity,velocity.z)
+        val state=VehicleMotionState(
+            velocity=actualVelocity,
+            speed=actualSpeed,
+            headingDegrees=heading,
+            wheelAngleDegrees=v.state.wheelAngleDegrees+if(v.wheelRadius>0f)Math.toDegrees((actualSpeed*dt/v.wheelRadius).toDouble()).toFloat() else 0f,
+            rotorAngleDegrees=(v.state.rotorAngleDegrees+dt*if(abs(throttle)>0.05f)900f else 120f)%360f,
+            throttle=throttle,
+            grounded=grounded,
+            lateralVelocity=lateralVelocity,
+            yawRateDegrees=Math.toDegrees(yawRate.toDouble()).toFloat(),
+            suspensionCompression=suspension,
+            wheelContactCount=contactCount,
+            absActive=absActive,
+            tractionControlActive=tractionLimited,
+            tireSlipRatio=if(roadLike) (lateralDemand/gripAcceleration.coerceAtLeast(0.01f)).coerceAtMost(2f) else 0f,
+            frontWheelLocked=frontWheelLocked,
+            rearWheelLocked=rearWheelLocked
+        )
         root.transform=root.transform.copy(position=finalPosition,rotationDegrees=Float3(input.pitch*20f,heading+input.steering*15f,input.roll*20f))
-        root.rigidBody=root.rigidBody?.copy(linearVelocity=velocity)
+        root.rigidBody=root.rigidBody?.copy(linearVelocity=actualVelocity)
         root.vehicle=v.copy(input=input,state=state)
-        v.wheelPartIds.forEach { id -> scene.find(id)?.let { it.transform=it.transform.copy(rotationDegrees=it.transform.rotationDegrees.copy(x=state.wheelAngleDegrees)) } }
+        v.wheelPartIds.forEachIndexed { index,id ->
+            scene.find(id)?.let { wheel ->
+                val compression=state.suspensionCompression.getOrNull(index) ?: 0.5f
+                val localY=-spec.height*0.25f+(compression-0.5f)*tuning.suspensionTravel
+                val frontAxle=index%2==0
+                val frontSteer=if(roadLike && index<2)input.steering*32f else 0f
+                val locked=if(frontAxle)state.frontWheelLocked else state.rearWheelLocked
+                wheel.transform=wheel.transform.copy(
+                    position=wheel.transform.position.copy(y=localY),
+                    rotationDegrees=wheel.transform.rotationDegrees.copy(x=if(locked)wheel.transform.rotationDegrees.x else state.wheelAngleDegrees,y=frontSteer)
+                )
+            }
+        }
         v.rotorPartIds.forEach { id -> scene.find(id)?.let { it.transform=it.transform.copy(rotationDegrees=it.transform.rotationDegrees.copy(y=state.rotorAngleDegrees)) } }
         return state
     }

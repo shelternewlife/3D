@@ -63,6 +63,15 @@ internal fun VehicleEditorDialog(
         onStatus((if (interior) "Interior" else "Exterior") + " model assignment cleared.")
     }
 
+    fun updateDynamics(update: (VehicleDynamicsTuning) -> VehicleDynamicsTuning) {
+        val target = selected ?: return
+        document = document.copy(objects = document.objects.map { obj ->
+            if (obj.id != target.id || obj.vehicle == null) obj
+            else obj.copy(vehicle = obj.vehicle!!.copy(dynamics = update(obj.vehicle!!.dynamics)))
+        })
+        onSceneChange(document)
+    }
+
     fun commit(graph: GameObjectScene, message: String) {
         document = graph.document()
         selectedId = selectedId?.takeIf { id -> document.objects.any { it.id == id && it.vehicle != null } }
@@ -146,6 +155,33 @@ internal fun VehicleEditorDialog(
                         OutlinedButton(onClick = { clearVehicleModel(true) }, enabled = selected?.vehicle?.interiorModelPath != null, modifier = Modifier.fillMaxWidth()) { Text("Clear interior model") }
                         Text("Model paths currently refer to files on this computer; move assets with the project before sharing it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         Divider()
+                        Text("Suspension, tires and brake setup", style = MaterialTheme.typography.titleMedium)
+                        if (selected != null && selected.vehicle!!.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.BOARD)) {
+                            val setup = selected.vehicle!!.dynamics
+                            Text("Tire grip: " + "%.2f".format(setup.tireGrip) + " μ")
+                            Slider(setup.tireGrip, { value -> updateDynamics { it.copy(tireGrip=value) } }, valueRange = 0.1f..2.5f)
+                            Text("Suspension stiffness: " + "%.1f".format(setup.suspensionStiffness))
+                            Slider(setup.suspensionStiffness, { value -> updateDynamics { it.copy(suspensionStiffness=value) } }, valueRange = 8f..80f)
+                            Text("Suspension damping: " + "%.1f".format(setup.suspensionDamping))
+                            Slider(setup.suspensionDamping, { value -> updateDynamics { it.copy(suspensionDamping=value) } }, valueRange = 1f..24f)
+                            Text("Suspension travel: " + "%.2f".format(setup.suspensionTravel) + " m")
+                            Slider(setup.suspensionTravel, { value -> updateDynamics { it.copy(suspensionTravel=value) } }, valueRange = 0.05f..0.8f)
+                            Text("Front brake bias: " + "%.0f".format(setup.frontBrakeBias*100f) + "%")
+                            Slider(setup.frontBrakeBias, { value -> updateDynamics { it.copy(frontBrakeBias=value) } }, valueRange = 0.2f..0.8f)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Checkbox(checked=setup.absEnabled,onCheckedChange={ value -> updateDynamics { it.copy(absEnabled=value) } })
+                                Text("ABS")
+                                Spacer(Modifier.width(12.dp))
+                                Checkbox(checked=setup.tractionControlEnabled,onCheckedChange={ value -> updateDynamics { it.copy(tractionControlEnabled=value) } })
+                                Text("Traction control")
+                            }
+                            val motion=selected.vehicle!!.state
+                            Text("Wheel contacts: " + motion.wheelContactCount + " / " + selected.vehicle!!.wheelPartIds.size + " • ABS: " + if(motion.absActive) "active" else "ready", style = MaterialTheme.typography.labelSmall)
+                            Text("Slip ratio: " + "%.2f".format(motion.tireSlipRatio) + " • Yaw rate: " + "%.2f".format(motion.yawRateDegrees) + "°/s", style = MaterialTheme.typography.labelSmall)
+                            Text("Front / rear wheel lock: " + motion.frontWheelLocked + " / " + motion.rearWheelLocked + " • TC: " + if(motion.tractionControlActive) "intervening" else "inactive", style = MaterialTheme.typography.labelSmall)
+                        } else {
+                            Text("Suspension and tire setup is available for road vehicles and boards.", style = MaterialTheme.typography.bodySmall)
+                        }
                         Text("Live controls", style = MaterialTheme.typography.titleMedium)
                         if (selected != null) {
                             Text("Throttle: " + "%.2f".format(throttle))

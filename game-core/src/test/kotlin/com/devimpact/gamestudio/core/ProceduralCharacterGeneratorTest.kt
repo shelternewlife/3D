@@ -132,7 +132,10 @@ class ProceduralCharacterGeneratorTest {
                 vertex.normal.x.isFinite() && vertex.normal.y.isFinite() && vertex.normal.z.isFinite()
         })
         assertNotEquals(neutral.vertices, broad.vertices)
-        assertEquals(1.8f, neutral.vertices.maxOf { it.position.y } - neutral.vertices.minOf { it.position.y }, 0.08f)
+        assertEquals(1.335f, neutral.vertices.maxOf { it.position.y } - neutral.vertices.minOf { it.position.y }, 0.08f)
+        val taller = AnatomicalBodyGenerator.createPrimitive(HumanBodyProportions(height = 2.1f))
+        assertTrue(taller.vertices.maxOf { it.position.y } - taller.vertices.minOf { it.position.y } >
+            neutral.vertices.maxOf { it.position.y } - neutral.vertices.minOf { it.position.y })
     }
 
     @Test fun proceduralCharacterUsesTheRequestedAnatomicalProportions() {

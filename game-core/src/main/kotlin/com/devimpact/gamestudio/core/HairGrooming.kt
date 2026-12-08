@@ -4,12 +4,14 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
 
 /**
  * Guide-based procedural hair grooming. Guides are editable spline-like control paths;
  * grooming operations modify guide directions/length before real tapered tube geometry
  * is generated for the hair-strands glTF primitive.
  */
+@Serializable
 data class HairGroomGuide(
     val rootX: Float,
     val rootY: Float,
@@ -18,14 +20,17 @@ data class HairGroomGuide(
     val flowY: Float,
     val flowZ: Float,
     val length: Float,
-    val curl: Float = 0f
+    val curl: Float = 0f,
+    val id: String = java.util.UUID.randomUUID().toString()
 ) {
     init {
+        require(id.isNotBlank())
         require(listOf(rootX, rootY, rootZ, flowX, flowY, flowZ, length, curl).all { it.isFinite() })
         require(length in 0.005f..1.5f && curl in 0f..1f)
     }
 }
 
+@Serializable
 data class HairGroomSettings(
     val density: Int = 220,
     val length: Float = 0.16f,
@@ -48,10 +53,81 @@ data class HairGroomSettings(
     }
 }
 
+@Serializable
 enum class HairGroomBrush { COMB, LIFT, FLATTEN, CURL, LENGTHEN, SHORTEN }
 
+
+@Serializable
+data class HairGroomComponent(
+    val settings: HairGroomSettings = HairGroomSettings(),
+    val guides: List<HairGroomGuide> = emptyList(),
+    val selectedGuideIds: Set<String> = emptySet(),
+    val visible: Boolean = true
+) {
+    init {
+        require(guides.map { it.id }.toSet().size == guides.size) { "Hair strand IDs must be unique." }
+        require(selectedGuideIds.all { id -> guides.any { it.id == id } }) { "Selected hair strand does not exist." }
+    }
+}
+
+/** Editing operations work on persistent guide data, not on a disposable preview mesh. */
 /** Immutable grooming operations; returned guides are the actual inputs to strand generation. */
 object HairGrooming {
+
+    fun selectGuides(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
+        require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }
+        return component.copy(selectedGuideIds = ids)
+    }
+
+    fun moveGuideRoot(component: HairGroomComponent, id: String, delta: Vec3): HairGroomComponent {
+        require(listOf(delta.x, delta.y, delta.z).all { it.isFinite() })
+        return component.replaceGuide(id) { it.copy(rootX = it.rootX + delta.x, rootY = it.rootY + delta.y, rootZ = it.rootZ + delta.z) }
+    }
+
+    fun setGuideDirection(component: HairGroomComponent, id: String, direction: Vec3): HairGroomComponent {
+        require(listOf(direction.x, direction.y, direction.z).all { it.isFinite() })
+        require(sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z) > 0.0001f)
+        return component.replaceGuide(id) { it.copy(flowX = direction.x, flowY = direction.y, flowZ = direction.z) }
+    }
+
+    fun setGuideLength(component: HairGroomComponent, id: String, length: Float): HairGroomComponent {
+        require(length.isFinite() && length in 0.005f..1.5f)
+        return component.replaceGuide(id) { it.copy(length = length) }
+    }
+
+    fun setGuideCurl(component: HairGroomComponent, id: String, curl: Float): HairGroomComponent {
+        require(curl.isFinite() && curl in 0f..1f)
+        return component.replaceGuide(id) { it.copy(curl = curl) }
+    }
+
+    fun deleteGuides(component: HairGroomComponent, ids: Set<String>): HairGroomComponent {
+        require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }
+        return component.copy(guides = component.guides.filterNot { it.id in ids }, selectedGuideIds = component.selectedGuideIds - ids)
+    }
+
+    fun duplicateGuides(component: HairGroomComponent, ids: Set<String>, offset: Vec3 = Vec3(0.003f, 0f, 0f)): HairGroomComponent {
+        require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }
+        require(listOf(offset.x, offset.y, offset.z).all { it.isFinite() })
+        val copies = component.guides.filter { it.id in ids }.map {
+            it.copy(rootX = it.rootX + offset.x, rootY = it.rootY + offset.y, rootZ = it.rootZ + offset.z, id = java.util.UUID.randomUUID().toString())
+        }
+        return component.copy(guides = component.guides + copies, selectedGuideIds = copies.map { it.id }.toSet())
+    }
+
+    fun cutGuides(component: HairGroomComponent, ids: Set<String>, fraction: Float): HairGroomComponent {
+        require(fraction.isFinite() && fraction in 0.05f..0.95f)
+        require(ids.all { id -> component.guides.any { it.id == id } }) { "Unknown hair strand ID." }
+        return component.copy(guides = component.guides.map { if (it.id in ids) it.copy(length = (it.length * fraction).coerceAtLeast(0.005f)) else it })
+    }
+
+    fun rebuild(component: HairGroomComponent, headScale: Float = 1f): GltfPrimitive =
+        generatePrimitive(component.guides, component.settings, headScale)
+
+    private fun HairGroomComponent.replaceGuide(id: String, transform: (HairGroomGuide) -> HairGroomGuide): HairGroomComponent {
+        require(guides.any { it.id == id }) { "Hair strand does not exist: $id" }
+        return copy(guides = guides.map { if (it.id == id) transform(it) else it })
+    }
+
     fun createGuides(style: CharacterHairStyle, settings: HairGroomSettings = HairGroomSettings()): List<HairGroomGuide> {
         val goldenAngle = PI * (3.0 - sqrt(5.0))
         val flowLength = sqrt(settings.flowX * settings.flowX + settings.flowY * settings.flowY + settings.flowZ * settings.flowZ)

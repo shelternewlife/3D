@@ -102,9 +102,14 @@ object RailwaySystem {
  fun advance(scene:GameObjectScene,trainId:String,deltaSeconds:Float):RailTrainComponent {
   require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f);val train=scene.find(trainId)?:error("Train not found.")
   val state=train.railTrain?:error("Vehicle has no assigned rail route.");require(state.trackIds.isNotEmpty());if(deltaSeconds==0f)return state
-  var index=state.currentTrackIndex;var distance=state.distance;var track=scene.find(state.trackIds[index])?.railTrack?:error("Route track is missing.")
+  var routeIds=state.trackIds
+  var index=state.currentTrackIndex;var distance=state.distance;var track=scene.find(routeIds[index])?.railTrack?:error("Route track is missing.")
   var length=pathLength(track.points)
-  while(distance>length && index<state.trackIds.lastIndex){distance-=length;index++;track=scene.find(state.trackIds[index])?.railTrack?:error("Connected track is missing.");length=pathLength(track.points)}
+  while(distance>length && index<routeIds.lastIndex){distance-=length;index++;track=scene.find(routeIds[index])?.railTrack?:error("Connected track is missing.");length=pathLength(track.points)}
+  if(distance>length && index==routeIds.lastIndex && track.connectedTrackIds.isNotEmpty() && routeIds.size<128) {
+   val nextId=track.connectedTrackIds[track.selectedBranch]
+   routeIds=routeIds+nextId;distance-=length;index++;track=scene.find(nextId)?.railTrack?:error("Selected switch branch is missing.");length=pathLength(track.points)
+  }
   val dwell=(state.dwellRemaining-deltaSeconds).coerceAtLeast(0f)
   val station=track.stations.firstOrNull{it.distance>=distance && it.distance-distance<=max(0.5f,state.speed*deltaSeconds+0.5f)}
   val signal=track.signals.firstOrNull{it.distance>=distance && it.distance-distance<=max(1f,state.speed*state.speed/(2f*state.serviceBrake)+2f)}
@@ -116,7 +121,7 @@ object RailwaySystem {
   if(dwell>0f)speed=0f
   var nextDistance=distance+speed*deltaSeconds;var nextDwell=dwell;var stationIndex=state.currentStationIndex
   if(station!=null && nextDistance>=station.distance-0.35f && speed<=0.2f){nextDwell=4f;speed=0f;nextDistance=station.distance;stationIndex=track.stations.indexOf(station)}
-  val next=state.copy(currentTrackIndex=index,distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,stoppedBySignal=red!=null && speed<=0.01f)
+  val next=state.copy(trackIds=routeIds,currentTrackIndex=index,distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,stoppedBySignal=red!=null && speed<=0.01f)
   train.railTrain=next;place(scene,trainId,state.trackIds[index],nextDistance.coerceAtMost(length))
   train.vehicle=train.vehicle!!.copy(state=train.vehicle!!.state.copy(speed=speed,headingDegrees=train.transform.rotationDegrees.y,grounded=true));return next
  }

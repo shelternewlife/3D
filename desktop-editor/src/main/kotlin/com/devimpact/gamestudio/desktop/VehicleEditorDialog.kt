@@ -12,6 +12,7 @@ import java.io.File
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import com.devimpact.gamestudio.core.*
+import androidx.compose.runtime.DisposableEffect
 
 @Composable
 internal fun VehicleEditorDialog(
@@ -21,6 +22,8 @@ internal fun VehicleEditorDialog(
     onDismiss: () -> Unit
 ) {
     var document by remember { mutableStateOf(scene) }
+    val audioRuntime = remember { VehicleAudioRuntime() }
+    DisposableEffect(audioRuntime) { onDispose { audioRuntime.close() } }
     var kind by remember { mutableStateOf(VehicleKind.SEDAN) }
     var expanded by remember { mutableStateOf(false) }
     var selectedId by remember { mutableStateOf(document.objects.firstOrNull { it.vehicle != null }?.id) }
@@ -109,6 +112,45 @@ internal fun VehicleEditorDialog(
                             }
                         }
                         if (selected != null) {
+                            val signalVehicle=selected.vehicle!!
+                            Text("Vehicle sound and lighting", style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Button(onClick={
+                                    if(signalVehicle.state.speed>0.01f || throttle>0f) audioRuntime.startEngine(throttle) else audioRuntime.startEngine(throttle)
+                                    onStatus("Engine audio preview started.")
+                                }) { Text("Start engine sound") }
+                                OutlinedButton(onClick={audioRuntime.stopEngine}) { Text("Stop engine") }
+                            }
+                            Text("Engine throttle audio: " + "%.2f".format(throttle))
+                            Slider(throttle,{ throttle=it; audioRuntime.setThrottle(it) },valueRange=0f..1f)
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick={
+                                    runCatching {
+                                        val graph=GameObjectScene(document)
+                                        graph.setVehicleLighting(selected.id,!signalVehicle.headLightsEnabled,signalVehicle.emergencyLightsEnabled)
+                                        commit(graph,if(!signalVehicle.headLightsEnabled) "Vehicle headlights enabled." else "Vehicle headlights disabled.")
+                                    }.onFailure { errorMessage=it.message ?: "Headlight control failed." }
+                                }) { Text(if(signalVehicle.headLightsEnabled) "Headlights OFF" else "Headlights ON") }
+                                OutlinedButton(onClick={
+                                    runCatching {
+                                        val graph=GameObjectScene(document)
+                                        graph.setVehicleLighting(selected.id,signalVehicle.headLightsEnabled,!signalVehicle.emergencyLightsEnabled)
+                                        commit(graph,if(!signalVehicle.emergencyLightsEnabled) "Emergency beacons enabled." else "Emergency beacons disabled.")
+                                    }.onFailure { errorMessage=it.message ?: "Emergency light control failed." }
+                                },enabled=signalVehicle.emergencyLightIds.isNotEmpty()) { Text(if(signalVehicle.emergencyLightsEnabled) "Beacons OFF" else "Beacons ON") }
+                            }
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                Button(onClick={
+                                    runCatching {
+                                        val graph=GameObjectScene(document)
+                                        graph.setVehicleSiren(selected.id,!signalVehicle.sirenEnabled)
+                                        if(!signalVehicle.sirenEnabled) audioRuntime.startSiren() else audioRuntime.stopSiren()
+                                        commit(graph,if(!signalVehicle.sirenEnabled) "Emergency siren activated." else "Emergency siren stopped.")
+                                    }.onFailure { errorMessage=it.message ?: "Siren control failed." }
+                                },enabled=signalVehicle.emergencyLightIds.isNotEmpty()) { Text(if(signalVehicle.sirenEnabled) "Stop siren" else "Activate siren") }
+                                OutlinedButton(onClick=audioRuntime::stopSiren) { Text("Mute audio") }
+                            }
+                            Text("Headlights and beacon states are stored in the scene; engine and siren audio are synthesized live.",style=MaterialTheme.typography.labelSmall)
                             Text("Parts: " + document.objects.count { it.parentId == selected.id })
                             Text("Mode: " + selected.vehicle!!.mobility)
                             Text("Speed: " + "%.2f".format(selected.vehicle!!.state.speed))

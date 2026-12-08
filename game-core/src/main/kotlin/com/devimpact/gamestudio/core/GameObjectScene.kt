@@ -749,6 +749,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return clip
     }
 
+    /** Installs the four locomotion assets and wires them into the real state machine. */
+    fun installHumanLocomotionSet(id: String): AnimationStateMachineComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.autoRig != null) { "Generate a humanoid skeleton first." }
+        val mapping = linkedMapOf(
+            "Idle" to "idle_relaxed",
+            "Walk" to "walk_forward",
+            "Run" to "run_forward",
+            "Jump" to "jump_up"
+        )
+        mapping.forEach { (stateName, motionId) ->
+            val asset = HumanMotionLibrary.find(motionId) ?: error("Missing built-in locomotion asset: " + motionId)
+            val existing = obj.rigAnimation?.clips?.firstOrNull { it.name.equals(asset.name, true) }
+            if (existing == null) addHumanMotionClip(id, motionId)
+        }
+        val clipNames = mapping.mapValues { (_, motionId) ->
+            HumanMotionLibrary.find(motionId)!!.name
+        }
+        return createAnimationStateMachine(id, clipNames)
+    }
+
     /** Creates a persistent clip with a rest-pose key at time zero for every current bone. */
     fun createRigAnimationClip(id: String, name: String, durationSeconds: Float, framesPerSecond: Int = 30): RigAnimationClip {
         val obj = entries[id] ?: error("GameObject does not exist.")

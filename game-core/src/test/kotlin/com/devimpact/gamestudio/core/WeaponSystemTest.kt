@@ -128,4 +128,28 @@ class WeaponSystemTest {
             WeaponCatalog.find("sidearm")!!.copy(damage = Float.NaN)
         }
     }
+
+    @Test fun impactPointsResolveToDistinctAnatomicalRegions() {
+        val (scene, _) = targetScene()
+        val target = scene.all().first { it.name == "Target" }
+        assertEquals(BodyRegion.HEAD, WeaponSystem.resolveBodyRegion(target, Float3(0f, 0.78f, 10f)))
+        assertEquals(BodyRegion.TORSO, WeaponSystem.resolveBodyRegion(target, Float3(0f, 0f, 10f)))
+        assertEquals(BodyRegion.PELVIS, WeaponSystem.resolveBodyRegion(target, Float3(0f, -0.25f, 10f)))
+        assertEquals(BodyRegion.LEFT_LEG, WeaponSystem.resolveBodyRegion(target, Float3(-0.1f, -0.7f, 10f)))
+        assertEquals(BodyRegion.RIGHT_ARM, WeaponSystem.resolveBodyRegion(target, Float3(0.3f, 0.1f, 10f)))
+    }
+
+    @Test fun hitscanStoresRegionalDamageAndReportsTheHitRegion() {
+        val (scene, shooter) = targetScene()
+        val target = scene.all().first { it.name == "Target" }
+        val state = WeaponSystem.registerHealth(WeaponBattleState(), target.id)
+        val equipped = WeaponSystem.equip(state, "regional-rifle", shooter.id, WeaponCatalog.find("rifle")!!)
+        val result = WeaponSystem.fire(scene, equipped, "regional-rifle", Float3(0f, 0.08f, 1f))
+        val hit = result.events.first { it.type == WeaponEventType.HIT }
+        assertEquals(BodyRegion.HEAD, hit.bodyRegion)
+        val health = result.state.health.getValue(target.id)
+        assertTrue(health.current < 100f)
+        assertTrue(health.regionHealth.getValue(BodyRegion.HEAD) < 100f)
+        assertEquals(100f, health.regionHealth.getValue(BodyRegion.TORSO), 0.0001f)
+    }
 }

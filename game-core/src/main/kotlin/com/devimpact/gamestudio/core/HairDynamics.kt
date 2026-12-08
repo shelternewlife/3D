@@ -16,7 +16,11 @@ data class HairDynamicsSettings(
     val selfCollisionDistance: Float = 0.0065f,
     val clumpRadius: Float = 0.035f,
     val clumpStrength: Float = 0.035f,
-    val solverIterations: Int = 5
+    val solverIterations: Int = 5,
+    val gravityDirection: Vec3 = Vec3(0f, -1f, 0f),
+    val headAcceleration: Vec3 = Vec3(),
+    val headAngularVelocity: Vec3 = Vec3(),
+    val skullCenter: Vec3 = Vec3(0f, 1.64f, 0f)
 ) {
     init {
         require(gravity.isFinite() && gravity >= 0f)
@@ -29,6 +33,9 @@ data class HairDynamicsSettings(
         require(clumpRadius.isFinite() && clumpRadius in selfCollisionDistance..0.12f)
         require(clumpStrength.isFinite() && clumpStrength in 0f..0.25f)
         require(solverIterations in 1..12)
+        require(listOf(gravityDirection.x,gravityDirection.y,gravityDirection.z).all { it.isFinite() })
+        require(sqrt(gravityDirection.x*gravityDirection.x+gravityDirection.y*gravityDirection.y+gravityDirection.z*gravityDirection.z)>0.0001f)
+        require(listOf(headAcceleration.x,headAcceleration.y,headAcceleration.z,headAngularVelocity.x,headAngularVelocity.y,headAngularVelocity.z,skullCenter.x,skullCenter.y,skullCenter.z).all { it.isFinite() })
     }
 }
 
@@ -48,10 +55,6 @@ data class HairSimulationState(
 /** Position-based dynamics for guide strands: Verlet integration, length constraints and head collision. */
 object HairDynamics {
     private const val SEGMENTS = 7
-    private const val HEAD_X = 0f
-    private const val HEAD_Y = 1.64f
-    private const val HEAD_Z = 0f
-
     fun createState(guides: List<HairGroomGuide>): HairSimulationState {
         val strands = guides.associate { guide ->
             val length = sqrt(guide.flowX*guide.flowX + guide.flowY*guide.flowY + guide.flowZ*guide.flowZ).coerceAtLeast(0.0001f)
@@ -76,6 +79,8 @@ object HairDynamics {
         val dt = deltaSeconds.coerceIn(0f,1f/30f)
         if (dt <= 0f) return state
         val next = LinkedHashMap<String,HairStrandSimulation>()
+        val gravityLength = sqrt(settings.gravityDirection.x*settings.gravityDirection.x + settings.gravityDirection.y*settings.gravityDirection.y + settings.gravityDirection.z*settings.gravityDirection.z).coerceAtLeast(0.0001f)
+        val gravity = settings.gravityDirection * (settings.gravity / gravityLength)
         for (guide in guides) {
             val old = state.strands[guide.id] ?: createState(listOf(guide)).strands.getValue(guide.id)
             if (old.positions.size != SEGMENTS || old.previousPositions.size != SEGMENTS) {
@@ -92,9 +97,16 @@ object HairDynamics {
             for (index in 1 until SEGMENTS) {
                 val current=positions[index]
                 val prior=previous[index]
-                val vx=(current.x-prior.x)*settings.airDamping
-                val vy=(current.y-prior.y)*settings.airDamping
-                val vz=(current.z-prior.z)*settings.airDamping
+                val radius = current - settings.skullCenter
+                val omega = settings.headAngularVelocity
+                val rotational = Vec3(
+                    omega.y*radius.z - omega.z*radius.y,
+                    omega.z*radius.x - omega.x*radius.z,
+                    omega.x*radius.y - omega.y*radius.x
+                ) * -dt
+                val vx=(current.x-prior.x)*settings.airDamping + rotational.x
+                val vy=(current.y-prior.y)*settings.airDamping + rotational.y
+                val vz=(current.z-prior.z)*settings.airDamping + rotational.z
                 val windX=settings.wind.x*gust
                 val windY=settings.wind.y*(0.8f+0.2f*cos(tNow*1.2f+index))
                 val windZ=settings.wind.z*gust
@@ -102,9 +114,9 @@ object HairDynamics {
                 val accelerationScale=dt*dt/massFactor
                 previous[index]=current
                 positions[index]=Vec3(
-                    current.x+vx+windX*accelerationScale,
-                    current.y+vy-settings.gravity*accelerationScale+windY*accelerationScale,
-                    current.z+vz+windZ*accelerationScale
+                    current.x+vx+(gravity.x-settings.headAcceleration.x+windX)*accelerationScale,
+                    current.y+vy+(gravity.y-settings.headAcceleration.y+windY)*accelerationScale,
+                    current.z+vz+(gravity.z-settings.headAcceleration.z+windZ)*accelerationScale
                 )
             }
             val segmentLength=guide.length/(SEGMENTS-1)
@@ -127,16 +139,16 @@ object HairDynamics {
                 // Ellipsoidal scalp collision keeps particles outside the head volume.
                 for(index in 1 until SEGMENTS) {
                     val point=positions[index]
-                    val dx=(point.x-HEAD_X)/settings.skullRadii.x
-                    val dy=(point.y-HEAD_Y)/settings.skullRadii.y
-                    val dz=(point.z-HEAD_Z)/settings.skullRadii.z
+                    val dx=(point.x-settings.skullCenter.x)/settings.skullRadii.x
+                    val dy=(point.y-settings.skullCenter.y)/settings.skullRadii.y
+                    val dz=(point.z-settings.skullCenter.z)/settings.skullRadii.z
                     val normalizedDistance=sqrt(dx*dx+dy*dy+dz*dz)
                     if(normalizedDistance < 1f) {
                         val scale=1f/normalizedDistance.coerceAtLeast(0.0001f)
                         positions[index]=Vec3(
-                            HEAD_X+dx*scale*settings.skullRadii.x,
-                            HEAD_Y+dy*scale*settings.skullRadii.y,
-                            HEAD_Z+dz*scale*settings.skullRadii.z
+                            settings.skullCenter.x+dx*scale*settings.skullRadii.x,
+                            settings.skullCenter.y+dy*scale*settings.skullRadii.y,
+                            settings.skullCenter.z+dz*scale*settings.skullRadii.z
                         )
                     }
                 }

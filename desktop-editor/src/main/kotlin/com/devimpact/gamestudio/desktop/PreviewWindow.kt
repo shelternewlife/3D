@@ -3315,7 +3315,7 @@ private class EmbeddedGameCanvas(
                 val geometryHash = 31 * restMesh.vertices.hashCode() + restMesh.indices.hashCode()
                 val existingCloth = clothSimulationStates[obj.id]
                 val clothState = if (existingCloth == null || existingCloth.first != geometryHash) {
-                    ClothSimulation.createState(restMesh, cloth.settings).also { clothSimulationStates[obj.id] = geometryHash to it }
+                    ClothSimulation.createState(restMesh, cloth.settings, garment.pattern).also { clothSimulationStates[obj.id] = geometryHash to it }
                 } else existingCloth.second
                 val frame = ClothSimulation.step(restMesh, clothState, deltaSeconds, garment.pattern, cloth.settings, -obj.transform.position.y, garment.shape)
                 clothSimulationFrames[obj.id] = frame

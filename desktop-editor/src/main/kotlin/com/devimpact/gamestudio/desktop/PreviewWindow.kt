@@ -513,7 +513,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Physics") }
-                    Button(onClick = { canvas.resetClothSimulation() }) { Text("Reset Cloth") }
+                    Button(onClick = {
+                        runCatching { canvas.resetClothSimulation(); brushSettingsError = null }
+                            .onFailure { brushSettingsError = it.message }
+                    }) { Text("Reset Cloth") }
                     Text("Fixed-step Verlet PBD · structural/shear/bend/seam/thickness constraints", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {

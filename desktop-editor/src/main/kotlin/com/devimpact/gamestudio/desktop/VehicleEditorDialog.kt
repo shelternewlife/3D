@@ -121,7 +121,15 @@ internal fun VehicleEditorDialog(
                                     commit(graph,"Vehicle simulation advanced: speed " + "%.2f".format(state.speed) + ", heading " + "%.1f".format(state.headingDegrees) + " degrees.")
                                 }.onFailure { errorMessage = it.message ?: "Vehicle simulation failed." }
                             }, modifier = Modifier.fillMaxWidth()) { Text("Simulate 0.1 second") }
-                            OutlinedButton(onClick = { throttle=0f; steering=0f; brake=1f; vertical=0f }, modifier = Modifier.fillMaxWidth()) { Text("Brake and reset controls") }
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    val graph = GameObjectScene(document)
+                                    graph.setVehicleInput(selected.id,VehicleInput(brake=1f))
+                                    val state = graph.advanceVehicle(selected.id,VehicleInput(brake=1f),0.1f)
+                                    throttle=0f; steering=0f; brake=1f; vertical=0f
+                                    commit(graph,"Vehicle brake applied. Current speed: " + "%.2f".format(state.speed) + ".")
+                                }.onFailure { errorMessage = it.message ?: "Braking failed." }
+                            }, modifier = Modifier.fillMaxWidth()) { Text("Apply brake") }
                         } else {
                             Text("Create or select a vehicle to expose its live controls.", style = MaterialTheme.typography.bodySmall)
                         }

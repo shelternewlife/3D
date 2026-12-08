@@ -233,7 +233,7 @@ object VehicleSystem {
         val halfX=spec.width*0.5f
         val halfZ=spec.length*0.5f
         val blocked=scene.environmentCollisionAt(next,Float3(halfX,spec.height*0.5f,halfZ)) || scene.all().any { obstacle ->
-            if(obstacle.id==root.id || obstacle.parentId==root.id || obstacle.vehiclePart!=null || !obstacle.active) false
+            if(obstacle.id==root.id || obstacle.parentId==root.id || obstacle.vehiclePart!=null || obstacle.type==GameObjectType.PLANE || !obstacle.active) false
             else {
                 val c=obstacle.collider
                 if(c==null || !c.enabled || c.isTrigger || obstacle.rigidBody?.isKinematic==false) false

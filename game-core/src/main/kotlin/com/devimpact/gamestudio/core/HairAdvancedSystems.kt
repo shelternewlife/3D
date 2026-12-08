@@ -63,7 +63,7 @@ object HairAdvancedSimulation {
         val positions = stepped.strands.mapValuesTo(LinkedHashMap()) { it.value.positions.toMutableList() }
         val previousPositions = stepped.strands.mapValuesTo(LinkedHashMap()) { it.value.previousPositions.toMutableList() }
         val surfaceTriangles = collisionSurface.take(advanced.maxSurfaceTriangles)
-        val cellSize = max(advanced.collisionRadius * 3f,0.008f)
+        val cellSize = max(advanced.collisionRadius * 4f,0.04f)
         fun cell(p: Vec3) = Triple(floor(p.x/cellSize).toInt(),floor(p.y/cellSize).toInt(),floor(p.z/cellSize).toInt())
         var strandPairs = 0
         var surfaceHits = 0
@@ -77,8 +77,10 @@ object HairAdvancedSimulation {
             }
             val buckets=HashMap<Triple<Int,Int,Int>,MutableList<Int>>()
             segments.forEachIndexed { index,segment ->
-                val key=cell(segment.midpoint)
-                buckets.getOrPut(key){mutableListOf()}.add(index)
+                val minX=floor(min(segment.a.x,segment.b.x)/cellSize).toInt(); val maxX=floor(max(segment.a.x,segment.b.x)/cellSize).toInt()
+                val minY=floor(min(segment.a.y,segment.b.y)/cellSize).toInt(); val maxY=floor(max(segment.a.y,segment.b.y)/cellSize).toInt()
+                val minZ=floor(min(segment.a.z,segment.b.z)/cellSize).toInt(); val maxZ=floor(max(segment.a.z,segment.b.z)/cellSize).toInt()
+                for(cx in minX..maxX) for(cy in minY..maxY) for(cz in minZ..maxZ) buckets.getOrPut(Triple(cx,cy,cz)){mutableListOf()}.add(index)
             }
             val processed=HashSet<Long>()
             segments.forEachIndexed { index,segment ->
@@ -120,13 +122,27 @@ object HairAdvancedSimulation {
 
             // Continuous strand-vs-triangle surface contact, not a spherical-head proxy.
             if(surfaceTriangles.isNotEmpty()) {
+                val surfaceCell=max(advanced.collisionRadius*8f,0.08f)
+                fun surfaceCellOf(p:Vec3)=Triple(floor(p.x/surfaceCell).toInt(),floor(p.y/surfaceCell).toInt(),floor(p.z/surfaceCell).toInt())
+                val triangleBuckets=HashMap<Triple<Int,Int,Int>,MutableList<HairCollisionTriangle>>()
+                surfaceTriangles.forEach { tri ->
+                    val minX=floor(min(tri.a.x,min(tri.b.x,tri.c.x))/surfaceCell).toInt(); val maxX=floor(max(tri.a.x,max(tri.b.x,tri.c.x))/surfaceCell).toInt()
+                    val minY=floor(min(tri.a.y,min(tri.b.y,tri.c.y))/surfaceCell).toInt(); val maxY=floor(max(tri.a.y,max(tri.b.y,tri.c.y))/surfaceCell).toInt()
+                    val minZ=floor(min(tri.a.z,min(tri.b.z,tri.c.z))/surfaceCell).toInt(); val maxZ=floor(max(tri.a.z,max(tri.b.z,tri.c.z))/surfaceCell).toInt()
+                    if((maxX-minX+1)*(maxY-minY+1)*(maxZ-minZ+1)<=512) for(cx in minX..maxX) for(cy in minY..maxY) for(cz in minZ..maxZ) triangleBuckets.getOrPut(Triple(cx,cy,cz)){mutableListOf()}.add(tri)
+                    else triangleBuckets.getOrPut(surfaceCellOf(Vec3((tri.a.x+tri.b.x+tri.c.x)/3f,(tri.a.y+tri.b.y+tri.c.y)/3f,(tri.a.z+tri.b.z+tri.c.z)/3f))){mutableListOf()}.add(tri)
+                }
                 guides.forEach { guide ->
                     val points=positions[guide.id] ?: return@forEach
                     for (particle in 1 until points.size) {
                         var bestPoint: Vec3?=null
                         var bestNormal: Vec3?=null
                         var bestDistance=Float.POSITIVE_INFINITY
-                        surfaceTriangles.forEach { triangle ->
+                        val cell=surfaceCellOf(points[particle])
+                        val nearby=buildList {
+                            for(cx in -1..1) for(cy in -1..1) for(cz in -1..1) addAll(triangleBuckets[Triple(cell.first+cx,cell.second+cy,cell.third+cz)].orEmpty())
+                        }
+                        nearby.distinct().forEach { triangle ->
                             val nearest=closestPointOnTriangle(points[particle],triangle)
                             val dx=points[particle].x-nearest.x
                             val dy=points[particle].y-nearest.y
@@ -148,7 +164,7 @@ object HairAdvancedSimulation {
                                 val vx=points[particle].x-old.x; val vy=points[particle].y-old.y; val vz=points[particle].z-old.z
                                 val normalVelocity=vx*normal.x+vy*normal.y+vz*normal.z
                                 val tx=vx-normal.x*normalVelocity; val ty=vy-normal.y*normalVelocity; val tz=vz-normal.z*normalVelocity
-                                val friction=(advanced.friction*(1f-wet*0.45f)).coerceIn(0f,1f)
+                                val friction=(advanced.friction+wet*0.35f).coerceIn(0f,1f)
                                 val newVelocity=Vec3(normal.x*max(0f,normalVelocity)+tx*(1f-friction),normal.y*max(0f,normalVelocity)+ty*(1f-friction),normal.z*max(0f,normalVelocity)+tz*(1f-friction))
                                 val dt=deltaSeconds.coerceIn(0f,1f/30f)
                                 val current=points[particle]

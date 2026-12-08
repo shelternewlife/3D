@@ -362,6 +362,7 @@ data class GameObject(
     var characterEnvironmentState: CharacterEnvironmentState? = null,
     var vehicle: VehicleComponent? = null,
     var vehiclePart: VehiclePartComponent? = null,
+    var vehicleWeaponMount: VehicleWeaponMountComponent? = null,
     var railTrack: RailTrackComponent? = null,
     var railTrain: RailTrainComponent? = null
 ) {

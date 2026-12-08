@@ -35,7 +35,14 @@ import kotlinx.serialization.Serializable
     val rollingResistance: Float = 0.018f,
     val absEnabled: Boolean = true,
     val tractionControlEnabled: Boolean = true,
-    val frontBrakeBias: Float = 0.62f
+    val frontBrakeBias: Float = 0.62f,
+    val wingAreaSquareMeters: Float = 12f,
+    val liftSlopePerDegree: Float = 0.075f,
+    val maxAngleOfAttackDegrees: Float = 16f,
+    val stallSpeedMetersPerSecond: Float = 28f,
+    val zeroLiftDragCoefficient: Float = 0.035f,
+    val inducedDragFactor: Float = 0.055f,
+    val airDensityKgPerCubicMeter: Float = 1.225f
 ) {
     init {
         require(suspensionStiffness.isFinite() && suspensionStiffness in 1f..120f)
@@ -44,6 +51,13 @@ import kotlinx.serialization.Serializable
         require(tireGrip.isFinite() && tireGrip in 0.1f..3f)
         require(rollingResistance.isFinite() && rollingResistance in 0f..0.5f)
         require(frontBrakeBias.isFinite() && frontBrakeBias in 0.2f..0.8f)
+        require(wingAreaSquareMeters.isFinite() && wingAreaSquareMeters in 0.5f..500f)
+        require(liftSlopePerDegree.isFinite() && liftSlopePerDegree in 0.005f..0.2f)
+        require(maxAngleOfAttackDegrees.isFinite() && maxAngleOfAttackDegrees in 5f..35f)
+        require(stallSpeedMetersPerSecond.isFinite() && stallSpeedMetersPerSecond in 5f..150f)
+        require(zeroLiftDragCoefficient.isFinite() && zeroLiftDragCoefficient in 0.005f..0.2f)
+        require(inducedDragFactor.isFinite() && inducedDragFactor in 0f..0.5f)
+        require(airDensityKgPerCubicMeter.isFinite() && airDensityKgPerCubicMeter in 0.1f..2f)
     }
 }
 @Serializable data class VehicleMotionState(
@@ -58,7 +72,14 @@ import kotlinx.serialization.Serializable
     val tractionControlActive: Boolean = false,
     val tireSlipRatio: Float = 0f,
     val frontWheelLocked: Boolean = false,
-    val rearWheelLocked: Boolean = false
+    val rearWheelLocked: Boolean = false,
+    val pitchDegrees: Float = 0f,
+    val rollDegrees: Float = 0f,
+    val angleOfAttackDegrees: Float = 0f,
+    val aerodynamicLiftNewtons: Float = 0f,
+    val aerodynamicDragNewtons: Float = 0f,
+    val stalled: Boolean = false,
+    val loadFactor: Float = 1f
 )
 @Serializable data class VehicleComponent(
     val kind: VehicleKind, val mobility: VehicleMobility, val maxSpeed: Float,
@@ -274,7 +295,12 @@ object VehicleSystem {
         val rolling=if(roadLike) tuning.rollingResistance*abs(v.state.speed) else 0f
         val rawSpeed=v.state.speed+(effectiveThrottle*v.acceleration-sign(v.state.speed)*(effectiveBrake+rolling))*dt
         val brakingThroughZero=input.brake>0f && abs(v.state.speed)>0.001f && sign(rawSpeed)!=sign(v.state.speed)
-        val speed=if(brakingThroughZero)0f else rawSpeed.coerceIn(-v.maxSpeed*0.35f,v.maxSpeed)
+        var speed=if(brakingThroughZero)0f else rawSpeed.coerceIn(-v.maxSpeed*0.35f,v.maxSpeed)
+        val airVehicle=v.mobility==VehicleMobility.AIR
+        val airSpeed=abs(v.state.speed)
+        val aerodynamicDragForce=if(airVehicle) 0.5f*tuning.airDensityKgPerCubicMeter*airSpeed*airSpeed*tuning.zeroLiftDragCoefficient*tuning.wingAreaSquareMeters else 0f
+        val aerodynamicDragAcceleration=if(airVehicle) aerodynamicDragForce/vehicleMass(v.mobility) else 0f
+        if(airVehicle) speed=sign(speed)*(abs(speed)-aerodynamicDragAcceleration*dt).coerceAtLeast(0f)
         val wheelbase=(spec.length*0.58f).coerceAtLeast(0.8f)
         val steeringAngle=input.steering*0.55f
         var yawRate=if(roadLike && v.mobility==VehicleMobility.ROAD) {
@@ -317,6 +343,13 @@ object VehicleSystem {
         if(blocked) { next=Float3(p.x,p.y,p.z); velocity=Float3(); }
         val grounded=v.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.RAIL,VehicleMobility.BOARD)
         var verticalVelocity=v.state.velocity.y
+        var pitchDegrees=v.state.pitchDegrees
+        var rollDegrees=v.state.rollDegrees
+        var angleOfAttack=0f
+        var liftForce=0f
+        var dragForce=aerodynamicDragForce
+        var stalled=false
+        var loadFactor=1f
         var suspension=emptyList<Float>()
         var contactCount=0
         val finalPosition=when(v.mobility) {
@@ -356,7 +389,28 @@ object VehicleSystem {
                 verticalVelocity=v.state.velocity.y+((0.25f-p.y)*2.2f-v.state.velocity.y*0.9f)*dt
                 next.copy(y=max(0f,p.y+verticalVelocity*dt))
             }
-            VehicleMobility.AIR,VehicleMobility.SPACE,VehicleMobility.SUBMERGED,VehicleMobility.HOVER -> {
+            VehicleMobility.AIR -> {
+                pitchDegrees=(pitchDegrees+input.pitch*28f*dt).coerceIn(-45f,45f)
+                rollDegrees=(rollDegrees+input.roll*55f*dt).coerceIn(-80f,80f)
+                val horizontalSpeed=sqrt(velocity.x*velocity.x+velocity.z*velocity.z)
+                val flightPathAngle=Math.toDegrees(atan2(verticalVelocity.toDouble(),horizontalSpeed.coerceAtLeast(0.1f).toDouble())).toFloat()
+                angleOfAttack=(pitchDegrees-flightPathAngle).coerceIn(-tuning.maxAngleOfAttackDegrees*1.8f,tuning.maxAngleOfAttackDegrees*1.8f)
+                val clampedAoA=angleOfAttack.coerceIn(-tuning.maxAngleOfAttackDegrees,tuning.maxAngleOfAttackDegrees)
+                val liftCoefficient=(clampedAoA*tuning.liftSlopePerDegree).coerceIn(-1.2f,1.2f)
+                val dynamicPressure=0.5f*tuning.airDensityKgPerCubicMeter*airSpeed*airSpeed
+                val stallRatio=(airSpeed/tuning.stallSpeedMetersPerSecond).coerceIn(0f,1f)
+                stalled=airSpeed<tuning.stallSpeedMetersPerSecond || abs(angleOfAttack)>tuning.maxAngleOfAttackDegrees
+                val stallEffect=if(stalled) (stallRatio*stallRatio).coerceIn(0.08f,1f)*if(abs(angleOfAttack)>tuning.maxAngleOfAttackDegrees)0.55f else 1f else 1f
+                liftForce=dynamicPressure*tuning.wingAreaSquareMeters*liftCoefficient*stallEffect
+                val inducedDrag=tuning.inducedDragFactor*liftCoefficient*liftCoefficient
+                dragForce=dynamicPressure*tuning.wingAreaSquareMeters*(tuning.zeroLiftDragCoefficient+inducedDrag)
+                val liftAcceleration=liftForce/vehicleMass(v.mobility)
+                val gravity=9.81f
+                verticalVelocity=(verticalVelocity+(liftAcceleration*cos(Math.toRadians(rollDegrees.toDouble())).toFloat()-gravity+input.vertical*v.acceleration)*dt).coerceIn(-120f,120f)
+                loadFactor=(liftAcceleration*cos(Math.toRadians(rollDegrees.toDouble())).toFloat()/gravity).coerceIn(-5f,12f)
+                next.copy(y=p.y+verticalVelocity*dt)
+            }
+            VehicleMobility.SPACE,VehicleMobility.SUBMERGED,VehicleMobility.HOVER -> {
                 verticalVelocity=v.state.velocity.y+input.vertical*v.acceleration*dt
                 next.copy(y=p.y+verticalVelocity*dt)
             }
@@ -380,9 +434,16 @@ object VehicleSystem {
             tractionControlActive=tractionLimited,
             tireSlipRatio=if(roadLike) (lateralDemand/gripAcceleration.coerceAtLeast(0.01f)).coerceAtMost(2f) else 0f,
             frontWheelLocked=frontWheelLocked,
-            rearWheelLocked=rearWheelLocked
+            rearWheelLocked=rearWheelLocked,
+            pitchDegrees=if(airVehicle)pitchDegrees else input.pitch*20f,
+            rollDegrees=if(airVehicle)rollDegrees else input.roll*20f,
+            angleOfAttackDegrees=angleOfAttack,
+            aerodynamicLiftNewtons=liftForce,
+            aerodynamicDragNewtons=dragForce,
+            stalled=stalled,
+            loadFactor=loadFactor
         )
-        root.transform=root.transform.copy(position=finalPosition,rotationDegrees=Float3(input.pitch*20f,heading+input.steering*15f,input.roll*20f))
+        root.transform=root.transform.copy(position=finalPosition,rotationDegrees=Float3(if(airVehicle)pitchDegrees else input.pitch*20f,heading+input.steering*15f,if(airVehicle)-rollDegrees else input.roll*20f))
         root.rigidBody=root.rigidBody?.copy(linearVelocity=actualVelocity)
         root.vehicle=v.copy(input=input,state=state)
         v.wheelPartIds.forEachIndexed { index,id ->

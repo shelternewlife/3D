@@ -2355,9 +2355,10 @@ private class EmbeddedGameCanvas(
         val groom=obj.hairGroom ?: error("The selected character has no groomed hair.")
         require(groom.guides.isNotEmpty()) { "There are no hair guides to export." }
         val state=hairDynamicsStates[id]?.takeIf { it.first==groom.guides.hashCode() }?.second
-        val primitive=HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=state?.let(HairDynamics::paths).orEmpty())
+        val exportSettings=wetHairSettings(groom.settings)
+        val primitive=HairGrooming.generatePrimitive(groom.guides,exportSettings,dynamicPaths=state?.let(HairDynamics::paths).orEmpty())
         val previousPaths=state?.strands?.mapValues { it.value.previousPositions }.orEmpty()
-        val previousPrimitive=if(state!=null) HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=previousPaths) else null
+        val previousPrimitive=if(state!=null) HairGrooming.generatePrimitive(groom.guides,exportSettings,dynamicPaths=previousPaths) else null
         file.writeBytes(HairGlbExporter.export(primitive,state,previousPrimitive))
     }
 
@@ -2380,6 +2381,12 @@ private class EmbeddedGameCanvas(
             hairCollisionSurfaceCache[key]=mesh.hashCode() to triangles
             triangles
         }
+    }
+
+    private fun wetHairSettings(settings: HairGroomSettings): HairGroomSettings {
+        val wet=hairAdvancedSettings.wetness
+        val darken=1f-wet*0.12f
+        return settings.copy(colorR=settings.colorR*darken,colorG=settings.colorG*darken,colorB=settings.colorB*darken,roughness=(settings.roughness+(0.18f-settings.roughness)*wet).coerceIn(0.05f,1f))
     }
 
     fun setHairAppearance(hexColor: String, roughness: Float) {
@@ -3337,15 +3344,16 @@ private class EmbeddedGameCanvas(
                 if (groom.guides.isNotEmpty()) {
                     val dynamicState = hairDynamicsStates[obj.id]?.takeIf { it.first == groom.guides.hashCode() }?.second
                     val paths=dynamicState?.let(HairDynamics::paths).orEmpty()
+                    val renderSettings=wetHairSettings(groom.settings)
                     val cameraPosition=lastEditorCamera?.position
                     val objectPosition=obj.transform.position
                     val cameraDistance=if(cameraPosition==null) 0f else sqrt((cameraPosition.x-objectPosition.x)*(cameraPosition.x-objectPosition.x)+(cameraPosition.y-objectPosition.y)*(cameraPosition.y-objectPosition.y)+(cameraPosition.z-objectPosition.z)*(cameraPosition.z-objectPosition.z))
-                    val lod=HairLodSystem.build(groom.guides,groom.settings,cameraDistance,paths)
+                    val lod=HairLodSystem.build(groom.guides,renderSettings,cameraDistance,paths)
                     val primitive=lod.primitive
                     if(primitive!=null) {
-                        val meshKey=31*groom.hashCode()+(dynamicState?.hashCode()?:0)+lod.mode.hashCode()
+                        val meshKey=31*groom.hashCode()+(dynamicState?.hashCode()?:0)+renderSettings.hashCode()+lod.mode.hashCode()
                         val cached=hairGroomMeshCache[obj.id]?.takeIf { it.first==meshKey }?.second ?: primitive.also { hairGroomMeshCache[obj.id]=meshKey to it }
-                        drawHairGroomMesh(cached,groom.settings)
+                        drawHairGroomMesh(cached,renderSettings)
                     }
                 }
             }

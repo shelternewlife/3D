@@ -71,10 +71,13 @@ class EnvironmentWorldSystemTest {
         assertEquals(8,interior.rooms.size)
         assertEquals(2,interior.stairs.size)
         assertTrue(interior.fixtures.any{it.kind=="bed"})
+        assertEquals(interior.rooms.first(),BuildingInteriorSystem.roomAt(home,interior.rooms.first().center))
+        assertTrue(BuildingInteriorSystem.reachableRooms(home,interior.rooms.first().id).contains(interior.rooms[2].id))
         val entry=interior.doors.first{it.id.endsWith("entry")}
         val opened=BuildingInteriorSystem.setDoorOpen(home,entry.id,true)
         assertEquals(0,opened.colliders.count{it.doorId==entry.id})
         assertTrue(opened.interior!!.doors.first{it.id==entry.id}.isOpen)
+        assertNotEquals(home.mesh.vertices[entry.vertexIndices.first()],opened.mesh.vertices[entry.vertexIndices.first()])
         val closed=BuildingInteriorSystem.setDoorOpen(opened,entry.id,false)
         assertEquals(1,closed.colliders.count{it.doorId==entry.id})
         val partition=interior.doors.first{it.id.contains("partition-0")}

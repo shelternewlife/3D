@@ -117,4 +117,51 @@ class MeshSculptingTest {
         assertEquals(mesh, scene.find(cube.id)?.editableMesh)
         assertEquals(mesh, GameObjectScene(scene.document()).find(cube.id)?.editableMesh)
     }
+
+    @Test
+    fun topologyPreservingBrushesRetainQuadFacesAndCreaseWeights() {
+        val base = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        assertTrue(base.quadFaces.isNotEmpty())
+        val face = base.quadFaces.first()
+        val a = minOf(face[0], face[1])
+        val b = maxOf(face[0], face[1])
+        val edgeKey = (a.toLong() shl 32) or b.toLong()
+        val source = base.copy(creaseWeights = mapOf(edgeKey to 4f))
+
+        listOf(
+            SculptBrush.INFLATE,
+            SculptBrush.DEFLATE,
+            SculptBrush.SMOOTH,
+            SculptBrush.FLATTEN,
+            SculptBrush.PINCH,
+            SculptBrush.CLAY,
+            SculptBrush.CREASE
+        ).forEach { brush ->
+            val result = MeshSculpting.applyBrush(source, Float3(), 0.9f, 0.35f, brush)
+            assertEquals("quad boundaries lost by $brush", source.quadFaces, result.quadFaces)
+            assertEquals("crease data lost by $brush", source.creaseWeights, result.creaseWeights)
+            assertEquals("vertex count changed by $brush", source.vertices.size, result.vertices.size)
+            assertTrue("invalid indices after $brush", result.indices.all { it in result.vertices.indices })
+        }
+    }
+
+    @Test
+    fun smoothingKeepsOpenBoundaryVerticesFixed() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 4)
+        val edgeUse = hashMapOf<Long, Int>()
+        source.indices.chunked(3).forEach { tri ->
+            listOf(tri[0] to tri[1], tri[1] to tri[2], tri[2] to tri[0]).forEach { (u, v) ->
+                val low = minOf(u, v)
+                val high = maxOf(u, v)
+                val key = (low.toLong() shl 32) or high.toLong()
+                edgeUse[key] = (edgeUse[key] ?: 0) + 1
+            }
+        }
+        val boundary = edgeUse.filterValues { it == 1 }.keys.flatMap { key ->
+            listOf((key shr 32).toInt(), key.toInt())
+        }.toSet()
+        val smoothed = MeshSculpting.smooth(source, 10f, 0.8f)
+        boundary.forEach { index -> assertEquals(source.vertices[index], smoothed.vertices[index]) }
+        assertEquals(source.quadFaces, smoothed.quadFaces)
+    }
 }

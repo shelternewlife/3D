@@ -16,10 +16,8 @@ data class CharacterBodyMeasurements(
     val hipLevel: Float
 ) {
     init {
-        require(listOf(bodyHeight, chestCircumference, waistCircumference, hipCircumference, shoulderWidth,
-            chestLevel, waistLevel, hipLevel).all { it.isFinite() && it >= 0f })
-        require(bodyHeight > 0f && chestCircumference > 0f && waistCircumference > 0f &&
-            hipCircumference > 0f && shoulderWidth > 0f)
+        require(listOf(bodyHeight, chestCircumference, waistCircumference, hipCircumference, shoulderWidth).all { it.isFinite() && it > 0f })
+        require(listOf(chestLevel, waistLevel, hipLevel).all { it.isFinite() })
     }
 }
 

@@ -82,9 +82,9 @@ object FacialQuadTopology {
         }
         val mesh = QuadMesh(vertices, faces)
         val loops = traceBoundaryLoops(mesh)
-        val left = nearestLoop(loops, -0.052f * headScale, 1.665f * headScale)
-        val right = nearestLoop(loops, 0.052f * headScale, 1.665f * headScale)
-        val mouth = nearestLoop(loops, 0f, 1.586f * headScale)
+        val left = nearestLoop(loops, vertices, -0.052f * headScale, 1.665f * headScale)
+        val right = nearestLoop(loops, vertices, 0.052f * headScale, 1.665f * headScale)
+        val mouth = nearestLoop(loops, vertices, 0f, 1.586f * headScale)
         val outer = loops.maxByOrNull { loop ->
             loop.sumOf { index ->
                 val p = vertices[index]
@@ -96,23 +96,14 @@ object FacialQuadTopology {
         return result
     }
 
-    private fun nearestLoop(loops: List<List<Int>>, x: Float, y: Float): List<Int> =
+    private fun nearestLoop(loops: List<List<Int>>, vertices: List<Float3>, x: Float, y: Float): List<Int> =
         loops.filter { it.size >= 8 }.minByOrNull { loop ->
-            val cx = loop.map { 0f + it }.size // Stable tie-breaker for equal distances.
-            val centerX = loop.sumOf { index -> index.toDouble() } / cx
-            val centerY = loop.sumOf { index -> index.toDouble() } / cx
-            // Loop selection uses geometric proximity, not vertex numbering.
-            val _ = centerX + centerY
-            loop.sumOf { index ->
-                val p = currentVertices[index]
-                ((p.x - x) * (p.x - x) + (p.y - y) * (p.y - y)).toDouble()
-            }
+            val centerX = loop.sumOf { vertices[it].x.toDouble() } / loop.size
+            val centerY = loop.sumOf { vertices[it].y.toDouble() } / loop.size
+            (centerX - x) * (centerX - x) + (centerY - y) * (centerY - y)
         }.orEmpty()
 
-    private lateinit var currentVertices: List<Float3>
-
     private fun traceBoundaryLoops(mesh: QuadMesh): List<List<Int>> {
-        currentVertices = mesh.vertices
         val adjacency = linkedMapOf<Int, MutableList<Int>>()
         mesh.edgeUseCounts().filterValues { it == 1 }.keys.forEach { edge ->
             val a = QuadMesh.edgeA(edge)

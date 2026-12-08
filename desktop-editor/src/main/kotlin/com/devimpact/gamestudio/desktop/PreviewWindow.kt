@@ -445,6 +445,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Create Garment") }
+                    Button(onClick = {
+                        runCatching {
+                            canvas.reshapeSelectedGarment(
+                                GarmentShape(
+                                    waistTaper = garmentWaistShapeUi.toFloatOrNull() ?: error("Waist shaping must be a number."),
+                                    hemFlare = garmentFlareUi.toFloatOrNull() ?: error("Hem flare must be a number.")
+                                )
+                            )
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Shape To Selected") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(
@@ -1189,6 +1200,17 @@ private class EmbeddedGameCanvas(
     fun setSubdivisionLevel(level: Int) { require(level in 1..4); subdivisionLevel = level }
     fun setCreaseWeight(weight: Float) { require(weight.isFinite() && weight in 0f..10f); creaseWeight = weight }
     fun setSubdivisionSmoothness(value: Float) { require(value.isFinite() && value in 0f..1f); subdivisionSmoothness = value }
+    /** Rebuilds the selected garment from its saved pattern with current fit controls. */
+    fun reshapeSelectedGarment(shape: GarmentShape) {
+        val id = selectedMeshObjectId ?: error("Select a garment object first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.reshapeGarment(id, shape)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+    }
+
     /** Creates and selects a dimensioned garment mesh in the active scene. */
     fun createGarment(pattern: GarmentPattern, shape: GarmentShape) {
         val graph = GameObjectScene(latestGameObjectScene.get())

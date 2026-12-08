@@ -3575,7 +3575,7 @@ private class EmbeddedGameCanvas(
                         drawEditableMesh(clothMesh)
                     } else if (!drawSubdivisionPreview(obj)) {
                         val source = obj.editableMesh
-                        if (source != null) drawEditableMesh(deformObjectMesh(obj, source))
+                        if (source != null) drawEditableMesh(deformObjectMesh(obj, source, runtimeDocument.objects))
                         else drawPrimitive(filter?.primitive ?: m.primitive)
                     } }
                 }
@@ -3947,10 +3947,10 @@ private class EmbeddedGameCanvas(
         return mesh.copy(vertices = transformed)
     }
 
-    private fun deformObjectMesh(obj: GameObject, base: EditableMesh): EditableMesh {
+    private fun deformObjectMesh(obj: GameObject, base: EditableMesh, sceneObjects: List<GameObject> = latestGameObjectScene.get().objects): EditableMesh {
         var result = base
         obj.garmentSkinning?.let { binding ->
-            val character = latestGameObjectScene.get().objects.firstOrNull { it.id == binding.characterId && it.autoRig != null }
+            val character = sceneObjects.firstOrNull { it.id == binding.characterId && it.autoRig != null }
             if (character?.autoRig != null) {
                 result = GarmentSkinning.deform(result, binding, character.autoRig!!, obj.transform, character.transform)
             }

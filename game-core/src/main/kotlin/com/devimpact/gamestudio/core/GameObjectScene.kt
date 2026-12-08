@@ -348,7 +348,9 @@ data class GameObject(
     var clothSimulation: ClothSimulationComponent? = null,
     var garmentSkinning: GarmentSkinningComponent? = null,
     var garmentFitReport: GarmentFitReport? = null,
-    var accessory: AccessoryComponent? = null
+    var accessory: AccessoryComponent? = null,
+    var characterBalanceSettings: CharacterBalanceSettings? = null,
+    var characterBalanceState: CharacterBalanceState? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -1326,6 +1328,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return (-lowest).coerceAtLeast(0f)
     }
 
+    /** Updates balance-controller tuning while preserving runtime measurements. */
+    fun setCharacterBalanceSettings(id: String, settings: CharacterBalanceSettings) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.character != null) { "The selected object does not have a Character component." }
+        obj.characterBalanceSettings = settings
+        if (!settings.enabled) obj.characterBalanceState = CharacterBalanceState()
+    }
+
     fun setCharacterMoveInput(id: String, x: Float, z: Float) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(x.isFinite() && z.isFinite() && abs(x) <= 1f && abs(z) <= 1f)
@@ -1817,6 +1827,83 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
+    /** Estimates the rig mass center and applies acceleration/support-aware counter-lean. */
+    private fun applyCharacterBalance(obj: GameObject, deltaSeconds: Float) {
+        val tuning = obj.characterBalanceSettings ?: CharacterBalanceSettings()
+        if (!tuning.enabled || deltaSeconds <= 0f) {
+            if (!tuning.enabled) obj.characterBalanceState = CharacterBalanceState()
+            return
+        }
+        val rig = obj.autoRig ?: return
+        val previous = obj.characterBalanceState ?: CharacterBalanceState()
+        val dt = deltaSeconds.coerceAtMost(0.05f)
+        val weights = listOf(
+            "pelvis" to 0.22f, "spine" to 0.18f, "chest" to 0.16f, "neck" to 0.035f,
+            "head" to 0.075f, "thigh" to 0.105f, "shin" to 0.065f, "foot" to 0.025f,
+            "upperarm" to 0.045f, "forearm" to 0.025f, "hand" to 0.01f
+        )
+        var sumX=0f; var sumY=0f; var sumZ=0f; var total=0f
+        rig.bones.forEachIndexed { index,bone ->
+            val key=bone.name.lowercase().substringBeforeLast('_')
+            val mass=weights.firstOrNull { key == it.first || key.startsWith(it.first) }?.second ?: 0.015f
+            val head=AutoRigging.posedHead(rig,index)
+            val tail=AutoRigging.posedTail(rig,index)
+            val point=characterWorldPoint(obj,Float3((head.x+tail.x)*0.5f,(head.y+tail.y)*0.5f,(head.z+tail.z)*0.5f))
+            sumX+=point.x*mass; sumY+=point.y*mass; sumZ+=point.z*mass; total+=mass
+        }
+        val center=if(total>1e-6f) Float3(sumX/total,sumY/total,sumZ/total) else
+            Float3(obj.transform.position.x,obj.transform.position.y+(obj.character?.height ?: 1f)*0.55f,obj.transform.position.z)
+        val plants=obj.footPlantState
+        val anchors=listOfNotNull(plants?.leftAnchorWorld,plants?.rightAnchorWorld)
+        val feet=if(anchors.isEmpty()) listOf("Foot_L","Foot_R").mapNotNull { name ->
+            val index=rig.bones.indexOfFirst { it.name.equals(name,true) }
+            if(index<0) null else characterWorldPoint(obj,AutoRigging.posedTail(rig,index))
+        } else emptyList()
+        val support=if(anchors.isNotEmpty()) anchors else feet
+        val supportCenter=if(support.isNotEmpty()) Float3(
+            support.map { it.x }.average().toFloat(),support.map { it.y }.average().toFloat(),
+            support.map { it.z }.average().toFloat()
+        ) else Float3(obj.transform.position.x,obj.transform.position.y,obj.transform.position.z)
+        val halfSpan=if(support.size>=2) {
+            val a=support.first(); val b=support.last()
+            sqrt((a.x-b.x)*(a.x-b.x)+(a.z-b.z)*(a.z-b.z))*0.5f
+        } else 0f
+        val offsetX=center.x-supportCenter.x
+        val offsetZ=center.z-supportCenter.z
+        val margin=tuning.supportRadius+halfSpan-sqrt(offsetX*offsetX+offsetZ*offsetZ)
+        val velocity=obj.characterControllerState?.velocity ?: Float3()
+        val ax=if(previous.initialized) (velocity.x-previous.previousVelocity.x)/dt else 0f
+        val az=if(previous.initialized) (velocity.z-previous.previousVelocity.z)/dt else 0f
+        val gravity=(obj.character?.gravity ?: 9.81f).coerceAtLeast(0.1f)
+        val degrees=180f/Math.PI.toFloat()
+        val pitchTarget=(kotlin.math.atan2(-az,gravity)*degrees+
+            kotlin.math.atan2(-offsetZ,gravity)*degrees*0.65f).coerceIn(-tuning.maximumLeanDegrees,tuning.maximumLeanDegrees)
+        val rollTarget=(kotlin.math.atan2(ax,gravity)*degrees+
+            kotlin.math.atan2(offsetX,gravity)*degrees*0.65f).coerceIn(-tuning.maximumLeanDegrees,tuning.maximumLeanDegrees)
+        val blend=1f-kotlin.math.exp(-tuning.response*dt)
+        val pitch=previous.leanPitchDegrees+(pitchTarget-previous.leanPitchDegrees)*blend
+        val roll=previous.leanRollDegrees+(rollTarget-previous.leanRollDegrees)*blend
+        var adjusted=rig
+        val pelvis=adjusted.bones.indexOfFirst { it.name.equals("Pelvis",true) || it.name.equals("Hips",true) }
+        val spine=adjusted.bones.indexOfFirst { it.name.equals("Spine",true) || it.name.equals("Spine_01",true) }
+        fun addLean(index:Int,fraction:Float) {
+            if(index<0 || fraction<=0f) return
+            val before=adjusted.bones[index].rotationDegrees
+            adjusted=AutoRigging.setBoneRotation(adjusted,index,Float3(
+                before.x+pitch*fraction,before.y,before.z+roll*fraction
+            ))
+        }
+        addLean(pelvis,tuning.pelvisContribution)
+        addLean(spine,1f-tuning.pelvisContribution)
+        obj.autoRig=adjusted
+        obj.characterBalanceState=CharacterBalanceState(center,supportCenter,margin,pitch,roll,velocity,true)
+        obj.animationStateMachine?.let { machine ->
+            obj.animationStateMachine=machine.copy(parameters=machine.parameters+
+                ("centerOfMassX" to center.x)+("centerOfMassY" to center.y)+("centerOfMassZ" to center.z)+
+                ("stabilityMargin" to margin)+("balancePitch" to pitch)+("balanceRoll" to roll))
+        }
+    }
+
     /** Evaluates state transitions, clip blending and animated IK in one deterministic frame step. */
     fun advanceRigAnimations(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
@@ -1900,6 +1987,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 }
                 obj.autoRig = solved
             }
+            applyCharacterBalance(obj,deltaSeconds)
             applyCharacterFootIk(obj)
         }
     }

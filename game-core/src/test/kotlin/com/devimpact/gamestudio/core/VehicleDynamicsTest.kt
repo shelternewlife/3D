@@ -191,4 +191,43 @@ class VehicleDynamicsTest {
         assertTrue(state.headingDegrees > 0f)
     }
 
+    @Test fun shipHydrodynamicsSamplesWaterAndComputesForcesAndRudder() {
+        val scene=GameObjectScene()
+        val built=scene.createVehicle(VehicleKind.BOAT)
+        val root=scene.find(built.rootId)!!
+        root.vehicle=root.vehicle!!.copy(state=VehicleMotionState(speed=12f,velocity=Float3(0f,0f,12f)))
+        val state=scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.7f,steering=0.8f),0.1f)
+        assertTrue(state.buoyancyForceNewtons>0f)
+        assertTrue(state.hydrodynamicDragNewtons>0f)
+        assertTrue(state.propulsiveThrustNewtons>0f)
+        assertTrue(state.submergedFraction in 0f..1f)
+        assertTrue(state.yawRateDegrees>0f)
+    }
+
+    @Test fun submarineBallastAndDiveInputAffectDepthAndPressure() {
+        val scene=GameObjectScene()
+        val built=scene.createVehicle(VehicleKind.SUBMARINE,position=Float3(0f,-2f,0f))
+        val root=scene.find(built.rootId)!!
+        root.vehicle=root.vehicle!!.copy(dynamics=VehicleDynamicsTuning(ballastTrim=0.12f),state=VehicleMotionState(speed=6f,velocity=Float3(0f,0f,6f)))
+        val before=root.transform.position.y
+        val state=scene.advanceVehicle(built.rootId,VehicleInput(throttle=0.4f,vertical=-0.8f),0.1f)
+        assertTrue(state.waterPressurePascals>0f)
+        assertTrue(state.buoyancyForceNewtons>0f)
+        assertTrue(state.hydrodynamicDragNewtons>0f)
+        assertTrue(scene.find(built.rootId)!!.transform.position.y<before)
+    }
+
+    @Test fun hydrodynamicTuningAndTelemetrySurviveSceneSerialization() {
+        val scene=GameObjectScene()
+        val built=scene.createVehicle(VehicleKind.CARGO_SHIP)
+        val root=scene.find(built.rootId)!!
+        root.vehicle=root.vehicle!!.copy(dynamics=VehicleDynamicsTuning(hullDragCoefficient=1.4f,ballastTrim=-0.12f,propellerEfficiency=0.83f),state=VehicleMotionState(submergedFraction=0.63f,buoyancyForceNewtons=18000f,cavitating=true))
+        val restored=GameObjectScene(scene.document()).find(built.rootId)!!.vehicle!!
+        assertEquals(1.4f,restored.dynamics.hullDragCoefficient,0.0001f)
+        assertEquals(-0.12f,restored.dynamics.ballastTrim,0.0001f)
+        assertEquals(0.83f,restored.dynamics.propellerEfficiency,0.0001f)
+        assertEquals(0.63f,restored.state.submergedFraction,0.0001f)
+        assertTrue(restored.state.cavitating)
+    }
+
 }

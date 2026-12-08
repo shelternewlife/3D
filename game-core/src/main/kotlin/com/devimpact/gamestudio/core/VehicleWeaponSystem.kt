@@ -155,6 +155,14 @@ object VehicleWeaponSystem {
         if (selected == null) return emptyList()
         require(selected in loadout.mountIds) { "Selected weapon mount does not belong to this vehicle." }
         val events = mutableListOf<WeaponEvent>()
+        loadout.mountIds.filter { it != selected }.forEach { otherId ->
+            val other = scene.find(otherId)?.vehicleWeaponMount ?: return@forEach
+            val current = scene.find(vehicleId)?.vehicle?.weaponLoadout?.battleState?.weapons?.get(other.weaponId)
+            if (current?.triggerHeld == true) setTrigger(scene, vehicleId, otherId, false, current.aimDirection)
+        }
+        val aimLength = sqrt(input.weaponAimDirection.x * input.weaponAimDirection.x +
+            input.weaponAimDirection.y * input.weaponAimDirection.y + input.weaponAimDirection.z * input.weaponAimDirection.z)
+        require(aimLength > 0.0001f && aimLength.isFinite()) { "Weapon aim direction must be non-zero." }
         setTrigger(scene, vehicleId, selected, input.weaponTriggerHeld, input.weaponAimDirection)
         if (input.weaponTriggerHeld) {
             val mount = scene.find(selected)!!

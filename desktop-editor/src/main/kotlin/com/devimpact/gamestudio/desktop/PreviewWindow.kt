@@ -353,6 +353,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var blendLayerWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
     var lipSyncTrackUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("") }
     var lipSyncStatusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No speech audio loaded") }
+    var facialExpressionIntensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
+    var facialExpressionTransitionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.25") }
     SideEffect {
         if (spec != null) canvas.update(spec)
         canvas.updateScene(gameObjectScene)
@@ -523,6 +525,45 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     listOf("blink_left" to "Blink L", "blink_right" to "Blink R", "brow_raise" to "Brow Up", "brow_furrow" to "Furrow").forEach { (id,label) ->
                         Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
                         Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
+                    }
+                }
+                Text("HUMAN EXPRESSION LIBRARY — 20 composable expressions with asymmetric facial controls and timed transitions")
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = facialExpressionIntensityUi,
+                        onValueChange = { facialExpressionIntensityUi = it },
+                        label = { Text("Intensity 0–1") },
+                        singleLine = true,
+                        modifier = Modifier.width(130.dp)
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = facialExpressionTransitionUi,
+                        onValueChange = { facialExpressionTransitionUi = it },
+                        label = { Text("Transition seconds") },
+                        singleLine = true,
+                        modifier = Modifier.width(160.dp)
+                    )
+                    Button(onClick = { runCatching { canvas.resetFacialBlendShapes(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Neutral Face") }
+                }
+                listOf(
+                    listOf("happy" to "Happy", "joy" to "Joy", "sad" to "Sad", "anger" to "Anger", "fear" to "Fear"),
+                    listOf("disgust" to "Disgust", "contempt_left" to "Contempt L", "contempt_right" to "Contempt R", "confused" to "Confused", "skeptical" to "Skeptical"),
+                    listOf("tired" to "Tired", "excited" to "Excited", "pain" to "Pain", "relief" to "Relief", "shy" to "Shy"),
+                    listOf("smirk_left" to "Smirk L", "smirk_right" to "Smirk R", "determined" to "Determined", "curious" to "Curious", "bored" to "Bored")
+                ).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        row.forEach { (expressionId, label) ->
+                            Button(onClick = {
+                                runCatching {
+                                    canvas.applyFacialExpression(
+                                        expressionId,
+                                        facialExpressionIntensityUi.toFloat(),
+                                        facialExpressionTransitionUi.toFloat()
+                                    )
+                                    brushSettingsError = null
+                                }.onFailure { brushSettingsError = it.message }
+                            }) { Text(label) }
+                        }
                     }
                 }
                 Text("AUDIO LIP SYNC — WAV/AIFF playback clock, RMS jaw motion and time-coded viseme cues")
@@ -753,6 +794,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
 private data class EditorRay(val origin: Float3, val direction: Float3)
 private data class EditorMeshHit(val objectId: String, val triangleIndex: Int, val distance: Float, val worldPoint: Float3, val localPoint: Float3)
 
+private data class FacialExpressionTransition(
+    val from: Map<String, Float>,
+    val to: Map<String, Float>,
+    val startedAtNanos: Long,
+    val durationNanos: Long
+)
+
 private class EmbeddedGameCanvas(
     private val sceneOnly: Boolean,
     private val editorCameraControls: Boolean,
@@ -794,6 +842,7 @@ private class EmbeddedGameCanvas(
     private var creaseWeight = 1f
     private var subdivisionSmoothness = 1f
     private val subdivisionPreviewCache = ConcurrentHashMap<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
+    private val facialExpressionTransitions = ConcurrentHashMap<String, FacialExpressionTransition>()
     private var activeIkChain: Triple<String, String, String>? = null
     private var ikTargetLocal: Float3? = null
     private var ikPoleLocal: Float3? = null
@@ -1099,6 +1148,33 @@ private class EmbeddedGameCanvas(
         publishEditorScene()
     }
 
+    fun applyFacialExpression(expressionId: String, intensity: Float, transitionSeconds: Float) {
+        require(intensity.isFinite() && intensity in 0f..1f) { "Expression intensity must be between 0 and 1." }
+        require(transitionSeconds.isFinite() && transitionSeconds in 0f..10f) { "Transition duration must be between 0 and 10 seconds." }
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        val target = FacialExpressionSystem.weights(expressionId, intensity)
+        require(target.keys.all { it in component.targetDeltas }) {
+            "The selected facial blend shapes do not contain all expression targets. Regenerate Blend Shapes."
+        }
+        val from = component.weights
+        graph.setFacialExpressionWeights(id, target)
+        latestGameObjectScene.set(graph.document())
+        if (transitionSeconds <= 0f) {
+            facialExpressionTransitions.remove(id)
+        } else {
+            facialExpressionTransitions[id] = FacialExpressionTransition(
+                from = from,
+                to = target,
+                startedAtNanos = System.nanoTime(),
+                durationNanos = (transitionSeconds * 1_000_000_000L).toLong().coerceAtLeast(1L)
+            )
+        }
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
     fun adjustFacialBlendShape(expressionId: String, delta: Float) {
         require(delta.isFinite())
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
@@ -1113,6 +1189,7 @@ private class EmbeddedGameCanvas(
 
     fun resetFacialBlendShapes() {
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        facialExpressionTransitions.remove(id)
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.resetFacialBlendShapes(id)
         latestGameObjectScene.set(graph.document())
@@ -3020,8 +3097,19 @@ private class EmbeddedGameCanvas(
         obj.autoRig?.let { result = AutoRigging.deform(result,it) }
         obj.facialRig?.let { result = FacialRigging.deform(result,it) }
         obj.facialBlendShapes?.let { component ->
+            val transition = facialExpressionTransitions[obj.id]
+            val expressionWeights = if (transition == null) component.weights else {
+                val elapsed = (System.nanoTime() - transition.startedAtNanos).coerceAtLeast(0L)
+                if (elapsed >= transition.durationNanos) {
+                    facialExpressionTransitions.remove(obj.id, transition)
+                    transition.to
+                } else {
+                    val amount = elapsed.toFloat() / transition.durationNanos.toFloat()
+                    FacialExpressionSystem.blend(transition.from, transition.to, amount)
+                }
+            }
+            val combinedWeights = expressionWeights.toMutableMap()
             val liveWeights = liveLipSyncWeights(obj.id)
-            val combinedWeights = component.weights.toMutableMap()
             liveWeights.forEach { (target, weight) ->
                 if (target in component.targetDeltas) {
                     if (weight <= 0f) combinedWeights.remove(target) else combinedWeights[target] = weight

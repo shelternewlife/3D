@@ -311,6 +311,8 @@ class CharacterControllerAnimationIntegrationTest {
         repeat(8) { scene.advanceCharacterControllers(0.05f) }
         val stopped=scene.find(character.id)!!
         assertTrue("A slope above 50 degrees must not be traversed uphill.",stopped.transform.position.x<0.3f)
+        assertTrue("The controller should remain supported and slide downhill.",stopped.characterControllerState!!.grounded)
+        assertTrue("Gravity projected onto this rising +X slope should slide toward -X.",stopped.transform.position.x<0f)
     }
 
     @Test fun characterTraversalSettingsRejectInvalidStepAndSlopeValues() {

@@ -1824,7 +1824,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             var machine = obj.animationStateMachine
             if (machine != null && machine.enabled) {
                 val landingComplete = machine.currentState.equals("Landing",true) &&
-                    machine.stateTimeSeconds >= 0.2f && (machine.parameters["grounded"] ?: 0f) >= 1f
+                    machine.stateTimeSeconds >= (machine.parameters["landingDuration"] ?: 0.2f) &&
+                    (machine.parameters["grounded"] ?: 0f) >= 1f
                 machine = machine.copy(parameters = machine.parameters +
                     ("landingComplete" to if (landingComplete) 1f else 0f))
                 obj.animationStateMachine = machine
@@ -1920,10 +1921,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 "Missing animation clip for $state."
             }
         }
-        val landingClip = normalizedClips["landing"]?.also { clipName ->
+        val dedicatedLandingClip = normalizedClips["landing"]?.also { clipName ->
             require(animation.clips.any { it.name.equals(clipName,true) }) { "Landing animation clip does not exist." }
         } ?: animation.clips.firstOrNull { it.name.equals("Landing",true) }?.name
-            ?: normalizedClips.getValue("idle")
+        val landingClip = dedicatedLandingClip ?: normalizedClips.getValue("idle")
+        val landingDuration = dedicatedLandingClip?.let { name ->
+            animation.clips.first { it.name.equals(name,true) }.durationSeconds
+        } ?: 0.2f
         val moveSpeed = (obj.character?.moveSpeed ?: 5f).coerceAtLeast(0.5f)
         val runEnter = (moveSpeed*0.82f).coerceAtLeast(0.5f)
         val runExit = (moveSpeed*0.68f).coerceAtLeast(0.35f)
@@ -1946,7 +1950,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val machine = AnimationStateMachineComponent(
             states = states,
             transitions = transitions,
-            parameters = mapOf("speed" to 0f, "jump" to 0f, "grounded" to 1f,"landingComplete" to 0f)
+            parameters = mapOf("speed" to 0f, "jump" to 0f, "grounded" to 1f,"landingComplete" to 0f,"landingDuration" to landingDuration)
         )
         obj.animationStateMachine = machine
         playRigAnimation(id, normalizedClips.getValue("idle"), 0f, true, 1f)

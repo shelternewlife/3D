@@ -42,7 +42,14 @@ import kotlinx.serialization.Serializable
     val stallSpeedMetersPerSecond: Float = 28f,
     val zeroLiftDragCoefficient: Float = 0.035f,
     val inducedDragFactor: Float = 0.055f,
-    val airDensityKgPerCubicMeter: Float = 1.225f
+    val airDensityKgPerCubicMeter: Float = 1.225f,
+    val hullWaterlineFraction: Float = 0.52f,
+    val hullDragCoefficient: Float = 0.82f,
+    val lateralWaterDragCoefficient: Float = 2.4f,
+    val waterRudderEffectiveness: Float = 1.8f,
+    val propellerEfficiency: Float = 0.72f,
+    val ballastTrim: Float = 0f,
+    val waterDensityKgPerCubicMeter: Float = 1025f
 ) {
     init {
         require(suspensionStiffness.isFinite() && suspensionStiffness in 1f..120f)
@@ -58,6 +65,13 @@ import kotlinx.serialization.Serializable
         require(zeroLiftDragCoefficient.isFinite() && zeroLiftDragCoefficient in 0.005f..0.2f)
         require(inducedDragFactor.isFinite() && inducedDragFactor in 0f..0.5f)
         require(airDensityKgPerCubicMeter.isFinite() && airDensityKgPerCubicMeter in 0.1f..2f)
+        require(hullWaterlineFraction.isFinite() && hullWaterlineFraction in 0.15f..0.85f)
+        require(hullDragCoefficient.isFinite() && hullDragCoefficient in 0.1f..3f)
+        require(lateralWaterDragCoefficient.isFinite() && lateralWaterDragCoefficient in 0.1f..8f)
+        require(waterRudderEffectiveness.isFinite() && waterRudderEffectiveness in 0.1f..6f)
+        require(propellerEfficiency.isFinite() && propellerEfficiency in 0.1f..1f)
+        require(ballastTrim.isFinite() && ballastTrim in -0.4f..0.4f)
+        require(waterDensityKgPerCubicMeter.isFinite() && waterDensityKgPerCubicMeter in 900f..1300f)
     }
 }
 @Serializable data class VehicleMotionState(
@@ -79,7 +93,13 @@ import kotlinx.serialization.Serializable
     val aerodynamicLiftNewtons: Float = 0f,
     val aerodynamicDragNewtons: Float = 0f,
     val stalled: Boolean = false,
-    val loadFactor: Float = 1f
+    val loadFactor: Float = 1f,
+    val submergedFraction: Float = 0f,
+    val buoyancyForceNewtons: Float = 0f,
+    val hydrodynamicDragNewtons: Float = 0f,
+    val propulsiveThrustNewtons: Float = 0f,
+    val waterPressurePascals: Float = 0f,
+    val cavitating: Boolean = false
 )
 @Serializable data class VehicleComponent(
     val kind: VehicleKind, val mobility: VehicleMobility, val maxSpeed: Float,
@@ -354,6 +374,12 @@ object VehicleSystem {
         var dragForce=aerodynamicDragForce
         var stalled=false
         var loadFactor=1f
+        var submergedFraction=0f
+        var buoyancyForce=0f
+        var hydrodynamicDrag=0f
+        var propulsiveThrust=0f
+        var waterPressure=0f
+        var cavitating=false
         var suspension=emptyList<Float>()
         var contactCount=0
         val finalPosition=when(v.mobility) {
@@ -389,9 +415,45 @@ object VehicleSystem {
                 }
             }
             VehicleMobility.RAIL -> next.copy(y=scene.vehicleGroundHeightAt(root.id,next.x,next.z,next.y+spec.height+2f)+spec.height*0.5f)
-            VehicleMobility.WATER -> {
-                verticalVelocity=v.state.velocity.y+((0.25f-p.y)*2.2f-v.state.velocity.y*0.9f)*dt
-                next.copy(y=max(0f,p.y+verticalVelocity*dt))
+            VehicleMobility.WATER, VehicleMobility.SUBMERGED -> {
+                val submarine=v.mobility==VehicleMobility.SUBMERGED
+                val halfLength=spec.length*0.42f
+                val halfBeam=spec.width*0.38f
+                val halfDraft=spec.height*0.28f
+                val offsets=listOf(Float3(0f,0f,halfLength),Float3(0f,0f,-halfLength),Float3(-halfBeam,0f,0f),Float3(halfBeam,0f,0f),Float3())
+                val samples=offsets.map { o ->
+                    val sx=p.x+o.x*cos(a).toFloat()+o.z*sin(a).toFloat()
+                    val sz=p.z-o.x*sin(a).toFloat()+o.z*cos(a).toFloat()
+                    scene.waterSurfaceSample(sx,sz)
+                }
+                val waterline=samples.map { it.height }.average().toFloat()
+                submergedFraction=((waterline-(p.y-halfDraft))/(2f*halfDraft).coerceAtLeast(0.01f)).coerceIn(0f,1f)
+                val target=(tuning.hullWaterlineFraction+tuning.ballastTrim).coerceIn(0.15f,0.85f)
+                val mass=vehicleMass(v.mobility)
+                val displacement=mass/(tuning.waterDensityKgPerCubicMeter*target)
+                buoyancyForce=tuning.waterDensityKgPerCubicMeter*9.81f*displacement*submergedFraction
+                val forwardSpeed=velocity.x*forward.x+velocity.z*forward.z
+                val lateralSpeed=velocity.x*right.x+velocity.z*right.z
+                val frontalArea=(spec.width*spec.height*0.32f).coerceAtLeast(0.2f)
+                val sideArea=(spec.length*spec.height*0.24f).coerceAtLeast(0.2f)
+                val fDrag=0.5f*tuning.waterDensityKgPerCubicMeter*tuning.hullDragCoefficient*frontalArea*forwardSpeed*abs(forwardSpeed)
+                val lDrag=0.5f*tuning.waterDensityKgPerCubicMeter*tuning.lateralWaterDragCoefficient*sideArea*lateralSpeed*abs(lateralSpeed)
+                hydrodynamicDrag=sqrt(fDrag*fDrag+lDrag*lDrag)
+                propulsiveThrust=abs(effectiveThrottle)*mass*v.acceleration*tuning.propellerEfficiency
+                speed=(v.state.speed+(effectiveThrottle*v.acceleration*tuning.propellerEfficiency-sign(v.state.speed)*(abs(fDrag/mass)+requestedBrake))*dt).coerceIn(-v.maxSpeed*0.65f,v.maxSpeed)
+                yawRate=if(abs(speed)>0.5f) input.steering*tuning.waterRudderEffectiveness*(speed/spec.length.coerceAtLeast(1f))*(1f-0.45f*submergedFraction) else 0f
+                val rollTarget=((samples[2].height-samples[3].height)/spec.width.coerceAtLeast(0.5f)*28f).coerceIn(-18f,18f)
+                val pitchTarget=((samples[0].height-samples[1].height)/spec.length.coerceAtLeast(0.5f)*24f).coerceIn(-14f,14f)
+                rollDegrees+=((rollTarget-rollDegrees)*2.8f+input.steering*speed*0.025f)*dt
+                pitchDegrees+=(pitchTarget-pitchDegrees)*2.2f*dt
+                val restoring=(target-submergedFraction)*9.81f+tuning.ballastTrim*9.81f-verticalVelocity*if(submarine)1.8f else 2.6f
+                verticalVelocity=(verticalVelocity+restoring*dt).coerceIn(-12f,12f)
+                if(submarine) verticalVelocity+=input.vertical*v.acceleration*dt
+                cavitating=abs(speed)>(if(submarine)18f else 24f) && abs(effectiveThrottle)>0.7f
+                if(cavitating) propulsiveThrust*=0.72f
+                waterPressure=tuning.waterDensityKgPerCubicMeter*9.81f*(waterline-p.y).coerceAtLeast(0f)
+                loadFactor=(buoyancyForce/(mass*9.81f)).coerceIn(0f,3f)
+                next.copy(y=p.y+verticalVelocity*dt)
             }
             VehicleMobility.AIR -> {
                 pitchDegrees=(pitchDegrees+input.pitch*28f*dt).coerceIn(-45f,45f)
@@ -445,9 +507,15 @@ object VehicleSystem {
             aerodynamicLiftNewtons=liftForce,
             aerodynamicDragNewtons=dragForce,
             stalled=stalled,
-            loadFactor=loadFactor
+            loadFactor=loadFactor,
+            submergedFraction=submergedFraction,
+            buoyancyForceNewtons=buoyancyForce,
+            hydrodynamicDragNewtons=hydrodynamicDrag,
+            propulsiveThrustNewtons=propulsiveThrust,
+            waterPressurePascals=waterPressure,
+            cavitating=cavitating
         )
-        root.transform=root.transform.copy(position=finalPosition,rotationDegrees=Float3(if(airVehicle)pitchDegrees else input.pitch*20f,heading+input.steering*15f,if(airVehicle)-rollDegrees else input.roll*20f))
+        root.transform=root.transform.copy(position=finalPosition,rotationDegrees=Float3(if(airVehicle || v.mobility in setOf(VehicleMobility.WATER,VehicleMobility.SUBMERGED))pitchDegrees else input.pitch*20f,heading+if(v.mobility in setOf(VehicleMobility.WATER,VehicleMobility.SUBMERGED))0f else input.steering*15f,if(airVehicle || v.mobility in setOf(VehicleMobility.WATER,VehicleMobility.SUBMERGED))-rollDegrees else input.roll*20f))
         root.rigidBody=root.rigidBody?.copy(linearVelocity=actualVelocity)
         root.vehicle=v.copy(input=input,state=state)
         v.wheelPartIds.forEachIndexed { index,id ->

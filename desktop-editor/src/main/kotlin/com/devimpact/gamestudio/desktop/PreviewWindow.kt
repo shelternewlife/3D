@@ -326,6 +326,8 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var garmentLengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.62") }
     var garmentWaistShapeUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var garmentFlareUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var garmentFitReportUi by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var garmentFitEaseUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.06") }
     var clothEnabledUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(false) }
     var clothWindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.8") }
     var clothGravityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("9.81") }
@@ -472,6 +474,38 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Shape To Selected") }
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(
+                        value = garmentFitEaseUi,
+                        onValueChange = { garmentFitEaseUi = it },
+                        label = { Text("Fit ease m") },
+                        singleLine = true,
+                        modifier = Modifier.width(100.dp)
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            val report = canvas.fitSelectedGarmentToCharacter(
+                                GarmentFitSettings(
+                                    circumferenceEase = garmentFitEaseUi.toFloatOrNull()
+                                        ?: error("Fit ease must be a number.")
+                                )
+                            )
+                            garmentChestUi = "%.3f".format(report.fittedPattern.chest)
+                            garmentWaistUi = "%.3f".format(report.fittedPattern.waist)
+                            garmentHipUi = "%.3f".format(report.fittedPattern.hip)
+                            garmentLengthUi = "%.3f".format(report.fittedPattern.length)
+                            garmentFitReportUi = "Measured body (m) — chest %.3f · waist %.3f · hip %.3f · shoulder %.3f | Ease — %.3f / %.3f / %.3f".format(
+                                report.measurements.chestCircumference,
+                                report.measurements.waistCircumference,
+                                report.measurements.hipCircumference,
+                                report.measurements.shoulderWidth,
+                                report.chestEase, report.waistEase, report.hipEase
+                            )
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Measure & Fit To Character") }
+                }
+                garmentFitReportUi?.let { Text(it) }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Button(onClick = {
                         runCatching { canvas.bindSelectedGarmentToCharacter(); brushSettingsError = null }
@@ -1313,6 +1347,30 @@ private class EmbeddedGameCanvas(
         subdivisionPreviewCache.remove(id)
         pendingEditorSceneChange = true
         publishEditorScene()
+    }
+
+    fun fitSelectedGarmentToCharacter(settings: GarmentFitSettings = GarmentFitSettings()): GarmentFitReport {
+        val garmentId = selectedMeshObjectId ?: error("Select a garment first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val garment = graph.find(garmentId) ?: error("Selected garment no longer exists.")
+        val objects = graph.document().objects
+        val selectedId = selectedObjectRef.get()
+        val character = objects.firstOrNull { it.id == selectedId && it.type == GameObjectType.CHARACTER }
+            ?: objects.asSequence().filter { it.active && it.type == GameObjectType.CHARACTER }
+                .minByOrNull { candidate ->
+                    val dx = candidate.transform.position.x - garment.transform.position.x
+                    val dy = candidate.transform.position.y - garment.transform.position.y
+                    val dz = candidate.transform.position.z - garment.transform.position.z
+                    dx * dx + dy * dy + dz * dz
+                } ?: error("No active character exists in the scene.")
+        val report = graph.fitGarmentToCharacter(garmentId, character.id, settings)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(garmentId)
+        clothSimulationStates.remove(garmentId)
+        clothSimulationFrames.remove(garmentId)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+        return report
     }
 
     fun bindSelectedGarmentToCharacter() {

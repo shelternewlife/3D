@@ -3034,7 +3034,7 @@ private class EmbeddedGameCanvas(
     private fun drawSubdivisionPreview(obj: GameObject): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false
-        if (obj.autoRig != null || obj.facialRig != null) {
+        if (obj.autoRig != null || obj.facialRig != null || obj.facialBlendShapes != null) {
             val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(deformObjectMesh(obj,base)), modifier.levels, modifier.smoothness).toEditableMesh()
             drawEditableMesh(evaluated)
             return true

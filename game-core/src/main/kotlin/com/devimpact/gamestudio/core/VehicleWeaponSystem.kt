@@ -198,7 +198,9 @@ object VehicleWeaponSystem {
                 val component = mount.vehicleWeaponMount ?: return@mountLoop
                 val weapon = state.weapons[component.weaponId] ?: return@mountLoop
                 val definition = weapon.definition
-                val aim = WeaponSystem.directionToTarget(scene, state, component.weaponId, targetId) ?: return@mountLoop
+                val leadSeconds = if (definition.projectileSpeed > 0f)
+                    (distance / definition.projectileSpeed).coerceIn(0f, 2f) else 0f
+                val aim = WeaponSystem.directionToTarget(scene, state, component.weaponId, targetId, leadSeconds) ?: return@mountLoop
                 if (distance > definition.maximumRange ||
                     (!ai.allowMissiles && component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)) ||
                     (!ai.allowExplosives && definition.damageType == WeaponDamageType.EXPLOSIVE) ||

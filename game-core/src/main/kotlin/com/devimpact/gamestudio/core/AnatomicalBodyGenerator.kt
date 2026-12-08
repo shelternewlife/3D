@@ -102,11 +102,13 @@ object AnatomicalBodyGenerator {
             Ring(Vec3(0f, 1.445f, 0f), 0.061f * proportions.neckWidth, 0.059f * proportions.neckWidth),
             Ring(Vec3(0f, 1.505f, 0f), 0.064f * proportions.neckWidth, 0.061f * proportions.neckWidth),
             Ring(Vec3(0f, 1.555f, 0f), 0.075f * proportions.neckWidth, 0.071f * proportions.neckWidth)
-        ).map { Ring(Vec3(it.center.x, it.center.y * heightScale * proportions.neckLength, it.center.z), it.radiusX, it.radiusZ) }
+        ).map { Ring(
+            Vec3(it.center.x, (1.385f + (it.center.y - 1.385f) * proportions.neckLength) * heightScale, it.center.z),
+            it.radiusX, it.radiusZ
+        ) }
         appendLoft(vertices, indices, neck, 24, 4)
 
         for (side in listOf(-1f, 1f)) {
-            val armScale = proportions.armLength
             val armSections = listOf(
                 Ring(Vec3(side * 0.195f * shoulderX, 1.365f, 0f), 0.091f * shoulderX, 0.091f),
                 Ring(Vec3(side * 0.255f * shoulderX, 1.255f, -0.002f), 0.083f * (1f + muscle * 0.18f), 0.078f),
@@ -126,7 +128,6 @@ object AnatomicalBodyGenerator {
             }
             appendLoft(vertices, indices, armSections, 16, 6)
 
-            val legScale = proportions.legLength
             val thigh = listOf(
                 Ring(Vec3(side * 0.105f * hipX, 0.775f, 0f), 0.103f * hipX, 0.112f * (1f + fat * 0.1f)),
                 Ring(Vec3(side * 0.116f, 0.665f, 0.002f), 0.103f * (1f + muscle * 0.1f + fat * 0.12f), 0.108f),

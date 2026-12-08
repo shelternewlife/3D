@@ -302,7 +302,7 @@ class CharacterControllerAnimationIntegrationTest {
         val slope=scene.create(GameObjectType.PLANE,"Unwalkable Slope")
         val base=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,8)
         scene.setEditableMesh(slope.id,base.copy(vertices=base.vertices.map { p ->
-            Float3(p.x,p.x*4f,p.z)
+            Float3(p.x,p.x*6f,p.z)
         }))
         scene.setTransform(slope.id,ObjectTransform(scale=Float3(4f,1f,4f)))
         val character=scene.create(GameObjectType.CHARACTER,"Slope Limit Walker")

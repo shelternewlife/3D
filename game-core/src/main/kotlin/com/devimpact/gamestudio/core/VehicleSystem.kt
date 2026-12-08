@@ -605,7 +605,8 @@ object VehicleSystem {
         }
         v.rotorPartIds.forEach { id -> scene.find(id)?.let { it.transform=it.transform.copy(rotationDegrees=it.transform.rotationDegrees.copy(y=state.rotorAngleDegrees)) } }
         if (root.vehicle?.weaponLoadout != null) {
-            VehicleWeaponSystem.applyInput(scene, rootId, input)
+            if (root.vehicle?.combatAI?.enabled == true) VehicleWeaponSystem.updateCombatAI(scene, rootId, dt)
+            else VehicleWeaponSystem.applyInput(scene, rootId, input)
             VehicleWeaponSystem.advance(scene, rootId, dt)
         }
         return state

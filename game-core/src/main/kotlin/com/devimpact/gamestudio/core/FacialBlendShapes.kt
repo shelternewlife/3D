@@ -31,7 +31,10 @@ object FacialBlendShapes {
         "brow_raise_left", "brow_raise_right", "brow_furrow_left", "brow_furrow_right",
         "eye_wide_left", "eye_wide_right", "eye_squint_left", "eye_squint_right",
         "upper_lip_raise", "lip_press", "nose_wrinkle", "sneer_left", "sneer_right",
-        "pout", "jaw_shift_left", "jaw_shift_right"
+        "pout", "jaw_shift_left", "jaw_shift_right",
+        "left_eye_look_left", "left_eye_look_right", "left_eye_look_up", "left_eye_look_down",
+        "right_eye_look_left", "right_eye_look_right", "right_eye_look_up", "right_eye_look_down",
+        "upper_lid_left", "lower_lid_left", "upper_lid_right", "lower_lid_right"
     )
 
     fun generate(mesh: EditableMesh): FacialBlendShapeComponent {
@@ -75,6 +78,12 @@ object FacialBlendShapes {
                 val eyeR = g(nx, 0.145f, 0.085f) * g(ny, 0.925f, 0.025f) * front
                 val browCenterL = g(nx, -0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
                 val browCenterR = g(nx, 0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
+                val eyeLocalL = g(nx, -0.145f, 0.085f) * front
+                val eyeLocalR = g(nx, 0.145f, 0.085f) * front
+                val upperLidL = eyeLocalL * g(ny, 0.942f, 0.012f)
+                val lowerLidL = eyeLocalL * g(ny, 0.908f, 0.012f)
+                val upperLidR = eyeLocalR * g(ny, 0.942f, 0.012f)
+                val lowerLidR = eyeLocalR * g(ny, 0.908f, 0.012f)
                 when (id) {
                     "smile" -> Float3(
                         (rightMouth - leftMouth) * width * 0.025f,
@@ -130,6 +139,18 @@ object FacialBlendShapes {
                     "pout" -> Float3(-nx * mouthOpening * width * 0.10f, (ny - 0.875f) * mouthOpening * height * 0.12f, mouthOpening * depth * 0.065f)
                     "jaw_shift_left" -> Float3(-jaw * width * 0.055f, -jaw * height * 0.012f, 0f)
                     "jaw_shift_right" -> Float3(jaw * width * 0.055f, -jaw * height * 0.012f, 0f)
+                    "left_eye_look_left" -> Float3(-eyeL * width * 0.018f, 0f, eyeL * depth * 0.008f)
+                    "left_eye_look_right" -> Float3(eyeL * width * 0.018f, 0f, eyeL * depth * 0.008f)
+                    "left_eye_look_up" -> Float3(0f, eyeL * height * 0.012f, eyeL * depth * 0.006f)
+                    "left_eye_look_down" -> Float3(0f, -eyeL * height * 0.012f, eyeL * depth * 0.006f)
+                    "right_eye_look_left" -> Float3(-eyeR * width * 0.018f, 0f, eyeR * depth * 0.008f)
+                    "right_eye_look_right" -> Float3(eyeR * width * 0.018f, 0f, eyeR * depth * 0.008f)
+                    "right_eye_look_up" -> Float3(0f, eyeR * height * 0.012f, eyeR * depth * 0.006f)
+                    "right_eye_look_down" -> Float3(0f, -eyeR * height * 0.012f, eyeR * depth * 0.006f)
+                    "upper_lid_left" -> Float3(0f, -upperLidL * height * 0.018f, 0f)
+                    "lower_lid_left" -> Float3(0f, lowerLidL * height * 0.010f, 0f)
+                    "upper_lid_right" -> Float3(0f, -upperLidR * height * 0.018f, 0f)
+                    "lower_lid_right" -> Float3(0f, lowerLidR * height * 0.010f, 0f)
                     else -> Float3()
                 }
             }

@@ -10,34 +10,69 @@ import kotlin.math.sqrt
  * spatially localized displacement to the exported mesh vertices.
  */
 object MorphTargets {
+    enum class Direction { COMBINED, OUTWARD, DEPTH, VERTICAL, TILT, CORNER_LIFT, TRANSLATE }
+
     data class Definition(
         val id: String,
         val label: String,
         val center: Vec3,
         val radius: Vec3,
         val displacement: Vec3,
-        val affectedMeshes: Set<String>
+        val affectedMeshes: Set<String>,
+        val category: String = "Body",
+        val direction: Direction = Direction.COMBINED,
+        val side: Int = 0
     )
 
-    private val face = setOf("skin", "skin-details", "lips", "eye-white", "pupil", "hair", "hair-strands")
+    private val face = setOf("skin", "skin-details", "lips", "eye-white", "pupil")
+    private val headAndHair = face + setOf("hair", "hair-strands")
     private val body = setOf("skin", "clothing", "garment-details")
-    private val all = body + face
 
     val definitions: List<Definition> = listOf(
-        Definition("jaw_width", "Jaw width", Vec3(0f, 0.865f, 0.12f), Vec3(0.18f, 0.075f, 0.20f), Vec3(0.035f, 0f, 0f), face),
-        Definition("cheek_fullness", "Cheek fullness", Vec3(0f, 0.925f, 0.12f), Vec3(0.22f, 0.075f, 0.18f), Vec3(0f, 0f, 0.025f), face),
-        Definition("cheekbone_prominence", "Cheekbone prominence", Vec3(0f, 0.94f, 0.12f), Vec3(0.23f, 0.045f, 0.16f), Vec3(0f, 0.008f, 0.025f), face),
-        Definition("chin_projection", "Chin projection", Vec3(0f, 0.835f, 0.10f), Vec3(0.12f, 0.055f, 0.13f), Vec3(0f, 0f, 0.035f), face),
-        Definition("chin_width", "Chin width", Vec3(0f, 0.84f, 0.12f), Vec3(0.13f, 0.05f, 0.15f), Vec3(0.025f, 0f, 0f), face),
-        Definition("nose_width", "Nose width", Vec3(0f, 0.925f, 0.08f), Vec3(0.075f, 0.07f, 0.10f), Vec3(0.018f, 0f, 0f), face),
-        Definition("nose_length", "Nose length", Vec3(0f, 0.925f, 0.92f), Vec3(0.06f, 0.10f, 0.09f), Vec3(0f, -0.018f, 0.025f), face),
-        Definition("nose_bridge", "Nose bridge", Vec3(0f, 0.94f, 0.08f), Vec3(0.045f, 0.10f, 0.07f), Vec3(0f, 0.01f, 0.018f), face),
-        Definition("lip_fullness", "Lip fullness", Vec3(0f, 0.885f, 0.07f), Vec3(0.105f, 0.035f, 0.055f), Vec3(0f, 0f, 0.018f), face),
-        Definition("eye_spacing", "Eye spacing", Vec3(0f, 0.955f, 0.09f), Vec3(0.20f, 0.045f, 0.09f), Vec3(0.025f, 0f, 0f), face),
-        Definition("eye_size", "Eye size", Vec3(0f, 0.955f, 0.91f), Vec3(0.19f, 0.05f, 0.08f), Vec3(0f, 0.012f, 0.012f), face),
-        Definition("brow_prominence", "Brow prominence", Vec3(0f, 0.972f, 0.10f), Vec3(0.20f, 0.035f, 0.08f), Vec3(0f, 0.006f, 0.018f), face),
-        Definition("forehead_height", "Forehead height", Vec3(0f, 0.985f, 0.5f), Vec3(0.19f, 0.06f, 0.18f), Vec3(0f, 0.025f, 0f), face),
-        Definition("head_width", "Head width", Vec3(0f, 0.92f, 0f), Vec3(0.20f, 0.18f, 0.20f), Vec3(0.035f, 0f, 0f), face),
+        Definition("jaw_width", "Jaw width", Vec3(0f, 0.82f, 0.20f), Vec3(0.16f, 0.055f, 0.12f), Vec3(0.035f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("cheek_fullness", "Cheek fullness", Vec3(0.17f, 0.895f, 0.18f), Vec3(0.10f, 0.045f, 0.10f), Vec3(0.018f, 0f, 0.025f), face, "Face", Direction.OUTWARD),
+        Definition("cheekbone_prominence", "Cheekbone prominence", Vec3(0.18f, 0.905f, 0.18f), Vec3(0.09f, 0.035f, 0.09f), Vec3(0.025f, 0.006f, 0.018f), face, "Face", Direction.OUTWARD),
+        Definition("chin_projection", "Chin projection", Vec3(0f, 0.815f, 0.13f), Vec3(0.08f, 0.035f, 0.09f), Vec3(0f, 0f, 0.035f), face, "Face", Direction.DEPTH),
+        Definition("chin_width", "Chin width", Vec3(0f, 0.815f, 0.16f), Vec3(0.08f, 0.035f, 0.10f), Vec3(0.025f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("nose_width", "Nose width", Vec3(0f, 0.89f, 0.12f), Vec3(0.065f, 0.045f, 0.10f), Vec3(0.025f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("nose_length", "Nose length", Vec3(0f, 0.89f, 0.12f), Vec3(0.045f, 0.075f, 0.09f), Vec3(0f, 0f, 0.025f), face, "Face", Direction.DEPTH),
+        Definition("nose_bridge", "Nose bridge", Vec3(0f, 0.915f, 0.14f), Vec3(0.04f, 0.065f, 0.07f), Vec3(0f, 0f, 0.018f), face, "Face", Direction.DEPTH),
+        Definition("lip_fullness", "Lip fullness", Vec3(0f, 0.882f, 0.13f), Vec3(0.09f, 0.025f, 0.07f), Vec3(0f, 0f, 0.018f), face, "Face", Direction.DEPTH),
+        Definition("eye_spacing", "Eye spacing", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.09f, 0.035f, 0.08f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("eye_size", "Eye size", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.075f, 0.035f, 0.07f), Vec3(0.018f, 0.012f, 0.012f), face, "Face", Direction.OUTWARD),
+        Definition("brow_prominence", "Brow prominence", Vec3(0.14f, 0.947f, 0.18f), Vec3(0.10f, 0.025f, 0.07f), Vec3(0f, 0.006f, 0.018f), face, "Face", Direction.DEPTH),
+        Definition("forehead_height", "Forehead height", Vec3(0f, 0.975f, 0.35f), Vec3(0.18f, 0.05f, 0.16f), Vec3(0f, 0.025f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("head_width", "Head width", Vec3(0f, 0.92f, 0.5f), Vec3(0.20f, 0.18f, 0.20f), Vec3(0.035f, 0f, 0f), headAndHair, "Face", Direction.OUTWARD),
+        Definition("eye_width", "Eye width", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.065f, 0.03f, 0.065f), Vec3(0.014f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("eye_height", "Eye height", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.065f, 0.03f, 0.065f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("eye_depth", "Eye depth", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.07f, 0.03f, 0.06f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
+        Definition("eye_tilt", "Eye tilt", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.07f, 0.03f, 0.06f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.TILT),
+        Definition("left_eye_width", "Left eye width", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0.014f, 0f, 0f), face, "Face", Direction.OUTWARD, -1),
+        Definition("right_eye_width", "Right eye width", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0.014f, 0f, 0f), face, "Face", Direction.OUTWARD, 1),
+        Definition("left_eye_height", "Left eye height", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL, -1),
+        Definition("right_eye_height", "Right eye height", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL, 1),
+        Definition("upper_eyelid_fullness", "Upper eyelid fullness", Vec3(0.13f, 0.935f, 0.18f), Vec3(0.075f, 0.018f, 0.055f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
+        Definition("lower_eyelid_fullness", "Lower eyelid fullness", Vec3(0.13f, 0.912f, 0.18f), Vec3(0.075f, 0.016f, 0.055f), Vec3(0f, 0f, 0.010f), face, "Face", Direction.DEPTH),
+        Definition("eyelid_opening", "Eyelid opening", Vec3(0.13f, 0.925f, 0.18f), Vec3(0.07f, 0.03f, 0.06f), Vec3(0f, 0.009f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("brow_height", "Brow height", Vec3(0.14f, 0.948f, 0.18f), Vec3(0.10f, 0.018f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.TRANSLATE),
+        Definition("brow_angle", "Brow angle", Vec3(0.14f, 0.948f, 0.18f), Vec3(0.10f, 0.018f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.TILT),
+        Definition("brow_thickness", "Brow thickness", Vec3(0.14f, 0.948f, 0.18f), Vec3(0.10f, 0.018f, 0.055f), Vec3(0f, 0.008f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("left_brow_height", "Left brow height", Vec3(0.14f, 0.948f, 0.18f), Vec3(0.055f, 0.018f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.TRANSLATE, -1),
+        Definition("right_brow_height", "Right brow height", Vec3(0.14f, 0.948f, 0.18f), Vec3(0.055f, 0.018f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.TRANSLATE, 1),
+        Definition("nose_bridge_width", "Nose bridge width", Vec3(0f, 0.915f, 0.14f), Vec3(0.035f, 0.06f, 0.055f), Vec3(0.012f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("nose_bridge_projection", "Nose bridge projection", Vec3(0f, 0.915f, 0.14f), Vec3(0.035f, 0.06f, 0.055f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
+        Definition("nose_tip_projection", "Nose tip projection", Vec3(0f, 0.885f, 0.10f), Vec3(0.045f, 0.025f, 0.055f), Vec3(0f, 0f, 0.018f), face, "Face", Direction.DEPTH),
+        Definition("nose_tip_rotation", "Nose tip rotation", Vec3(0f, 0.885f, 0.10f), Vec3(0.045f, 0.025f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("nostril_width", "Nostril width", Vec3(0.045f, 0.885f, 0.13f), Vec3(0.04f, 0.018f, 0.05f), Vec3(0.010f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("nostril_flare", "Nostril flare", Vec3(0.045f, 0.885f, 0.13f), Vec3(0.04f, 0.018f, 0.05f), Vec3(0.012f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("mouth_width", "Mouth width", Vec3(0f, 0.882f, 0.13f), Vec3(0.09f, 0.02f, 0.06f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("upper_lip_fullness", "Upper lip fullness", Vec3(0f, 0.888f, 0.13f), Vec3(0.075f, 0.012f, 0.05f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
+        Definition("lower_lip_fullness", "Lower lip fullness", Vec3(0f, 0.876f, 0.13f), Vec3(0.075f, 0.012f, 0.05f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
+        Definition("mouth_corner_angle", "Mouth corner angle", Vec3(0.15f, 0.882f, 0.13f), Vec3(0.035f, 0.018f, 0.05f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.CORNER_LIFT),
+        Definition("philtrum_length", "Philtrum length", Vec3(0f, 0.895f, 0.13f), Vec3(0.035f, 0.025f, 0.05f), Vec3(0f, 0.010f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("jaw_angle", "Jaw angle", Vec3(0.16f, 0.835f, 0.18f), Vec3(0.06f, 0.035f, 0.07f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
+        Definition("chin_height", "Chin height", Vec3(0f, 0.815f, 0.15f), Vec3(0.07f, 0.025f, 0.07f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("temple_width", "Temple width", Vec3(0.20f, 0.94f, 0.40f), Vec3(0.055f, 0.04f, 0.12f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("neck_thickness", "Neck thickness", Vec3(0f, 0.80f, 0.5f), Vec3(0.10f, 0.12f, 0.12f), Vec3(0.018f, 0f, 0f), body),
         Definition("shoulder_mass", "Shoulder mass", Vec3(0.22f, 0.77f, 0.5f), Vec3(0.34f, 0.10f, 0.18f), Vec3(0.04f, 0f, 0f), body),
         Definition("chest_volume", "Chest volume", Vec3(0f, 0.66f, 0.5f), Vec3(0.27f, 0.11f, 0.18f), Vec3(0f, 0f, 0.035f), body),
@@ -93,12 +128,22 @@ object MorphTargets {
                         val dx = (kotlin.math.abs(normalized.x - 0.5f) - target.center.x) / target.radius.x
                         val dy = (normalized.y - target.center.y) / target.radius.y
                         val dz = (normalized.z - target.center.z) / target.radius.z
-                        val falloff = exp(-0.5f * (dx * dx + dy * dy + dz * dz))
-                        Vec3(
-                            target.displacement.x * size.x * kotlin.math.sign(p.x),
-                            target.displacement.y * size.y,
-                            target.displacement.z * size.z * kotlin.math.sign(p.z)
-                        ) * falloff
+                        val sideMatches = target.side == 0 || (target.side < 0 && p.x < 0f) || (target.side > 0 && p.x > 0f)
+                        val falloff = if (sideMatches) exp(-0.5f * (dx * dx + dy * dy + dz * dz)) else 0f
+                        val localY = p.y - (minY + target.center.y * size.y)
+                        val sx = kotlin.math.sign(p.x)
+                        val sy = kotlin.math.sign(localY)
+                        val sz = kotlin.math.sign(p.z)
+                        val delta = when (target.direction) {
+                            Direction.COMBINED -> Vec3(target.displacement.x * size.x * sx, target.displacement.y * size.y, target.displacement.z * size.z * sz)
+                            Direction.OUTWARD -> Vec3(target.displacement.x * size.x * sx, target.displacement.y * size.y * sy, target.displacement.z * size.z * sz)
+                            Direction.DEPTH -> Vec3(0f, 0f, target.displacement.z * size.z * sz)
+                            Direction.VERTICAL -> Vec3(0f, target.displacement.y * size.y * sy, 0f)
+                            Direction.TILT -> Vec3(0f, target.displacement.y * size.y * sx, 0f)
+                            Direction.CORNER_LIFT -> Vec3(0f, target.displacement.y * size.y * sx, target.displacement.z * size.z * sz)
+                            Direction.TRANSLATE -> Vec3(target.displacement.x * size.x, target.displacement.y * size.y, target.displacement.z * size.z)
+                        }
+                        delta * falloff
                     }
                 }
             VertexMorphTarget(target.id, deltas)

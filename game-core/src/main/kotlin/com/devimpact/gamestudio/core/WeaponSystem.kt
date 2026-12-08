@@ -136,7 +136,10 @@ data class WeaponEvent(
     val sourceId: String? = null, val targetId: String? = null,
     val amount: Float = 0f, val position: Float3? = null, val message: String = ""
 )
-data class WeaponOperation(val state: WeaponBattleState, val events: List<WeaponEvent> = emptyList())
+data class WeaponOperation(val state: WeaponBattleState, val events: List<WeaponEvent> = emptyList()) {
+    /** Ready-to-consume particles, audio cues and recoil generated from this operation's events. */
+    val feedback: WeaponFeedbackFrame get() = WeaponFeedbackSystem.fromEvents(events)
+}
 
 /** Deterministic game-combat simulation: hitscan, projectiles, armor, health, reload and events. */
 object WeaponSystem {

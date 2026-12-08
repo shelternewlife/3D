@@ -76,7 +76,7 @@ object AnatomicalBodyGenerator {
                 Ring(Vec3(side * 0.337f, 1.045f, -0.008f), 0.052f, 0.052f),
                 Ring(Vec3(side * 0.356f, 0.925f, -0.012f), 0.058f * (1f + fat * 0.05f), 0.051f),
                 Ring(Vec3(side * 0.365f, 0.835f, -0.014f), 0.038f, 0.038f)
-            ).map { Ring(Vec3(it.center.x, 1.365f + (it.center.y - 1.365f) * armScale, it.center.z), it.radiusX, it.radiusZ) }
+            ).map { Ring(Vec3(it.center.x, (1.365f + (it.center.y - 1.365f) * armScale) * heightScale, it.center.z), it.radiusX, it.radiusZ) }
             appendLoft(vertices, indices, armSections, 16, 6)
 
             val legScale = proportions.legLength
@@ -86,7 +86,7 @@ object AnatomicalBodyGenerator {
                 Ring(Vec3(side * 0.128f, 0.535f, 0.006f), 0.086f * (1f + muscle * 0.08f + fat * 0.1f), 0.091f),
                 Ring(Vec3(side * 0.132f, 0.425f, 0.008f), 0.061f, 0.067f),
                 Ring(Vec3(side * 0.134f, 0.385f, 0.008f), 0.060f, 0.064f)
-            ).map { Ring(Vec3(it.center.x, 0.775f + (it.center.y - 0.775f) * legScale, it.center.z), it.radiusX, it.radiusZ) }
+            ).map { Ring(Vec3(it.center.x, (0.775f + (it.center.y - 0.775f) * legScale) * heightScale, it.center.z), it.radiusX, it.radiusZ) }
             appendLoft(vertices, indices, thigh, 18, 6)
 
             val calf = listOf(
@@ -95,7 +95,7 @@ object AnatomicalBodyGenerator {
                 Ring(Vec3(side * 0.143f, 0.235f, 0.004f), 0.056f, 0.058f),
                 Ring(Vec3(side * 0.145f, 0.145f, -0.002f), 0.041f, 0.044f),
                 Ring(Vec3(side * 0.145f, 0.095f, -0.004f), 0.039f, 0.041f)
-            ).map { Ring(Vec3(it.center.x, 0.39f + (it.center.y - 0.39f) * legScale, it.center.z), it.radiusX, it.radiusZ) }
+            ).map { Ring(Vec3(it.center.x, (0.39f + (it.center.y - 0.39f) * legScale) * heightScale, it.center.z), it.radiusX, it.radiusZ) }
             appendLoft(vertices, indices, calf, 18, 6)
         }
 

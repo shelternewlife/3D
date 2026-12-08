@@ -55,6 +55,7 @@ object WeaponFeedbackRuntime : AutoCloseable {
         if (active.particles.isEmpty()) return
         val lighting = glIsEnabled(GL_LIGHTING)
         val blending = glIsEnabled(GL_BLEND)
+        val texturing = glIsEnabled(GL_TEXTURE_2D)
         glDisable(GL_LIGHTING)
         glEnable(GL_BLEND)
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
@@ -76,6 +77,7 @@ object WeaponFeedbackRuntime : AutoCloseable {
             glEnd()
         }
         if (!blending) glDisable(GL_BLEND)
+        if (texturing) glEnable(GL_TEXTURE_2D)
         if (lighting) glEnable(GL_LIGHTING)
     }
 

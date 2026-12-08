@@ -103,6 +103,18 @@ object MeshAttributeTransfer {
         val faces = if (mesh.quadFaces.isNotEmpty()) mesh.quadFaces else mesh.indices.chunked(3)
         return faces.flatMap { face ->
             (1 until face.lastIndex).map { i -> intArrayOf(face[0], face[i], face[i + 1]) }
+        }.filter { triangle ->
+            val a = mesh.vertices[triangle[0]]
+            val b = mesh.vertices[triangle[1]]
+            val c = mesh.vertices[triangle[2]]
+            val ab = sub(b, a)
+            val ac = sub(c, a)
+            val areaVector = Float3(
+                ab.y * ac.z - ab.z * ac.y,
+                ab.z * ac.x - ab.x * ac.z,
+                ab.x * ac.y - ab.y * ac.x
+            )
+            dot(areaVector, areaVector) > 1e-16f
         }
     }
 

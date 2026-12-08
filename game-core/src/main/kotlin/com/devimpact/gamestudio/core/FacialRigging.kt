@@ -14,10 +14,11 @@ data class FacialVertexWeights(
     val leftMouth: Float,
     val rightMouth: Float,
     val leftBrow: Float,
-    val rightBrow: Float
+    val rightBrow: Float,
+    val eyeVertical: Float
 ) {
     init {
-        require(listOf(jaw,leftEye,rightEye,leftMouth,rightMouth,leftBrow,rightBrow).all { it.isFinite() && it in 0f..1f })
+        require(listOf(jaw,leftEye,rightEye,leftMouth,rightMouth,leftBrow,rightBrow).all { it.isFinite() && it in 0f..1f } && eyeVertical.isFinite() && eyeVertical in -1f..1f)
     }
 }
 
@@ -69,7 +70,7 @@ object FacialRigging {
             val leftBrow=gaussian(nx,-0.145f,0.10f)*gaussian(ny,0.958f,0.018f)*front
             val rightBrow=gaussian(nx,0.145f,0.10f)*gaussian(ny,0.958f,0.018f)*front
             val jaw=(gaussian(nx,0f,0.19f)*gaussian(ny,0.835f,0.055f)*front*headMask).coerceIn(0f,1f)
-            FacialVertexWeights(jaw,leftEye,rightEye,leftMouth,rightMouth,leftBrow,rightBrow)
+            FacialVertexWeights(jaw,leftEye,rightEye,leftMouth,rightMouth,leftBrow,rightBrow,((ny-0.925f)/0.025f).coerceIn(-1f,1f))
         }
         require(weights.any { it.jaw > 0.15f } && weights.any { it.leftEye > 0.15f } && weights.any { it.rightEye > 0.15f }) {
             "Selected mesh does not contain enough front-facing head geometry for facial rigging."
@@ -109,8 +110,7 @@ object FacialRigging {
             z -= (rig.smileLeft*w.leftMouth + rig.smileRight*w.rightMouth) * rig.headHeight * 0.012f
             val leftBlink=rig.blinkLeft*w.leftEye
             val rightBlink=rig.blinkRight*w.rightEye
-            val eyeCenterY=p.y
-            y += (if (p.y >= eyeCenterY) -leftBlink-rightBlink else leftBlink+rightBlink) * rig.headHeight * 0.012f
+            y -= (leftBlink+rightBlink) * w.eyeVertical * rig.headHeight * 0.012f
             y += (rig.browRaiseLeft*w.leftBrow + rig.browRaiseRight*w.rightBrow) * rig.headHeight * 0.045f
             Float3(x,y,z)
         }

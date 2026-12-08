@@ -318,6 +318,7 @@ data class GameObject(
     var script: ScriptComponent? = null,
     var subdivisionModifier: SubdivisionModifierComponent? = null,
     var autoRig: AutoRigComponent? = null,
+    var facialRig: FacialRigComponent? = null,
     var rigAnimation: RigAnimationComponent? = null,
     var animationStateMachine: AnimationStateMachineComponent? = null,
     var characterControllerState: CharacterControllerState? = null,
@@ -675,6 +676,32 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.autoRig = null
         obj.rigAnimation = null
         obj.animationStateMachine = null
+    }
+
+    /** Builds persistent per-vertex facial controls for the selected editable head mesh. */
+    fun generateFacialRig(id: String): FacialRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Facial rigging requires a mesh object." }
+        val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
+        obj.editableMesh = mesh
+        return FacialRigging.generate(mesh).also { obj.facialRig = it }
+    }
+
+    fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.facialRig ?: error("Generate a facial rig first.")
+        return FacialRigging.setControl(rig, control, value).also { obj.facialRig = it }
+    }
+
+    fun resetFacialPose(id: String): FacialRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.facialRig ?: error("Generate a facial rig first.")
+        return FacialRigging.reset(rig).also { obj.facialRig = it }
+    }
+
+    fun removeFacialRig(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.facialRig = null
     }
 
     fun addBone(id: String, name: String, parentIndex: Int, head: Float3, tail: Float3): AutoRigComponent {

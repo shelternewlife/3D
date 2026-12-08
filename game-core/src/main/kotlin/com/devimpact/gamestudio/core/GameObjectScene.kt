@@ -329,7 +329,8 @@ data class GameObject(
     var garment: GarmentComponent? = null,
     var clothSimulation: ClothSimulationComponent? = null,
     var garmentSkinning: GarmentSkinningComponent? = null,
-    var garmentFitReport: GarmentFitReport? = null
+    var garmentFitReport: GarmentFitReport? = null,
+    var accessory: AccessoryComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -555,6 +556,86 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         reshapeGarment(garmentId, report.fittedPattern, currentShape)
         garment.garmentFitReport = report
         return report
+    }
+
+    /** Creates a real editable accessory mesh and parents it to a named character bone. */
+    fun createAccessory(
+        characterId: String,
+        kind: AccessoryKind,
+        name: String = kind.name.lowercase().replaceFirstChar { it.uppercase() }
+    ): GameObject {
+        val character = entries[characterId] ?: error("Character object does not exist.")
+        require(character.type == GameObjectType.CHARACTER) { "Accessories can only attach to a CHARACTER object." }
+        val rig = character.autoRig ?: error("Generate the character skeleton before creating attached accessories.")
+        val boneName = AccessoryModeling.defaultBone(kind)
+        require(rig.bones.any { it.name.equals(boneName, ignoreCase = true) }) {
+            "The character skeleton does not contain the required $boneName attachment bone."
+        }
+        val bodyHeight = character.editableMesh?.let { mesh ->
+            (mesh.vertices.maxOf { it.y } - mesh.vertices.minOf { it.y }) * character.transform.scale.y
+        } ?: (rig.bones.maxOf { it.tail.y } - rig.bones.minOf { it.head.y }) * character.transform.scale.y
+        require(bodyHeight.isFinite() && bodyHeight > 0.05f) { "Character geometry is too small to size accessories." }
+        val accessory = create(GameObjectType.CUBE, name, characterId)
+        accessory.editableMesh = AccessoryModeling.build(kind, bodyHeight)
+        accessory.material = AccessoryModeling.material(kind)
+        accessory.mesh = MeshComponent(GameObjectType.CUBE, accessory.material!!.color)
+        accessory.meshFilter = MeshFilterComponent(GameObjectType.CUBE)
+        accessory.meshRenderer = MeshRendererComponent()
+        accessory.accessory = AccessoryComponent(
+            kind = kind,
+            characterId = characterId,
+            boneName = boneName,
+            anchorAtTail = kind == AccessoryKind.HAT,
+            offset = AccessoryModeling.defaultOffset(kind, bodyHeight)
+        )
+        return accessory
+    }
+
+    /** Detaches an accessory while retaining its editable mesh and kind metadata. */
+    fun detachAccessory(accessoryId: String) {
+        val accessory = entries[accessoryId] ?: error("Accessory object does not exist.")
+        val component = accessory.accessory ?: error("The selected object is not an attached accessory.")
+        val character = component.characterId?.let(entries::get)
+        val rig = character?.autoRig
+        val boneIndex = rig?.bones?.indexOfFirst { it.name.equals(component.boneName, ignoreCase = true) } ?: -1
+        if (character != null && rig != null && boneIndex >= 0) {
+            val anchor = if (component.anchorAtTail) AutoRigging.posedTail(rig, boneIndex) else AutoRigging.posedHead(rig, boneIndex)
+            accessory.transform = accessory.transform.copy(
+                position = Float3(
+                    character.transform.position.x + anchor.x + component.offset.x,
+                    character.transform.position.y + anchor.y + component.offset.y,
+                    character.transform.position.z + anchor.z + component.offset.z
+                )
+            )
+        }
+        accessory.parentId = null
+        accessory.accessory = component.copy(characterId = null)
+    }
+
+    /** Reattaches a detached accessory to a validated bone on another rigged character. */
+    fun attachAccessory(accessoryId: String, characterId: String, boneName: String? = null) {
+        val accessory = entries[accessoryId] ?: error("Accessory object does not exist.")
+        val component = accessory.accessory ?: error("The selected mesh has no accessory metadata.")
+        val character = entries[characterId] ?: error("Character object does not exist.")
+        require(character.type == GameObjectType.CHARACTER) { "Accessory target must be a CHARACTER object." }
+        val rig = character.autoRig ?: error("Generate a skeleton on the target character first.")
+        val targetBone = boneName ?: component.boneName
+        require(rig.bones.any { it.name.equals(targetBone, ignoreCase = true) }) {
+            "The target skeleton does not contain the $targetBone bone."
+        }
+        accessory.parentId = characterId
+        accessory.accessory = component.copy(characterId = characterId, boneName = targetBone)
+    }
+
+    fun setAccessoryAttachment(
+        accessoryId: String,
+        offset: Float3,
+        rotationDegrees: Float3 = Float3()
+    ) {
+        val accessory = entries[accessoryId] ?: error("Accessory object does not exist.")
+        val component = accessory.accessory ?: error("The selected mesh has no accessory metadata.")
+        require(listOf(offset.x, offset.y, offset.z, rotationDegrees.x, rotationDegrees.y, rotationDegrees.z).all { it.isFinite() })
+        accessory.accessory = component.copy(offset = offset, rotationDegrees = rotationDegrees)
     }
 
     /** Binds an independently weighted garment mesh to a character's existing skeleton. */

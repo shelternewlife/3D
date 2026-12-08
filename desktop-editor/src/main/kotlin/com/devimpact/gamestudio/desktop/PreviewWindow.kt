@@ -1002,6 +1002,7 @@ private class EmbeddedGameCanvas(
     @Volatile private var hairAdvancedSettings = HairAdvancedSettings()
     private val hairAdvancedFrames = ConcurrentHashMap<String, HairAdvancedFrame>()
     private val hairCollisionSurfaceCache = ConcurrentHashMap<String, Pair<Int, List<HairCollisionTriangle>>>()
+    private val hairFallbackCollisionMeshCache = ConcurrentHashMap<String, Pair<GameObjectType, EditableMesh>>()
     private var selectedHairGuideId: String? = null
     private var hairBrush = HairGroomBrush.COMB
     private var hairBrushRadius = 0.16f
@@ -2360,12 +2361,22 @@ private class EmbeddedGameCanvas(
         file.writeBytes(HairGlbExporter.export(primitive,state,previousPrimitive))
     }
 
-    private fun hairCollisionTriangles(mesh: EditableMesh?): List<HairCollisionTriangle> {
-        if(mesh==null) return emptyList()
-        val key=mesh.hashCode().toString()
-        return hairCollisionSurfaceCache[key]?.second ?: run {
+    private fun hairCollisionTriangles(obj: GameObject): List<HairCollisionTriangle> {
+        val mesh = obj.editableMesh ?: run {
+            val primitive = obj.meshFilter?.primitive ?: obj.mesh?.primitive ?: return emptyList()
+            hairFallbackCollisionMeshCache[obj.id]?.takeIf { it.first==primitive }?.second
+                ?: MeshSculpting.createFromPrimitive(primitive,16).also { hairFallbackCollisionMeshCache[obj.id]=primitive to it }
+        }
+        val key=obj.id+":"+mesh.hashCode()
+        return hairCollisionSurfaceCache[key]?.takeIf { it.first==mesh.hashCode() }?.second ?: run {
             val vertices=mesh.vertices
-            val triangles=mesh.indices.chunked(3).map { tri -> HairCollisionTriangle(Vec3(vertices[tri[0]].x,vertices[tri[0]].y,vertices[tri[0]].z),Vec3(vertices[tri[1]].x,vertices[tri[1]].y,vertices[tri[1]].z),Vec3(vertices[tri[2]].x,vertices[tri[2]].y,vertices[tri[2]].z)) }
+            val triangles=mesh.indices.chunked(3).map { tri ->
+                HairCollisionTriangle(
+                    Vec3(vertices[tri[0]].x,vertices[tri[0]].y,vertices[tri[0]].z),
+                    Vec3(vertices[tri[1]].x,vertices[tri[1]].y,vertices[tri[1]].z),
+                    Vec3(vertices[tri[2]].x,vertices[tri[2]].y,vertices[tri[2]].z)
+                )
+            }
             hairCollisionSurfaceCache[key]=mesh.hashCode() to triangles
             triangles
         }
@@ -3126,7 +3137,7 @@ private class EmbeddedGameCanvas(
                 val guideHash = groom.guides.hashCode()
                 val existing = hairDynamicsStates[obj.id]
                 val initial = if (existing == null || existing.first != guideHash) HairDynamics.createState(groom.guides) else existing.second
-                val surface = hairCollisionTriangles(obj.editableMesh)
+                val surface = hairCollisionTriangles(obj)
                 val frame = HairAdvancedSimulation.step(initial,groom.guides,hairDeltaSeconds,hairDynamicsSettings,hairAdvancedSettings,surface)
                 hairDynamicsStates[obj.id] = guideHash to frame.simulation
                 hairAdvancedFrames[obj.id] = frame

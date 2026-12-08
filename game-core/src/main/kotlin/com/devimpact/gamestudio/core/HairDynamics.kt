@@ -12,7 +12,7 @@ data class HairDynamicsSettings(
     val airDamping: Float = 0.985f,
     val stiffness: Float = 0.92f,
     val collisionRadius: Float = 0.135f,
-    val skullRadii: Vec3 = Vec3(0.142f,0.178f,0.132f),
+    val skullRadii: Vec3 = Vec3(collisionRadius*1.052f,collisionRadius*1.318f,collisionRadius*0.978f),
     val selfCollisionDistance: Float = 0.0065f,
     val clumpRadius: Float = 0.035f,
     val clumpStrength: Float = 0.035f,

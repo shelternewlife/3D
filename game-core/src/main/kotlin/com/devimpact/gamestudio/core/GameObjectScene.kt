@@ -1538,7 +1538,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
         }
         collect(id)
-        (descendants + id).forEach { entries.remove(it) }
+        val removedIds = descendants + id
+        removedIds.forEach { entries.remove(it) }
+        entries.values.filter { it.garmentSkinning?.characterId in removedIds }.forEach { it.garmentSkinning = null }
         return true
     }
 

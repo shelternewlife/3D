@@ -230,4 +230,33 @@ class VehicleDynamicsTest {
         assertTrue(restored.state.cavitating)
     }
 
+    @Test fun vehicleHeadlightsAndEmergencyBeaconsAreRealSceneLightsAndPersist() {
+        val scene=GameObjectScene()
+        val built=scene.createVehicle(VehicleKind.AMBULANCE)
+        val root=scene.find(built.rootId)!!
+        assertEquals(2,root.vehicle!!.headLightIds.size)
+        assertEquals(2,root.vehicle!!.emergencyLightIds.size)
+        scene.setVehicleLighting(built.rootId,headlights=true,emergency=true)
+        val enabled=scene.find(built.rootId)!!.vehicle!!
+        assertTrue(enabled.headLightsEnabled)
+        assertTrue(enabled.emergencyLightsEnabled)
+        assertTrue(enabled.headLightIds.all { scene.find(it)!!.light!!.enabled })
+        assertTrue(enabled.emergencyLightIds.any { scene.find(it)!!.light!!.enabled })
+        scene.setVehicleSiren(built.rootId,true)
+        val restored=GameObjectScene(scene.document())
+        assertTrue(restored.find(built.rootId)!!.vehicle!!.sirenEnabled)
+        assertTrue(restored.find(built.rootId)!!.vehicle!!.headLightIds.all { restored.find(it)!!.light!!.enabled })
+    }
+
+    @Test fun ordinaryVehiclesHaveHeadlightsButCannotActivateEmergencySiren() {
+        val scene=GameObjectScene()
+        val built=scene.createVehicle(VehicleKind.SEDAN)
+        val vehicle=scene.find(built.rootId)!!.vehicle!!
+        assertEquals(2,vehicle.headLightIds.size)
+        assertTrue(vehicle.emergencyLightIds.isEmpty())
+        scene.setVehicleLighting(built.rootId,headlights=true,emergency=true)
+        assertTrue(scene.find(built.rootId)!!.vehicle!!.headLightsEnabled)
+        assertThrows(IllegalArgumentException::class.java) { scene.setVehicleSiren(built.rootId,true) }
+    }
+
 }

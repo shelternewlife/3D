@@ -327,7 +327,8 @@ data class GameObject(
     var footPlantState: FootPlantState? = null,
     var hairGroom: HairGroomComponent? = null,
     var garment: GarmentComponent? = null,
-    var clothSimulation: ClothSimulationComponent? = null
+    var clothSimulation: ClothSimulationComponent? = null,
+    var garmentSkinning: GarmentSkinningComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -492,6 +493,44 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         garment.editableMesh = result.mesh
         garment.garment = GarmentComponent(pattern, shape)
         return result
+    }
+
+    /** Binds an independently weighted garment mesh to a character's existing skeleton. */
+    fun bindGarmentToCharacter(garmentId: String, characterId: String): GarmentSkinningComponent {
+        val garment = entries[garmentId] ?: error("Garment object does not exist.")
+        val character = entries[characterId] ?: error("Character object does not exist.")
+        require(garment.garment != null && garment.editableMesh != null) {
+            "Skin binding requires a generated garment with editable geometry."
+        }
+        require(character.type == GameObjectType.CHARACTER && character.autoRig != null) {
+            "Select a character with a generated skeleton before binding the garment."
+        }
+        val component = GarmentSkinning.bind(
+            garment.editableMesh!!, garment.transform, character.transform, character.id, character.autoRig!!
+        )
+        garment.garmentSkinning = component
+        garment.clothSimulation = garment.clothSimulation ?: ClothSimulationComponent()
+        return component
+    }
+
+    fun unbindGarmentFromCharacter(garmentId: String) {
+        val garment = entries[garmentId] ?: error("Garment object does not exist.")
+        require(garment.garment != null) { "Select a generated garment." }
+        garment.garmentSkinning = null
+    }
+
+    /** Rebuilds garment weights and bind-space data against the character's current skeleton. */
+    fun rebindGarmentToCharacter(garmentId: String): GarmentSkinningComponent {
+        val garment = entries[garmentId] ?: error("Garment object does not exist.")
+        val binding = garment.garmentSkinning ?: error("The garment is not bound to a character.")
+        val character = entries[binding.characterId] ?: error("The bound character no longer exists.")
+        require(character.autoRig != null) { "The bound character no longer has a skeleton." }
+        val component = GarmentSkinning.bind(
+            garment.editableMesh ?: error("The garment has no editable mesh."),
+            garment.transform, character.transform, character.id, character.autoRig!!
+        )
+        garment.garmentSkinning = component
+        return component
     }
 
     /** Stores validated cloth solver settings on an existing generated garment. */

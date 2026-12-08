@@ -990,13 +990,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(obj.type == GameObjectType.CHARACTER) { "Human animation topology can only be built for a CHARACTER object." }
         val source = obj.editableMesh ?: obj.mesh?.let { MeshSculpting.createFromPrimitive(it.primitive) }
             ?: error("The character has no editable body surface.")
-        val result = HumanAnimationTopology.build(source, obj.autoRig, settings)
+        val result = HumanAnimationTopology.build(source, obj.autoRig, settings, obj.facialBlendShapes)
         obj.editableMesh = result.mesh
         obj.autoRig = result.rig
         obj.rigAnimation = null
         obj.animationStateMachine = null
         obj.facialRig = null
-        obj.facialBlendShapes = null
+        obj.facialBlendShapes = result.facialBlendShapes
         refreshBoundGarmentSkinning(id)
         return result.report
     }

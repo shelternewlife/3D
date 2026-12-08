@@ -468,4 +468,46 @@ class CharacterControllerAnimationIntegrationTest {
         assertTrue("The touchdown state must play the mapped Landing clip.",usedDedicatedLandingClip)
     }
 
+
+    @Test fun characterBalanceTracksMassCenterSupportAndAccelerationLean() {
+        val (scene,id)=riggedCharacter()
+        scene.enableCharacterController(id,FootIkSettings(enabled=true,weight=1f))
+        scene.setCharacterMoveInput(id,1f,0f)
+        repeat(12) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        val character=scene.find(id)!!
+        val balance=character.characterBalanceState ?: error("Balance controller did not publish runtime state.")
+        assertTrue(balance.initialized)
+        assertTrue(balance.centerOfMassWorld.y>character.transform.position.y)
+        assertTrue(balance.supportCenterWorld.y.isFinite())
+        assertTrue(balance.stabilityMargin.isFinite())
+        assertTrue("Acceleration must produce a counter-lean.",kotlin.math.abs(balance.leanRollDegrees)>0.1f)
+        assertTrue(character.animationStateMachine!!.parameters.containsKey("stabilityMargin"))
+        assertTrue(character.animationStateMachine!!.parameters.containsKey("centerOfMassY"))
+    }
+
+    @Test fun characterBalanceCanBeRetunedAndDisabledAtRuntime() {
+        val (scene,id)=riggedCharacter()
+        val tuning=CharacterBalanceSettings(maximumLeanDegrees=12f,response=14f,supportRadius=0.18f)
+        scene.setCharacterBalanceSettings(id,tuning)
+        assertEquals(tuning,scene.find(id)!!.characterBalanceSettings)
+        scene.setCharacterMoveInput(id,1f,0f)
+        repeat(10) {
+            scene.advanceCharacterControllers(0.05f)
+            scene.advanceRigAnimations(0.05f)
+        }
+        assertTrue(kotlin.math.abs(scene.find(id)!!.characterBalanceState!!.leanRollDegrees)<=12f)
+        scene.setCharacterBalanceSettings(id,CharacterBalanceSettings(enabled=false))
+        assertEquals(CharacterBalanceState(),scene.find(id)!!.characterBalanceState)
+    }
+
+    @Test fun characterBalanceSettingsRejectInvalidPhysicalRanges() {
+        assertEquals(18f,CharacterBalanceSettings().maximumLeanDegrees,0f)
+        assertThrows(IllegalArgumentException::class.java) { CharacterBalanceSettings(maximumLeanDegrees=60f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterBalanceSettings(response=0f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterBalanceSettings(supportRadius=0f) }
+    }
+
 }

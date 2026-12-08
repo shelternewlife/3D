@@ -291,6 +291,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var restoreLastProject by remember { mutableStateOf(projectPreferences.getBoolean("startup.restoreLastProject", true)) }
     var showPreferencesDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
+    var showAnatomyProportionsDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
     var projectDirectory by remember { mutableStateOf<File?>(null) }
@@ -2796,6 +2797,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     minLines = 10,
                     maxLines = 24
                 )
+                OutlinedButton(
+                    onClick = { showAnatomyProportionsDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Independent Anatomical Body Proportions")
+                }
                 Button(
                     onClick = {
                         runCatching {
@@ -3587,6 +3594,48 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 onStatus = { status = it }
             )
         } else projectSettingsSection = null
+    }
+
+    if (showAnatomyProportionsDialog) {
+        AnatomyProportionsDialog(
+            initial = runCatching { spec?.bodyProportions ?: PromptParser.parse(source).bodyProportions }
+                .getOrDefault(HumanBodyProportions()),
+            onDismiss = { showAnatomyProportionsDialog = false },
+            onApply = { proportions ->
+                val explicit = listOf(
+                    "head width" to proportions.headWidth,
+                    "head height" to proportions.headHeight,
+                    "head depth" to proportions.headDepth,
+                    "neck width" to proportions.neckWidth,
+                    "neck length" to proportions.neckLength,
+                    "shoulder width" to proportions.shoulderWidth,
+                    "shoulder depth" to proportions.shoulderDepth,
+                    "chest width" to proportions.chestWidth,
+                    "chest depth" to proportions.chestDepth,
+                    "waist width" to proportions.waistWidth,
+                    "waist depth" to proportions.waistDepth,
+                    "hip width" to proportions.hipWidth,
+                    "hip depth" to proportions.hipDepth,
+                    "upper arm length" to proportions.upperArmLength,
+                    "forearm length" to proportions.forearmLength,
+                    "upper arm width" to proportions.upperArmWidth,
+                    "forearm width" to proportions.forearmWidth,
+                    "thigh length" to proportions.upperLegLength,
+                    "lower leg length" to proportions.lowerLegLength,
+                    "thigh width" to proportions.thighWidth,
+                    "calf width" to proportions.calfWidth
+                ).joinToString("\\n") { it.first + " " + it.second }
+                val updatedSource = source.trimEnd() + "\\n\\nBODY PROPORTION OVERRIDES\\n" + explicit
+                setEditorText(updatedSource)
+                runCatching { PromptParser.parse(updatedSource) }
+                    .onSuccess { parsed ->
+                        spec = parsed
+                        status = "Anatomical dimensions applied to the generated character specification. Press Apply Specification to rebuild the live 3D preview."
+                    }
+                    .onFailure { status = "Anatomical values could not be applied: " + (it.message ?: it.javaClass.simpleName) }
+                showAnatomyProportionsDialog = false
+            }
+        )
     }
 
     selectedSnapshot?.let { saved ->

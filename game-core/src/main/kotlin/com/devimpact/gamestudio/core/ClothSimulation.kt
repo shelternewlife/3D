@@ -16,6 +16,7 @@ data class ClothSimulationSettings(
     val shearStiffness: Float = 0.78f,
     val bendStiffness: Float = 0.22f,
     val seamStiffness: Float = 0.96f,
+    val thicknessStiffness: Float = 0.98f,
     val iterations: Int = 7,
     val collisionRadius: Float = 0.008f,
     val bodyCollision: Boolean = true,
@@ -31,6 +32,7 @@ data class ClothSimulationSettings(
         require(shearStiffness.isFinite() && shearStiffness in 0f..1f)
         require(bendStiffness.isFinite() && bendStiffness in 0f..1f)
         require(seamStiffness.isFinite() && seamStiffness in 0f..1f)
+        require(thicknessStiffness.isFinite() && thicknessStiffness in 0f..1f)
         require(iterations in 1..24 && collisionRadius.isFinite() && collisionRadius in 0.001f..0.08f)
         require(fixedTimeStep.isFinite() && fixedTimeStep in 1f / 240f..1f / 30f)
         require(maximumSubsteps in 1..12)
@@ -111,6 +113,18 @@ object ClothSimulation {
             constraints += ClothDistanceConstraint(a, b, distance(mesh.vertices[a], mesh.vertices[b]), 2)
         }
         val neighbors = neighborSets.map { it.toMutableSet() }
+        // GarmentModeling.solidify stores the inner shell as a matching second vertex block.
+        // These constraints preserve the physical cloth thickness while both surfaces deform.
+        if (pattern != null && mesh.vertices.size % 2 == 0) {
+            val half = mesh.vertices.size / 2
+            for (index in 0 until half) {
+                val inner = index + half
+                val rest = distance(mesh.vertices[index], mesh.vertices[inner])
+                constraints += ClothDistanceConstraint(index, inner, rest, 4)
+                neighbors[index].add(inner)
+                neighbors[inner].add(index)
+            }
+        }
         // The top garment is assembled from torso and sleeve panels. Infer close panel seams
         // and add paired distance constraints so the sleeve panels remain mechanically attached.
         if (pattern?.kind == GarmentKind.TOP) {
@@ -135,7 +149,16 @@ object ClothSimulation {
                 }
                 components += members
             }
+            fun centroid(indices: List<Int>): Float3 {
+                val total = indices.fold(Float3()) { sum, index ->
+                    Float3(sum.x + mesh.vertices[index].x, sum.y + mesh.vertices[index].y, sum.z + mesh.vertices[index].z)
+                }
+                return Float3(total.x / indices.size, total.y / indices.size, total.z / indices.size)
+            }
+            val centers = components.map(::centroid)
             for (left in components.indices) for (right in left + 1 until components.size) {
+                // Do not call the matching inner/outer shell surfaces a garment seam.
+                if (distance(centers[left], centers[right]) < 0.035f) continue
                 val candidates = mutableListOf<Triple<Float, Int, Int>>()
                 components[left].forEach { a ->
                     components[right].forEach { b ->
@@ -244,7 +267,7 @@ object ClothSimulation {
             val delta = sub(b, a)
             val length = length(delta)
             if (length <= EPSILON) return@forEach
-            val stiffness = when (constraint.kind) { 1 -> settings.shearStiffness; 2 -> settings.bendStiffness; 3 -> settings.seamStiffness; else -> settings.structuralStiffness }
+            val stiffness = when (constraint.kind) { 1 -> settings.shearStiffness; 2 -> settings.bendStiffness; 3 -> settings.seamStiffness; 4 -> settings.thicknessStiffness; else -> settings.structuralStiffness }
             val correction = mul(delta, ((length - constraint.restLength) / length) * stiffness)
             val aPinned = constraint.a in state.pinnedVertices
             val bPinned = constraint.b in state.pinnedVertices

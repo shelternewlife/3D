@@ -118,4 +118,65 @@ class VehicleDynamicsTest {
             directory.deleteRecursively()
         }
     }
+    @Test fun aircraftGeneratesAerodynamicLiftAndDragFromAirSpeedAndAngleOfAttack() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.AIRPLANE)
+        val root = scene.find(built.rootId)!!
+        root.vehicle = root.vehicle!!.copy(
+            state = VehicleMotionState(speed=50f, velocity=Float3(0f,0f,50f))
+        )
+        val state = scene.advanceVehicle(built.rootId, VehicleInput(throttle=0.5f,pitch=1f), 0.25f)
+        assertTrue(state.aerodynamicLiftNewtons > 0f)
+        assertTrue(state.aerodynamicDragNewtons > 0f)
+        assertTrue(state.angleOfAttackDegrees > 0f)
+        assertTrue(state.velocity.y > 0f)
+        assertTrue(scene.find(built.rootId)!!.transform.position.y > 0f)
+    }
+
+    @Test fun aircraftStallsAtLowAirspeedAndReportsReducedLift() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.JET)
+        val root = scene.find(built.rootId)!!
+        root.vehicle = root.vehicle!!.copy(
+            state = VehicleMotionState(speed=8f, velocity=Float3(0f,0f,8f))
+        )
+        val state = scene.advanceVehicle(built.rootId, VehicleInput(pitch=1f), 0.1f)
+        assertTrue(state.stalled)
+        assertTrue(state.aerodynamicLiftNewtons < 1000f)
+        assertTrue(state.loadFactor < 1f)
+    }
+
+    @Test fun aircraftPitchRollAndYawInputsProduceFlightManeuvers() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.AIRPLANE)
+        val root = scene.find(built.rootId)!!
+        root.vehicle = root.vehicle!!.copy(
+            state = VehicleMotionState(speed=55f, velocity=Float3(0f,0f,55f))
+        )
+        val state = scene.advanceVehicle(built.rootId, VehicleInput(throttle=0.6f,pitch=0.8f,roll=1f,steering=0.7f), 0.2f)
+        val updated = scene.find(built.rootId)!!
+        assertTrue(state.pitchDegrees > 0f)
+        assertTrue(state.rollDegrees > 0f)
+        assertTrue(state.yawRateDegrees > 0f)
+        assertEquals(state.pitchDegrees, updated.transform.rotationDegrees.x, 0.001f)
+        assertEquals(-state.rollDegrees, updated.transform.rotationDegrees.z, 0.001f)
+    }
+
+    @Test fun aerodynamicTuningAndFlightTelemetrySurviveSceneSerialization() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.AIRPLANE)
+        val root = scene.find(built.rootId)!!
+        root.vehicle = root.vehicle!!.copy(
+            dynamics = VehicleDynamicsTuning(wingAreaSquareMeters=22f,stallSpeedMetersPerSecond=34f)
+        )
+        root.vehicle = root.vehicle!!.copy(
+            state = VehicleMotionState(speed=40f,angleOfAttackDegrees=8f,aerodynamicLiftNewtons=1200f,stalled=true)
+        )
+        val restored = GameObjectScene(scene.document()).find(built.rootId)!!.vehicle!!
+        assertEquals(22f,restored.dynamics.wingAreaSquareMeters,0.0001f)
+        assertEquals(34f,restored.dynamics.stallSpeedMetersPerSecond,0.0001f)
+        assertEquals(1200f,restored.state.aerodynamicLiftNewtons,0.0001f)
+        assertTrue(restored.state.stalled)
+    }
+
 }

@@ -10,7 +10,7 @@ import kotlin.math.sqrt
  * spatially localized displacement to the exported mesh vertices.
  */
 object MorphTargets {
-    enum class Direction { COMBINED, OUTWARD, DEPTH, VERTICAL, TILT, CORNER_LIFT, TRANSLATE }
+    enum class Direction { COMBINED, OUTWARD, DEPTH, VERTICAL, TILT, PITCH, CORNER_LIFT, TRANSLATE }
 
     data class Definition(
         val id: String,
@@ -62,13 +62,14 @@ object MorphTargets {
         Definition("nose_bridge_width", "Nose bridge width", Vec3(0f, 0.915f, 0.14f), Vec3(0.035f, 0.06f, 0.055f), Vec3(0.012f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("nose_bridge_projection", "Nose bridge projection", Vec3(0f, 0.915f, 0.14f), Vec3(0.035f, 0.06f, 0.055f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
         Definition("nose_tip_projection", "Nose tip projection", Vec3(0f, 0.885f, 0.10f), Vec3(0.045f, 0.025f, 0.055f), Vec3(0f, 0f, 0.018f), face, "Face", Direction.DEPTH),
-        Definition("nose_tip_rotation", "Nose tip rotation", Vec3(0f, 0.885f, 0.10f), Vec3(0.045f, 0.025f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),
+        Definition("nose_tip_rotation", "Nose tip rotation", Vec3(0f, 0.885f, 0.10f), Vec3(0.045f, 0.025f, 0.055f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.PITCH),
         Definition("nostril_width", "Nostril width", Vec3(0.045f, 0.885f, 0.13f), Vec3(0.04f, 0.018f, 0.05f), Vec3(0.010f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("nostril_flare", "Nostril flare", Vec3(0.045f, 0.885f, 0.13f), Vec3(0.04f, 0.018f, 0.05f), Vec3(0.012f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("mouth_width", "Mouth width", Vec3(0f, 0.882f, 0.13f), Vec3(0.09f, 0.02f, 0.06f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("upper_lip_fullness", "Upper lip fullness", Vec3(0f, 0.888f, 0.13f), Vec3(0.075f, 0.012f, 0.05f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
         Definition("lower_lip_fullness", "Lower lip fullness", Vec3(0f, 0.876f, 0.13f), Vec3(0.075f, 0.012f, 0.05f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
         Definition("mouth_corner_angle", "Mouth corner angle", Vec3(0.15f, 0.882f, 0.13f), Vec3(0.035f, 0.018f, 0.05f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.CORNER_LIFT),
+        Definition("mouth_corner_drop", "Mouth corner drop", Vec3(0.15f, 0.882f, 0.13f), Vec3(0.035f, 0.018f, 0.05f), Vec3(0f, -0.012f, 0f), face, "Face", Direction.CORNER_LIFT),
         Definition("philtrum_length", "Philtrum length", Vec3(0f, 0.895f, 0.13f), Vec3(0.035f, 0.025f, 0.05f), Vec3(0f, 0.010f, 0f), face, "Face", Direction.VERTICAL),
         Definition("jaw_angle", "Jaw angle", Vec3(0.16f, 0.835f, 0.18f), Vec3(0.06f, 0.035f, 0.07f), Vec3(0.018f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("chin_height", "Chin height", Vec3(0f, 0.815f, 0.15f), Vec3(0.07f, 0.025f, 0.07f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),
@@ -131,15 +132,18 @@ object MorphTargets {
                         val sideMatches = target.side == 0 || (target.side < 0 && p.x < 0f) || (target.side > 0 && p.x > 0f)
                         val falloff = if (sideMatches) exp(-0.5f * (dx * dx + dy * dy + dz * dz)) else 0f
                         val localY = p.y - (minY + target.center.y * size.y)
+                        val localZ = p.z - (minZ + target.center.z * size.z)
                         val sx = kotlin.math.sign(p.x)
                         val sy = kotlin.math.sign(localY)
                         val sz = kotlin.math.sign(p.z)
+                        val pitch = kotlin.math.sign(localZ)
                         val delta = when (target.direction) {
                             Direction.COMBINED -> Vec3(target.displacement.x * size.x * sx, target.displacement.y * size.y, target.displacement.z * size.z * sz)
                             Direction.OUTWARD -> Vec3(target.displacement.x * size.x * sx, target.displacement.y * size.y * sy, target.displacement.z * size.z * sz)
                             Direction.DEPTH -> Vec3(0f, 0f, target.displacement.z * size.z * sz)
                             Direction.VERTICAL -> Vec3(0f, target.displacement.y * size.y * sy, 0f)
                             Direction.TILT -> Vec3(0f, target.displacement.y * size.y * sx, 0f)
+                            Direction.PITCH -> Vec3(0f, target.displacement.y * size.y * pitch, 0f)
                             Direction.CORNER_LIFT -> Vec3(0f, target.displacement.y * size.y * sx, target.displacement.z * size.z * sz)
                             Direction.TRANSLATE -> Vec3(target.displacement.x * size.x, target.displacement.y * size.y, target.displacement.z * size.z)
                         }

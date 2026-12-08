@@ -119,7 +119,9 @@ import kotlinx.serialization.Serializable
     val headLightsEnabled: Boolean = false,
     val emergencyLightsEnabled: Boolean = false,
     val sirenEnabled: Boolean = false,
-    val emergencyFlashPhaseSeconds: Float = 0f
+    val emergencyFlashPhaseSeconds: Float = 0f,
+    /** Persistent navigation plan and runtime progress; null keeps legacy/manual vehicles unchanged. */
+    val navigation: VehicleNavigationComponent? = null
 ) {
     init {
         require(exteriorModelPath == null || exteriorModelPath.length <= 4096)

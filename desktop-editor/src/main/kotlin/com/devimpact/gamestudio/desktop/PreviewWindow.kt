@@ -514,7 +514,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Physics") }
                     Button(onClick = { canvas.resetClothSimulation() }) { Text("Reset Cloth") }
-                    Text("Fixed-step Verlet · XPBD-style distance constraints", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                    Text("Fixed-step Verlet PBD · structural/shear/bend/seam/thickness constraints", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.Checkbox(checked = clothBodyCollisionUi, onCheckedChange = { clothBodyCollisionUi = it })

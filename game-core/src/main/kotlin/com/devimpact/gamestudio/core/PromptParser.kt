@@ -14,7 +14,7 @@ object PromptParser {
         val lanes = Regex("(?:\\b| )([3-5])\\s*(?:lanes?|مسارات|voies)", RegexOption.IGNORE_CASE)
             .find(source)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 3
         val speed = Regex("(?:speed|سرعة|vitesse)\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
-            .find(source)?.groupValues?.getOrNull(1)?.toFloatOrNull()?.coerceIn(2f, 30f) ?: 8f
+            .findAll(source).lastOrNull()?.groupValues?.getOrNull(1)?.toFloatOrNull()?.coerceIn(2f, 30f) ?: 8f
         val obstacles = buildList {
             if (listOf("train", "قطار").any(normalized::contains)) add("train")
             if (listOf("barrier", "حاجز", "obstacle").any(normalized::contains)) add("barrier")

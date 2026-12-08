@@ -69,9 +69,9 @@ internal class GlslSkyAtmosphere {
             floatArrayOf(1f, 0f, 0f)
         } else normalize(-forward[2], 0f, forward[0])
         val up = normalize(
-            right.y*forward.z-right.z*forward.y,
-            right.z*forward.x-right.x*forward.z,
-            right.x*forward.y-right.y*forward.x
+            right[1]*forward[2]-right[2]*forward[1],
+            right[2]*forward[0]-right[0]*forward[2],
+            right[0]*forward[1]-right[1]*forward[0]
         )
         val tanHalfFov = tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*0.5)).toFloat()
         val aspect = viewportWidth.coerceAtLeast(1).toFloat()/viewportHeight.coerceAtLeast(1).toFloat()
@@ -93,9 +93,9 @@ internal class GlslSkyAtmosphere {
         glDisable(GL_TEXTURE_2D)
         glColorMask(true,true,true,true)
         glUseProgram(program)
-        uniform3("uForward",forward.x,forward.y,forward.z)
-        uniform3("uRight",right.x,right.y,right.z)
-        uniform3("uUp",up.x,up.y,up.z)
+        uniform3("uForward",forward[0],forward[1],forward[2])
+        uniform3("uRight",right[0],right[1],right[2])
+        uniform3("uUp",up[0],up[1],up[2])
         uniform3("uSunDirection",lighting.sunDirection.x,lighting.sunDirection.y,lighting.sunDirection.z)
         uniform3("uMoonDirection",lighting.moonDirection.x,lighting.moonDirection.y,lighting.moonDirection.z)
         uniform3("uHorizon",lighting.skyHorizonColor.x,lighting.skyHorizonColor.y,lighting.skyHorizonColor.z)

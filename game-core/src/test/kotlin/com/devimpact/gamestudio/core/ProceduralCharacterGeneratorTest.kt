@@ -637,6 +637,8 @@ class HairDynamicsTest {
         assertTrue(imported.triangleCount>0)
         assertEquals(1,imported.primitives.size)
         assertTrue(imported.animations.isNotEmpty())
+        assertEquals("weights",imported.animations.first().channels.first().path)
+        assertEquals(1,imported.animations.first().channels.first().components)
     }
 
 }

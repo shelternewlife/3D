@@ -183,31 +183,31 @@ object VehicleWeaponSystem {
         val candidates = mutableListOf<Candidate>()
         val reloadCandidates = mutableListOf<Pair<String, String>>()
         var hasInRangeHostile = false
-        ai.hostileTargetIds.forEach { targetId ->
-            val target = scene.find(targetId) ?: return@forEach
-            val health = state.health[targetId] ?: return@forEach
-            if (!target.active || health.eliminated) return@forEach
+        ai.hostileTargetIds.forEach targetLoop@ { targetId ->
+            val target = scene.find(targetId) ?: return@targetLoop
+            val health = state.health[targetId] ?: return@targetLoop
+            if (!target.active || health.eliminated) return@targetLoop
             val dx = target.transform.position.x - root.transform.position.x
             val dy = target.transform.position.y - root.transform.position.y
             val dz = target.transform.position.z - root.transform.position.z
             val distance = sqrt(dx * dx + dy * dy + dz * dz)
-            if (!distance.isFinite() || distance <= 0.001f || distance > ai.engagementRange) return@forEach
+            if (!distance.isFinite() || distance <= 0.001f || distance > ai.engagementRange) return@targetLoop
             hasInRangeHostile = true
             val aim = Float3(dx / distance, dy / distance, dz / distance)
-            loadout.mountIds.forEach { mountId ->
-                val mount = scene.find(mountId) ?: return@forEach
-                val component = mount.vehicleWeaponMount ?: return@forEach
-                val weapon = state.weapons[component.weaponId] ?: return@forEach
+            loadout.mountIds.forEach mountLoop@ { mountId ->
+                val mount = scene.find(mountId) ?: return@mountLoop
+                val component = mount.vehicleWeaponMount ?: return@mountLoop
+                val weapon = state.weapons[component.weaponId] ?: return@mountLoop
                 val definition = weapon.definition
                 if (distance > definition.maximumRange ||
                     (!ai.allowMissiles && component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)) ||
                     (!ai.allowExplosives && definition.damageType == WeaponDamageType.EXPLOSIVE) ||
-                    !isMountWithinTraverseArc(root, component, aim)) return@forEach
+                    !isMountWithinTraverseArc(root, component, aim)) return@mountLoop
                 if (weapon.magazineAmmo <= 0) {
                     if (weapon.reserveAmmo > 0) reloadCandidates += mountId to targetId
-                    return@forEach
+                    return@mountLoop
                 }
-                if (!WeaponSystem.canHitTarget(scene, state, component.weaponId, targetId)) return@forEach
+                if (!WeaponSystem.canHitTarget(scene, state, component.weaponId, targetId)) return@mountLoop
                 val preferredRole = when {
                     distance > 80f -> component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)
                     distance > 25f -> component.role in setOf(VehicleWeaponRole.CANNON, VehicleWeaponRole.ROCKET_POD, VehicleWeaponRole.PULSE_CANNON)

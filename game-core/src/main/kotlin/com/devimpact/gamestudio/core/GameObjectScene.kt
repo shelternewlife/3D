@@ -1356,24 +1356,58 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val current = obj.transform.position
             val candidateX = current.x+vx*dt
             val candidateZ = current.z+vz*dt
-            fun blocked(x: Float,z: Float): Boolean = entries.values.any { obstacle ->
+            fun blocked(x: Float,z: Float,rootY: Float = y): Boolean = entries.values.any { obstacle ->
                 if (obstacle.id == obj.id || obstacle.collider?.let { !it.enabled || it.isTrigger } != false) false
                 else {
                     val collider = obstacle.collider!!
-                    val halfX = (if (collider.shape == ColliderShape.SPHERE) collider.radius else collider.radius)*obstacle.transform.scale.x
-                    val halfZ = (if (collider.shape == ColliderShape.SPHERE) collider.radius else collider.radius)*obstacle.transform.scale.z
+                    val halfX = collider.radius*obstacle.transform.scale.x
+                    val halfZ = collider.radius*obstacle.transform.scale.z
                     val centerY = obstacle.transform.position.y
                     val halfHeight = collider.height*obstacle.transform.scale.y*0.5f
                     val bottom = centerY-halfHeight
                     val top = if (obstacle.type == GameObjectType.PLANE || obstacle.type == GameObjectType.TERRAIN) centerY else centerY+halfHeight
-                    val verticalOverlap = y-footOffset < top && y-footOffset+settings.height > bottom
+                    val verticalOverlap = rootY-footOffset < top-0.015f && rootY-footOffset+settings.height > bottom+0.015f
                     verticalOverlap && abs(x-obstacle.transform.position.x) < settings.radius+halfX &&
                         abs(z-obstacle.transform.position.z) < settings.radius+halfZ
                 }
             }
-            if (!blocked(candidateX,current.z)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=candidateX)) else vx=0f
-            if (!blocked(obj.transform.position.x,candidateZ)) obj.transform = obj.transform.copy(position=obj.transform.position.copy(z=candidateZ)) else vz=0f
-            val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id,y)
+
+            // Ground-aware horizontal movement: sample the destination before collision resolution.
+            // This lets the capsule rise onto a walkable step instead of treating every stair riser
+            // as a full-height wall, while still rejecting steps above the configured limit.
+            fun moveAcrossAxis(targetX: Float,targetZ: Float): Boolean {
+                val currentFootY = y-footOffset
+                if (grounded && vertical <= 0f) {
+                    val support = sampleGroundContact(
+                        targetX,currentFootY+settings.stepHeight,targetZ,obj.id,
+                        settings.stepHeight+settings.stepDownDistance
+                    )
+                    if (support != null) {
+                        val slopeLimit = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
+                        val rise = support.second.y-currentFootY
+                        if (support.third.y >= slopeLimit && rise <= settings.stepHeight+0.001f &&
+                            rise >= -settings.stepDownDistance-0.001f) {
+                            val steppedRootY = support.second.y+footOffset
+                            if (!blocked(targetX,targetZ,steppedRootY)) {
+                                obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=targetX,z=targetZ,y=steppedRootY))
+                                y = steppedRootY
+                                vertical = 0f
+                                grounded = true
+                                return true
+                            }
+                        }
+                    }
+                }
+                if (!blocked(targetX,targetZ)) {
+                    obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=targetX,z=targetZ))
+                    return true
+                }
+                return false
+            }
+            if (!moveAcrossAxis(candidateX,current.z)) vx=0f
+            if (!moveAcrossAxis(obj.transform.position.x,candidateZ)) vz=0f
+
+            val ground = sampleGroundHeight(obj.transform.position.x,obj.transform.position.z,obj.id,y-footOffset)
             val groundRootY = ground+footOffset
             val nextY = y+vertical*dt
             if (nextY <= groundRootY && vertical <= 0f) {

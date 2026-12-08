@@ -97,8 +97,8 @@ class WeaponSystemTest {
     @Test fun shotgunUsesSeparateSpreadDirectionsForItsPellets() {
         val (scene, shooter) = targetScene()
         val target = scene.all().first { it.name == "Target" }
-        target.transform = ObjectTransform(Float3(0.8f, 0f, 10f))
-        val shotgun = WeaponCatalog.find("shotgun")!!
+        target.transform = ObjectTransform(Float3(0.6f, 0f, 10f))
+        val shotgun = WeaponCatalog.find("shotgun")!!.copy(pelletCount = 64)
         val state = WeaponSystem.equip(WeaponBattleState(), "shotgun-spread", shooter.id, shotgun)
         val fired = WeaponSystem.fire(scene, state, "shotgun-spread", Float3(0f, 0f, 1f))
         assertEquals(7, fired.state.weapons.getValue("shotgun-spread").magazineAmmo)

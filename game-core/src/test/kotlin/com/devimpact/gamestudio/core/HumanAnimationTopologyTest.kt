@@ -40,6 +40,21 @@ class HumanAnimationTopologyTest {
     }
 
     @Test
+    fun rebuiltTopologyDeformsThroughTheBoundSkeletonWithoutChangingVertexIdentity() {
+        val source = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        val result = HumanAnimationTopology.build(source, AutoRigging.generate(source))
+        val upperArm = result.rig.bones.indexOfFirst { it.name == "UpperArm_L" }
+        val posedRig = AutoRigging.setBoneRotation(result.rig, upperArm, Float3(0f, 0f, 35f))
+        val deformed = AutoRigging.deform(result.mesh, posedRig)
+
+        assertEquals(result.mesh.vertices.size, deformed.vertices.size)
+        assertEquals(result.mesh.indices, deformed.indices)
+        assertTrue(result.mesh.vertices.zip(deformed.vertices).any { (before, after) ->
+            kotlin.math.abs(before.x - after.x) + kotlin.math.abs(before.y - after.y) + kotlin.math.abs(before.z - after.z) > 1e-5f
+        })
+    }
+
+    @Test
     fun analysisDetectsDisconnectedBodyShellsInsteadOfSilentlyBindingThem() {
         val first = MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 4)
         val second = MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 4)

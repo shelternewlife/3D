@@ -52,14 +52,19 @@ class ProceduralCharacterGeneratorTest {
             hairColor = CharacterHairColor.BLACK,
             outfitStyle = CharacterOutfitStyle.HOODIE
         )
-        assertEquals("hair", longHair.primitives[2].name)
-        assertEquals("garment-details", longHair.primitives[6].name)
-        assertEquals("hair-strands", longHair.primitives[7].name)
-        assertTrue(longHair.primitives[2].vertices.size > buzzHair.primitives[2].vertices.size)
-        assertNotEquals(longHair.primitives[2].material.baseColor, buzzHair.primitives[2].material.baseColor)
-        assertNotEquals(longHair.primitives[6].vertices, buzzHair.primitives[6].vertices)
-        assertTrue(longHair.primitives[6].indices.isNotEmpty())
-        assertTrue(longHair.primitives[7].indices.isNotEmpty())
+        assertEquals("hair", longHair.primitives[4].name)
+        assertEquals("garment-details", longHair.primitives[8].name)
+        assertEquals("hair-strands", longHair.primitives[9].name)
+        assertEquals("skin-details", longHair.primitives[1].name)
+        assertEquals("lips", longHair.primitives[2].name)
+        assertTrue(longHair.primitives[4].vertices.size > buzzHair.primitives[4].vertices.size)
+        assertNotEquals(longHair.primitives[4].material.baseColor, buzzHair.primitives[4].material.baseColor)
+        assertNotEquals(longHair.primitives[8].vertices, buzzHair.primitives[8].vertices)
+        assertTrue(longHair.primitives[8].indices.isNotEmpty())
+        assertTrue(longHair.primitives[9].indices.isNotEmpty())
+        assertTrue(longHair.primitives[1].indices.isNotEmpty())
+        assertTrue(longHair.primitives[2].indices.isNotEmpty())
+        assertEquals(0.48f, longHair.primitives[0].material.roughness, 0.0001f)
         assertTrue(longHair.primitives.all { primitive ->
             primitive.vertices.all { vertex ->
                 vertex.position.x.isFinite() && vertex.position.y.isFinite() && vertex.position.z.isFinite() &&
@@ -88,7 +93,7 @@ class ProceduralCharacterGeneratorTest {
         CharacterHairStyle.values().forEach { hair ->
             CharacterOutfitStyle.values().forEach { outfit ->
                 val model = ProceduralCharacterGenerator.create(hairStyle = hair, outfitStyle = outfit)
-                assertEquals(8, model.primitives.size)
+                assertEquals(10, model.primitives.size)
                 assertTrue(model.primitives.all { primitive ->
                     primitive.vertices.isNotEmpty() && primitive.indices.isNotEmpty() &&
                         primitive.indices.all { it in primitive.vertices.indices }

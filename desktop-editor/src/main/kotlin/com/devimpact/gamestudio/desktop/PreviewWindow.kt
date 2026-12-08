@@ -515,11 +515,16 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     ).forEach { (kind, label) ->
                         Button(onClick = {
                             runCatching {
-                                val accessory = canvas.createAccessoryForSelectedCharacter(kind)
+                                val accessory = canvas.createAccessoryForSelectedCharacter(kind, accessoryBoneUi.ifBlank { AccessoryModeling.defaultBone(kind) })
                                 accessory.accessory?.offset?.let {
                                     accessoryOffsetXUi = it.x.toString()
                                     accessoryOffsetYUi = it.y.toString()
                                     accessoryOffsetZUi = it.z.toString()
+                                }
+                                accessory.accessory?.rotationDegrees?.let {
+                                    accessoryRotationXUi = it.x.toString()
+                                    accessoryRotationYUi = it.y.toString()
+                                    accessoryRotationZUi = it.z.toString()
                                 }
                                 brushSettingsError = null
                             }.onFailure { brushSettingsError = it.message }
@@ -1562,7 +1567,7 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select an accessory first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         val accessory = graph.find(id) ?: error("Selected accessory no longer exists.")
-        val component = accessory.accessory ?: error("Selected object is not an accessory.")
+        accessory.accessory ?: error("Selected object is not an accessory.")
         graph.setAccessoryAttachment(id, Float3(x, y, z), Float3(rotationX, rotationY, rotationZ))
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true

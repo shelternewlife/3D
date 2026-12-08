@@ -1,8 +1,5 @@
 package com.devimpact.gamestudio.core
 
-import kotlin.math.max
-import kotlin.math.min
-
 /** Transfers vertex-domain data when topology changes and vertex indices are no longer stable. */
 data class MeshAttributeTransferResult(
     val mesh: EditableMesh,

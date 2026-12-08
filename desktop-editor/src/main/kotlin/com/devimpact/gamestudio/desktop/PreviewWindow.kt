@@ -918,6 +918,8 @@ private class EmbeddedGameCanvas(
     private var subdivisionSmoothness = 1f
     private val subdivisionPreviewCache = ConcurrentHashMap<String, Triple<EditableMesh, SubdivisionModifierComponent, EditableMesh>>()
     private val hairGroomMeshCache = ConcurrentHashMap<String, Pair<Int, GltfPrimitive>>()
+    private val hairDynamicsStates = ConcurrentHashMap<String, Pair<Int, HairSimulationState>>()
+    @Volatile private var hairDynamicsSettings = HairDynamicsSettings()
     private var selectedHairGuideId: String? = null
     private var hairBrush = HairGroomBrush.COMB
     private var hairBrushRadius = 0.16f
@@ -2231,6 +2233,16 @@ private class EmbeddedGameCanvas(
         }
     }
 
+    fun setHairDynamics(enabled: Boolean, windStrength: Float) {
+        require(windStrength.isFinite() && windStrength in 0f..8f)
+        hairDynamicsSettings = hairDynamicsSettings.copy(
+            enabled = enabled,
+            wind = Vec3(0.7f*windStrength,0.05f*windStrength,0.15f*windStrength)
+        )
+        if (!enabled) hairDynamicsStates.clear()
+        hairGroomMeshCache.clear()
+    }
+
     fun setHairBrush(brush: HairGroomBrush, radius: Float, strength: Float) {
         require(radius.isFinite() && radius in 0.01f..1.5f)
         require(strength.isFinite() && strength in 0f..1f)
@@ -2951,6 +2963,18 @@ private class EmbeddedGameCanvas(
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float) {
         val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
+        runtimeDocument.objects.forEach { obj ->
+            val groom = obj.hairGroom
+            if (obj.type == GameObjectType.CHARACTER && groom != null && groom.visible && hairDynamicsSettings.enabled) {
+                val guideHash = groom.guides.hashCode()
+                val existing = hairDynamicsStates[obj.id]
+                val initial = if (existing == null || existing.first != guideHash) HairDynamics.createState(groom.guides) else existing.second
+                val stepped = HairDynamics.step(initial,groom.guides,deltaSeconds,hairDynamicsSettings)
+                hairDynamicsStates[obj.id] = guideHash to stepped
+            } else if (groom == null || !hairDynamicsSettings.enabled) {
+                hairDynamicsStates.remove(obj.id)
+            }
+        }
         val activeAudioIds = runtimeDocument.objects.filter { it.active && it.audioSource?.enabled == true }.map { it.id }.toSet()
         audioClips.keys.filter { it !in activeAudioIds }.toList().forEach { id -> audioClips.remove(id)?.let { runCatching { it.stop(); it.close() } }; startedAudioSources.remove(id); suppressedAudioSources.remove(id) }
         val audioSettings = AudioSettingsRuntime.current
@@ -3140,8 +3164,11 @@ private class EmbeddedGameCanvas(
             if (obj.type == GameObjectType.CHARACTER && obj.hairGroom?.visible == true) {
                 val groom = obj.hairGroom!!
                 if (groom.guides.isNotEmpty()) {
-                    val cached = hairGroomMeshCache[obj.id]?.takeIf { it.first == groom.hashCode() }?.second
-                        ?: HairGrooming.rebuild(groom).also { hairGroomMeshCache[obj.id] = groom.hashCode() to it }
+                    val dynamicState = hairDynamicsStates[obj.id]?.takeIf { it.first == groom.guides.hashCode() }?.second
+                    val meshKey = 31*groom.hashCode() + (dynamicState?.hashCode() ?: 0)
+                    val cached = hairGroomMeshCache[obj.id]?.takeIf { it.first == meshKey }?.second
+                        ?: HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=dynamicState?.let(HairDynamics::paths).orEmpty())
+                            .also { hairGroomMeshCache[obj.id] = meshKey to it }
                     drawHairGroomMesh(cached)
                 }
             }

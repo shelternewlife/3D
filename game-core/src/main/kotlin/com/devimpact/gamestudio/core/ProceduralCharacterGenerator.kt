@@ -100,8 +100,9 @@ object ProceduralCharacterGenerator {
         anatomicalBody.indices.forEach { skinMesh.indices += anatomicalBase + it }
 
         // Garment base volumes.
-        sphere(clothesMesh, 0f, 1.08f, 0f, 0.255f, 0.34f, 0.145f)
-        sphere(clothesMesh, 0f, 0.79f, 0f, 0.205f, 0.17f, 0.13f)
+        sphere(clothesMesh, 0f, 1.225f, 0f, 0.225f * bodyProportions.chestWidth * bodyProportions.shoulderWidth, 0.235f, 0.145f * bodyProportions.chestDepth)
+        sphere(clothesMesh, 0f, 1.015f, 0f, 0.17f * bodyProportions.waistWidth, 0.205f, 0.12f * bodyProportions.chestDepth)
+        sphere(clothesMesh, 0f, 0.79f, 0f, 0.205f * bodyProportions.hipWidth, 0.17f, 0.13f * (1f + bodyProportions.bodyFat * 0.08f))
         sphere(skinMesh, 0f, 1.42f, 0f, 0.085f, 0.12f, 0.085f)
         sphere(skinMesh, 0f, 1.64f * headScale, 0f, 0.135f * headScale, 0.17f * headScale, 0.13f * headScale)
 
@@ -166,14 +167,14 @@ object ProceduralCharacterGenerator {
             sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.126f * headScale, 0.010f, 0.012f, 0.006f)
             sphere(hairMesh, side * 0.052f * headScale, 1.705f * headScale, -0.111f * headScale, 0.031f, 0.008f, 0.009f)
             // Upper sleeves and lower arms.
-            limb(clothesMesh, Vec3(side * 0.22f, 1.36f, 0f), Vec3(side * 0.34f, 0.98f, -0.005f), 0.075f)
+            limb(clothesMesh, Vec3(side * 0.22f * bodyProportions.shoulderWidth, 1.36f, 0f), Vec3(side * 0.34f * bodyProportions.shoulderWidth, 1.36f + (0.98f - 1.36f) * bodyProportions.armLength, -0.005f), 0.075f * bodyProportions.shoulderWidth)
             sphere(skinMesh, side * 0.37f, 0.81f, -0.018f, 0.052f, 0.07f, 0.035f)
             // Trousers, lower legs, footwear.
-            limb(clothesMesh, Vec3(side * 0.115f, 0.78f, 0f), Vec3(side * 0.14f, 0.39f, 0f), 0.105f)
+            limb(clothesMesh, Vec3(side * 0.115f * bodyProportions.hipWidth, 0.78f, 0f), Vec3(side * 0.14f * bodyProportions.hipWidth, 0.78f + (0.39f - 0.78f) * bodyProportions.legLength, 0f), 0.105f * bodyProportions.hipWidth)
             sphere(shoesMesh, side * 0.145f, 0.055f, -0.065f, 0.085f, 0.052f, 0.15f)
             // Garment cuffs and shoe soles are separate, editable material geometry.
-            limb(detailMesh, Vec3(side * 0.34f, 1.01f, -0.005f), Vec3(side * 0.35f, 0.96f, -0.005f), 0.078f)
-            limb(detailMesh, Vec3(side * 0.14f, 0.43f, 0f), Vec3(side * 0.145f, 0.39f, 0f), 0.108f)
+            limb(detailMesh, Vec3(side * 0.34f * bodyProportions.shoulderWidth, 1.36f + (1.01f - 1.36f) * bodyProportions.armLength, -0.005f), Vec3(side * 0.35f * bodyProportions.shoulderWidth, 1.36f + (0.96f - 1.36f) * bodyProportions.armLength, -0.005f), 0.078f * bodyProportions.shoulderWidth)
+            limb(detailMesh, Vec3(side * 0.14f * bodyProportions.hipWidth, 0.78f + (0.43f - 0.78f) * bodyProportions.legLength, 0f), Vec3(side * 0.145f * bodyProportions.hipWidth, 0.78f + (0.39f - 0.78f) * bodyProportions.legLength, 0f), 0.108f * bodyProportions.hipWidth)
             sphere(detailMesh, side * 0.145f, 0.018f, -0.065f, 0.086f, 0.016f, 0.15f)
             // Real seam piping along the outside trouser legs.
             limb(detailMesh, Vec3(side * 0.205f, 0.72f, -0.018f), Vec3(side * 0.205f, 0.43f, -0.018f), 0.008f)

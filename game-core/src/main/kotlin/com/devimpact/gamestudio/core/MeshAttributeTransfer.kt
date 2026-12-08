@@ -75,7 +75,7 @@ object MeshAttributeTransfer {
                     ).second
                 }!!
                 targetTriangle.map { vertex ->
-                    val (_, barycentric) = closestPointBarycentric(
+                    val (barycentric, _) = closestPointBarycentric(
                         destination.vertices[vertex],
                         source.vertices[selected.vertices[0]],
                         source.vertices[selected.vertices[1]],

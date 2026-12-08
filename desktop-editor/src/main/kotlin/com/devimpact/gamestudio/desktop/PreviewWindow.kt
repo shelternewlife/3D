@@ -3335,6 +3335,16 @@ private class EmbeddedGameCanvas(
                 val clothState = if (existingCloth == null || existingCloth.first != geometryHash) {
                     ClothSimulation.createState(restMesh, cloth.settings, garment.pattern).also { clothSimulationStates[obj.id] = geometryHash to it }
                 } else existingCloth.second
+                val skinBinding = obj.garmentSkinning
+                val boundCharacter = skinBinding?.let { binding ->
+                    runtimeDocument.objects.firstOrNull { it.id == binding.characterId && it.active && it.autoRig != null }
+                }
+                if (skinBinding != null && boundCharacter?.autoRig != null) {
+                    val posedGarment = GarmentSkinning.deform(
+                        restMesh, skinBinding, boundCharacter.autoRig!!, obj.transform, boundCharacter.transform
+                    )
+                    ClothSimulation.applySkinningPose(clothState, posedGarment)
+                }
                 val body = runtimeDocument.objects.asSequence()
                     .filter { it.active && it.type == GameObjectType.CHARACTER && it.editableMesh != null && it.id != obj.id }
                     .minByOrNull { candidate ->
@@ -3504,7 +3514,7 @@ private class EmbeddedGameCanvas(
                 GameObjectType.CUBE,GameObjectType.SPHERE,GameObjectType.PLANE,GameObjectType.CYLINDER,GameObjectType.CAPSULE -> {
                     val m=obj.mesh!!; val filter=obj.meshFilter; val material=obj.material; if(filter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .65f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val clothMesh = clothSimulationFrames[obj.id]?.mesh
                     if (clothMesh != null) {
-                        drawEditableMesh(deformObjectMesh(obj, clothMesh))
+                        drawEditableMesh(clothMesh)
                     } else if (!drawSubdivisionPreview(obj)) {
                         val source = obj.editableMesh
                         if (source != null) drawEditableMesh(deformObjectMesh(obj, source))
@@ -3881,6 +3891,12 @@ private class EmbeddedGameCanvas(
 
     private fun deformObjectMesh(obj: GameObject, base: EditableMesh): EditableMesh {
         var result = base
+        obj.garmentSkinning?.let { binding ->
+            val character = latestGameObjectScene.get().objects.firstOrNull { it.id == binding.characterId && it.autoRig != null }
+            if (character?.autoRig != null) {
+                result = GarmentSkinning.deform(result, binding, character.autoRig!!, obj.transform, character.transform)
+            }
+        }
         obj.autoRig?.let { result = AutoRigging.deform(result,it) }
         obj.facialRig?.let { result = FacialRigging.deform(result,it) }
         obj.facialBlendShapes?.let { component ->

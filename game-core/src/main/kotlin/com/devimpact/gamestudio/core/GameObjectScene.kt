@@ -728,6 +728,23 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return FacialBlendShapes.reset(component).also { obj.facialBlendShapes = it }
     }
 
+    fun applyFacialExpression(id: String, expressionId: String, intensity: Float = 1f): FacialBlendShapeComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val component = obj.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        val expressionWeights = FacialExpressionSystem.weights(expressionId, intensity)
+        require(expressionWeights.keys.all { it in component.targetDeltas }) {
+            "The facial blend-shape set is missing targets required by this expression. Regenerate facial blend shapes."
+        }
+        return component.copy(weights = expressionWeights).also { obj.facialBlendShapes = it }
+    }
+
+    fun setFacialExpressionWeights(id: String, weights: Map<String, Float>): FacialBlendShapeComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val component = obj.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        require(weights.all { (target, value) -> target in component.targetDeltas && value.isFinite() && value in 0f..1f })
+        return component.copy(weights = weights.filterValues { it > 0f }).also { obj.facialBlendShapes = it }
+    }
+
     fun removeFacialBlendShapes(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         obj.facialBlendShapes = null

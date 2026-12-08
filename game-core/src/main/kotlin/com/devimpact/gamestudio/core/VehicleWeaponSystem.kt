@@ -139,6 +139,8 @@ object VehicleWeaponSystem {
         require(mountId in loadout.mountIds) { "Mount does not belong to this vehicle." }
         val mount = scene.find(mountId) ?: error("Weapon hardpoint no longer exists.")
         val component = mount.vehicleWeaponMount ?: error("Object is not a weapon hardpoint.")
+        val aimLength = sqrt(aimDirection.x * aimDirection.x + aimDirection.y * aimDirection.y + aimDirection.z * aimDirection.z)
+        require(aimLength > 0.0001f && aimLength.isFinite()) { "Weapon aim direction must be non-zero." }
         val state = if (held && isAimWithinMountLimits(root, mount, component, aimDirection)) {
             WeaponSystem.setTrigger(loadout.battleState, component.weaponId, true, aimDirection)
         } else {
@@ -163,14 +165,20 @@ object VehicleWeaponSystem {
         val aimLength = sqrt(input.weaponAimDirection.x * input.weaponAimDirection.x +
             input.weaponAimDirection.y * input.weaponAimDirection.y + input.weaponAimDirection.z * input.weaponAimDirection.z)
         require(aimLength > 0.0001f && aimLength.isFinite()) { "Weapon aim direction must be non-zero." }
-        setTrigger(scene, vehicleId, selected, input.weaponTriggerHeld, input.weaponAimDirection)
-        if (input.weaponTriggerHeld) {
-            val mount = scene.find(selected)!!
-            val component = mount.vehicleWeaponMount!!
-            val vehicle = scene.find(vehicleId)!!.vehicle!!
-            val current = vehicle.weaponLoadout!!.battleState.weapons[component.weaponId]
-            if (current?.magazineAmmo == 0 && current.reloadRemainingSeconds <= 0f) {
-                events += WeaponEvent(WeaponEventType.EMPTY, component.weaponId, mount.id, message = "Magazine empty")
+        val selectedMount = scene.find(selected)!!
+        val selectedComponent = selectedMount.vehicleWeaponMount!!
+        if (input.weaponTriggerHeld && !isAimWithinMountLimits(root, selectedMount, selectedComponent, input.weaponAimDirection)) {
+            setTrigger(scene, vehicleId, selected, false, input.weaponAimDirection)
+            events += WeaponEvent(WeaponEventType.BLOCKED, selectedComponent.weaponId, selected,
+                message = "Aim is outside the hardpoint traverse/elevation limits.")
+        } else {
+            setTrigger(scene, vehicleId, selected, input.weaponTriggerHeld, input.weaponAimDirection)
+            if (input.weaponTriggerHeld) {
+                val vehicle = scene.find(vehicleId)!!.vehicle!!
+                val current = vehicle.weaponLoadout!!.battleState.weapons[selectedComponent.weaponId]
+                if (current?.magazineAmmo == 0 && current.reloadRemainingSeconds <= 0f) {
+                    events += WeaponEvent(WeaponEventType.EMPTY, selectedComponent.weaponId, selectedMount.id, message = "Magazine empty")
+                }
             }
         }
         if (input.weaponReloadRequested) events += reload(scene, vehicleId, selected).events

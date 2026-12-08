@@ -101,6 +101,11 @@ class CharacterControllerAnimationIntegrationTest {
         val retainedAnchor=character.footPlantState!!.leftAnchorWorld ?: character.footPlantState!!.rightAnchorWorld
         assertEquals(firstAnchor,retainedAnchor)
         assertTrue(character.footIkSettings!!.enabled)
+        val contact=character.footPlantState!!.leftContact ?: character.footPlantState!!.rightContact
+            ?: error("Foot contact detector did not report a physical surface hit.")
+        assertTrue(contact.distance <= character.footIkSettings!!.contactTolerance)
+        assertTrue(contact.normalWorld.y > 0.5f)
+        assertTrue(contact.surfaceId.isNotBlank())
         val encoded=kotlinx.serialization.json.Json.encodeToString(GameObjectSceneDocument.serializer(),scene.document())
         val decoded=kotlinx.serialization.json.Json.decodeFromString(GameObjectSceneDocument.serializer(),encoded)
         val restored=decoded.objects.single { it.id==id }
@@ -108,4 +113,48 @@ class CharacterControllerAnimationIntegrationTest {
         assertNotNull(restored.footIkSettings)
         assertNotNull(restored.footPlantState)
     }
+    @Test fun footContactDetectionReportsBothFeetAgainstRaisedMeshSurface() {
+        val scene=GameObjectScene()
+        val platform=scene.create(GameObjectType.PLANE,"Contact Platform")
+        scene.setEditableMesh(platform.id,MeshSculpting.createFromPrimitive(GameObjectType.PLANE))
+        scene.setTransform(platform.id,ObjectTransform(Float3(0f,0.3f,0f)))
+        val character=scene.create(GameObjectType.CHARACTER,"Foot Probe Character")
+        scene.setEditableMesh(character.id,MeshSculpting.createFromPrimitive(GameObjectType.CAPSULE))
+        scene.generateAutoRig(character.id)
+        scene.enableCharacterController(character.id,FootIkSettings(enabled=true,weight=1f))
+        scene.advanceRigAnimations(1f/60f)
+
+        val state=scene.find(character.id)!!.footPlantState!!
+        val left=state.leftContact ?: error("Left foot did not detect the platform.")
+        val right=state.rightContact ?: error("Right foot did not detect the platform.")
+        assertEquals(platform.id,left.surfaceId)
+        assertEquals(platform.id,right.surfaceId)
+        assertEquals(0.3f,left.pointWorld.y,0.025f)
+        assertEquals(0.3f,right.pointWorld.y,0.025f)
+        assertTrue(left.normalWorld.y > 0.99f)
+        assertTrue(right.normalWorld.y > 0.99f)
+        assertTrue(state.leftPlanted && state.rightPlanted)
+    }
+
+    @Test fun footContactRejectsSurfacesSteeperThanConfiguredWalkableSlope() {
+        val scene=GameObjectScene()
+        val platform=scene.create(GameObjectType.PLANE,"Steep Surface")
+        scene.setEditableMesh(platform.id,MeshSculpting.createFromPrimitive(GameObjectType.PLANE))
+        scene.setTransform(platform.id,ObjectTransform(Float3(0f,2f,0f),Float3(0f,0f,70f)))
+        val character=scene.create(GameObjectType.CHARACTER,"Slope Probe Character")
+        scene.setEditableMesh(character.id,MeshSculpting.createFromPrimitive(GameObjectType.CAPSULE))
+        scene.generateAutoRig(character.id)
+        scene.setTransform(character.id,ObjectTransform(Float3(0f,2.1f,0f)))
+        scene.enableCharacterController(character.id,FootIkSettings(
+            enabled=true,weight=1f,maximumSlopeDegrees=50f,probeDistance=0.3f
+        ))
+        scene.advanceRigAnimations(1f/60f)
+
+        val state=scene.find(character.id)!!.footPlantState!!
+        assertNull(state.leftContact)
+        assertNull(state.rightContact)
+        assertFalse(state.leftPlanted)
+        assertFalse(state.rightPlanted)
+    }
+
 }

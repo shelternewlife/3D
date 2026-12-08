@@ -371,6 +371,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var rigSelectedBoneUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No bone selected") }
     var rigNewBoneNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("NewBone") }
     var rigParentIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
+    var humanTopologyOffsetUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.003") }
+    var humanTopologyInfluencesUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("4") }
+    var humanTopologyMaxVerticesUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("100000") }
+    var humanTopologyStatusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("No topology build has been run.") }
     var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
     var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
@@ -1181,8 +1185,24 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 }
                 Text("HUMAN ANIMATION TOPOLOGY — cut anatomical joint loops, rebuild shared quad faces and rebind up to four bone influences per vertex")
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Button(onClick = { canvas.runTopologyOperation("HUMAN_ANIMATION_TOPOLOGY") }) { Text("Build Human Animation Topology") }
+                    androidx.compose.material3.OutlinedTextField(value = humanTopologyOffsetUi, onValueChange = { humanTopologyOffsetUi = it }, label = { Text("Joint offset") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    androidx.compose.material3.OutlinedTextField(value = humanTopologyInfluencesUi, onValueChange = { humanTopologyInfluencesUi = it }, label = { Text("Bone influences 1–4") }, singleLine = true, modifier = Modifier.width(130.dp))
+                    androidx.compose.material3.OutlinedTextField(value = humanTopologyMaxVerticesUi, onValueChange = { humanTopologyMaxVerticesUi = it }, label = { Text("Vertex limit") }, singleLine = true, modifier = Modifier.width(105.dp))
+                    Button(onClick = {
+                        runCatching {
+                            val report = canvas.buildSelectedHumanAnimationTopology(
+                                HumanTopologySettings(
+                                    jointLoopOffset = humanTopologyOffsetUi.toFloatOrNull() ?: error("Joint offset must be numeric."),
+                                    maxInfluences = humanTopologyInfluencesUi.toIntOrNull() ?: error("Bone influences must be an integer."),
+                                    maxVertices = humanTopologyMaxVerticesUi.toIntOrNull() ?: error("Vertex limit must be an integer.")
+                                )
+                            )
+                            humanTopologyStatusUi = "Ready • ${report.vertexCount} vertices • ${report.quadFaceCount} quads • ${report.anatomicalLoops.size} closed joint loops • ${report.weightedVertexCount} weighted vertices"
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Build Human Animation Topology") }
                 }
+                Text(humanTopologyStatusUi)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigParentIndexUi, onValueChange = { rigParentIndexUi = it }, label = { Text("New parent #") }, singleLine = true, modifier = Modifier.width(105.dp))
                     Button(onClick = { runCatching { canvas.reparentSelectedRigBone(rigParentIndexUi.toIntOrNull() ?: error("Enter a valid parent index.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Reparent Selected") }
@@ -2238,6 +2258,22 @@ private class EmbeddedGameCanvas(
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()
+    }
+
+    fun buildSelectedHumanAnimationTopology(settings: HumanTopologySettings = HumanTopologySettings()): HumanTopologyReport {
+        val id = selectedMeshObjectId ?: error("Select a CHARACTER object first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val report = graph.buildHumanAnimationTopology(id, settings)
+        latestGameObjectScene.set(graph.document())
+        selectedMeshObjectId = id
+        selectedVertexIndices.clear()
+        selectedEdge = null
+        selectedEdgeLoop.clear()
+        selectedFaceTriangle = null
+        subdivisionPreviewCache.remove(id)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+        return report
     }
 
     fun runTopologyOperation(operation: String) {

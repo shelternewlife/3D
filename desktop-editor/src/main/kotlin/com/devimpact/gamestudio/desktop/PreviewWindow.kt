@@ -330,6 +330,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var hairClumpUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.035") }
     var hairCollisionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0065") }
     var hairDampingUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.985") }
+    var hairWetnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var hairFrictionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.32") }
+    var hairEntanglementUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.12") }
+    var hairSurfaceRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.004") }
     var subdivisionLevelUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1") }
     var creaseWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var surfaceSmoothnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
@@ -563,6 +567,17 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             )
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Physics") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value=hairWetnessUi,onValueChange={hairWetnessUi=it},label={Text("Wetness 0-1")},singleLine=true,modifier=Modifier.width(105.dp))
+                    androidx.compose.material3.OutlinedTextField(value=hairFrictionUi,onValueChange={hairFrictionUi=it},label={Text("Friction 0-1")},singleLine=true,modifier=Modifier.width(105.dp))
+                    androidx.compose.material3.OutlinedTextField(value=hairEntanglementUi,onValueChange={hairEntanglementUi=it},label={Text("Entanglement 0-1")},singleLine=true,modifier=Modifier.width(125.dp))
+                    androidx.compose.material3.OutlinedTextField(value=hairSurfaceRadiusUi,onValueChange={hairSurfaceRadiusUi=it},label={Text("Surface radius")},singleLine=true,modifier=Modifier.width(115.dp))
+                    Button(onClick={runCatching { canvas.setHairAdvancedPhysics(hairWetnessUi.toFloatOrNull()?:error("Invalid wetness."),hairFrictionUi.toFloatOrNull()?:error("Invalid friction."),hairEntanglementUi.toFloatOrNull()?:error("Invalid entanglement."),hairSurfaceRadiusUi.toFloatOrNull()?:error("Invalid surface collision radius.")) }.onFailure { brushSettingsError=it.message }}) { Text("Apply Advanced") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Button(onClick={runCatching { brushSettingsError=canvas.chooseAndExportSelectedHairGlb() }.onFailure { brushSettingsError=it.message }}) { Text("Export Hair GLB") }
+                    Text("Surface collision uses the character's editable triangle mesh; LOD switches from strands to ribbon cards by camera distance.",color=Color(0xFF9AA9C2),style=MaterialTheme.typography.labelSmall)
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2317,6 +2332,19 @@ private class EmbeddedGameCanvas(
 
     fun setHairAdvancedPhysics(wetness: Float, friction: Float, entanglement: Float, collisionRadius: Float) {
         hairAdvancedSettings = HairAdvancedSettings(wetness=wetness,friction=friction,entanglement=entanglement,collisionRadius=collisionRadius)
+    }
+
+    fun chooseAndExportSelectedHairGlb(): String {
+        val chooser=JFileChooser().apply {
+            dialogTitle="Export groomed hair as glTF binary"
+            fileFilter=FileNameExtensionFilter("glTF Binary (*.glb)","glb")
+            selectedFile=File("hair-export.glb")
+        }
+        if(chooser.showSaveDialog(this)!=JFileChooser.APPROVE_OPTION) return "Hair export cancelled."
+        var target=chooser.selectedFile
+        if(!target.name.endsWith(".glb",ignoreCase=true)) target=File(target.parentFile,target.name+".glb")
+        exportSelectedHairGlb(target)
+        return "Exported simulated hair mesh: "+target.absolutePath
     }
 
     fun exportSelectedHairGlb(file: File) {

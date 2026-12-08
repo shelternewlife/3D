@@ -23,7 +23,10 @@ data class ClothSimulationSettings(
     val selfCollision: Boolean = false,
     val floorCollision: Boolean = true,
     val fixedTimeStep: Float = 1f / 60f,
-    val maximumSubsteps: Int = 4
+    val maximumSubsteps: Int = 4,
+    val wrinkleIntensity: Float = 0.55f,
+    val wrinkleFrequency: Float = 18f,
+    val wrinkleStiffness: Float = 0.42f
 ) {
     init {
         require(listOf(gravity.x, gravity.y, gravity.z, wind.x, wind.y, wind.z).all { it.isFinite() })
@@ -36,6 +39,9 @@ data class ClothSimulationSettings(
         require(iterations in 1..24 && collisionRadius.isFinite() && collisionRadius in 0.001f..0.08f)
         require(fixedTimeStep.isFinite() && fixedTimeStep in 1f / 240f..1f / 30f)
         require(maximumSubsteps in 1..12)
+        require(wrinkleIntensity.isFinite() && wrinkleIntensity in 0f..1f)
+        require(wrinkleFrequency.isFinite() && wrinkleFrequency in 2f..80f)
+        require(wrinkleStiffness.isFinite() && wrinkleStiffness in 0f..1f)
     }
 }
 
@@ -59,7 +65,9 @@ data class ClothSimulationState internal constructor(
     val pinnedVertices: Set<Int>,
     internal val constraints: List<ClothDistanceConstraint>,
     internal val neighbors: List<Set<Int>>,
-    internal var accumulator: Float = 0f
+    internal var accumulator: Float = 0f,
+    internal val wrinkleOffsets: MutableList<Float> = MutableList(positions.size) { 0f },
+    internal var elapsedSimulationTime: Float = 0f
 )
 
 data class ClothSimulationFrame(
@@ -277,6 +285,7 @@ object ClothSimulation {
                 state.positions[index] = state.previous[index]
             }
         }
+        applyDynamicWrinkles(state, settings, dt)
         // Collision impulses are converted into tangential velocity damping.
         state.positions.indices.forEach { index ->
             if (index !in state.pinnedVertices) {

@@ -1082,7 +1082,8 @@ private class EmbeddedGameCanvas(
         if (objectId != lipSyncTargetObjectId) return emptyMap()
         val frame = lipSyncAudio.currentFrame() ?: return emptyMap()
         val weights = mutableMapOf<String, Float>()
-        weights["jaw_open"] = (frame.amplitude * 0.82f).coerceIn(0f, 1f)
+        val explicitRest = frame.visemeWeights["REST"] ?: 0f
+        weights["jaw_open"] = (frame.amplitude * 0.82f * (1f - explicitRest)).coerceIn(0f, 1f)
         frame.visemeWeights.forEach { (viseme, weight) ->
             LipSyncAudioController.VISEME_TARGETS[viseme]?.let { target -> weights[target] = weight }
         }

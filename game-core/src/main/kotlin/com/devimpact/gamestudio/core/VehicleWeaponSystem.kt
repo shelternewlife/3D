@@ -44,7 +44,7 @@ object VehicleWeaponSystem {
         require(stations.size <= 32 && stations.map { it.id }.distinct().size == stations.size)
         val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
         require(root.vehicle != null) { "Weapon hardpoints can only be installed on a vehicle." }
-        require(root.vehicle!!.weaponLoadout == null) { "Remove the current vehicle loadout before reinstalling it." }
+        require(root.vehicle!!.weaponLoadout == null || root.vehicle!!.weaponLoadout!!.mountIds.isEmpty()) { "Remove the current vehicle loadout before reinstalling it." }
         var battle = WeaponBattleState()
         val mountIds = mutableListOf<String>()
         stations.forEach { station ->

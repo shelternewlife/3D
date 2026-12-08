@@ -241,4 +241,84 @@ class CharacterControllerAnimationIntegrationTest {
         }
     }
 
+    @Test fun characterControllerClimbsWalkableStepAndDescendsBackToGround() {
+        val scene=GameObjectScene()
+        val character=scene.create(GameObjectType.CHARACTER,"Stair Walker")
+        scene.enableCharacterController(character.id)
+        val step=scene.create(GameObjectType.CUBE,"Low Step")
+        scene.setTransform(step.id,ObjectTransform(
+            position=Float3(0.6f,0.1f,0f),scale=Float3(0.5f,0.2f,2f)
+        ))
+        scene.setCharacterMoveInput(character.id,1f,0f)
+
+        var highestRootY=scene.find(character.id)!!.transform.position.y
+        repeat(3) {
+            scene.advanceCharacterControllers(0.05f)
+            highestRootY=maxOf(highestRootY,scene.find(character.id)!!.transform.position.y)
+        }
+        assertTrue("Controller should step onto a 0.2-unit stair.",highestRootY>1.05f)
+        repeat(12) { scene.advanceCharacterControllers(0.05f) }
+        val descended=scene.find(character.id)!!
+        assertTrue(descended.transform.position.x>1.5f)
+        assertEquals(0.9f,descended.transform.position.y,0.035f)
+        assertTrue(descended.characterControllerState!!.grounded)
+    }
+
+    @Test fun characterControllerBlocksStepsAboveConfiguredStepHeight() {
+        val scene=GameObjectScene()
+        val character=scene.create(GameObjectType.CHARACTER,"Blocked Stair Walker")
+        scene.enableCharacterController(character.id)
+        val tallStep=scene.create(GameObjectType.CUBE,"Unclimbable Step")
+        scene.setTransform(tallStep.id,ObjectTransform(
+            position=Float3(0.6f,0.3f,0f),scale=Float3(0.5f,0.6f,2f)
+        ))
+        scene.setCharacterMoveInput(character.id,1f,0f)
+        repeat(12) { scene.advanceCharacterControllers(0.05f) }
+        val blocked=scene.find(character.id)!!
+        assertTrue("A 0.6-unit obstacle must exceed the default 0.35 step limit.",blocked.transform.position.x<0.3f)
+        assertEquals(0.9f,blocked.transform.position.y,0.035f)
+    }
+
+    @Test fun characterControllerFollowsWalkableTriangleMeshSlope() {
+        val scene=GameObjectScene()
+        val slope=scene.create(GameObjectType.PLANE,"Walkable Slope")
+        val base=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,8)
+        scene.setEditableMesh(slope.id,base.copy(vertices=base.vertices.map { p ->
+            Float3(p.x,p.x,p.z)
+        }))
+        scene.setTransform(slope.id,ObjectTransform(scale=Float3(4f,1f,4f)))
+        val character=scene.create(GameObjectType.CHARACTER,"Slope Walker")
+        scene.enableCharacterController(character.id)
+        scene.setCharacterMoveInput(character.id,1f,0f)
+        repeat(12) { scene.advanceCharacterControllers(0.05f) }
+        val moved=scene.find(character.id)!!
+        assertTrue(moved.transform.position.x>0.8f)
+        assertTrue("Root height should track the rising ground.",moved.transform.position.y>1.05f)
+        assertTrue(moved.characterControllerState!!.grounded)
+    }
+
+    @Test fun characterControllerRejectsSlopeSteeperThanWalkableLimit() {
+        val scene=GameObjectScene()
+        val slope=scene.create(GameObjectType.PLANE,"Unwalkable Slope")
+        val base=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,8)
+        scene.setEditableMesh(slope.id,base.copy(vertices=base.vertices.map { p ->
+            Float3(p.x,p.x*4f,p.z)
+        }))
+        scene.setTransform(slope.id,ObjectTransform(scale=Float3(4f,1f,4f)))
+        val character=scene.create(GameObjectType.CHARACTER,"Slope Limit Walker")
+        scene.enableCharacterController(character.id)
+        scene.setCharacterMoveInput(character.id,1f,0f)
+        repeat(8) { scene.advanceCharacterControllers(0.05f) }
+        val stopped=scene.find(character.id)!!
+        assertTrue("A slope above 50 degrees must not be traversed uphill.",stopped.transform.position.x<0.3f)
+    }
+
+    @Test fun characterTraversalSettingsRejectInvalidStepAndSlopeValues() {
+        assertEquals(0.35f,CharacterComponent().stepHeight,0f)
+        assertEquals(0.55f,CharacterComponent().stepDownDistance,0f)
+        assertThrows(IllegalArgumentException::class.java) { CharacterComponent(stepHeight=1.5f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterComponent(stepDownDistance=-0.1f) }
+        assertThrows(IllegalArgumentException::class.java) { CharacterComponent(maximumSlopeDegrees=90f) }
+    }
+
 }

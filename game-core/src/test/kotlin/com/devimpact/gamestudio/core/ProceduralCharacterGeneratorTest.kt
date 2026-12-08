@@ -147,7 +147,10 @@ class ProceduralCharacterGeneratorTest {
         )
         val narrowSkin = narrow.primitives.first { it.name == "skin" }.vertices
         val broadSkin = broad.primitives.first { it.name == "skin" }.vertices
+        val narrowClothes = narrow.primitives.first { it.name == "clothing" }.vertices
+        val broadClothes = broad.primitives.first { it.name == "clothing" }.vertices
         assertNotEquals(narrowSkin, broadSkin)
+        assertNotEquals(narrowClothes, broadClothes)
         assertTrue(narrow.primitives.first { it.name == "skin" }.indices.isNotEmpty())
         assertTrue(broad.primitives.first { it.name == "skin" }.indices.isNotEmpty())
     }

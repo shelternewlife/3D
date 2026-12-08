@@ -325,7 +325,8 @@ data class GameObject(
     var characterControllerState: CharacterControllerState? = null,
     var footIkSettings: FootIkSettings? = null,
     var footPlantState: FootPlantState? = null,
-    var hairGroom: HairGroomComponent? = null
+    var hairGroom: HairGroomComponent? = null,
+    var garment: GarmentComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -473,6 +474,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         garment.mesh = garment.mesh?.copy(color = Float3(0.24f, 0.38f, 0.72f))
         garment.material = MaterialComponent(color = Float3(0.24f, 0.38f, 0.72f), metallic = 0f, roughness = 0.82f)
         garment.collider = null
+        garment.garment = GarmentComponent(pattern, shape)
         // Tops and skirts are placed at the pelvis/waist; trousers extend upward from the feet.
         garment.transform = ObjectTransform(
             position = if (pattern.kind == GarmentKind.TROUSERS) Float3() else Float3(0f, 0.88f, 0f)
@@ -486,7 +488,15 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(garment.editableMesh != null) { "The selected object has no editable garment mesh." }
         val result = GarmentModeling.reshape(pattern, shape)
         garment.editableMesh = result.mesh
+        garment.garment = GarmentComponent(pattern, shape)
         return result
+    }
+
+    /** Applies live fitting controls to an existing garment using its persisted source measurements. */
+    fun reshapeGarment(id: String, shape: GarmentShape): GarmentBuildResult {
+        val garment = entries[id] ?: error("Garment object does not exist.")
+        val component = garment.garment ?: error("The selected mesh was not created by the garment pattern system.")
+        return reshapeGarment(id, component.pattern, shape)
     }
 
     fun setHairGrooming(id: String, component: HairGroomComponent) {

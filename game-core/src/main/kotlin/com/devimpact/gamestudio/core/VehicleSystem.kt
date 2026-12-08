@@ -121,7 +121,8 @@ import kotlinx.serialization.Serializable
     val sirenEnabled: Boolean = false,
     val emergencyFlashPhaseSeconds: Float = 0f,
     /** Persistent navigation plan and runtime progress; null keeps legacy/manual vehicles unchanged. */
-    val navigation: VehicleNavigationComponent? = null
+    val navigation: VehicleNavigationComponent? = null,
+    val weaponLoadout: VehicleWeaponLoadout? = null
 ) {
     init {
         require(exteriorModelPath == null || exteriorModelPath.length <= 4096)
@@ -309,7 +310,8 @@ object VehicleSystem {
         }
         val component=VehicleComponent(kind,s.mobility,s.maxSpeed,s.acceleration,s.braking,s.steeringRate,s.wheelRadius,wheels,rotors,state=VehicleMotionState(grounded=s.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.RAIL,VehicleMobility.BOARD)),headLightIds=headLights,emergencyLightIds=emergencyLights)
         root.vehicle=component
-        return VehicleBuildResult(root.id,parts.map{it.id},component)
+        VehicleWeaponSystem.installDefault(scene, root.id)
+        return VehicleBuildResult(root.id,parts.map{it.id},root.vehicle ?: component)
     }
 
     fun advance(scene:GameObjectScene,rootId:String,input:VehicleInput,deltaSeconds:Float):VehicleMotionState {

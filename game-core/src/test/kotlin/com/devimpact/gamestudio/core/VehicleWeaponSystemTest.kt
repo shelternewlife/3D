@@ -1,0 +1,63 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class VehicleWeaponSystemTest {
+    @Test fun militaryVehicleGetsRealEditableWeaponHardpointAndAmmoState() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.APC)
+        val vehicle = scene.find(built.rootId)!!
+        val loadout = vehicle.vehicle!!.weaponLoadout!!
+        assertEquals(1, loadout.mountIds.size)
+        val mount = scene.find(loadout.mountIds.single())!!
+        assertEquals(VehicleWeaponRole.CANNON, mount.vehicleWeaponMount!!.role)
+        assertTrue(scene.children(mount.id).any { it.editableMesh != null && it.meshRenderer?.enabled != false })
+        val weapon = loadout.battleState.weapons.values.single()
+        assertEquals(mount.id, weapon.ownerId)
+        assertEquals(8, weapon.magazineAmmo)
+    }
+
+    @Test fun aircraftAndWarshipReceiveDifferentFunctionalWeaponStations() {
+        val scene = GameObjectScene()
+        val jet = scene.createVehicle(VehicleKind.JET)
+        val ship = scene.createVehicle(VehicleKind.WARSHIP)
+        val jetLoadout = scene.find(jet.rootId)!!.vehicle!!.weaponLoadout!!
+        val shipLoadout = scene.find(ship.rootId)!!.vehicle!!.weaponLoadout!!
+        assertEquals(3, jetLoadout.mountIds.size)
+        assertEquals(3, shipLoadout.mountIds.size)
+        assertTrue(jetLoadout.mountIds.map { scene.find(it)!!.vehicleWeaponMount!!.role }.contains(VehicleWeaponRole.MISSILE_LAUNCHER))
+        assertTrue(shipLoadout.mountIds.map { scene.find(it)!!.vehicleWeaponMount!!.role }.contains(VehicleWeaponRole.CANNON))
+        assertTrue(shipLoadout.mountIds.map { scene.find(it)!!.vehicleWeaponMount!!.role }.contains(VehicleWeaponRole.MISSILE_LAUNCHER))
+    }
+
+    @Test fun mountedHitscanWeaponConsumesAmmoAndDamagesRegisteredTarget() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val mountId = vehicle.vehicle!!.weaponLoadout!!.mountIds.single()
+        val target = scene.create(GameObjectType.SPHERE, "Armored test target")
+        target.transform = ObjectTransform(Float3(0f, vehicle.transform.position.y + 1.35f, 18f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.2f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 150f)
+        val before = scene.find(built.rootId)!!.vehicle!!.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo
+        val operation = VehicleWeaponSystem.fire(scene, built.rootId, mountId, Float3(0f, 0f, 1f))
+        assertTrue(operation.events.any { it.type == WeaponEventType.FIRED })
+        assertTrue(operation.events.any { it.type == WeaponEventType.HIT && it.targetId == target.id })
+        val updated = scene.find(built.rootId)!!.vehicle!!.weaponLoadout!!
+        assertEquals(before - 1, updated.battleState.weapons.values.single().magazineAmmo)
+        assertTrue(updated.battleState.health.getValue(target.id).current < 150f)
+    }
+
+    @Test fun aircraftMissileHardpointBlocksAimOutsideItsTraverseArc() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.JET)
+        val vehicle = scene.find(built.rootId)!!
+        val missileMount = vehicle.vehicle!!.weaponLoadout!!.mountIds.first {
+            scene.find(it)!!.vehicleWeaponMount!!.role == VehicleWeaponRole.MISSILE_LAUNCHER
+        }
+        val result = VehicleWeaponSystem.fire(scene, built.rootId, missileMount, Float3(1f, 0f, 0f))
+        assertTrue(result.events.any { it.type == WeaponEventType.BLOCKED })
+        assertEquals(2, result.state.weapons.values.first { it.id.endsWith("left-missile") }.magazineAmmo)
+    }
+}

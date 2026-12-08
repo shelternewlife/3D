@@ -370,12 +370,22 @@ object GltfImporter {
                 val nodeIndex = target.int("node") ?: error("Animation target node is missing.")
                 require(nodeIndex in nodes.indices) { "Animation references an invalid node." }
                 val path = target.string("path") ?: error("Animation target path is missing.")
-                require(path == "translation" || path == "rotation" || path == "scale") { "Unsupported animation target path: " + path }
+                require(path == "translation" || path == "rotation" || path == "scale" || path == "weights") { "Unsupported animation target path: " + path }
                 val interpolation = sampler.string("interpolation") ?: "LINEAR"
                 require(interpolation == "LINEAR" || interpolation == "STEP" || interpolation == "CUBICSPLINE") { "Unsupported animation interpolation: " + interpolation }
                 val input = readFloats(sampler.int("input") ?: error("Animation input accessor is missing."), accessors, views, buffers)
                 val output = readFloats(sampler.int("output") ?: error("Animation output accessor is missing."), accessors, views, buffers)
-                val components = if (path == "rotation") 4 else 3
+                val components = when (path) {
+                    "rotation" -> 4
+                    "weights" -> {
+                        val meshIndex = nodes[nodeIndex].meshIndex
+                        val mesh = meshIndex?.let { root.array("meshes").getOrNull(it)?.jsonObject }
+                        mesh?.get("weights")?.jsonArray?.size
+                            ?: mesh?.array("primitives")?.firstOrNull()?.jsonObject?.array("targets")?.size
+                            ?: 1
+                    }
+                    else -> 3
+                }
                 val multiplier = if (interpolation == "CUBICSPLINE") 3 else 1
                 require(input.isNotEmpty() && (1 until input.size).all { input[it] > input[it - 1] }) { "Animation input key times must be strictly increasing." }
                 require(input.isNotEmpty() && output.size == input.size * components * multiplier) { "Animation input/output accessor counts do not match." }

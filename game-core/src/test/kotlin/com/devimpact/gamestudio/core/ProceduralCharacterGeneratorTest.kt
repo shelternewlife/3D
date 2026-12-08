@@ -187,4 +187,79 @@ class ProceduralCharacterGeneratorTest {
         assertEquals(0.82f, arabic.bodyProportions.muscularity, 0.0001f)
     }
 
+    @Test fun independentAnatomicalRegionsChangeTheirGeneratedGeometry() {
+        val baseline = ProceduralCharacterGenerator.create()
+        val variants = listOf(
+            HumanBodyProportions(headWidth = 1.25f),
+            HumanBodyProportions(headHeight = 1.25f),
+            HumanBodyProportions(headDepth = 1.25f),
+            HumanBodyProportions(neckWidth = 1.25f),
+            HumanBodyProportions(neckLength = 1.25f),
+            HumanBodyProportions(shoulderWidth = 1.25f),
+            HumanBodyProportions(shoulderDepth = 1.25f),
+            HumanBodyProportions(chestWidth = 1.25f),
+            HumanBodyProportions(chestDepth = 1.25f),
+            HumanBodyProportions(waistWidth = 1.25f),
+            HumanBodyProportions(waistDepth = 1.25f),
+            HumanBodyProportions(hipWidth = 1.25f),
+            HumanBodyProportions(hipDepth = 1.25f),
+            HumanBodyProportions(upperArmLength = 1.25f),
+            HumanBodyProportions(forearmLength = 1.25f),
+            HumanBodyProportions(upperArmWidth = 1.25f),
+            HumanBodyProportions(forearmWidth = 1.25f),
+            HumanBodyProportions(upperLegLength = 1.25f),
+            HumanBodyProportions(lowerLegLength = 1.25f),
+            HumanBodyProportions(thighWidth = 1.25f),
+            HumanBodyProportions(calfWidth = 1.25f)
+        )
+        variants.forEach { proportions ->
+            val changed = ProceduralCharacterGenerator.create(bodyProportions = proportions)
+            assertNotEquals(
+                "Expected anatomy setting to change exported geometry: $proportions",
+                baseline.primitives.first { it.name == "skin" }.vertices,
+                changed.primitives.first { it.name == "skin" }.vertices
+            )
+        }
+    }
+
+    @Test fun promptParserReadsExplicitIndependentAnatomicalMeasurements() {
+        val spec = PromptParser.parse(
+            "Create a human with head width 1.12, head height 0.96, neck width 0.88, neck length 1.14, " +
+                "shoulder width 1.3, shoulder depth 1.1, chest width 1.22, chest depth 1.18, " +
+                "waist width 0.78, waist depth 0.9, hip width 1.16, hip depth 1.08, " +
+                "upper arm length 1.12, forearm length 0.94, upper arm width 1.2, forearm width 0.92, " +
+                "thigh length 1.1, lower leg length 0.98, thigh width 1.15, calf width 0.9"
+        )
+        val p = spec.bodyProportions
+        assertEquals(1.12f, p.headWidth, 0.0001f)
+        assertEquals(0.96f, p.headHeight, 0.0001f)
+        assertEquals(0.88f, p.neckWidth, 0.0001f)
+        assertEquals(1.14f, p.neckLength, 0.0001f)
+        assertEquals(1.3f, p.shoulderWidth, 0.0001f)
+        assertEquals(1.1f, p.shoulderDepth, 0.0001f)
+        assertEquals(1.22f, p.chestWidth, 0.0001f)
+        assertEquals(1.18f, p.chestDepth, 0.0001f)
+        assertEquals(0.78f, p.waistWidth, 0.0001f)
+        assertEquals(0.9f, p.waistDepth, 0.0001f)
+        assertEquals(1.16f, p.hipWidth, 0.0001f)
+        assertEquals(1.08f, p.hipDepth, 0.0001f)
+        assertEquals(1.12f, p.upperArmLength, 0.0001f)
+        assertEquals(0.94f, p.forearmLength, 0.0001f)
+        assertEquals(1.2f, p.upperArmWidth, 0.0001f)
+        assertEquals(0.92f, p.forearmWidth, 0.0001f)
+        assertEquals(1.1f, p.upperLegLength, 0.0001f)
+        assertEquals(0.98f, p.lowerLegLength, 0.0001f)
+        assertEquals(1.15f, p.thighWidth, 0.0001f)
+        assertEquals(0.9f, p.calfWidth, 0.0001f)
+        val json = spec.toJson()
+        assertTrue(json.contains("\\"headWidth\\": 1.12"))
+        assertTrue(json.contains("\\"forearmLength\\": 0.94"))
+        assertTrue(json.contains("\\"calfWidth\\": 0.9"))
+    }
+
+    @Test fun laterExplicitAnatomyValuesOverrideEarlierPromptAdjectivesAndNumbers() {
+        val spec = PromptParser.parse("broad shoulders; shoulder width 1.3; shoulder width 0.9")
+        assertEquals(0.9f, spec.bodyProportions.shoulderWidth, 0.0001f)
+    }
+
 }

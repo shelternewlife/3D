@@ -78,7 +78,7 @@ class GarmentFittingTest {
         assertEquals(shape, report.appliedShape)
         assertEquals(0.08f, report.chestEase, 0.002f)
         assertEquals(report.fittedPattern, garment.garment!!.pattern)
-        assertEquals(report.measurements.waistLevel, garment.transform.position.y, 0.0001f)
+        assertEquals(report.measurements.hipLevel, garment.transform.position.y, 0.0001f)
         val restored = GameObjectScene(scene.document()).find(garment.id)!!
         assertEquals(character.id, restored.garmentFitReport!!.characterId)
         assertEquals(report.measurements, restored.garmentFitReport!!.measurements)

@@ -60,7 +60,7 @@ object PromptParser {
             else -> CharacterOutfitStyle.CASUAL
         }
         fun hasAny(vararg terms: String) = terms.any(normalized::contains)
-        val heightToken = Regex("(?:height|الطول|hauteur)\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)\\s*(cm|m)?", RegexOption.IGNORE_CASE)
+        val heightToken = Regex("(?:height|الطول|بطول|طول|hauteur)\\s*[:=]?\\s*(\\d+(?:\\.\\d+)?)\\s*(cm|m)?", RegexOption.IGNORE_CASE)
             .find(source)
         val rawHeight = heightToken?.groupValues?.getOrNull(1)?.toFloatOrNull()
         val heightUnit = heightToken?.groupValues?.getOrNull(2)?.lowercase().orEmpty()
@@ -104,7 +104,7 @@ object PromptParser {
             },
             bodyFat = when {
                 hasAny("stocky", "heavyset", "heavy build", "ممتلئ الجسم", "بدين") -> 0.72f
-                hasAny("lean", "slim", "نحيف", "قليل الدهون") -> 0.12f
+                hasAny("lean build", "slim build", "lean physique", "slim physique", "نحيف البنية", "قليل الدهون") -> 0.12f
                 else -> 0.25f
             }
         )

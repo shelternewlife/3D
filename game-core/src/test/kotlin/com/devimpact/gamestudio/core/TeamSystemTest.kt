@@ -86,7 +86,7 @@ class TeamSystemTest {
         val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
         val root = scene.find(built.rootId)!!
         val friendly = scene.create(GameObjectType.SPHERE, "Friendly")
-        friendly.transform = ObjectTransform(Float3(0f, root.transform.position.y + 1.35f, 8f))
+        friendly.transform = ObjectTransform(Float3(6f, root.transform.position.y + 1.35f, 8f))
         friendly.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1f, height = 2f)
         val enemy = scene.create(GameObjectType.SPHERE, "Enemy")
         enemy.transform = ObjectTransform(Float3(0f, root.transform.position.y + 1.35f, 18f))

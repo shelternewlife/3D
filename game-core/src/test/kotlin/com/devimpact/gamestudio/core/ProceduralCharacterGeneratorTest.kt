@@ -614,6 +614,8 @@ class HairDynamicsTest {
         assertEquals(0.8f,frame.wetness,0.0001f)
     }
 
+    private fun distantGuidesForTest(guides: List<HairGroomGuide>) = guides.filterIndexed { index, _ -> index % 8 == 0 }
+
     @Test fun hairCardsLodAndGlbExportProduceUsableGeometry() {
         val guides=(0 until 40).map { index ->
             HairGroomGuide(index*0.004f,1.8f,0f,0f,0.8f,0.2f,0.22f,id="lod-$index")
@@ -626,12 +628,17 @@ class HairDynamicsTest {
         assertEquals(HairRenderMode.HAIR_CARDS,distant.mode)
         assertNotNull(distant.primitive)
         assertTrue(distant.primitive!!.indices.isNotEmpty())
-        val glb=HairGlbExporter.export(distant.primitive!!,HairDynamics.createState(guides))
+        val simulated=HairDynamics.step(HairDynamics.createState(guides),guides,1f/30f)
+        val currentPrimitive=HairGrooming.generatePrimitive(distantGuidesForTest(guides),settings,dynamicPaths=HairDynamics.paths(simulated))
+        val previousPrimitive=HairGrooming.generatePrimitive(distantGuidesForTest(guides),settings,dynamicPaths=simulated.strands.mapValues { it.value.previousPositions })
+        val glb=HairGlbExporter.export(currentPrimitive,simulated,previousPrimitive)
         assertEquals(0x46546C67,java.nio.ByteBuffer.wrap(glb).order(java.nio.ByteOrder.LITTLE_ENDIAN).int)
+        assertTrue(glb.toString(Charsets.ISO_8859_1).contains("Hair simulation step"))
         val imported=GltfImporter.load(glb)
         assertTrue(imported.vertexCount>0)
         assertTrue(imported.triangleCount>0)
         assertEquals(1,imported.primitives.size)
+        assertTrue(imported.animations.isNotEmpty())
     }
 
 }

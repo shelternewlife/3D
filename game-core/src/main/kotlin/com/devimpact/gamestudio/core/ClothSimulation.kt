@@ -41,11 +41,11 @@ data class ClothSimulationComponent(
     val settings: ClothSimulationSettings = ClothSimulationSettings()
 )
 
-private data class ClothDistanceConstraint(
+internal data class ClothDistanceConstraint(
     val a: Int,
     val b: Int,
     val restLength: Float,
-    val stiffness: Float
+    val kind: Int
 )
 
 data class ClothSimulationState internal constructor(
@@ -79,14 +79,18 @@ object ClothSimulation {
         require(mesh.indices.all { it in mesh.vertices.indices })
         val edges = linkedMapOf<Long, Pair<Int, Int>>()
         val edgeOpposites = linkedMapOf<Long, MutableList<Int>>()
+        val edgeKinds = linkedMapOf<Long, Int>()
         val neighborSets = mesh.vertices.indices.map { linkedSetOf<Int>() }
         mesh.indices.chunked(3).forEach { tri ->
             val pairs = listOf(Triple(tri[0], tri[1], tri[2]), Triple(tri[1], tri[2], tri[0]), Triple(tri[2], tri[0], tri[1]))
-            pairs.forEach { (a, b, opposite) ->
+            val lengths = pairs.map { (a, b, _) -> distance(mesh.vertices[a], mesh.vertices[b]) }
+            val longest = lengths.indices.maxByOrNull { lengths[it] } ?: 0
+            pairs.forEachIndexed { pairIndex, (a, b, opposite) ->
                 val low = min(a, b)
                 val high = max(a, b)
                 val key = (low.toLong() shl 32) or high.toLong()
                 edges.putIfAbsent(key, low to high)
+                if (pairIndex == longest) edgeKinds[key] = 1 else edgeKinds.putIfAbsent(key, 0)
                 edgeOpposites.getOrPut(key) { mutableListOf() }.add(opposite)
                 neighborSets[a].add(b)
                 neighborSets[b].add(a)
@@ -95,13 +99,13 @@ object ClothSimulation {
         val constraints = mutableListOf<ClothDistanceConstraint>()
         edges.values.forEach { (a, b) ->
             val rest = distance(mesh.vertices[a], mesh.vertices[b])
-            constraints += ClothDistanceConstraint(a, b, rest, settings.structuralStiffness)
+            constraints += ClothDistanceConstraint(a, b, rest, edgeKinds[key] ?: 0)
         }
         // Opposite triangle vertices across a shared edge form a discrete bending constraint.
         edgeOpposites.values.filter { it.size == 2 }.forEach { opposite ->
             val a = opposite[0]
             val b = opposite[1]
-            constraints += ClothDistanceConstraint(a, b, distance(mesh.vertices[a], mesh.vertices[b]), settings.bendStiffness)
+            constraints += ClothDistanceConstraint(a, b, distance(mesh.vertices[a], mesh.vertices[b]), 2)
         }
         val maxY = mesh.vertices.maxOf { it.y }
         val pinned = mesh.vertices.indices.filterTo(linkedSetOf()) { maxY - mesh.vertices[it].y <= 0.018f }
@@ -188,7 +192,8 @@ object ClothSimulation {
             val delta = sub(b, a)
             val length = length(delta)
             if (length <= EPSILON) return@forEach
-            val correction = mul(delta, ((length - constraint.restLength) / length) * constraint.stiffness)
+            val stiffness = when (constraint.kind) { 1 -> settings.shearStiffness; 2 -> settings.bendStiffness; else -> settings.structuralStiffness }
+            val correction = mul(delta, ((length - constraint.restLength) / length) * stiffness)
             val aPinned = constraint.a in state.pinnedVertices
             val bPinned = constraint.b in state.pinnedVertices
             when {
@@ -249,12 +254,12 @@ object ClothSimulation {
         fun cell(p: Float3) = Triple(floor(p.x / cellSize).toInt(), floor(p.y / cellSize).toInt(), floor(p.z / cellSize).toInt())
         fun key(x: Int, y: Int, z: Int): Long =
             (x.toLong() * 73856093L) xor (y.toLong() * 19349663L) xor (z.toLong() * 83492791L)
-        state.positions.indices.forEach { index ->
+        state.positions.indices.forEach particleLoop@{ index ->
             val p = state.positions[index]
             val (cx, cy, cz) = cell(p)
             for (x in cx - 1..cx + 1) for (y in cy - 1..cy + 1) for (z in cz - 1..cz + 1) {
-                cells[key(x, y, z)]?.forEach { other ->
-                    if (other >= index || other in state.neighbors[index]) return@forEach
+                cells[key(x, y, z)]?.forEach neighborLoop@{ other ->
+                    if (other >= index || other in state.neighbors[index]) return@neighborLoop
                     val delta = sub(p, state.positions[other])
                     val d = length(delta)
                     if (d in EPSILON until diameter) {
@@ -279,7 +284,7 @@ object ClothSimulation {
     private fun constraintError(state: ClothSimulationState): Float =
         state.constraints.maxOfOrNull { abs(distance(state.positions[it.a], state.positions[it.b]) - it.restLength) } ?: 0f
 
-    private fun topologyHash(mesh: EditableMesh): Int = 31 * mesh.vertices.size + mesh.indices.hashCode()
+    private fun topologyHash(mesh: EditableMesh): Int = 31 * mesh.vertices.hashCode() + mesh.indices.hashCode()
 
     private fun distance(a: Float3, b: Float3) = length(sub(a, b))
     private fun length(v: Float3) = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)

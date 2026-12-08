@@ -199,14 +199,15 @@ object BodyPartCollisionSolver {
             n.contains("upperarm") || n.contains("thigh") -> 3f
             n.contains("shoulder") || n.contains("head") -> 1.5f
             n.contains("neck") -> 0.8f
-            n.contains("pelvis") || n.contains("spine") || n.contains("chest") -> 0.25f
-            else -> 0f
+            n.contains("pelvis") -> 0f
+            n.contains("spine") || n.contains("chest") -> 0.25f
+            else -> 1f
         }
     }
 
     private fun moveBoneTip(rig: AutoRigComponent,index: Int,delta: Float3): AutoRigComponent {
         val parent=rig.bones[index].parentIndex
-        if(parent<0) return rig
+        if(parent<0 || rig.bones[parent].name.equals("Root",true)) return rig
         val target=add(AutoRigging.posedTail(rig,index),delta)
         return AutoRigging.solveChainIk(rig,listOf(parent,index),target,iterations=8)
     }

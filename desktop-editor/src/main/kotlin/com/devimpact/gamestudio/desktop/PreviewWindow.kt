@@ -536,7 +536,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     }) { Text("Detach") }
                     Button(onClick = {
                         runCatching {
-                            canvas.reattachSelectedAccessory(accessoryBoneUi.ifBlank { null })
+                            canvas.reattachSelectedAccessory(accessoryBoneUi.takeIf { it.isNotBlank() })
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Reattach") }

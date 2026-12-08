@@ -105,9 +105,18 @@ object ProceduralCharacterGenerator {
         anatomicalBody.indices.forEach { skinMesh.indices += anatomicalBase + it }
 
         // Garment base volumes.
-        sphere(clothesMesh, 0f, 1.225f * bodyHeightScale, 0f, 0.225f * bodyProportions.chestWidth * bodyProportions.shoulderWidth, 0.235f * bodyHeightScale, 0.145f * bodyProportions.chestDepth * bodyProportions.shoulderDepth)
-        sphere(clothesMesh, 0f, 1.015f * bodyHeightScale, 0f, 0.17f * bodyProportions.waistWidth, 0.205f * bodyHeightScale, 0.12f * bodyProportions.waistDepth)
-        sphere(clothesMesh, 0f, 0.79f * bodyHeightScale, 0f, 0.205f * bodyProportions.hipWidth, 0.17f * bodyHeightScale, 0.13f * bodyProportions.hipDepth * (1f + bodyProportions.bodyFat * 0.08f))
+        sphere(clothesMesh, 0f, 1.225f * bodyHeightScale, 0f,
+            0.225f * bodyProportions.chestWidth * bodyProportions.shoulderWidth * (1f + bodyProportions.muscularity * 0.10f + bodyProportions.bodyFat * 0.06f),
+            0.235f * bodyHeightScale,
+            0.145f * bodyProportions.chestDepth * bodyProportions.shoulderDepth * (1f + bodyProportions.muscularity * 0.05f + bodyProportions.bodyFat * 0.10f))
+        sphere(clothesMesh, 0f, 1.015f * bodyHeightScale, 0f,
+            0.17f * bodyProportions.waistWidth * (1f + bodyProportions.bodyFat * 0.22f - bodyProportions.muscularity * 0.035f),
+            0.205f * bodyHeightScale,
+            0.12f * bodyProportions.waistDepth * (1f + bodyProportions.bodyFat * 0.18f))
+        sphere(clothesMesh, 0f, 0.79f * bodyHeightScale, 0f,
+            0.205f * bodyProportions.hipWidth * (1f + bodyProportions.bodyFat * 0.12f),
+            0.17f * bodyHeightScale,
+            0.13f * bodyProportions.hipDepth * (1f + bodyProportions.bodyFat * 0.18f))
         sphere(skinMesh, 0f, (1.385f + 0.085f * bodyProportions.neckLength) * bodyHeightScale, 0f, 0.071f * bodyProportions.neckWidth, 0.105f * bodyHeightScale * bodyProportions.neckLength, 0.068f * bodyProportions.neckWidth)
         sphere(skinMesh, 0f, 1.64f * headScale, 0f, 0.135f * headScale * bodyProportions.headWidth, 0.17f * headScale * bodyProportions.headHeight, 0.13f * headScale * bodyProportions.headDepth)
 

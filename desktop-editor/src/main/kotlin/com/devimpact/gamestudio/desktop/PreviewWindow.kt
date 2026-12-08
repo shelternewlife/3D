@@ -3984,7 +3984,7 @@ private class EmbeddedGameCanvas(
     private fun drawSubdivisionPreview(obj: GameObject, sceneObjects: List<GameObject> = latestGameObjectScene.get().objects): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false
-        if (obj.autoRig != null || obj.facialRig != null || obj.facialBlendShapes != null) {
+        if (obj.autoRig != null || obj.garmentSkinning != null || obj.facialRig != null || obj.facialBlendShapes != null) {
             val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(deformObjectMesh(obj,base,sceneObjects)), modifier.levels, modifier.smoothness).toEditableMesh()
             drawEditableMesh(evaluated)
             return true

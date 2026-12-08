@@ -20,7 +20,8 @@ object ProceduralCharacterGenerator {
         hairStyle: CharacterHairStyle = CharacterHairStyle.SHORT,
         hairColor: CharacterHairColor = CharacterHairColor.BLACK,
         outfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL,
-        bodyProportions: HumanBodyProportions = HumanBodyProportions()
+        bodyProportions: HumanBodyProportions = HumanBodyProportions(),
+        morphWeights: Map<String, Float> = emptyMap()
     ): GltfModel {
         val cartoon = style == CharacterStyle.CARTOON
         val bodyHeightScale = bodyProportions.height / 1.8f
@@ -290,7 +291,7 @@ object ProceduralCharacterGenerator {
         val nodes = primitives.indices.map { index ->
             GltfNode(slots[index].name, index, Vec3(), floatArrayOf(0f, 0f, 0f, 1f), Vec3(1f, 1f, 1f), emptyList())
         }
-        return GltfModel("2.0", primitives, nodes, nodes.indices.toList(), emptyList())
+        return MorphTargets.apply(GltfModel("2.0", primitives, nodes, nodes.indices.toList(), emptyList()), morphWeights)
     }
 
     private fun ellipsoid(surface: Surface, center: Vec3, radii: Vec3, axis: Vec3? = null) {

@@ -84,10 +84,12 @@ object HairAdvancedSimulation {
             }
             val processed=HashSet<Long>()
             segments.forEachIndexed { index,segment ->
-                val center=cell(segment.midpoint)
-                for (x in -1..1) for (y in -1..1) for (z in -1..1) {
-                    val candidates=buckets[Triple(center.first+x,center.second+y,center.third+z)] ?: continue
-                    candidates.forEach candidate@ { otherIndex ->
+                val minX=floor(min(segment.a.x,segment.b.x)/cellSize).toInt(); val maxX=floor(max(segment.a.x,segment.b.x)/cellSize).toInt()
+                val minY=floor(min(segment.a.y,segment.b.y)/cellSize).toInt(); val maxY=floor(max(segment.a.y,segment.b.y)/cellSize).toInt()
+                val minZ=floor(min(segment.a.z,segment.b.z)/cellSize).toInt(); val maxZ=floor(max(segment.a.z,segment.b.z)/cellSize).toInt()
+                val candidateSet=LinkedHashSet<Int>()
+                for(cx in minX..maxX) for(cy in minY..maxY) for(cz in minZ..maxZ) candidateSet.addAll(buckets[Triple(cx,cy,cz)].orEmpty())
+                candidateSet.forEach candidate@ { otherIndex ->
                         if(otherIndex<=index) return@candidate
                         val other=segments[otherIndex]
                         if(other.guideId==segment.guideId && abs(other.segment-segment.segment)<=1) return@candidate
@@ -108,7 +110,7 @@ object HairAdvancedSimulation {
                             moveSegmentEndpoints(aPoints,segment.segment,ca,-1f,closest.third)
                             moveSegmentEndpoints(bPoints,other.segment,ca,1f,closest.fourth)
                             strandPairs++
-                        } else if(advanced.entanglement>0f && distance < target*3f) {
+         else if(advanced.entanglement>0f && distance < target*3f) {
                             val pull=(distance-target)*advanced.entanglement*0.035f/distance.coerceAtLeast(0.0001f)
                             val correction=Vec3(dx*pull,dy*pull,dz*pull)
                             val aPoints=positions[segment.guideId] ?: return@candidate
@@ -116,8 +118,6 @@ object HairAdvancedSimulation {
                             moveSegmentEndpoints(aPoints,segment.segment,correction,1f,closest.third)
                             moveSegmentEndpoints(bPoints,other.segment,correction,-1f,closest.fourth)
                         }
-                    }
-                }
             }
 
             // Continuous strand-vs-triangle surface contact, not a spherical-head proxy.

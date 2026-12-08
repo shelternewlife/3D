@@ -187,11 +187,20 @@ object ProceduralCharacterGenerator {
             }
         }
 
-        if (strandMesh.vertices.isEmpty()) {
-            for (i in -2..2) {
-                limb(strandMesh, Vec3(i * 0.026f, 1.77f * headScale, -0.02f), Vec3(i * 0.03f, 1.735f * headScale, -0.105f * headScale), 0.007f)
-            }
+        // Replace placeholder strokes with guide-driven, tapered strand geometry.
+        strandMesh.vertices.clear()
+        strandMesh.indices.clear()
+        val groomSettings = when (hairStyle) {
+            CharacterHairStyle.BUZZ -> HairGroomSettings(density = 160, length = 0.035f, strandRadius = 0.0015f, curl = 0.02f)
+            CharacterHairStyle.CURLY -> HairGroomSettings(density = 420, length = 0.12f, strandRadius = 0.0032f, curl = 0.72f, clump = 0.32f)
+            CharacterHairStyle.LONG -> HairGroomSettings(density = 360, length = 0.30f, strandRadius = 0.0025f, flowY = -0.10f, flowZ = 1f)
+            CharacterHairStyle.PONYTAIL -> HairGroomSettings(density = 300, length = 0.24f, strandRadius = 0.0026f, flowY = -0.20f, flowZ = 1f)
+            CharacterHairStyle.SHORT -> HairGroomSettings()
         }
+        val groomGuides = HairGrooming.createGuides(hairStyle, groomSettings)
+        val groomedStrands = HairGrooming.generatePrimitive(groomGuides, groomSettings, headScale)
+        strandMesh.vertices.addAll(groomedStrands.vertices)
+        groomedStrands.indices.forEach { strandMesh.indices += it }
 
         // Facial planes, articulated-looking eyelid rims, brows and nostril creases.
         for (side in listOf(-1f, 1f)) {

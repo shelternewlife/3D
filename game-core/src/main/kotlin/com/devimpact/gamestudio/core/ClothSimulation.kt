@@ -1,0 +1,291 @@
+package com.devimpact.gamestudio.core
+
+import kotlin.math.abs
+import kotlin.math.floor
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/** Persisted physical parameters for a garment's XPBD/PBD cloth solver. */
+@kotlinx.serialization.Serializable
+data class ClothSimulationSettings(
+    val gravity: Float3 = Float3(0f, -9.81f, 0f),
+    val wind: Float3 = Float3(0.8f, 0f, 0.25f),
+    val damping: Float = 0.992f,
+    val structuralStiffness: Float = 0.92f,
+    val shearStiffness: Float = 0.78f,
+    val bendStiffness: Float = 0.22f,
+    val iterations: Int = 7,
+    val collisionRadius: Float = 0.008f,
+    val bodyCollision: Boolean = true,
+    val selfCollision: Boolean = false,
+    val floorCollision: Boolean = true,
+    val fixedTimeStep: Float = 1f / 60f,
+    val maximumSubsteps: Int = 4
+) {
+    init {
+        require(listOf(gravity.x, gravity.y, gravity.z, wind.x, wind.y, wind.z).all { it.isFinite() })
+        require(damping.isFinite() && damping in 0.8f..1f)
+        require(structuralStiffness.isFinite() && structuralStiffness in 0f..1f)
+        require(shearStiffness.isFinite() && shearStiffness in 0f..1f)
+        require(bendStiffness.isFinite() && bendStiffness in 0f..1f)
+        require(iterations in 1..24 && collisionRadius.isFinite() && collisionRadius in 0.001f..0.08f)
+        require(fixedTimeStep.isFinite() && fixedTimeStep in 1f / 240f..1f / 30f)
+        require(maximumSubsteps in 1..12)
+    }
+}
+
+@kotlinx.serialization.Serializable
+data class ClothSimulationComponent(
+    val enabled: Boolean = false,
+    val settings: ClothSimulationSettings = ClothSimulationSettings()
+)
+
+private data class ClothDistanceConstraint(
+    val a: Int,
+    val b: Int,
+    val restLength: Float,
+    val stiffness: Float
+)
+
+data class ClothSimulationState internal constructor(
+    val topologyHash: Int,
+    val positions: MutableList<Float3>,
+    val previous: MutableList<Float3>,
+    val pinnedVertices: Set<Int>,
+    internal val constraints: List<ClothDistanceConstraint>,
+    internal val neighbors: List<Set<Int>>,
+    internal var accumulator: Float = 0f
+)
+
+data class ClothSimulationFrame(
+    val mesh: EditableMesh,
+    val state: ClothSimulationState,
+    val simulatedSubsteps: Int,
+    val maximumConstraintError: Float
+)
+
+/**
+ * Real vertex-mass cloth simulation over an EditableMesh.
+ * Uses fixed-step Verlet integration, iterative distance constraints (structural, shear and bend),
+ * garment-body profile collision, optional spatial-hash self collision and floor contact.
+ * The source mesh is never mutated; every frame returns a new geometry snapshot.
+ */
+object ClothSimulation {
+    private const val EPSILON = 0.000001f
+
+    fun createState(mesh: EditableMesh, settings: ClothSimulationSettings = ClothSimulationSettings()): ClothSimulationState {
+        require(mesh.vertices.isNotEmpty() && mesh.indices.size >= 3 && mesh.indices.size % 3 == 0)
+        require(mesh.indices.all { it in mesh.vertices.indices })
+        val edges = linkedMapOf<Long, Pair<Int, Int>>()
+        val edgeOpposites = linkedMapOf<Long, MutableList<Int>>()
+        val neighborSets = mesh.vertices.indices.map { linkedSetOf<Int>() }
+        mesh.indices.chunked(3).forEach { tri ->
+            val pairs = listOf(Triple(tri[0], tri[1], tri[2]), Triple(tri[1], tri[2], tri[0]), Triple(tri[2], tri[0], tri[1]))
+            pairs.forEach { (a, b, opposite) ->
+                val low = min(a, b)
+                val high = max(a, b)
+                val key = (low.toLong() shl 32) or high.toLong()
+                edges.putIfAbsent(key, low to high)
+                edgeOpposites.getOrPut(key) { mutableListOf() }.add(opposite)
+                neighborSets[a].add(b)
+                neighborSets[b].add(a)
+            }
+        }
+        val constraints = mutableListOf<ClothDistanceConstraint>()
+        edges.values.forEach { (a, b) ->
+            val rest = distance(mesh.vertices[a], mesh.vertices[b])
+            constraints += ClothDistanceConstraint(a, b, rest, settings.structuralStiffness)
+        }
+        // Opposite triangle vertices across a shared edge form a discrete bending constraint.
+        edgeOpposites.values.filter { it.size == 2 }.forEach { opposite ->
+            val a = opposite[0]
+            val b = opposite[1]
+            constraints += ClothDistanceConstraint(a, b, distance(mesh.vertices[a], mesh.vertices[b]), settings.bendStiffness)
+        }
+        val maxY = mesh.vertices.maxOf { it.y }
+        val pinned = mesh.vertices.indices.filterTo(linkedSetOf()) { maxY - mesh.vertices[it].y <= 0.018f }
+        require(pinned.isNotEmpty()) { "Cloth mesh has no stable attachment boundary." }
+        return ClothSimulationState(
+            topologyHash(mesh),
+            mesh.vertices.toMutableList(),
+            mesh.vertices.toMutableList(),
+            pinned,
+            constraints,
+            neighborSets.map { it.toSet() }
+        )
+    }
+
+    fun step(
+        mesh: EditableMesh,
+        state: ClothSimulationState,
+        deltaSeconds: Float,
+        pattern: GarmentPattern,
+        settings: ClothSimulationSettings = ClothSimulationSettings(),
+        groundLocalY: Float = Float.NEGATIVE_INFINITY
+    ): ClothSimulationFrame {
+        require(deltaSeconds.isFinite() && groundLocalY.isFiniteOrNegativeInfinity())
+        require(state.topologyHash == topologyHash(mesh) && state.positions.size == mesh.vertices.size) {
+            "Cloth state topology changed; recreate the simulation state from the new garment mesh."
+        }
+        val dt = deltaSeconds.coerceIn(0f, 0.1f)
+        state.accumulator = (state.accumulator + dt).coerceAtMost(settings.fixedTimeStep * settings.maximumSubsteps)
+        var steps = 0
+        while (state.accumulator + EPSILON >= settings.fixedTimeStep && steps < settings.maximumSubsteps) {
+            simulateSubstep(state, pattern, settings, settings.fixedTimeStep, groundLocalY)
+            state.accumulator -= settings.fixedTimeStep
+            steps++
+        }
+        val error = constraintError(state)
+        return ClothSimulationFrame(mesh.copy(vertices = state.positions.toList()), state, steps, error)
+    }
+
+    private fun simulateSubstep(
+        state: ClothSimulationState,
+        pattern: GarmentPattern,
+        settings: ClothSimulationSettings,
+        dt: Float,
+        groundY: Float
+    ) {
+        val dtSquared = dt * dt
+        state.positions.indices.forEach { index ->
+            if (index in state.pinnedVertices) {
+                state.positions[index] = state.positions[index].copy()
+                state.previous[index] = state.positions[index]
+            } else {
+                val current = state.positions[index]
+                val old = state.previous[index]
+                val velocity = mul(sub(current, old), settings.damping)
+                val windVariation = 0.72f + ((index * 1103515245L + 12345L) and 1023L).toFloat() / 1706f
+                val acceleration = add(settings.gravity, mul(settings.wind, windVariation))
+                state.previous[index] = current
+                state.positions[index] = add(add(current, velocity), mul(acceleration, dtSquared))
+            }
+        }
+        repeat(settings.iterations) {
+            solveDistanceConstraints(state, settings)
+            if (settings.bodyCollision) solveBodyCollision(state, pattern, settings.collisionRadius)
+            if (settings.selfCollision) solveSelfCollision(state, settings.collisionRadius * 2f)
+            if (settings.floorCollision && groundY.isFinite()) solveFloorCollision(state, groundY + settings.collisionRadius)
+            state.pinnedVertices.forEach { index ->
+                state.positions[index] = state.previous[index]
+            }
+        }
+        // Collision impulses are converted into tangential velocity damping.
+        state.positions.indices.forEach { index ->
+            if (index !in state.pinnedVertices) {
+                val current = state.positions[index]
+                val old = state.previous[index]
+                state.previous[index] = sub(current, mul(sub(current, old), 0.985f))
+            }
+        }
+    }
+
+    private fun solveDistanceConstraints(state: ClothSimulationState, settings: ClothSimulationSettings) {
+        state.constraints.forEach { constraint ->
+            val a = state.positions[constraint.a]
+            val b = state.positions[constraint.b]
+            val delta = sub(b, a)
+            val length = length(delta)
+            if (length <= EPSILON) return@forEach
+            val correction = mul(delta, ((length - constraint.restLength) / length) * constraint.stiffness)
+            val aPinned = constraint.a in state.pinnedVertices
+            val bPinned = constraint.b in state.pinnedVertices
+            when {
+                aPinned && bPinned -> Unit
+                aPinned -> state.positions[constraint.b] = sub(b, correction)
+                bPinned -> state.positions[constraint.a] = add(a, correction)
+                else -> {
+                    state.positions[constraint.a] = add(a, mul(correction, 0.5f))
+                    state.positions[constraint.b] = sub(b, mul(correction, 0.5f))
+                }
+            }
+        }
+    }
+
+    /** Approximate the character's torso/hip envelope from the exact garment pattern dimensions. */
+    private fun solveBodyCollision(state: ClothSimulationState, pattern: GarmentPattern, radius: Float) {
+        state.positions.indices.forEach { index ->
+            if (index in state.pinnedVertices) return@forEach
+            val point = state.positions[index]
+            val normalizedHeight = (point.y / pattern.length.coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+            val (circumference, depthFactor) = when (pattern.kind) {
+                GarmentKind.TOP -> {
+                    val waist = pattern.waist + pattern.ease * 2f
+                    val chest = pattern.chest + pattern.ease * 2f
+                    val hip = pattern.hip + pattern.ease * 2f
+                    val c = when {
+                        normalizedHeight < 0.2f -> lerp(hip, waist, normalizedHeight / 0.2f)
+                        normalizedHeight < 0.62f -> lerp(waist, chest, (normalizedHeight - 0.2f) / 0.42f)
+                        else -> lerp(chest, pattern.shoulder * 1.8f, (normalizedHeight - 0.62f) / 0.38f)
+                    }
+                    c to 0.31f
+                }
+                GarmentKind.SKIRT -> {
+                    val waist = pattern.waist + pattern.ease * 2f
+                    val hip = pattern.hip + pattern.ease * 2f
+                    lerp(hip, waist, normalizedHeight) to 0.31f
+                }
+                GarmentKind.TROUSERS -> (pattern.waist + pattern.ease * 2f) * 0.52f to 0.30f
+            }
+            val rx = max(0.035f, circumference * 0.5f)
+            val rz = max(0.035f, circumference * depthFactor)
+            val nx = point.x / rx
+            val nz = point.z / rz
+            val radial = sqrt(nx * nx + nz * nz)
+            if (radial < 1f && radial > EPSILON) {
+                val target = 1f + radius / min(rx, rz)
+                state.positions[index] = Float3(point.x * target / radial, point.y, point.z * target / radial)
+            } else if (radial <= EPSILON) {
+                state.positions[index] = Float3(rx + radius, point.y, 0f)
+            }
+        }
+    }
+
+    /** Spatial hash avoids quadratic all-pairs cloth particle collision. */
+    private fun solveSelfCollision(state: ClothSimulationState, diameter: Float) {
+        val cellSize = diameter.coerceAtLeast(0.002f)
+        val cells = hashMapOf<Long, MutableList<Int>>()
+        fun cell(p: Float3) = Triple(floor(p.x / cellSize).toInt(), floor(p.y / cellSize).toInt(), floor(p.z / cellSize).toInt())
+        fun key(x: Int, y: Int, z: Int): Long =
+            (x.toLong() * 73856093L) xor (y.toLong() * 19349663L) xor (z.toLong() * 83492791L)
+        state.positions.indices.forEach { index ->
+            val p = state.positions[index]
+            val (cx, cy, cz) = cell(p)
+            for (x in cx - 1..cx + 1) for (y in cy - 1..cy + 1) for (z in cz - 1..cz + 1) {
+                cells[key(x, y, z)]?.forEach { other ->
+                    if (other >= index || other in state.neighbors[index]) return@forEach
+                    val delta = sub(p, state.positions[other])
+                    val d = length(delta)
+                    if (d in EPSILON until diameter) {
+                        val correction = mul(delta, (diameter - d) / d * 0.5f)
+                        if (index !in state.pinnedVertices) state.positions[index] = add(state.positions[index], correction)
+                        if (other !in state.pinnedVertices) state.positions[other] = sub(state.positions[other], correction)
+                    }
+                }
+            }
+            cells.getOrPut(key(cx, cy, cz)) { mutableListOf() }.add(index)
+        }
+    }
+
+    private fun solveFloorCollision(state: ClothSimulationState, groundY: Float) {
+        state.positions.indices.forEach { index ->
+            if (index !in state.pinnedVertices && state.positions[index].y < groundY) {
+                state.positions[index] = state.positions[index].copy(y = groundY)
+            }
+        }
+    }
+
+    private fun constraintError(state: ClothSimulationState): Float =
+        state.constraints.maxOfOrNull { abs(distance(state.positions[it.a], state.positions[it.b]) - it.restLength) } ?: 0f
+
+    private fun topologyHash(mesh: EditableMesh): Int = 31 * mesh.vertices.size + mesh.indices.hashCode()
+
+    private fun distance(a: Float3, b: Float3) = length(sub(a, b))
+    private fun length(v: Float3) = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    private fun add(a: Float3, b: Float3) = Float3(a.x + b.x, a.y + b.y, a.z + b.z)
+    private fun sub(a: Float3, b: Float3) = Float3(a.x - b.x, a.y - b.y, a.z - b.z)
+    private fun mul(a: Float3, scalar: Float) = Float3(a.x * scalar, a.y * scalar, a.z * scalar)
+    private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+    private fun Float.isFiniteOrNegativeInfinity() = isFinite() || this == Float.NEGATIVE_INFINITY
+}

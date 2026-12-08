@@ -83,6 +83,12 @@ object PromptParser {
                 else -> default
             }
         }
+        fun composition(default: Float, labels: List<String>, terms: List<String>, value: Float): Float {
+            val labelPattern = labels.joinToString("|") { Regex.escape(it) }
+            val numeric = Regex("(?:$labelPattern)\\s*(?:[:=]|to|of|بمقدار)?\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
+                .findAll(source).lastOrNull()?.groupValues?.getOrNull(1)?.toFloatOrNull()
+            return numeric?.coerceIn(0f, 1f) ?: if (terms.any(normalized::contains)) value else default
+        }
         val bodyProportions = HumanBodyProportions(
             height = requestedHeight,
             headWidth = dimension(1f, listOf("head width", "عرض الرأس"), listOf("wide head", "broad head", "رأس عريض"), listOf("narrow head", "رأس ضيق")),
@@ -116,16 +122,18 @@ object PromptParser {
                 hasAny("short legs", "ساقان قصيرتان", "أرجل قصيرة") -> 0.84f
                 else -> 1f
             },
-            muscularity = when {
-                hasAny("muscular", "bodybuilder", "highly muscular", "عضلي", "مفتول العضلات") -> 0.82f
-                hasAny("slim build", "lean build", "نحيف البنية", "رشيق البنية") -> 0.12f
-                else -> 0.35f
-            },
-            bodyFat = when {
-                hasAny("stocky", "heavyset", "heavy build", "ممتلئ الجسم", "بدين") -> 0.72f
-                hasAny("lean build", "slim build", "lean physique", "slim physique", "نحيف البنية", "قليل الدهون") -> 0.12f
-                else -> 0.25f
-            }
+            muscularity = composition(
+                0.35f,
+                listOf("muscularity", "muscle mass", "muscle level", "الكتلة العضلية", "نسبة العضلات", "مستوى العضلات"),
+                listOf("muscular", "bodybuilder", "highly muscular", "عضلي", "مفتول العضلات", "كتلة عضلية كبيرة"),
+                0.82f
+            ).let { parsed -> if (parsed == 0.35f && hasAny("slim build", "lean build", "نحيف البنية", "رشيق البنية")) 0.12f else parsed },
+            bodyFat = composition(
+                0.25f,
+                listOf("body fat", "fat mass", "fat level", "نسبة الدهون", "الدهون", "مستوى الدهون"),
+                listOf("stocky", "heavyset", "heavy build", "ممتلئ الجسم", "بدين", "دهون مرتفعة"),
+                0.72f
+            ).let { parsed -> if (parsed == 0.25f && hasAny("lean build", "slim build", "lean physique", "slim physique", "نحيف البنية", "قليل الدهون")) 0.12f else parsed }
         )
         return GameSpec(
             title = title, theme = theme, laneCount = lanes.coerceIn(3, 5),

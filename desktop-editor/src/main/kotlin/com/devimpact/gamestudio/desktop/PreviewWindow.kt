@@ -420,13 +420,21 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         "DEFLATE" to SculptBrush.DEFLATE,
                         "SMOOTH" to SculptBrush.SMOOTH,
                         "FLATTEN" to SculptBrush.FLATTEN,
-                        "PINCH" to SculptBrush.PINCH
+                        "PINCH" to SculptBrush.PINCH,
+                        "CLAY" to SculptBrush.CLAY,
+                        "CREASE" to SculptBrush.CREASE
                     ).forEach { (label, brush) ->
                         Button(onClick = { canvas.setEditorTool("SCULPT"); canvas.setSculptBrush(brush) }) { Text(label) }
                     }
                     Button(onClick = { canvas.toggleDynamicTopology(); dynamicTopologyUi = canvas.isDynamicTopologyEnabled() }) {
                         Text(if (dynamicTopologyUi) "DYN TOPO ON" else "DYN TOPO OFF")
                     }
+                    Text(
+                        if (dynamicTopologyUi) "Dynamic topology: local triangles are added; quad control faces are converted for this stroke."
+                        else "Topology-preserving sculpt: vertex positions change while quad faces and crease data remain intact.",
+                        color = Color(0xFF9AA9C2),
+                        style = MaterialTheme.typography.labelSmall
+                    )
                 }
                 if (brushSettingsError != null) Text(brushSettingsError!!, color = Color(0xFFFF8A80), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {

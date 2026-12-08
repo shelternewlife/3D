@@ -24,6 +24,7 @@ class LipSyncAudioController : AutoCloseable {
     private var amplitudeEnvelope = FloatArray(0)
     private var envelopeRate = 100
     private var cues: List<Pair<Float, String>> = emptyList()
+    private var playbackStarted = false
 
     @Synchronized
     fun load(file: File) {
@@ -41,6 +42,7 @@ class LipSyncAudioController : AutoCloseable {
             throw failure
         }
         cues = emptyList()
+        playbackStarted = false
     }
 
     @Synchronized
@@ -52,6 +54,7 @@ class LipSyncAudioController : AutoCloseable {
     @Synchronized fun play() {
         val audio = clip ?: error("Load an audio file first.")
         if (audio.microsecondPosition >= audio.microsecondLength) audio.framePosition = 0
+        playbackStarted = true
         audio.start()
     }
 
@@ -59,6 +62,7 @@ class LipSyncAudioController : AutoCloseable {
 
     @Synchronized fun stop() {
         clip?.let { it.stop(); it.framePosition = 0 }
+        playbackStarted = false
     }
 
     @Synchronized fun isLoaded(): Boolean = clip != null
@@ -71,9 +75,12 @@ class LipSyncAudioController : AutoCloseable {
         val audio = clip ?: return null
         val time = audio.microsecondPosition / 1_000_000f
         val playing = audio.isRunning
+        if (!playbackStarted || audio.microsecondPosition >= audio.microsecondLength) {
+            return LipSyncFrame(time, 0f, emptyMap(), false)
+        }
         val index = (time * envelopeRate).toInt().coerceIn(0, (amplitudeEnvelope.size - 1).coerceAtLeast(0))
         val amplitude = amplitudeEnvelope.getOrNull(index) ?: 0f
-        val weights = sampleVisemes(time)
+        val weights = sampleVisemes(time).filterKeys { it != "REST" }
         return LipSyncFrame(time, amplitude, weights, playing)
     }
 
@@ -97,6 +104,7 @@ class LipSyncAudioController : AutoCloseable {
             clip = null
             amplitudeEnvelope = FloatArray(0)
             cues = emptyList()
+            playbackStarted = false
         }
     }
 

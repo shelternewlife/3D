@@ -315,6 +315,15 @@ internal fun WeaponEditorDialog(
                                     val w=currentWeapon?:throw IllegalStateException("Select a weapon scene object in Hierarchy.");val graph=GameObjectScene(scene);graph.detachWeapon(w.id)
                                     onSceneChange(graph.document());onSelectObject(w.id);onStatus("Weapon detached; editable mesh retained.");error=null
                                 }.onFailure{error=it.message?:"Could not detach weapon."}},enabled=currentWeapon?.weaponAttachment?.characterId!=null){Text("Detach selected weapon")}
+                                OutlinedButton(onClick={runCatching{
+                                    val w=currentWeapon?:throw IllegalStateException("Select an equipped weapon in Hierarchy.")
+                                    val attachment=w.weaponAttachment?:throw IllegalStateException("The selected object is not a modeled weapon.")
+                                    val target=attachment.characterId?:throw IllegalStateException("Equip the weapon before previewing its reload.")
+                                    val definition=definitions.firstOrNull{it.id==attachment.definitionId}?:throw IllegalStateException("The weapon definition is not in this project library.")
+                                    val graph=GameObjectScene(scene)
+                                    graph.playWeaponReloadAnimation(target,"editor-preview-${w.id}",definition.reloadSeconds)
+                                    onSceneChange(graph.document());onSelectObject(w.id);onStatus("Played the timed reload animation for ${definition.displayName}; the support hand and finger joints are driven by the character rig.");error=null
+                                }.onFailure{error=it.message?:"Could not preview weapon reload."}},enabled=currentWeapon?.weaponAttachment?.characterId!=null&&rigged.isNotEmpty()){Text("Preview reload animation")}
                             }
                         }
                     }

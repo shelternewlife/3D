@@ -173,7 +173,8 @@ object MeshSculpting {
             val ab=midpoint(a,b); val bc=midpoint(b,c); val ca=midpoint(c,a)
             indices.addAll(listOf(a,ab,ca, ab,b,bc, ca,bc,c, ab,bc,ca))
         }
-        return EditableMesh(vertices, indices)
+        val subdivided = EditableMesh(vertices, indices)
+        return if (mesh.uvSets.isEmpty()) subdivided else MeshAttributeTransfer.transfer(mesh, subdivided).mesh
     }
 
     /** Locally increases triangle density around the brush before applying a sculpt stroke. */
@@ -239,7 +240,8 @@ object MeshSculpting {
                 else -> indices.addAll(listOf(a,ab,ca, ab,b,bc, ca,bc,c, ab,bc,ca))
             }
         }
-        return EditableMesh(vertices,indices)
+        val subdivided = EditableMesh(vertices,indices)
+        return if (mesh.uvSets.isEmpty()) subdivided else MeshAttributeTransfer.transfer(mesh, subdivided).mesh
     }
 
     /** Extrudes one selected triangle face along its geometric normal, adding a closed triangular prism. */

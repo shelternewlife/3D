@@ -329,6 +329,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.5") }
     var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var rigClipNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Idle") }
+    var humanMotionAssetUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("walk_forward") }
     var rigClipDurationUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("2.0") }
     var rigTimelineTimeUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var rigTransitionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.25") }
@@ -553,6 +554,22 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         }) { Text(chain.first.first) }
                     }
                 }
+                Text("HUMAN MOTION LIBRARY — install real keyframed skeletal clips on the selected humanoid rig")
+                Text(HumanMotionLibrary.catalog().joinToString("  •  ") { it.id + " (" + it.category + ")" })
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.OutlinedTextField(value = humanMotionAssetUi, onValueChange = { humanMotionAssetUi = it }, label = { Text("Motion asset ID") }, singleLine = true, modifier = Modifier.width(180.dp))
+                    Button(onClick = { runCatching {
+                        rigClipNameUi = canvas.installHumanMotion(humanMotionAssetUi)
+                        brushSettingsError = null
+                    }.onFailure { brushSettingsError = it.message } }) { Text("Install Motion") }
+                    Button(onClick = { runCatching {
+                        rigClipNameUi = canvas.installAndPlayHumanMotion(humanMotionAssetUi, rigTransitionUi.toFloatOrNull() ?: error("Enter blend duration."))
+                        brushSettingsError = null
+                    }.onFailure { brushSettingsError = it.message } }) { Text("Install + Play") }
+                }
+                HumanMotionLibrary.find(humanMotionAssetUi)?.let { asset ->
+                    Text(asset.name + " • " + asset.description + " • " + asset.durationSeconds + "s • " + if (asset.loop) "Looping" else "One-shot")
+                } ?: Text("Unknown motion ID. Select an ID from the catalog above.")
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigClipNameUi, onValueChange = { rigClipNameUi = it }, label = { Text("Clip name") }, singleLine = true, modifier = Modifier.width(120.dp))
                     androidx.compose.material3.OutlinedTextField(value = rigClipDurationUi, onValueChange = { rigClipDurationUi = it }, label = { Text("Duration s") }, singleLine = true, modifier = Modifier.width(90.dp))
@@ -895,6 +912,26 @@ private class EmbeddedGameCanvas(
         latestGameObjectScene.set(graph.document())
         pendingEditorSceneChange = true
         publishEditorScene()
+    }
+
+    fun installHumanMotion(motionId: String): String {
+        val id = selectedMeshObjectId ?: error("Select a rigged character first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val clip = graph.addHumanMotionClip(id, motionId)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+        return clip.name
+    }
+
+    fun installAndPlayHumanMotion(motionId: String, transitionSeconds: Float): String {
+        val id = selectedMeshObjectId ?: error("Select a rigged character first.")
+        val asset = HumanMotionLibrary.find(motionId) ?: error("Human motion asset was not found: " + motionId)
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val clip = graph.addHumanMotionClip(id, motionId)
+        graph.playRigAnimation(id, clip.name, transitionSeconds, asset.loop, 1f)
+        latestGameObjectScene.set(graph.document())
+        publishEditorScene()
+        return clip.name
     }
 
     fun createRigAnimationClip(name: String, durationSeconds: Float) {

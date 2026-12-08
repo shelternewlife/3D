@@ -118,6 +118,12 @@ object ProceduralCharacterGenerator {
             }
         }
 
+        if (strandMesh.vertices.isEmpty()) {
+            for (i in -2..2) {
+                limb(strandMesh, Vec3(i * 0.026f, 1.77f * headScale, -0.02f), Vec3(i * 0.03f, 1.735f * headScale, -0.105f * headScale), 0.007f)
+            }
+        }
+
         for (side in listOf(-1f, 1f)) {
             sphere(skinMesh, side * 0.137f * headScale, 1.64f * headScale, 0f, 0.025f, 0.047f, 0.032f)
             sphere(whitesMesh, side * 0.052f * headScale, 1.665f * headScale, -0.115f * headScale, 0.025f, 0.018f, 0.012f)

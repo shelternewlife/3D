@@ -1286,6 +1286,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
 
     /** Enables persistent movement simulation for an object with a Character component. */
+    /** Updates live character movement limits and synchronizes its capsule collider dimensions. */
+    fun setCharacterSettings(id: String, settings: CharacterComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.character != null) { "The selected object does not have a Character component." }
+        obj.character = settings
+        obj.collider?.let { collider ->
+            if (collider.shape == ColliderShape.CAPSULE) {
+                obj.collider = collider.copy(radius = settings.radius, height = settings.height)
+            }
+        }
+    }
+
     fun enableCharacterController(id: String, footIk: FootIkSettings = FootIkSettings()) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.character != null) { "Add a Character component before enabling its controller." }

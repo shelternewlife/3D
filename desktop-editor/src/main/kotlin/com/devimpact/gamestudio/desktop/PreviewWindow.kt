@@ -332,6 +332,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var clothDampingUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.992") }
     var clothBendUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.22") }
     var clothIterationsUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("7") }
+    var clothStructuralUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.92") }
+    var clothShearUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.78") }
+    var clothCollisionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.008") }
+    var clothBodyCollisionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(true) }
+    var clothSelfCollisionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(false) }
+    var clothFloorCollisionUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(true) }
     var hairDensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("220") }
     var hairBrushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.16") }
     var hairBrushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.65") }
@@ -471,7 +477,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                 wind = Float3(clothWindUi.toFloatOrNull() ?: error("Cloth wind must be numeric."), 0f, 0.25f),
                                 gravity = Float3(0f, -(clothGravityUi.toFloatOrNull() ?: error("Gravity must be numeric.")), 0f),
                                 damping = clothDampingUi.toFloatOrNull() ?: error("Damping must be numeric."),
+                                structuralStiffness = clothStructuralUi.toFloatOrNull() ?: error("Structural stiffness must be numeric."),
+                                shearStiffness = clothShearUi.toFloatOrNull() ?: error("Shear stiffness must be numeric."),
                                 bendStiffness = clothBendUi.toFloatOrNull() ?: error("Bend stiffness must be numeric."),
+                                collisionRadius = clothCollisionUi.toFloatOrNull() ?: error("Collision radius must be numeric."),
+                                bodyCollision = clothBodyCollisionUi,
+                                selfCollision = clothSelfCollisionUi,
+                                floorCollision = clothFloorCollisionUi,
                                 iterations = clothIterationsUi.toIntOrNull() ?: error("Iterations must be an integer.")
                             ))
                             clothEnabledUi = next
@@ -489,14 +501,31 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                 wind = Float3(clothWindUi.toFloatOrNull() ?: error("Cloth wind must be numeric."), 0f, 0.25f),
                                 gravity = Float3(0f, -(clothGravityUi.toFloatOrNull() ?: error("Gravity must be numeric.")), 0f),
                                 damping = clothDampingUi.toFloatOrNull() ?: error("Damping must be numeric."),
+                                structuralStiffness = clothStructuralUi.toFloatOrNull() ?: error("Structural stiffness must be numeric."),
+                                shearStiffness = clothShearUi.toFloatOrNull() ?: error("Shear stiffness must be numeric."),
                                 bendStiffness = clothBendUi.toFloatOrNull() ?: error("Bend stiffness must be numeric."),
+                                collisionRadius = clothCollisionUi.toFloatOrNull() ?: error("Collision radius must be numeric."),
+                                bodyCollision = clothBodyCollisionUi,
+                                selfCollision = clothSelfCollisionUi,
+                                floorCollision = clothFloorCollisionUi,
                                 iterations = clothIterationsUi.toIntOrNull() ?: error("Iterations must be an integer.")
                             ))
                             brushSettingsError = null
                         }.onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Physics") }
                     Button(onClick = { canvas.resetClothSimulation() }) { Text("Reset Cloth") }
-                    Text("Verlet · structural/shear/bend constraints · body/floor/self collision", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                    Text("Fixed-step Verlet · XPBD-style distance constraints", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    androidx.compose.material3.Checkbox(checked = clothBodyCollisionUi, onCheckedChange = { clothBodyCollisionUi = it })
+                    Text("Body collision")
+                    androidx.compose.material3.Checkbox(checked = clothSelfCollisionUi, onCheckedChange = { clothSelfCollisionUi = it })
+                    Text("Self collision")
+                    androidx.compose.material3.Checkbox(checked = clothFloorCollisionUi, onCheckedChange = { clothFloorCollisionUi = it })
+                    Text("Floor")
+                    androidx.compose.material3.OutlinedTextField(value = clothStructuralUi, onValueChange = { clothStructuralUi = it }, label = { Text("Structural") }, singleLine = true, modifier = Modifier.width(92.dp))
+                    androidx.compose.material3.OutlinedTextField(value = clothShearUi, onValueChange = { clothShearUi = it }, label = { Text("Shear") }, singleLine = true, modifier = Modifier.width(78.dp))
+                    androidx.compose.material3.OutlinedTextField(value = clothCollisionUi, onValueChange = { clothCollisionUi = it }, label = { Text("Collision m") }, singleLine = true, modifier = Modifier.width(92.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(

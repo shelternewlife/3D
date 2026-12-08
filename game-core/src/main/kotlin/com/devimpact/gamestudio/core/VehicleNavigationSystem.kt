@@ -166,7 +166,12 @@ object VehicleNavigationSystem {
                 status = "BLOCKED"
                 cooldown = 1.5f
             }
-        } else if (status == "REROUTING" && !obstacle) status = "FOLLOWING"
+        } else if (obstacle) {
+            // Aircraft and watercraft do not use the ground A* grid; fail safe by braking until clear.
+            command = VehicleInput(brake = 1f)
+            status = "BLOCKED"
+            cooldown = 1.5f
+        } else if (status == "REROUTING" || status == "BLOCKED") status = "FOLLOWING"
 
         val progress = distanceXZ(position, nav.destinations[destinationIndex])
         stuck = if (currentSpeed < 0.25f && progress > nav.waypointRadius * 2f && throttle > 0.2f) stuck + deltaSeconds else 0f
@@ -280,7 +285,7 @@ object VehicleNavigationSystem {
             val clearance = forward - radius - spec.length * 0.5f
             if (forward > 0f && forward < maxDistance && lateral < radius + spec.width * 0.65f &&
                 abs(obj.transform.position.y - position.y) < spec.height + collider.height) clearance.coerceAtLeast(0f) else null
-        }.minOrNull() ?: Float.POSITIVE_INFINITY
+        }.minOrNull() ?: 99999f
     }
 
     private fun distanceXZ(a: Float3, b: Float3) = hypot(a.x - b.x, a.z - b.z)

@@ -489,16 +489,16 @@ object EnvironmentWorldSystem {
             for((room,side) in listOf(left to -1f,right to 1f)){
                 val kind=if(commercial)"work-counter" else if(f==0)"kitchen-counter" else "bed"
                 val size=if(commercial)Float3(1.8f,0.48f,0.65f) else if(f==0)Float3(2f,0.52f,0.65f) else Float3(2.1f,0.28f,1.45f)
-                val center=Float3(side*width*0.25f,base+size.y,if(commercial)-depth*0.22f else depth*0.18f)
+                val center=Float3(side*(width*0.25f-0.5f),base+size.y,if(commercial)-depth*0.22f else depth*0.18f)
                 solid(center,Float3(size.x/2f,size.y,size.z/2f));fixtures+=BuildingFixture("$room-$kind",kind,room,center,size)
-                if(!commercial && f>0){val wc=Float3(center.x+side*1.45f,base+0.95f,-depth*0.22f);val ws=Float3(0.9f,1.9f,0.55f);solid(wc,Float3(ws.x/2f,ws.y/2f,ws.z/2f));fixtures+=BuildingFixture("$room-wardrobe","wardrobe",room,wc,ws)}
+                if(!commercial && f>0 && side>0f){val wc=Float3(center.x+1.45f,base+0.95f,-depth*0.22f);val ws=Float3(0.9f,1.9f,0.55f);solid(wc,Float3(ws.x/2f,ws.y/2f,ws.z/2f));fixtures+=BuildingFixture("$room-wardrobe","wardrobe",room,wc,ws)}
             }
         }
         solid(Float3(0f,height+0.12f,0f),Float3(width/2f,0.12f,depth/2f))
         if(floors>1)for(f in 0 until floors-1){
-            val count=12;val run=(depth-2f)/count;val rise=fh/count;val stairX=-width/2f+1.45f
-            for(step in 0 until count){val z=-depth/2f+0.9f+(step+0.5f)*run;val top=f*fh+(step+1)*rise;solid(Float3(stairX,top-0.09f,z),Float3(0.62f,0.09f,run/2f+0.015f))}
-            stairs+=BuildingStair("$id-stair-$f","$id-room-$f-left","$id-room-${f+1}-left",count,1.24f,depth-2f,fh)
+            val count=12;val run=(depth-2f)/count;val rise=fh/count;val stairWidth=minOf(1.24f,width*0.10f);val stairX=-width/2f+wall+stairWidth/2f+0.12f
+            for(step in 0 until count){val z=-depth/2f+0.9f+(step+0.5f)*run;val top=f*fh+(step+1)*rise;solid(Float3(stairX,top-0.09f,z),Float3(stairWidth/2f,0.09f,run/2f+0.015f))}
+            stairs+=BuildingStair("$id-stair-$f","$id-room-$f-left","$id-room-${f+1}-left",count,stairWidth,depth-2f,fh)
         }
         val roomDoors=doors.flatMap{listOf(it.fromRoomId to it.id,it.toRoomId to it.id)}.groupBy({it.first},{it.second})
         val finalRooms=rooms.map{r->r.copy(doorIds=roomDoors[r.id].orEmpty(),fixtureIds=fixtures.filter{it.roomId==r.id}.map{it.id})}

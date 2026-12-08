@@ -41,6 +41,9 @@ class GarmentSkinningTest {
             val after = posed.vertices[index]
             kotlin.math.abs(before.x - after.x) + kotlin.math.abs(before.y - after.y) + kotlin.math.abs(before.z - after.z) > 0.00001f
         })
+        val clothState = ClothSimulation.createState(mesh, pattern = garment.garment!!.pattern)
+        ClothSimulation.applySkinningPose(clothState, posed)
+        assertTrue(clothState.positions.indices.any { index -> clothState.positions[index] != mesh.vertices[index] })
     }
 
     @Test

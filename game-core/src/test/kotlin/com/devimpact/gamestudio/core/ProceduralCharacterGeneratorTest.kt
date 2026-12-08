@@ -41,4 +41,43 @@ class ProceduralCharacterGeneratorTest {
         assertNotEquals(realistic.primitives[0].material.baseColor, cartoon.primitives[0].material.baseColor)
         assertTrue(cartoon.primitives[0].vertices.maxOf { it.position.y } > realistic.primitives[0].vertices.maxOf { it.position.y })
     }
+    @Test fun requestedHairAndOutfitStylesProduceDistinctExportedMeshGeometry() {
+        val longHair = ProceduralCharacterGenerator.create(
+            hairStyle = CharacterHairStyle.LONG,
+            hairColor = CharacterHairColor.BLONDE,
+            outfitStyle = CharacterOutfitStyle.SUIT
+        )
+        val buzzHair = ProceduralCharacterGenerator.create(
+            hairStyle = CharacterHairStyle.BUZZ,
+            hairColor = CharacterHairColor.BLACK,
+            outfitStyle = CharacterOutfitStyle.HOODIE
+        )
+        assertEquals("hair", longHair.primitives[2].name)
+        assertEquals("garment-details", longHair.primitives[6].name)
+        assertEquals("hair-strands", longHair.primitives[7].name)
+        assertTrue(longHair.primitives[2].vertices.size > buzzHair.primitives[2].vertices.size)
+        assertNotEquals(longHair.primitives[2].material.baseColor, buzzHair.primitives[2].material.baseColor)
+        assertNotEquals(longHair.primitives[6].vertices, buzzHair.primitives[6].vertices)
+        assertTrue(longHair.primitives[6].indices.isNotEmpty())
+        assertTrue(longHair.primitives[7].indices.isNotEmpty())
+        assertTrue(longHair.primitives.all { primitive ->
+            primitive.vertices.all { vertex ->
+                vertex.position.x.isFinite() && vertex.position.y.isFinite() && vertex.position.z.isFinite() &&
+                    vertex.normal.x.isFinite() && vertex.normal.y.isFinite() && vertex.normal.z.isFinite()
+            } && primitive.indices.all { it in primitive.vertices.indices }
+        })
+    }
+
+    @Test fun promptParserExtractsHairAndDetailedOutfit() {
+        val spec = PromptParser.parse("A realistic runner with long blonde hair wearing a formal suit")
+        assertEquals(CharacterHairStyle.LONG, spec.characterHairStyle)
+        assertEquals(CharacterHairColor.BLONDE, spec.characterHairColor)
+        assertEquals(CharacterOutfitStyle.SUIT, spec.characterOutfitStyle)
+
+        val arabic = PromptParser.parse("شخصية بشعر مجعد بني وترتدي ملابس رياضية")
+        assertEquals(CharacterHairStyle.CURLY, arabic.characterHairStyle)
+        assertEquals(CharacterHairColor.BROWN, arabic.characterHairColor)
+        assertEquals(CharacterOutfitStyle.SPORT, arabic.characterOutfitStyle)
+    }
+
 }

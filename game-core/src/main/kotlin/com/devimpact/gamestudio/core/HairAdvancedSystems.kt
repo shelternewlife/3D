@@ -260,7 +260,7 @@ object HairLodSystem {
     private fun stableHash(id:String,index:Int):Int { var h=0x811c9dc5.toInt(); id.forEach { h=(h xor it.code)*0x01000193 }; return (h xor index).ushr(1) }
 }
 
-/** Camera-facing ribbon geometry generated from real guide paths; each card is two-sided. */
+/** Two-sided ribbon-card geometry generated from the live guide paths for distant LODs. */
 object HairCardBuilder {
     fun build(guides:List<HairGroomGuide>,settings:HairGroomSettings,paths:Map<String,List<Vec3>> = emptyMap()):GltfPrimitive {
         val vertices=ArrayList<GltfVertex>(); val indices=ArrayList<Int>()

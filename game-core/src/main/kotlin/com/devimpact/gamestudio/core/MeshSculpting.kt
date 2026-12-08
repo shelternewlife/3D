@@ -12,7 +12,9 @@ data class EditableMesh(
     /** Semi-sharp Catmull-Clark crease weights keyed by canonical undirected edge. */
     val creaseWeights: Map<Long, Float> = emptyMap(),
     /** Per-vertex UV channels (0..7), transferred when topology is rebuilt. */
-    val uvSets: Map<Int, List<Pair<Float, Float>>> = emptyMap()
+    val uvSets: Map<Int, List<Pair<Float, Float>>> = emptyMap(),
+    /** Per-triangle-corner UV channels preserve split UV seams that cannot share one vertex UV. */
+    val cornerUvSets: Map<Int, List<Pair<Float, Float>>> = emptyMap()
 ) {
     init {
         require(vertices.size in 4..100_000) { "Editable mesh must contain 4–100,000 vertices." }
@@ -23,6 +25,9 @@ data class EditableMesh(
         require(uvSets.keys.all { it in 0..7 } && uvSets.values.all { values ->
             values.size == vertices.size && values.all { (u, v) -> u.isFinite() && v.isFinite() }
         }) { "UV channels must contain one finite coordinate per vertex and use TEXCOORD_0..7." }
+        require(cornerUvSets.keys.all { it in 0..7 } && cornerUvSets.values.all { values ->
+            values.size == indices.size && values.all { (u, v) -> u.isFinite() && v.isFinite() }
+        }) { "Corner UV channels must contain one finite coordinate per triangle index and use TEXCOORD_0..7." }
         require(quadFaces.all { face -> face.size >= 3 && face.distinct().size == face.size && face.all { it in vertices.indices } }) {
             "Editable mesh contains an invalid polygon boundary."
         }

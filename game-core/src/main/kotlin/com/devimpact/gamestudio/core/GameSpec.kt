@@ -24,7 +24,8 @@ data class GameSpec(
     val characterHairStyle: CharacterHairStyle = CharacterHairStyle.SHORT,
     val characterHairColor: CharacterHairColor = CharacterHairColor.BLACK,
     val characterOutfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL,
-    val bodyProportions: HumanBodyProportions = HumanBodyProportions()
+    val bodyProportions: HumanBodyProportions = HumanBodyProportions(),
+    val morphWeights: Map<String, Float> = emptyMap()
 ) {
     fun validate(): List<String> = buildList {
         if (title.isBlank()) add("Game title cannot be empty.")
@@ -32,6 +33,7 @@ data class GameSpec(
         if (startSpeed !in 2f..30f) add("Start speed must be between 2 and 30.")
         if (coinFrequency !in 1..20) add("Coin frequency must be between 1 and 20.")
         if (obstacles.isEmpty()) add("At least one obstacle type is required.")
+        runCatching { MorphTargets.validate(morphWeights) }.onFailure { add(it.message ?: "Invalid morph weights.") }
     }
 
     fun toJson(): String {
@@ -53,7 +55,7 @@ data class GameSpec(
               "characterHairStyle": \${quote(characterHairStyle.name.lowercase())},
               "characterHairColor": \${quote(characterHairColor.name.lowercase())},
               "characterOutfitStyle": \${quote(characterOutfitStyle.name.lowercase())},
-              "bodyProportions": {
+              "morphWeights": {\n                ${morphWeights.entries.sortedBy { it.key }.joinToString(",\\n") { (id, weight) -> quote(id) + ": " + weight }}\n              },\n              "bodyProportions": {
                 "height": ${bodyProportions.height},
                 "headWidth": ${bodyProportions.headWidth},
                 "headHeight": ${bodyProportions.headHeight},

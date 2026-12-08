@@ -155,31 +155,61 @@ object HumanAnimationTopology {
 
     private fun jointPlanes(rig: AutoRigComponent, mesh: EditableMesh, settings: HumanTopologySettings): List<JointPlane> {
         val height = (mesh.vertices.maxOf { it.y } - mesh.vertices.minOf { it.y }).coerceAtLeast(0.05f)
-        val requested = listOf(
-            "Spine" to 0.55f, "Chest" to 0.72f, "Neck" to 0f,
-            "UpperArm_L" to 0f, "Forearm_L" to 0f, "Hand_L" to 0f,
-            "UpperArm_R" to 0f, "Forearm_R" to 0f, "Hand_R" to 0f,
-            "Thigh_L" to 0f, "Shin_L" to 0f, "Foot_L" to 0f,
-            "Thigh_R" to 0f, "Shin_R" to 0f, "Foot_R" to 0f
-        )
+        val minY = mesh.vertices.minOf { it.y }
         val planes = mutableListOf<JointPlane>()
-        requested.forEach { (name, fraction) ->
-            val index = rig.bones.indexOfFirst { it.name.equals(name, ignoreCase = true) }
-            if (index < 0) return@forEach
-            val bone = rig.bones[index]
-            val normal = subtract(bone.tail, bone.head)
-            if (length(normal) <= 1e-6f) return@forEach
-            val point = when (name) {
-                "Spine", "Chest" -> Float3(bone.head.x, mesh.vertices.minOf { it.y } + height * fraction, bone.head.z)
-                else -> {
-                    val offset = if (name.startsWith("Forearm") || name.startsWith("Shin")) settings.jointLoopOffset else -settings.jointLoopOffset
-                    Float3(bone.head.x + normal.x * offset, bone.head.y + normal.y * offset, bone.head.z + normal.z * offset)
-                }
-            }
-            if (planes.none { length(subtract(it.point, point)) < height * 0.006f }) {
-                planes.add(JointPlane(name, point, normal))
+
+        fun bone(name: String): BonePose? = rig.bones.firstOrNull { it.name.equals(name, ignoreCase = true) }
+
+        fun addBoneLoop(label: String, boneName: String, offset: Float = 0f) {
+            val joint = bone(boneName) ?: return
+            val direction = subtract(joint.tail, joint.head)
+            if (length(direction) <= 1e-6f) return
+            val point = Float3(
+                joint.head.x + direction.x * offset,
+                joint.head.y + direction.y * offset,
+                joint.head.z + direction.z * offset
+            )
+            if (planes.none { it.name == label || length(subtract(it.point, point)) < height * 0.002f }) {
+                planes.add(JointPlane(label, point, direction))
             }
         }
+
+        // Torso support loops preserve deformation around the waist and chest.
+        bone("Spine")?.let { spine ->
+            planes.add(JointPlane("Spine", Float3(spine.head.x, minY + height * 0.55f, spine.head.z), subtract(spine.tail, spine.head)))
+        }
+        bone("Chest")?.let { chest ->
+            planes.add(JointPlane("Chest", Float3(chest.head.x, minY + height * 0.72f, chest.head.z), subtract(chest.tail, chest.head)))
+        }
+
+        // The head has its own cross-sectional rings. These are real surface cuts,
+        // not decorative facial guides; they establish support topology around the
+        // jaw and eye-line region for later facial-feature modeling and deformation.
+        bone("Head")?.let { head ->
+            val headLength = (head.tail.y - head.head.y).coerceAtLeast(height * 0.04f)
+            listOf(
+                "Face_Jaw" to 0.28f,
+                "Face_EyeLine" to 0.62f
+            ).forEach { (label, fraction) ->
+                val y = head.head.y + headLength * fraction
+                val point = Float3(head.head.x, y, head.head.z)
+                if (planes.none { it.name == label || length(subtract(it.point, point)) < height * 0.002f }) {
+                    planes.add(JointPlane(label, point, Float3(0f, 1f, 0f)))
+                }
+            }
+        }
+
+        // Explicit anatomical labels make the shoulder, elbow, wrist, hip, knee,
+        // and ankle loops independently discoverable in the topology report.
+        listOf("L", "R").forEach { side ->
+            addBoneLoop("Shoulder_$side", "UpperArm_$side", -settings.jointLoopOffset)
+            addBoneLoop("Elbow_$side", "Forearm_$side", settings.jointLoopOffset)
+            addBoneLoop("Wrist_$side", "Hand_$side", -settings.jointLoopOffset)
+            addBoneLoop("Hip_$side", "Thigh_$side", -settings.jointLoopOffset)
+            addBoneLoop("Knee_$side", "Shin_$side", settings.jointLoopOffset)
+            addBoneLoop("Ankle_$side", "Foot_$side", -settings.jointLoopOffset)
+        }
+        addBoneLoop("Neck", "Neck", -settings.jointLoopOffset)
         return planes
     }
 

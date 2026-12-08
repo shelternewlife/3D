@@ -3630,7 +3630,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 runCatching { PromptParser.parse(updatedSource) }
                     .onSuccess { parsed ->
                         spec = parsed
-                        status = "Anatomical dimensions applied to the generated character specification. Press Apply Specification to rebuild the live 3D preview."
+                        status = "Anatomical dimensions applied. The live 3D character preview is rebuilding from the updated geometry."
                     }
                     .onFailure { status = "Anatomical values could not be applied: " + (it.message ?: it.javaClass.simpleName) }
                 showAnatomyProportionsDialog = false

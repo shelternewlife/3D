@@ -48,7 +48,10 @@ data class GameSpec(
               "originalPrompt": \${quote(originalPrompt)},
               "characterStyle": \${quote(characterStyle.name.lowercase())},
               "characterClothing": \${quote(characterClothing.name.lowercase())},
-              "characterSkinTone": \${quote(characterSkinTone.name.lowercase())}
+              "characterSkinTone": \${quote(characterSkinTone.name.lowercase())},
+              "characterHairStyle": \${quote(characterHairStyle.name.lowercase())},
+              "characterHairColor": \${quote(characterHairColor.name.lowercase())},
+              "characterOutfitStyle": \${quote(characterOutfitStyle.name.lowercase())}
             }
         """.trimIndent()
     }

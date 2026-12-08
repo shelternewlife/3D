@@ -88,8 +88,9 @@ class EnvironmentWorldSystemTest {
         val buildingObject=scene.instantiateEnvironmentAsset(home)
         assertEquals(home.mesh,buildingObject.editableMesh)
         assertEquals(null,buildingObject.collider)
+        val closedMesh=buildingObject.editableMesh
         val openedObject=scene.setEnvironmentDoorOpen(home.id,partition.id,true)
-        assertNotEquals(buildingObject.editableMesh,openedObject.editableMesh)
+        assertNotEquals(closedMesh,openedObject.editableMesh)
         assertTrue(scene.find(openedObject.id)!!.editableMesh!!.vertices.isNotEmpty())
     }
 

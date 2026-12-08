@@ -45,21 +45,8 @@ class LipSyncAudioController : AutoCloseable {
 
     @Synchronized
     fun setVisemeTrack(track: String) {
-        val parsed = if (track.isBlank()) emptyList() else track.split(',')
-            .map { token ->
-                val parts = token.trim().split('=', limit = 2)
-                require(parts.size == 2) { "Use timestamp=VISEME entries separated by commas." }
-                val time = parts[0].trim().toFloatOrNull()
-                    ?: error("Invalid viseme timestamp: " + parts[0])
-                require(time.isFinite() && time >= 0f) { "Viseme timestamps must be non-negative." }
-                val viseme = parts[1].trim().uppercase()
-                require(viseme in VISEME_IDS) { "Unsupported viseme: " + viseme }
-                time to viseme
-            }.sortedBy { it.first }
-        require(parsed.map { it.first }.distinct().size == parsed.size) { "Viseme timestamps must be unique." }
         val duration = (clip?.microsecondLength ?: 0L) / 1_000_000f
-        require(parsed.all { it.first <= duration }) { "A viseme cue is beyond the audio duration." }
-        cues = parsed
+        cues = parseVisemeTrack(track, duration)
     }
 
     @Synchronized fun play() {
@@ -144,6 +131,24 @@ class LipSyncAudioController : AutoCloseable {
 
     companion object {
         val VISEME_IDS = setOf("REST", "MBP", "FV", "AA", "EE", "OH", "OO")
+
+        fun parseVisemeTrack(track: String, durationSeconds: Float): List<Pair<Float, String>> {
+            require(durationSeconds.isFinite() && durationSeconds >= 0f)
+            val parsed = if (track.isBlank()) emptyList() else track.split(',')
+                .map { token ->
+                    val parts = token.trim().split('=', limit = 2)
+                    require(parts.size == 2) { "Use timestamp=VISEME entries separated by commas." }
+                    val time = parts[0].trim().toFloatOrNull()
+                        ?: error("Invalid viseme timestamp: " + parts[0])
+                    require(time.isFinite() && time >= 0f) { "Viseme timestamps must be non-negative." }
+                    val viseme = parts[1].trim().uppercase()
+                    require(viseme in VISEME_IDS) { "Unsupported viseme: " + viseme }
+                    time to viseme
+                }.sortedBy { it.first }
+            require(parsed.map { it.first }.distinct().size == parsed.size) { "Viseme timestamps must be unique." }
+            require(parsed.all { it.first <= durationSeconds }) { "A viseme cue is beyond the audio duration." }
+            return parsed
+        }
         val VISEME_TARGETS = mapOf(
             "MBP" to "viseme_mbp", "FV" to "viseme_fv", "AA" to "viseme_aa",
             "EE" to "viseme_ee", "OH" to "viseme_oh", "OO" to "viseme_oo"

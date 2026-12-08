@@ -1442,9 +1442,36 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 groundRise != null && groundRise <= settings.stepHeight+0.001f &&
                 groundRise >= -settings.stepDownDistance-0.001f
             val groundRootY = if (walkableGround) groundHit!!.second.y+footOffset else Float.NEGATIVE_INFINITY
+            val steepGround = groundHit != null && !walkableGround && groundHit.third.y > 0f &&
+                groundRise != null && groundRise <= settings.stepHeight+0.001f &&
+                groundRise >= -settings.stepDownDistance-0.001f
             val nextY = y+vertical*dt
             if (walkableGround && nextY <= groundRootY && vertical <= 0f) {
                 y = groundRootY; vertical = 0f; grounded = true
+            } else if (steepGround && vertical <= 0f && nextY <= groundHit!!.second.y+footOffset) {
+                // Keep contact on an over-steep surface and project gravity onto its plane.
+                // This produces a real downhill slide instead of allowing the character to fall
+                // through the terrain or climb it as if it were horizontal ground.
+                val normal = groundHit.third
+                val slideAccelerationX = settings.gravity*normal.x*normal.y
+                val slideAccelerationZ = settings.gravity*normal.z*normal.y
+                val slideVx = state.velocity.x+slideAccelerationX*dt
+                val slideVz = state.velocity.z+slideAccelerationZ*dt
+                val slideX = obj.transform.position.x+slideVx*dt
+                val slideZ = obj.transform.position.z+slideVz*dt
+                val slideHit = sampleGroundContact(
+                    slideX,groundHit.second.y+settings.stepHeight,slideZ,obj.id,
+                    settings.stepHeight+settings.stepDownDistance
+                )
+                if (slideHit != null && slideHit.third.y > 0f && !blocked(slideX,slideZ,slideHit.second.y+footOffset)) {
+                    obj.transform = obj.transform.copy(position=obj.transform.position.copy(x=slideX,z=slideZ))
+                    y = slideHit.second.y+footOffset
+                    vertical = 0f
+                    grounded = true
+                } else {
+                    y = nextY
+                    grounded = false
+                }
             } else {
                 y = nextY; grounded = false
             }

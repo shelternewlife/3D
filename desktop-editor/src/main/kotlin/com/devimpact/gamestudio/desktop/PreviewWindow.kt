@@ -518,7 +518,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.Checkbox(checked = clothBodyCollisionUi, onCheckedChange = { clothBodyCollisionUi = it })
-                    Text("Body collision")
+                    Text("Body profile collision")
                     androidx.compose.material3.Checkbox(checked = clothSelfCollisionUi, onCheckedChange = { clothSelfCollisionUi = it })
                     Text("Self collision")
                     androidx.compose.material3.Checkbox(checked = clothFloorCollisionUi, onCheckedChange = { clothFloorCollisionUi = it })

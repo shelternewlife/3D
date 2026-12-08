@@ -112,12 +112,17 @@ object GarmentFitting {
         val chestTarget = (measurements.chestCircumference + settings.circumferenceEase) / garmentScale
         val waistTarget = (measurements.waistCircumference + settings.circumferenceEase) / garmentScale
         val hipTarget = (measurements.hipCircumference + settings.circumferenceEase) / garmentScale
+        val targetLengthWorld = measurements.bodyHeight * when (garment.kind) {
+            GarmentKind.TOP -> 0.34f
+            GarmentKind.SKIRT -> 0.36f
+            GarmentKind.TROUSERS -> 0.50f
+        }
         val fitted = garment.copy(
             chest = (chestTarget / (1f + shape.chestFullness) - garment.ease * 2f).coerceIn(0.45f, 2.2f),
             waist = (waistTarget / (1f - shape.waistTaper) - garment.ease * 2f).coerceIn(0.4f, 2f),
             hip = (hipTarget / (1f + shape.hipFullness) - garment.ease * 2f).coerceIn(0.45f, 2.2f),
             shoulder = (measurements.shoulderWidth / garmentScale).coerceIn(0.2f, 0.8f),
-            length = (garment.length * (measurements.bodyHeight / verticalScale) / (1.8f * shape.lengthScale)).coerceIn(0.25f, 1.5f)
+            length = (targetLengthWorld / (verticalScale * shape.lengthScale)).coerceIn(0.25f, 1.5f)
         )
         return GarmentFitReport(
             characterId = "",

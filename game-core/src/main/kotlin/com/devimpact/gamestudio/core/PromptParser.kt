@@ -75,7 +75,7 @@ object PromptParser {
         ): Float {
             val labelPattern = labels.joinToString("|") { Regex.escape(it) }
             val numeric = Regex("(?:$labelPattern)\\s*(?:[:=]|to|of|بمقدار)?\\s*(\\d+(?:\\.\\d+)?)", RegexOption.IGNORE_CASE)
-                .find(source)?.groupValues?.getOrNull(1)?.toFloatOrNull()
+                .findAll(source).lastOrNull()?.groupValues?.getOrNull(1)?.toFloatOrNull()
             if (numeric != null) return numeric.coerceIn(0.55f, 1.6f)
             return when {
                 broadTerms.any(normalized::contains) -> broadValue

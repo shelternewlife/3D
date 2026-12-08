@@ -3105,6 +3105,7 @@ private class EmbeddedGameCanvas(
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
+    private val vehicleModelCache = mutableMapOf<String, Pair<Long, GltfModel>>()
     private val skyAtmosphere = GlslSkyAtmosphere()
     private val environmentWorldRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings()).apply {
         setAssets(listOf(EnvironmentWorldSystem.generateTerrain(settings)))
@@ -3926,6 +3927,39 @@ private class EmbeddedGameCanvas(
             glTranslatef(t.position.x,t.position.y,t.position.z)
             glRotatef(t.rotationDegrees.x,1f,0f,0f); glRotatef(t.rotationDegrees.y,0f,1f,0f); glRotatef(t.rotationDegrees.z,0f,0f,1f)
             glScalef(t.scale.x,t.scale.y,t.scale.z)
+            obj.vehicle?.let { vehicle ->
+                val assetOffset = vehicle.assetOffset
+                val assetRotation = vehicle.assetRotationDegrees
+                fun drawVehicleAsset(path: String?) {
+                    if (path.isNullOrBlank()) return
+                    glPushMatrix()
+                    try {
+                        glTranslatef(assetOffset.x, assetOffset.y, assetOffset.z)
+                        glRotatef(assetRotation.x, 1f, 0f, 0f)
+                        glRotatef(assetRotation.y, 0f, 1f, 0f)
+                        glRotatef(assetRotation.z, 0f, 0f, 1f)
+                        glScalef(vehicle.assetScale, vehicle.assetScale, vehicle.assetScale)
+                        val file = File(path).canonicalFile
+                        require(file.isFile && file.canRead()) { "Vehicle model asset is missing or unreadable: $path" }
+                        val stamp = file.lastModified() xor file.length()
+                        val model = vehicleModelCache[file.path]?.takeIf { it.first == stamp }?.second ?: run {
+                            val base = file.parentFile.canonicalFile
+                            val loaded = GltfImporter.load(file.readBytes()) { uri ->
+                                val resource = File(base, uri).canonicalFile
+                                require(resource.toPath().startsWith(base.toPath())) { "External glTF resource escapes the model directory." }
+                                resource.takeIf { it.isFile }?.readBytes()
+                            }
+                            vehicleModelCache[file.path] = stamp to loaded
+                            loaded
+                        }
+                        gltfRenderer.draw(model, elapsed)
+                    } finally {
+                        glPopMatrix()
+                    }
+                }
+                drawVehicleAsset(vehicle.exteriorModelPath)
+                drawVehicleAsset(vehicle.interiorModelPath)
+            }
             // Mesh drawing requires a real Mesh Renderer component that is enabled.
             // Camera, light and particle-system gizmos have their own rendering paths.
             if ((obj.mesh != null && obj.meshRenderer?.enabled == true) ||
@@ -4012,7 +4046,10 @@ private class EmbeddedGameCanvas(
             if (editorCameraControls && obj.id == selectedMeshObjectId) obj.autoRig?.let(::drawSkeletonGizmo)
             if (editorCameraControls && obj.id == selectedMeshObjectId) drawMeshSelectionOverlay(obj)
             obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)
-            children[obj.id].orEmpty().forEach(::drawObject)
+            // An authored exterior glTF replaces the low-detail procedural child graph.
+            if (obj.vehicle?.exteriorModelPath.isNullOrBlank()) {
+                children[obj.id].orEmpty().forEach(::drawObject)
+            }
             glPopMatrix()
         }
         runtimeDocument.objects.filter { it.parentId==null }.forEach(::drawObject)

@@ -8,6 +8,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import java.io.File
+import javax.swing.JFileChooser
+import javax.swing.filechooser.FileNameExtensionFilter
 import com.devimpact.gamestudio.core.*
 
 @Composable
@@ -28,6 +31,37 @@ internal fun VehicleEditorDialog(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val vehicles = document.objects.filter { it.vehicle != null }
     val selected = vehicles.firstOrNull { it.id == selectedId }
+
+    fun chooseVehicleModel(interior: Boolean) {
+        val target = selected ?: return
+        val chooser = JFileChooser().apply {
+            dialogTitle = if (interior) "Choose authored vehicle interior glTF/GLB" else "Choose authored vehicle exterior glTF/GLB"
+            fileFilter = FileNameExtensionFilter("glTF 2.0 / GLB (*.gltf, *.glb)", "gltf", "glb")
+            isAcceptAllFileFilterUsed = false
+        }
+        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
+        val path = chooser.selectedFile.canonicalPath
+        document = document.copy(objects = document.objects.map { obj ->
+            if (obj.id != target.id) obj else {
+                val current = obj.vehicle ?: return@map obj
+                obj.copy(vehicle = if (interior) current.copy(interiorModelPath = path) else current.copy(exteriorModelPath = path))
+            }
+        })
+        onSceneChange(document)
+        onStatus((if (interior) "Interior" else "Exterior") + " glTF asset assigned to " + target.name + ".")
+    }
+
+    fun clearVehicleModel(interior: Boolean) {
+        val target = selected ?: return
+        document = document.copy(objects = document.objects.map { obj ->
+            if (obj.id != target.id) obj else {
+                val current = obj.vehicle ?: return@map obj
+                obj.copy(vehicle = if (interior) current.copy(interiorModelPath = null) else current.copy(exteriorModelPath = null))
+            }
+        })
+        onSceneChange(document)
+        onStatus((if (interior) "Interior" else "Exterior") + " model assignment cleared.")
+    }
 
     fun commit(graph: GameObjectScene, message: String) {
         document = graph.document()
@@ -101,6 +135,16 @@ internal fun VehicleEditorDialog(
                                 selectedId = result.rootId
                             }.onFailure { errorMessage = it.message ?: "Vehicle creation failed." }
                         }, modifier = Modifier.fillMaxWidth()) { Text("Create vehicle in scene") }
+                        Divider()
+                        Text("Authored high-detail model assets", style = MaterialTheme.typography.titleMedium)
+                        Text("Assign production glTF 2.0 / GLB files. Embedded PBR maps (base color, metallic/roughness, normal, occlusion and emissive) are rendered by the existing glTF PBR pipeline.", style = MaterialTheme.typography.bodySmall)
+                        Text("Exterior: " + (selected?.vehicle?.exteriorModelPath?.let { File(it).name } ?: "Procedural fallback"), style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(onClick = { chooseVehicleModel(false) }, enabled = selected != null, modifier = Modifier.fillMaxWidth()) { Text("Assign exterior model (.gltf / .glb)") }
+                        OutlinedButton(onClick = { clearVehicleModel(false) }, enabled = selected?.vehicle?.exteriorModelPath != null, modifier = Modifier.fillMaxWidth()) { Text("Clear exterior model") }
+                        Text("Interior: " + (selected?.vehicle?.interiorModelPath?.let { File(it).name } ?: "Not assigned"), style = MaterialTheme.typography.labelSmall)
+                        OutlinedButton(onClick = { chooseVehicleModel(true) }, enabled = selected != null, modifier = Modifier.fillMaxWidth()) { Text("Assign interior / cockpit model") }
+                        OutlinedButton(onClick = { clearVehicleModel(true) }, enabled = selected?.vehicle?.interiorModelPath != null, modifier = Modifier.fillMaxWidth()) { Text("Clear interior model") }
+                        Text("Model paths currently refer to files on this computer; move assets with the project before sharing it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         Divider()
                         Text("Live controls", style = MaterialTheme.typography.titleMedium)
                         if (selected != null) {

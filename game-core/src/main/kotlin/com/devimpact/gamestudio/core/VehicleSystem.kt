@@ -37,9 +37,19 @@ import kotlinx.serialization.Serializable
     val acceleration: Float, val braking: Float, val steeringRate: Float, val wheelRadius: Float,
     val wheelPartIds: List<String> = emptyList(), val rotorPartIds: List<String> = emptyList(),
     val input: VehicleInput = VehicleInput(),
-    val state: VehicleMotionState = VehicleMotionState()
+    val state: VehicleMotionState = VehicleMotionState(),
+    /** Optional authored glTF/GLB assets. Paths are resolved on the editor machine. */
+    val exteriorModelPath: String? = null,
+    val interiorModelPath: String? = null,
+    val assetScale: Float = 1f,
+    val assetOffset: Float3 = Float3(),
+    val assetRotationDegrees: Float3 = Float3()
 ) {
     init {
+        require(exteriorModelPath == null || exteriorModelPath.length <= 4096)
+        require(interiorModelPath == null || interiorModelPath.length <= 4096)
+        require(assetScale.isFinite() && assetScale in 0.0001f..10000f)
+        require(listOf(assetOffset.x, assetOffset.y, assetOffset.z, assetRotationDegrees.x, assetRotationDegrees.y, assetRotationDegrees.z).all { it.isFinite() })
         require(maxSpeed.isFinite() && maxSpeed > 0f && acceleration.isFinite() && acceleration > 0f)
         require(braking.isFinite() && braking > 0f && steeringRate.isFinite() && steeringRate >= 0f)
         require(wheelRadius.isFinite() && wheelRadius >= 0f)

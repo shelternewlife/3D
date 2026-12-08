@@ -63,6 +63,7 @@ class MorphTargetsTest {
         assertEquals(0.45f, spec.morphWeights["right_eye_width"])
         assertEquals(0.7f, spec.morphWeights["nose_tip_projection"])
         assertEquals(0.55f, spec.morphWeights["upper_lip_fullness"])
+        assertEquals(0.6f, spec.morphWeights["mouth_corner_drop"])
     }
 
     @Test

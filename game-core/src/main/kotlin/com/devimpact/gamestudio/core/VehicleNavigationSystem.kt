@@ -15,7 +15,7 @@ data class VehicleNavigationComponent(
     val routeIndex: Int = 0,
     val status: String = "IDLE",
     val obstacleDetected: Boolean = false,
-    val obstacleDistance: Float = Float.POSITIVE_INFINITY,
+    val obstacleDistance: Float = 99999f,
     val stuckSeconds: Float = 0f,
     val replanCooldown: Float = 0f
 ) {
@@ -82,6 +82,13 @@ object VehicleNavigationSystem {
         val position = root.transform.position
         var target = route.getOrNull(routeIndex)
 
+        if (target == null && status == "BLOCKED" && cooldown > 0f) {
+            root.vehicle = vehicle.copy(
+                navigation = nav.copy(replanCooldown = cooldown, stuckSeconds = stuck),
+                input = VehicleInput(brake = 1f)
+            )
+            return VehicleInput(brake = 1f)
+        }
         if (target == null || status == "PLANNING" || (stuck > 2.0f && cooldown <= 0f)) {
             val destination = nav.destinations[destinationIndex]
             route = if (vehicle.mobility in setOf(VehicleMobility.ROAD, VehicleMobility.BOARD, VehicleMobility.HOVER)) {
@@ -103,7 +110,7 @@ object VehicleNavigationSystem {
         }
 
         var distance = distanceXZ(position, target)
-        while (distance <= nav.waypointRadius && routeIndex < route.lastIndex) {
+        while (distance <= min(nav.waypointRadius, 0.8f) && routeIndex < route.lastIndex) {
             routeIndex++
             target = route[routeIndex]
             distance = distanceXZ(position, target)
@@ -157,6 +164,7 @@ object VehicleNavigationSystem {
             } else {
                 command = VehicleInput(brake = 1f)
                 status = "BLOCKED"
+                cooldown = 1.5f
             }
         } else if (status == "REROUTING" && !obstacle) status = "FOLLOWING"
 

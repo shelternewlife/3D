@@ -11,13 +11,15 @@ enum class VehicleWeaponRole { MACHINE_GUN, CANNON, ROCKET_POD, MISSILE_LAUNCHER
 data class VehicleWeaponMountComponent(
     val vehicleId: String, val mountId: String, val weaponId: String, val definitionId: String,
     val role: VehicleWeaponRole, val maxTraverseDegrees: Float = 180f,
-    val minElevationDegrees: Float = -10f, val maxElevationDegrees: Float = 75f
+    val minElevationDegrees: Float = -10f, val maxElevationDegrees: Float = 75f,
+    val baseRotationDegrees: Float3 = Float3()
 ) {
     init {
         require(vehicleId.isNotBlank() && mountId.isNotBlank() && weaponId.isNotBlank() && definitionId.isNotBlank())
         require(maxTraverseDegrees.isFinite() && maxTraverseDegrees in 0f..180f)
         require(minElevationDegrees.isFinite() && minElevationDegrees in -90f..90f)
         require(maxElevationDegrees.isFinite() && maxElevationDegrees in minElevationDegrees..90f)
+        require(listOf(baseRotationDegrees.x, baseRotationDegrees.y, baseRotationDegrees.z).all { it.isFinite() })
     }
 }
 
@@ -52,7 +54,8 @@ object VehicleWeaponSystem {
             val anchor = scene.create(GameObjectType.EMPTY, "${root.name} ${station.displayName} hardpoint", root.id)
             anchor.transform = ObjectTransform(station.localOffset, station.localRotation)
             anchor.vehicleWeaponMount = VehicleWeaponMountComponent(vehicleId, anchor.id, weaponId,
-                station.definition.id, station.role, station.maxTraverseDegrees, station.minElevationDegrees, station.maxElevationDegrees)
+                station.definition.id, station.role, station.maxTraverseDegrees, station.minElevationDegrees, station.maxElevationDegrees,
+                station.localRotation)
             val visual = scene.create(GameObjectType.CUBE, "${station.displayName} weapon mesh", anchor.id)
             visual.editableMesh = WeaponModeling.build(station.definition)
             visual.material = WeaponModeling.material(station.definition)
@@ -197,7 +200,7 @@ object VehicleWeaponSystem {
                 if (distance > definition.maximumRange ||
                     (!ai.allowMissiles && component.role in setOf(VehicleWeaponRole.MISSILE_LAUNCHER, VehicleWeaponRole.TORPEDO_TUBE)) ||
                     (!ai.allowExplosives && definition.damageType == WeaponDamageType.EXPLOSIVE) ||
-                    !isAimWithinMountLimits(root, mount, component, aim)) return@forEach
+                    !isMountWithinTraverseArc(root, component, aim)) return@forEach
                 if (weapon.magazineAmmo <= 0) {
                     if (weapon.reserveAmmo > 0 && weapon.reloadRemainingSeconds <= 0f) reloadCandidates += mountId to targetId
                     return@forEach
@@ -246,6 +249,14 @@ object VehicleWeaponSystem {
         val mount = scene.find(selected.mountId)!!
         val component = mount.vehicleWeaponMount!!
         val weapon = state.weapons[selected.weaponId]!!
+        val aligned = aimMountTowardTarget(root, mount, component, selected.aim, deltaSeconds, ai.aimToleranceDegrees)
+        if (!aligned) {
+            state = releaseAITriggers(scene, loadout.mountIds, state)
+            root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = state),
+                combatAI = ai.copy(currentTargetId = selected.targetId, selectedMountId = selected.mountId,
+                    decisionTimerSeconds = ai.decisionIntervalSeconds, status = VehicleCombatAIStatus.ENGAGING))
+            return events
+        }
         if (weapon.definition.fireMode == WeaponFireMode.SINGLE) {
             val operation = WeaponSystem.fire(scene, state, selected.weaponId, selected.aim)
             state = operation.state
@@ -365,6 +376,42 @@ object VehicleWeaponSystem {
         val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
         vehicle.weaponLoadout?.mountIds?.forEach { scene.remove(it) }
         root.vehicle = vehicle.copy(weaponLoadout = null)
+    }
+
+    private fun isMountWithinTraverseArc(root: GameObject, component: VehicleWeaponMountComponent, direction: Float3): Boolean {
+        val horizontal = sqrt(direction.x * direction.x + direction.z * direction.z)
+        if (horizontal <= 0.0001f) return false
+        val yaw = Math.toDegrees(atan2(direction.x.toDouble(), direction.z.toDouble())).toFloat()
+        val relativeYaw = normalizeAngle(yaw - root.transform.rotationDegrees.y - component.baseRotationDegrees.y)
+        val elevation = Math.toDegrees(atan2(direction.y.toDouble(), horizontal.toDouble())).toFloat()
+        return kotlin.math.abs(relativeYaw) <= component.maxTraverseDegrees &&
+            elevation in component.minElevationDegrees..component.maxElevationDegrees
+    }
+
+    /** Servo movement is rate-limited; the AI only fires after the mount reaches its aim tolerance. */
+    private fun aimMountTowardTarget(
+        root: GameObject, mount: GameObject, component: VehicleWeaponMountComponent,
+        direction: Float3, deltaSeconds: Float, toleranceDegrees: Float
+    ): Boolean {
+        val horizontal = sqrt(direction.x * direction.x + direction.z * direction.z)
+        if (horizontal <= 0.0001f) return false
+        val desiredYawWorld = Math.toDegrees(atan2(direction.x.toDouble(), direction.z.toDouble())).toFloat()
+        val desiredYaw = desiredYawWorld - root.transform.rotationDegrees.y
+        val relativeYaw = normalizeAngle(desiredYaw - component.baseRotationDegrees.y)
+        val desiredElevation = Math.toDegrees(atan2(direction.y.toDouble(), horizontal.toDouble())).toFloat()
+        if (kotlin.math.abs(relativeYaw) > component.maxTraverseDegrees ||
+            desiredElevation !in component.minElevationDegrees..component.maxElevationDegrees) return false
+        val targetYaw = component.baseRotationDegrees.y + relativeYaw
+        val current = mount.transform.rotationDegrees
+        val yawError = normalizeAngle(targetYaw - current.y)
+        val pitchError = desiredElevation - current.x
+        val maxYawStep = 120f * deltaSeconds
+        val maxPitchStep = 90f * deltaSeconds
+        val nextYaw = current.y + yawError.coerceIn(-maxYawStep, maxYawStep)
+        val nextPitch = current.x + pitchError.coerceIn(-maxPitchStep, maxPitchStep)
+        mount.transform = mount.transform.copy(rotationDegrees = current.copy(x = nextPitch, y = nextYaw))
+        return kotlin.math.abs(normalizeAngle(targetYaw - nextYaw)) <= toleranceDegrees &&
+            kotlin.math.abs(desiredElevation - nextPitch) <= toleranceDegrees
     }
 
     private fun isAimWithinMountLimits(

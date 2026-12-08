@@ -15,6 +15,7 @@ data class ClothSimulationSettings(
     val structuralStiffness: Float = 0.92f,
     val shearStiffness: Float = 0.78f,
     val bendStiffness: Float = 0.22f,
+    val seamStiffness: Float = 0.96f,
     val iterations: Int = 7,
     val collisionRadius: Float = 0.008f,
     val bodyCollision: Boolean = true,
@@ -29,6 +30,7 @@ data class ClothSimulationSettings(
         require(structuralStiffness.isFinite() && structuralStiffness in 0f..1f)
         require(shearStiffness.isFinite() && shearStiffness in 0f..1f)
         require(bendStiffness.isFinite() && bendStiffness in 0f..1f)
+        require(seamStiffness.isFinite() && seamStiffness in 0f..1f)
         require(iterations in 1..24 && collisionRadius.isFinite() && collisionRadius in 0.001f..0.08f)
         require(fixedTimeStep.isFinite() && fixedTimeStep in 1f / 240f..1f / 30f)
         require(maximumSubsteps in 1..12)
@@ -74,7 +76,7 @@ data class ClothSimulationFrame(
 object ClothSimulation {
     private const val EPSILON = 0.000001f
 
-    fun createState(mesh: EditableMesh, settings: ClothSimulationSettings = ClothSimulationSettings()): ClothSimulationState {
+    fun createState(mesh: EditableMesh, settings: ClothSimulationSettings = ClothSimulationSettings(), pattern: GarmentPattern? = null): ClothSimulationState {
         require(mesh.vertices.isNotEmpty() && mesh.indices.size >= 3 && mesh.indices.size % 3 == 0)
         require(mesh.indices.all { it in mesh.vertices.indices })
         val edges = linkedMapOf<Long, Pair<Int, Int>>()
@@ -108,6 +110,54 @@ object ClothSimulation {
             val b = opposite[1]
             constraints += ClothDistanceConstraint(a, b, distance(mesh.vertices[a], mesh.vertices[b]), 2)
         }
+        val neighbors = neighborSets.map { it.toMutableSet() }
+        // The top garment is assembled from torso and sleeve panels. Infer close panel seams
+        // and add paired distance constraints so the sleeve panels remain mechanically attached.
+        if (pattern?.kind == GarmentKind.TOP) {
+            val componentIds = IntArray(mesh.vertices.size) { -1 }
+            val components = mutableListOf<MutableList<Int>>()
+            mesh.vertices.indices.forEach { seed ->
+                if (componentIds[seed] >= 0) return@forEach
+                val componentId = components.size
+                val members = mutableListOf<Int>()
+                val queue = java.util.ArrayDeque<Int>()
+                queue.add(seed)
+                componentIds[seed] = componentId
+                while (queue.isNotEmpty()) {
+                    val current = queue.removeFirst()
+                    members += current
+                    neighbors[current].forEach { next ->
+                        if (componentIds[next] < 0) {
+                            componentIds[next] = componentId
+                            queue.add(next)
+                        }
+                    }
+                }
+                components += members
+            }
+            for (left in components.indices) for (right in left + 1 until components.size) {
+                val candidates = mutableListOf<Triple<Float, Int, Int>>()
+                components[left].forEach { a ->
+                    components[right].forEach { b ->
+                        val d = distance(mesh.vertices[a], mesh.vertices[b])
+                        if (d <= 0.14f) candidates += Triple(d, a, b)
+                    }
+                }
+                val usedA = mutableSetOf<Int>()
+                val usedB = mutableSetOf<Int>()
+                candidates.sortedBy { it.first }.forEach { (rest, a, b) ->
+                    if (usedA.size >= 24) return@forEach
+                    if (usedA.add(a) && usedB.add(b)) {
+                        constraints += ClothDistanceConstraint(a, b, rest, 3)
+                        neighbors[a].add(b)
+                        neighbors[b].add(a)
+                    } else {
+                        usedA.remove(a)
+                        usedB.remove(b)
+                    }
+                }
+            }
+        }
         val maxY = mesh.vertices.maxOf { it.y }
         val pinned = mesh.vertices.indices.filterTo(linkedSetOf()) { maxY - mesh.vertices[it].y <= 0.018f }
         require(pinned.isNotEmpty()) { "Cloth mesh has no stable attachment boundary." }
@@ -117,7 +167,7 @@ object ClothSimulation {
             mesh.vertices.toMutableList(),
             pinned,
             constraints,
-            neighborSets.map { it.toSet() }
+            neighbors.map { it.toSet() }
         )
     }
 
@@ -195,7 +245,7 @@ object ClothSimulation {
             val delta = sub(b, a)
             val length = length(delta)
             if (length <= EPSILON) return@forEach
-            val stiffness = when (constraint.kind) { 1 -> settings.shearStiffness; 2 -> settings.bendStiffness; else -> settings.structuralStiffness }
+            val stiffness = when (constraint.kind) { 1 -> settings.shearStiffness; 2 -> settings.bendStiffness; 3 -> settings.seamStiffness; else -> settings.structuralStiffness }
             val correction = mul(delta, ((length - constraint.restLength) / length) * stiffness)
             val aPinned = constraint.a in state.pinnedVertices
             val bPinned = constraint.b in state.pinnedVertices

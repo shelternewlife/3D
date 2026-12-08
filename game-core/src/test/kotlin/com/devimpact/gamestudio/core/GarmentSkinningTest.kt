@@ -32,7 +32,7 @@ class GarmentSkinningTest {
         val garment = scene.createGarment(GarmentPattern(kind = GarmentKind.TOP))
         val binding = scene.bindGarmentToCharacter(garment.id, character.id)
         val mesh = garment.editableMesh!!
-        val boneIndex = rig.bones.indexOfFirst { it.name == "Spine" }
+        val boneIndex = rig.bones.indexOfFirst { it.name == "Head" }
         val posedRig = AutoRigging.setBoneRotation(rig, boneIndex, Float3(0f, 0f, 24f))
         val posed = GarmentSkinning.deform(mesh, binding, posedRig, garment.transform, character.transform)
 

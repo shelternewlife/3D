@@ -318,8 +318,13 @@ object WeaponSystem {
                         direction: Float3, maximumDistance: Float): Pair<String, Float3>? {
         var closestDistance = maximumDistance
         var closest: Pair<String, Float3>? = null
+        val ownerHierarchy = mutableSetOf(ownerId)
+        var ownerParent = scene.find(ownerId)?.parentId
+        while (ownerParent != null && ownerHierarchy.add(ownerParent)) {
+            ownerParent = scene.find(ownerParent)?.parentId
+        }
         scene.all().forEach { target ->
-            if (!target.active || target.id == ownerId || target.id !in state.health || state.health[target.id]?.eliminated == true) return@forEach
+            if (!target.active || target.id in ownerHierarchy || target.id !in state.health || state.health[target.id]?.eliminated == true) return@forEach
             val collider = target.collider?.takeIf { it.enabled && !it.isTrigger }
             val radius = collider?.let {
                 when (it.shape) {

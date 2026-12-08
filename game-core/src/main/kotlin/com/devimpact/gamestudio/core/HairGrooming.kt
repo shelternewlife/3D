@@ -250,8 +250,8 @@ object HairGrooming {
         require(headScale.isFinite() && headScale > 0f)
         val vertices = mutableListOf<GltfVertex>()
         val indices = mutableListOf<Int>()
-        val sides = 4
-        val sections = 6
+        val sides = 6
+        val sections = 8
         guides.forEachIndexed { guideIndex, guide ->
             val flowMagnitude = sqrt(guide.flowX * guide.flowX + guide.flowY * guide.flowY + guide.flowZ * guide.flowZ).coerceAtLeast(0.0001f)
             val fx = guide.flowX / flowMagnitude
@@ -294,7 +294,7 @@ object HairGrooming {
                 val vx = ty * uz - tz * uy
                 val vy = tz * ux - tx * uz
                 val vz = tx * uy - ty * ux
-                val taper = (1f - t * 0.88f)
+                val taper = (1f - t * 0.96f)
                 val radius = settings.strandRadius * taper * headScale
                 for (side in 0 until sides) {
                     val angle = side * 2.0 * PI / sides

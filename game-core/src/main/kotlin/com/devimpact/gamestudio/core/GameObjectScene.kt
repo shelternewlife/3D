@@ -465,10 +465,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun advanceVehicleSimulations(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
         entries.values.filter { it.active && it.vehicle != null }.map { it.id }.forEach { id ->
-            val component = entries[id]?.vehicle ?: return@forEach
-            VehicleSystem.advance(this, id, component.input, deltaSeconds)
+            val obj = entries[id] ?: return@forEach
+            if (obj.railTrain != null) RailwaySystem.advance(this, id, deltaSeconds)
+            else VehicleSystem.advance(this, id, obj.vehicle!!.input, deltaSeconds)
         }
     }
+
+    fun createRailTrack(name: String, points: List<Float3>, type: RailTrackType = RailTrackType.STANDARD): RailTrackBuildResult =
+        RailwaySystem.createTrack(this, name, points, type)
+
+    fun assignRailRoute(trainId: String, trackIds: List<String>, requestedSpeed: Float = 20f) =
+        RailwaySystem.assignRoute(this, trainId, trackIds, requestedSpeed)
+
+    fun advanceRailTrain(trainId: String, deltaSeconds: Float): RailTrainComponent =
+        RailwaySystem.advance(this, trainId, deltaSeconds)
 
     fun roots(): List<GameObject> = entries.values.filter { it.parentId == null }
     fun find(id: String): GameObject? = entries[id]

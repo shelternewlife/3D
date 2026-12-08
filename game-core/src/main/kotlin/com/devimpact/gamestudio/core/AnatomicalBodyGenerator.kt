@@ -13,11 +13,28 @@ import kotlin.math.sqrt
  */
 data class HumanBodyProportions(
     val height: Float = 1.8f,
+    val headWidth: Float = 1f,
+    val headHeight: Float = 1f,
+    val headDepth: Float = 1f,
+    val neckWidth: Float = 1f,
+    val neckLength: Float = 1f,
     val shoulderWidth: Float = 1f,
+    val shoulderDepth: Float = 1f,
     val chestWidth: Float = 1f,
-    val waistWidth: Float = 1f,
-    val hipWidth: Float = 1f,
     val chestDepth: Float = 1f,
+    val waistWidth: Float = 1f,
+    val waistDepth: Float = 1f,
+    val hipWidth: Float = 1f,
+    val hipDepth: Float = 1f,
+    val upperArmLength: Float = 1f,
+    val forearmLength: Float = 1f,
+    val upperArmWidth: Float = 1f,
+    val forearmWidth: Float = 1f,
+    val upperLegLength: Float = 1f,
+    val lowerLegLength: Float = 1f,
+    val thighWidth: Float = 1f,
+    val calfWidth: Float = 1f,
+    // Backward-compatible global limb multipliers used by earlier project specs.
     val armLength: Float = 1f,
     val legLength: Float = 1f,
     val muscularity: Float = 0.35f,
@@ -25,8 +42,15 @@ data class HumanBodyProportions(
 ) {
     init {
         require(height.isFinite() && height in 1.35f..2.25f)
-        require(listOf(shoulderWidth, chestWidth, waistWidth, hipWidth, chestDepth, armLength, legLength)
-            .all { it.isFinite() && it in 0.65f..1.4f })
+        val dimensions = listOf(
+            headWidth, headHeight, headDepth, neckWidth, neckLength,
+            shoulderWidth, shoulderDepth, chestWidth, chestDepth, waistWidth, waistDepth,
+            hipWidth, hipDepth, upperArmLength, forearmLength, upperArmWidth, forearmWidth,
+            upperLegLength, lowerLegLength, thighWidth, calfWidth, armLength, legLength
+        )
+        require(dimensions.all { it.isFinite() && it in 0.55f..1.6f }) {
+            "Body region multipliers must be finite and between 0.55 and 1.6"
+        }
         require(muscularity.isFinite() && muscularity in 0f..1f)
         require(bodyFat.isFinite() && bodyFat in 0f..1f)
     }
@@ -54,18 +78,32 @@ object AnatomicalBodyGenerator {
         val waistX = proportions.waistWidth * (1f + fat * 0.17f - muscle * 0.04f)
         val hipX = proportions.hipWidth * (1f + fat * 0.08f)
         val shoulderX = proportions.shoulderWidth * (1f + muscle * 0.08f)
+        val shoulderZ = proportions.shoulderDepth
+        val pelvisZ = proportions.hipDepth * (1f + fat * 0.1f)
+        val waistZ = proportions.waistDepth * (1f + fat * 0.16f)
+        val upperArmLength = proportions.armLength * proportions.upperArmLength
+        val forearmLength = proportions.armLength * proportions.forearmLength
+        val upperLegLength = proportions.legLength * proportions.upperLegLength
+        val lowerLegLength = proportions.legLength * proportions.lowerLegLength
 
         val torso = listOf(
-            Ring(Vec3(0f, 0.72f, 0f), 0.155f * hipX, 0.118f * (1f + fat * 0.12f)),
-            Ring(Vec3(0f, 0.80f, 0f), 0.177f * hipX, 0.132f * (1f + fat * 0.12f)),
-            Ring(Vec3(0f, 0.91f, 0f), 0.153f * waistX, 0.112f * (1f + fat * 0.16f)),
-            Ring(Vec3(0f, 1.04f, 0f), 0.169f * waistX, 0.125f * (1f + fat * 0.16f)),
+            Ring(Vec3(0f, 0.72f, 0f), 0.155f * hipX, 0.118f * pelvisZ),
+            Ring(Vec3(0f, 0.80f, 0f), 0.177f * hipX, 0.132f * pelvisZ),
+            Ring(Vec3(0f, 0.91f, 0f), 0.153f * waistX, 0.112f * waistZ),
+            Ring(Vec3(0f, 1.04f, 0f), 0.169f * waistX, 0.125f * waistZ),
             Ring(Vec3(0f, 1.17f, 0f), 0.205f * chestX, 0.142f * chestZ),
             Ring(Vec3(0f, 1.29f, 0f), 0.226f * chestX, 0.151f * chestZ),
-            Ring(Vec3(0f, 1.37f, 0f), 0.207f * shoulderX, 0.132f * chestZ),
-            Ring(Vec3(0f, 1.43f, 0f), 0.086f, 0.082f)
+            Ring(Vec3(0f, 1.37f, 0f), 0.207f * shoulderX, 0.132f * shoulderZ * chestZ),
+            Ring(Vec3(0f, 1.43f, 0f), 0.086f * proportions.neckWidth, 0.082f * proportions.neckWidth)
         ).map { Ring(Vec3(it.center.x, it.center.y * heightScale, it.center.z), it.radiusX, it.radiusZ) }
         appendLoft(vertices, indices, torso, 32, 5)
+        val neck = listOf(
+            Ring(Vec3(0f, 1.385f, 0f), 0.072f * proportions.neckWidth, 0.068f * proportions.neckWidth),
+            Ring(Vec3(0f, 1.445f, 0f), 0.061f * proportions.neckWidth, 0.059f * proportions.neckWidth),
+            Ring(Vec3(0f, 1.505f, 0f), 0.064f * proportions.neckWidth, 0.061f * proportions.neckWidth),
+            Ring(Vec3(0f, 1.555f, 0f), 0.075f * proportions.neckWidth, 0.071f * proportions.neckWidth)
+        ).map { Ring(Vec3(it.center.x, it.center.y * heightScale * proportions.neckLength, it.center.z), it.radiusX, it.radiusZ) }
+        appendLoft(vertices, indices, neck, 24, 4)
 
         for (side in listOf(-1f, 1f)) {
             val armScale = proportions.armLength
@@ -76,7 +114,16 @@ object AnatomicalBodyGenerator {
                 Ring(Vec3(side * 0.337f, 1.045f, -0.008f), 0.052f, 0.052f),
                 Ring(Vec3(side * 0.356f, 0.925f, -0.012f), 0.058f * (1f + fat * 0.05f), 0.051f),
                 Ring(Vec3(side * 0.365f, 0.835f, -0.014f), 0.038f, 0.038f)
-            ).map { Ring(Vec3(it.center.x, (1.365f + (it.center.y - 1.365f) * armScale) * heightScale, it.center.z), it.radiusX, it.radiusZ) }
+            ).mapIndexed { index, ring ->
+                val distanceFromShoulder = 1.365f - ring.center.y
+                val scaledDistance = if (distanceFromShoulder <= 0.32f) distanceFromShoulder * upperArmLength
+                    else 0.32f * upperArmLength + (distanceFromShoulder - 0.32f) * forearmLength
+                val widthScale = if (index <= 2) proportions.upperArmWidth else proportions.forearmWidth
+                Ring(
+                    Vec3(ring.center.x * (1f + (shoulderX - 1f) * 0.35f), (1.365f - scaledDistance) * heightScale, ring.center.z),
+                    ring.radiusX * widthScale, ring.radiusZ * widthScale
+                )
+            }
             appendLoft(vertices, indices, armSections, 16, 6)
 
             val legScale = proportions.legLength
@@ -86,7 +133,15 @@ object AnatomicalBodyGenerator {
                 Ring(Vec3(side * 0.128f, 0.535f, 0.006f), 0.086f * (1f + muscle * 0.08f + fat * 0.1f), 0.091f),
                 Ring(Vec3(side * 0.132f, 0.425f, 0.008f), 0.061f, 0.067f),
                 Ring(Vec3(side * 0.134f, 0.385f, 0.008f), 0.060f, 0.064f)
-            ).map { Ring(Vec3(it.center.x, (0.775f + (it.center.y - 0.775f) * legScale) * heightScale, it.center.z), it.radiusX, it.radiusZ) }
+            ).mapIndexed { index, ring ->
+                val distanceFromHip = 0.775f - ring.center.y
+                val scaledDistance = if (distanceFromHip <= 0.39f) distanceFromHip * upperLegLength
+                    else 0.39f * upperLegLength + (distanceFromHip - 0.39f) * lowerLegLength
+                Ring(
+                    Vec3(ring.center.x, (0.775f - scaledDistance) * heightScale, ring.center.z),
+                    ring.radiusX * proportions.thighWidth, ring.radiusZ * proportions.thighWidth
+                )
+            }
             appendLoft(vertices, indices, thigh, 18, 6)
 
             val calf = listOf(
@@ -95,7 +150,13 @@ object AnatomicalBodyGenerator {
                 Ring(Vec3(side * 0.143f, 0.235f, 0.004f), 0.056f, 0.058f),
                 Ring(Vec3(side * 0.145f, 0.145f, -0.002f), 0.041f, 0.044f),
                 Ring(Vec3(side * 0.145f, 0.095f, -0.004f), 0.039f, 0.041f)
-            ).map { Ring(Vec3(it.center.x, (0.39f + (it.center.y - 0.39f) * legScale) * heightScale, it.center.z), it.radiusX, it.radiusZ) }
+            ).mapIndexed { index, ring ->
+                val distanceFromKnee = 0.39f - ring.center.y
+                Ring(
+                    Vec3(ring.center.x, (0.39f - distanceFromKnee * lowerLegLength) * heightScale, ring.center.z),
+                    ring.radiusX * proportions.calfWidth, ring.radiusZ * proportions.calfWidth
+                )
+            }
             appendLoft(vertices, indices, calf, 18, 6)
         }
 

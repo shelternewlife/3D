@@ -31,12 +31,11 @@ internal fun EnvironmentAssetEditorDialog(
     var floors by remember { mutableStateOf("3") }
     var resolution by remember { mutableStateOf("32") }
     var roadWidth by remember { mutableStateOf("7") }
-    var error by remember { mutableStateOf<String?>(null) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     val selected = world.assets.firstOrNull { it.id == selectedId }
 
     fun synchronize(next: EnvironmentWorldDocument) {
         val graph = GameObjectScene(scene)
-        val retained = next.assets.map { "environment:" + it.id }.toSet()
         graph.all().filter { it.name.startsWith("environment:") }.forEach { graph.remove(it.id) }
         next.assets.forEach { asset ->
             val obj = graph.instantiateEnvironmentAsset(asset)
@@ -49,7 +48,7 @@ internal fun EnvironmentAssetEditorDialog(
         world = next
         selectedId = selectedId?.takeIf { id -> next.assets.any { it.id == id } } ?: next.assets.firstOrNull()?.id
         synchronize(next)
-        error = null
+        errorMessage = null
         onStatus(status)
     }
     LaunchedEffect(world) { synchronize(world) }
@@ -121,7 +120,7 @@ internal fun EnvironmentAssetEditorDialog(
                                     graph.attachEnvironmentWorld(world)
                                     onSceneChange(graph.document())
                                     onStatus("Previewed " + selected.id + " in the active 3D viewport.")
-                                }.onFailure { error = it.message ?: "Preview failed." }
+                                }.onFailure { errorMessage = it.message ?: "Preview failed." }
                             }, modifier = Modifier.fillMaxWidth()) { Text("Preview selected in viewport") }
                             OutlinedButton(onClick = {
                                 apply(world.copy(assets = world.assets.filterNot { it.id == selected.id }),"Deleted " + selected.id + ".")
@@ -156,7 +155,7 @@ internal fun EnvironmentAssetEditorDialog(
                                 val id = "environment-" + java.util.UUID.randomUUID().toString().take(8)
                                 val asset = generate(id,kind)
                                 apply(world.copy(assets=world.assets+asset),"Created " + asset.kind + " with mesh, material and collision data.")
-                            }.onFailure { error=it.message ?: "Create failed." }
+                            }.onFailure { errorMessage=it.message ?: "Create failed." }
                         },modifier=Modifier.fillMaxWidth()) { Text("Create new asset") }
                         OutlinedButton(onClick = {
                             val current=selected ?: return@OutlinedButton
@@ -164,7 +163,7 @@ internal fun EnvironmentAssetEditorDialog(
                                 val asset=generate(current.id,current.kind)
                                 apply(world.copy(assets=world.assets.map { if(it.id==current.id) asset else it }),
                                     "Regenerated " + current.id + " and refreshed its scene preview.")
-                            }.onFailure { error=it.message ?: "Update failed." }
+                            }.onFailure { errorMessage=it.message ?: "Update failed." }
                         },enabled=selected!=null,modifier=Modifier.fillMaxWidth()) { Text("Apply geometry edits") }
                         if (selected != null) {
                             var roughness by remember(selected.id,selected.material.roughness) { mutableFloatStateOf(selected.material.roughness) }
@@ -181,21 +180,21 @@ internal fun EnvironmentAssetEditorDialog(
                         }
                     }
                 }
-                if (error != null) Text(error ?: "",color=MaterialTheme.colorScheme.error)
+                if (errorMessage != null) Text(errorMessage ?: "",color=MaterialTheme.colorScheme.error)
                 Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Saved file: environment/world.environment.json",style=MaterialTheme.typography.bodySmall,modifier=Modifier.weight(1f))
                     OutlinedButton(onClick = {
                         val folder=projectDirectory
-                        if(folder==null) error="Open or save a project first."
-                        else runCatching { EnvironmentWorldStore.save(folder,world); error=null; onStatus("Saved " + world.assets.size + " environment assets.") }
-                            .onFailure { error=it.message ?: "Save failed." }
+                        if(folder==null) errorMessage="Open or save a project first."
+                        else runCatching { EnvironmentWorldStore.save(folder,world); errorMessage=null; onStatus("Saved " + world.assets.size + " environment assets.") }
+                            .onFailure { errorMessage=it.message ?: "Save failed." }
                     },enabled=projectDirectory!=null) { Text("Save world") }
                     TextButton(onClick = {
                         val folder=projectDirectory ?: return@TextButton
                         runCatching {
                             val loaded=EnvironmentWorldStore.load(folder)
                             apply(loaded,"Loaded " + loaded.assets.size + " environment assets.")
-                        }.onFailure { error=it.message ?: "Load failed." }
+                        }.onFailure { errorMessage=it.message ?: "Load failed." }
                     },enabled=projectDirectory!=null) { Text("Reload") }
                 }
             }

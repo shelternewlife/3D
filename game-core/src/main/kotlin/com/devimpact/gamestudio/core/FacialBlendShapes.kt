@@ -25,7 +25,8 @@ data class FacialBlendShapeComponent(
 object FacialBlendShapes {
     val expressionIds = listOf(
         "smile", "frown", "blink_left", "blink_right",
-        "brow_raise", "brow_furrow", "jaw_open", "surprise"
+        "brow_raise", "brow_furrow", "jaw_open", "surprise",
+        "viseme_mbp", "viseme_fv", "viseme_aa", "viseme_ee", "viseme_oh", "viseme_oo"
     )
 
     fun generate(mesh: EditableMesh): FacialBlendShapeComponent {
@@ -58,6 +59,10 @@ object FacialBlendShapes {
                 val browL = g(nx, -0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
                 val browR = g(nx, 0.145f, 0.10f) * g(ny, 0.958f, 0.018f) * front
                 val jaw = g(nx, 0f, 0.19f) * g(ny, 0.835f, 0.055f) * front
+                val upperLip = g(nx, 0f, 0.105f) * g(ny, 0.891f, 0.012f) * front
+                val lowerLip = g(nx, 0f, 0.105f) * g(ny, 0.859f, 0.014f) * front
+                val mouthCorners = g(kotlin.math.abs(nx), 0.105f, 0.035f) * g(ny, 0.875f, 0.022f) * front
+                val mouthOpening = g(nx, 0f, 0.075f) * g(ny, 0.875f, 0.028f) * front
                 when (id) {
                     "smile" -> Float3(
                         (rightMouth - leftMouth) * width * 0.025f,
@@ -83,6 +88,16 @@ object FacialBlendShapes {
                         (browL + browR) * height * 0.075f - mouth * height * 0.09f,
                         mouth * depth * 0.02f
                     )
+                    "viseme_mbp" -> Float3(
+                        0f,
+                        if (ny >= 0.875f) -upperLip * height * 0.012f else lowerLip * height * 0.012f,
+                        mouthOpening * depth * 0.008f
+                    )
+                    "viseme_fv" -> Float3(0f, lowerLip * height * 0.018f, mouthOpening * depth * 0.018f)
+                    "viseme_aa" -> Float3(0f, -lowerLip * height * 0.075f - mouthOpening * height * 0.035f, mouthOpening * depth * 0.018f)
+                    "viseme_ee" -> Float3(nx.sign * mouthCorners * width * 0.035f, mouthCorners * height * 0.012f, mouthOpening * depth * 0.012f)
+                    "viseme_oh" -> Float3(-nx * mouthOpening * width * 0.16f, (ny - 0.875f) * mouthOpening * height * 0.38f, mouthOpening * depth * 0.035f)
+                    "viseme_oo" -> Float3(-nx * mouthOpening * width * 0.22f, (ny - 0.875f) * mouthOpening * height * 0.24f, mouthOpening * depth * 0.05f)
                     else -> Float3()
                 }
             }

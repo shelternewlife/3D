@@ -217,6 +217,23 @@ object ClothSimulation {
             if (index in state.pinnedVertices) return@forEach
             val point = state.positions[index]
             val normalizedHeight = (point.y / (pattern.length * shape.lengthScale).coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+            if (pattern.kind == GarmentKind.TROUSERS) {
+                val hip = (pattern.hip + pattern.ease * 2f) * (1f + shape.hipFullness)
+                val waist = (pattern.waist + pattern.ease * 2f) * (1f - shape.waistTaper)
+                val legRadius = if (normalizedHeight < 0.12f) waist * 0.17f else lerp(waist * 0.17f, hip * 0.25f, (normalizedHeight - 0.12f) / 0.88f)
+                val centerX = if (point.x < 0f) -hip * 0.19f else hip * 0.19f
+                val dx = point.x - centerX
+                val rx = max(0.035f, legRadius)
+                val rz = max(0.035f, legRadius * 0.9f)
+                val radial = sqrt((dx / rx) * (dx / rx) + (point.z / rz) * (point.z / rz))
+                if (radial < 1f && radial > EPSILON) {
+                    val target = 1f + radius / min(rx, rz)
+                    state.positions[index] = Float3(centerX + dx * target / radial, point.y, point.z * target / radial)
+                } else if (radial <= EPSILON) {
+                    state.positions[index] = Float3(centerX + rx + radius, point.y, 0f)
+                }
+                return@forEach
+            }
             val (circumference, depthFactor) = when (pattern.kind) {
                 GarmentKind.TOP -> {
                     val waist = (pattern.waist + pattern.ease * 2f) * (1f - shape.waistTaper)
@@ -225,7 +242,7 @@ object ClothSimulation {
                     val c = when {
                         normalizedHeight < 0.2f -> lerp(hip, waist, normalizedHeight / 0.2f)
                         normalizedHeight < 0.62f -> lerp(waist, chest, (normalizedHeight - 0.2f) / 0.42f)
-                        else -> lerp(chest, pattern.shoulder * 1.8f, (normalizedHeight - 0.62f) / 0.38f)
+                        else -> lerp(chest, pattern.shoulder * 0.86f, (normalizedHeight - 0.62f) / 0.38f)
                     }
                     c to 0.31f
                 }
@@ -235,7 +252,7 @@ object ClothSimulation {
                     val hem = hip * (1f + shape.hemFlare)
                     lerp(hem, waist, normalizedHeight) to 0.31f
                 }
-                GarmentKind.TROUSERS -> (pattern.hip + pattern.ease * 2f) * (1f + shape.hipFullness) * 0.52f to 0.30f
+                GarmentKind.TROUSERS -> error("Trousers collision is solved per leg.")
             }
             val rx = max(0.035f, circumference * 0.5f)
             val rz = max(0.035f, circumference * depthFactor)

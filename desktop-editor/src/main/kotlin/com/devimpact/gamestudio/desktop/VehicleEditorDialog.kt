@@ -28,6 +28,8 @@ internal fun VehicleEditorDialog(
     var steering by remember { mutableFloatStateOf(0f) }
     var brake by remember { mutableFloatStateOf(0f) }
     var vertical by remember { mutableFloatStateOf(0f) }
+    var pitch by remember { mutableFloatStateOf(0f) }
+    var roll by remember { mutableFloatStateOf(0f) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val vehicles = document.objects.filter { it.vehicle != null }
     val selected = vehicles.firstOrNull { it.id == selectedId }
@@ -155,6 +157,23 @@ internal fun VehicleEditorDialog(
                         OutlinedButton(onClick = { clearVehicleModel(true) }, enabled = selected?.vehicle?.interiorModelPath != null, modifier = Modifier.fillMaxWidth()) { Text("Clear interior model") }
                         Text("Model paths currently refer to files on this computer; move assets with the project before sharing it.", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.tertiary)
                         Divider()
+                        if (selected != null && selected.vehicle!!.mobility == VehicleMobility.AIR) {
+                            val setup = selected.vehicle!!.dynamics
+                            val motion = selected.vehicle!!.state
+                            Text("Aircraft aerodynamics", style = MaterialTheme.typography.titleMedium)
+                            Text("Wing area: " + "%.1f".format(setup.wingAreaSquareMeters) + " m²")
+                            Slider(setup.wingAreaSquareMeters, { value -> updateDynamics { it.copy(wingAreaSquareMeters=value) } }, valueRange=2f..80f)
+                            Text("Stall speed: " + "%.1f".format(setup.stallSpeedMetersPerSecond) + " m/s")
+                            Slider(setup.stallSpeedMetersPerSecond, { value -> updateDynamics { it.copy(stallSpeedMetersPerSecond=value) } }, valueRange=8f..100f)
+                            Text("Lift slope: " + "%.3f".format(setup.liftSlopePerDegree) + " / degree")
+                            Slider(setup.liftSlopePerDegree, { value -> updateDynamics { it.copy(liftSlopePerDegree=value) } }, valueRange=0.01f..0.15f)
+                            Text("Maximum angle of attack: " + "%.1f".format(setup.maxAngleOfAttackDegrees) + "°")
+                            Slider(setup.maxAngleOfAttackDegrees, { value -> updateDynamics { it.copy(maxAngleOfAttackDegrees=value) } }, valueRange=5f..30f)
+                            Text("Drag coefficient: " + "%.3f".format(setup.zeroLiftDragCoefficient))
+                            Slider(setup.zeroLiftDragCoefficient, { value -> updateDynamics { it.copy(zeroLiftDragCoefficient=value) } }, valueRange=0.01f..0.12f)
+                            Text("Flight telemetry • Lift: " + "%.0f".format(motion.aerodynamicLiftNewtons) + " N • Drag: " + "%.0f".format(motion.aerodynamicDragNewtons) + " N", style = MaterialTheme.typography.labelSmall)
+                            Text("AoA: " + "%.1f".format(motion.angleOfAttackDegrees) + "° • Load: " + "%.2f".format(motion.loadFactor) + " g • Stall: " + if(motion.stalled) "YES" else "no", style = MaterialTheme.typography.labelSmall)
+                        }
                         Text("Suspension, tires and brake setup", style = MaterialTheme.typography.titleMedium)
                         if (selected != null && selected.vehicle!!.mobility in setOf(VehicleMobility.ROAD,VehicleMobility.BOARD)) {
                             val setup = selected.vehicle!!.dynamics
@@ -191,13 +210,18 @@ internal fun VehicleEditorDialog(
                             Text("Brake: " + "%.2f".format(brake))
                             Slider(brake, { brake = it }, valueRange = 0f..1f)
                             if (selected.vehicle!!.mobility in setOf(VehicleMobility.AIR,VehicleMobility.SPACE,VehicleMobility.SUBMERGED,VehicleMobility.HOVER)) {
-                                Text("Vertical: " + "%.2f".format(vertical))
+                                Text("Vertical / lift assist: " + "%.2f".format(vertical))
                                 Slider(vertical, { vertical = it }, valueRange = -1f..1f)
+                            }
+                            if (selected.vehicle!!.mobility == VehicleMobility.AIR) {
+                                Text("Pitch: " + "%.2f".format(pitch) + " • Roll: " + "%.2f".format(roll))
+                                Slider(pitch, { pitch = it }, valueRange = -1f..1f)
+                                Slider(roll, { roll = it }, valueRange = -1f..1f)
                             }
                             Button(onClick = {
                                 runCatching {
                                     val graph = GameObjectScene(document)
-                                    val state = graph.advanceVehicle(selected.id, VehicleInput(throttle,steering,brake,vertical),0.1f)
+                                    val state = graph.advanceVehicle(selected.id, VehicleInput(throttle,steering,brake,vertical,pitch,roll),0.1f)
                                     commit(graph,"Vehicle simulation advanced: speed " + "%.2f".format(state.speed) + ", heading " + "%.1f".format(state.headingDegrees) + " degrees.")
                                 }.onFailure { errorMessage = it.message ?: "Vehicle simulation failed." }
                             }, modifier = Modifier.fillMaxWidth()) { Text("Simulate 0.1 second") }
@@ -206,7 +230,7 @@ internal fun VehicleEditorDialog(
                                     val graph = GameObjectScene(document)
                                     graph.setVehicleInput(selected.id,VehicleInput(brake=1f))
                                     val state = graph.advanceVehicle(selected.id,VehicleInput(brake=1f),0.1f)
-                                    throttle=0f; steering=0f; brake=1f; vertical=0f
+                                    throttle=0f; steering=0f; brake=1f; vertical=0f; pitch=0f; roll=0f
                                     commit(graph,"Vehicle brake applied. Current speed: " + "%.2f".format(state.speed) + ".")
                                 }.onFailure { errorMessage = it.message ?: "Braking failed." }
                             }, modifier = Modifier.fillMaxWidth()) { Text("Apply brake") }

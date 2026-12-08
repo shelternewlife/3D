@@ -88,6 +88,26 @@ jobs:
           gradle clean :game-core:test :desktop-editor:compileKotlin --no-build-cache --project-prop=kotlin.incremental=false --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
 
+      - name: Run explicit Windows character runtime smoke test
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:RUNNER_OS -ne "Windows") { throw "Character runtime smoke test requires a Windows runner" }
+          Write-Host "Windows version:"
+          Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsArchitecture
+          gradle :game-core:test --tests "com.devimpact.gamestudio.core.CharacterRuntimeValidationTest.windowsRuntimeSupportsNativeFilesystemAndCharacterRoundTrip" --rerun-tasks --no-build-cache --stacktrace --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Windows character runtime smoke test failed" }
+
+      - name: Upload JVM test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gplatform-jvm-test-reports
+          path: source/game-core/build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: Build Windows desktop installers
         shell: pwsh
         working-directory: source

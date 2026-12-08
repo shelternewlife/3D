@@ -84,6 +84,31 @@ class GarmentFittingTest {
         assertEquals(report.measurements, restored.garmentFitReport!!.measurements)
     }
 
+
+    @Test
+    fun skirtAndTrouserOriginsFollowWaistAndFloorLandmarks() {
+        val settings = GarmentFitSettings()
+        val skirtScene = GameObjectScene()
+        val skirtCharacter = skirtScene.create(GameObjectType.CHARACTER, "Skirt Fit Body")
+        skirtCharacter.editableMesh = bodyMesh()
+        val skirt = skirtScene.createGarment(GarmentPattern(kind = GarmentKind.SKIRT))
+        val skirtReport = skirtScene.fitGarmentToCharacter(skirt.id, skirtCharacter.id, settings)
+        assertEquals(
+            skirtReport.measurements.waistLevel -
+                skirtReport.fittedPattern.length * skirtReport.appliedShape.lengthScale,
+            skirt.transform.position.y, 0.0001f
+        )
+
+        val trouserScene = GameObjectScene()
+        val trouserCharacter = trouserScene.create(GameObjectType.CHARACTER, "Trouser Fit Body")
+        trouserCharacter.editableMesh = bodyMesh()
+        val trousers = trouserScene.createGarment(GarmentPattern(kind = GarmentKind.TROUSERS))
+        val trouserReport = trouserScene.fitGarmentToCharacter(trousers.id, trouserCharacter.id, settings)
+        val expectedFloor = trouserReport.measurements.hipLevel -
+            trouserReport.measurements.bodyHeight * settings.hipHeightFraction
+        assertEquals(expectedFloor, trousers.transform.position.y, 0.0001f)
+    }
+
     @Test
     fun fittingRejectsMeshesWithoutUsableBodyCrossSections() {
         val invalid = EditableMesh(

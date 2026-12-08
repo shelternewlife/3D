@@ -452,6 +452,39 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
 
 
+    /**
+     * Creates a real editable garment object from measured pattern dimensions.
+     * The generated thick shell is stored in EditableMesh and therefore participates
+     * in ordinary scene persistence, sculpting, subdivision, material editing and export.
+     */
+    fun createGarment(
+        pattern: GarmentPattern,
+        shape: GarmentShape = GarmentShape(),
+        name: String = when (pattern.kind) {
+            GarmentKind.TOP -> "Garment Top"
+            GarmentKind.SKIRT -> "Garment Skirt"
+            GarmentKind.TROUSERS -> "Garment Trousers"
+        },
+        parentId: String? = null
+    ): GameObject {
+        val result = GarmentModeling.build(pattern, shape)
+        val garment = create(GameObjectType.CUBE, name, parentId)
+        garment.editableMesh = result.mesh
+        garment.mesh = garment.mesh?.copy(color = Float3(0.24f, 0.38f, 0.72f))
+        garment.material = MaterialComponent(color = Float3(0.24f, 0.38f, 0.72f), metallic = 0f, roughness = 0.82f)
+        garment.collider = null
+        return garment
+    }
+
+    /** Rebuilds a garment from its source pattern; edits are deterministic and non-accumulating. */
+    fun reshapeGarment(id: String, pattern: GarmentPattern, shape: GarmentShape): GarmentBuildResult {
+        val garment = entries[id] ?: error("Garment object does not exist.")
+        require(garment.editableMesh != null) { "The selected object has no editable garment mesh." }
+        val result = GarmentModeling.reshape(pattern, shape)
+        garment.editableMesh = result.mesh
+        return result
+    }
+
     fun setHairGrooming(id: String, component: HairGroomComponent) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.type == GameObjectType.CHARACTER) { "Hair Grooming can only be attached to a CHARACTER object." }

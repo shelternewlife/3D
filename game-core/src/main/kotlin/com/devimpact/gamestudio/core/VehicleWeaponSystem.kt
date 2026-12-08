@@ -1,0 +1,181 @@
+package com.devimpact.gamestudio.core
+
+import kotlin.math.atan2
+import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
+
+@Serializable
+enum class VehicleWeaponRole { MACHINE_GUN, CANNON, ROCKET_POD, MISSILE_LAUNCHER, TORPEDO_TUBE, PULSE_CANNON }
+
+@Serializable
+data class VehicleWeaponMountComponent(
+    val vehicleId: String, val mountId: String, val weaponId: String, val definitionId: String,
+    val role: VehicleWeaponRole, val maxTraverseDegrees: Float = 180f,
+    val minElevationDegrees: Float = -10f, val maxElevationDegrees: Float = 75f
+) {
+    init {
+        require(vehicleId.isNotBlank() && mountId.isNotBlank() && weaponId.isNotBlank() && definitionId.isNotBlank())
+        require(maxTraverseDegrees.isFinite() && maxTraverseDegrees in 0f..180f)
+        require(minElevationDegrees.isFinite() && minElevationDegrees in -90f..90f)
+        require(maxElevationDegrees.isFinite() && maxElevationDegrees in minElevationDegrees..90f)
+    }
+}
+
+@Serializable
+data class VehicleWeaponLoadout(val battleState: WeaponBattleState = WeaponBattleState(), val mountIds: List<String> = emptyList()) {
+    init { require(mountIds.size <= 32 && mountIds.distinct().size == mountIds.size) }
+}
+
+data class VehicleWeaponStation(
+    val id: String, val displayName: String, val role: VehicleWeaponRole,
+    val definition: WeaponDefinition, val localOffset: Float3,
+    val localRotation: Float3 = Float3(), val maxTraverseDegrees: Float = 180f,
+    val minElevationDegrees: Float = -10f, val maxElevationDegrees: Float = 75f
+) {
+    init {
+        require(id.isNotBlank() && displayName.isNotBlank())
+        require(listOf(localOffset.x, localOffset.y, localOffset.z, localRotation.x, localRotation.y, localRotation.z).all { it.isFinite() })
+    }
+}
+
+/** Real vehicle hardpoints connected to shared ammunition, damage and projectile simulation. */
+object VehicleWeaponSystem {
+    fun install(scene: GameObjectScene, vehicleId: String, stations: List<VehicleWeaponStation>): VehicleWeaponLoadout {
+        require(stations.size <= 32 && stations.map { it.id }.distinct().size == stations.size)
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        require(root.vehicle != null) { "Weapon hardpoints can only be installed on a vehicle." }
+        require(root.vehicle!!.weaponLoadout == null) { "Remove the current vehicle loadout before reinstalling it." }
+        var battle = WeaponBattleState()
+        val mountIds = mutableListOf<String>()
+        stations.forEach { station ->
+            val weaponId = "vehicle:$vehicleId:${station.id}"
+            val anchor = scene.create(GameObjectType.EMPTY, "${root.name} ${station.displayName} hardpoint", root.id)
+            anchor.transform = ObjectTransform(station.localOffset, station.localRotation)
+            anchor.vehicleWeaponMount = VehicleWeaponMountComponent(vehicleId, anchor.id, weaponId,
+                station.definition.id, station.role, station.maxTraverseDegrees, station.minElevationDegrees, station.maxElevationDegrees)
+            val visual = scene.create(GameObjectType.CUBE, "${station.displayName} weapon mesh", anchor.id)
+            visual.editableMesh = WeaponModeling.build(station.definition)
+            visual.material = WeaponModeling.material(station.definition)
+            visual.meshRenderer = MeshRendererComponent()
+            visual.meshFilter = MeshFilterComponent(GameObjectType.CUBE)
+            visual.transform = visual.transform.copy(scale = Float3(2.2f, 2.2f, 2.2f))
+            battle = WeaponSystem.equip(battle, weaponId, anchor.id, station.definition)
+            mountIds += anchor.id
+        }
+        val loadout = VehicleWeaponLoadout(battle, mountIds)
+        root.vehicle = root.vehicle!!.copy(weaponLoadout = loadout)
+        return loadout
+    }
+
+    fun installDefault(scene: GameObjectScene, vehicleId: String): VehicleWeaponLoadout {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val kind = root.vehicle?.kind ?: error("GameObject is not a vehicle.")
+        val gun = WeaponCatalog.find("support")!!
+        val cannon = WeaponDefinition("vehicle-cannon", "Vehicle cannon", WeaponClass.LAUNCHER, 125f, 650f, 0.8f,
+            8, 40, 4.2f, damageType = WeaponDamageType.EXPLOSIVE, projectileSpeed = 115f,
+            projectileLifetime = 7f, projectileRadius = 0.3f, splashRadius = 4.5f, armorPiercing = 0.35f, recoil = 1.8f)
+        val rocket = WeaponCatalog.find("launcher")!!
+        val missile = WeaponDefinition("vehicle-missile", "Vehicle missile", WeaponClass.LAUNCHER, 145f, 900f, 0.45f,
+            2, 12, 5f, damageType = WeaponDamageType.EXPLOSIVE, projectileSpeed = 72f,
+            projectileLifetime = 12f, projectileRadius = 0.28f, splashRadius = 6f, armorPiercing = 0.5f, recoil = 1.5f)
+        val pulse = WeaponCatalog.find("energy")!!
+        val stations = when (kind) {
+            VehicleKind.MILITARY_JEEP, VehicleKind.MILITARY_TRUCK, VehicleKind.ARMORED_CAR ->
+                listOf(VehicleWeaponStation("roof-gun", "Roof machine gun", VehicleWeaponRole.MACHINE_GUN, gun,
+                    Float3(0f, 1.35f, 0.15f), maxTraverseDegrees = 160f, maxElevationDegrees = 65f))
+            VehicleKind.APC ->
+                listOf(VehicleWeaponStation("turret-cannon", "Armored turret cannon", VehicleWeaponRole.CANNON, cannon,
+                    Float3(0f, 1.65f, 0.15f), maxTraverseDegrees = 180f, maxElevationDegrees = 55f))
+            VehicleKind.JET, VehicleKind.AIRPLANE, VehicleKind.PROPELLER_PLANE ->
+                listOf(
+                    VehicleWeaponStation("nose-cannon", "Aircraft cannon", VehicleWeaponRole.CANNON, pulse,
+                        Float3(0f, -0.05f, 2.8f), maxTraverseDegrees = 35f, minElevationDegrees = -20f, maxElevationDegrees = 35f),
+                    VehicleWeaponStation("left-missile", "Left missile rail", VehicleWeaponRole.MISSILE_LAUNCHER, missile,
+                        Float3(-2.4f, -0.25f, 0.15f), maxTraverseDegrees = 12f, minElevationDegrees = -10f, maxElevationDegrees = 35f),
+                    VehicleWeaponStation("right-missile", "Right missile rail", VehicleWeaponRole.MISSILE_LAUNCHER, missile,
+                        Float3(2.4f, -0.25f, 0.15f), maxTraverseDegrees = 12f, minElevationDegrees = -10f, maxElevationDegrees = 35f)
+                )
+            VehicleKind.HELICOPTER ->
+                listOf(
+                    VehicleWeaponStation("chin-gun", "Helicopter chin gun", VehicleWeaponRole.MACHINE_GUN, gun,
+                        Float3(0f, -0.45f, 1.1f), maxTraverseDegrees = 80f, minElevationDegrees = -45f, maxElevationDegrees = 25f),
+                    VehicleWeaponStation("rocket-pod", "Helicopter rocket pod", VehicleWeaponRole.ROCKET_POD, rocket,
+                        Float3(0f, -0.35f, 0f), maxTraverseDegrees = 25f, minElevationDegrees = -15f, maxElevationDegrees = 45f)
+                )
+            VehicleKind.WARSHIP ->
+                listOf(
+                    VehicleWeaponStation("fore-cannon", "Forward naval cannon", VehicleWeaponRole.CANNON, cannon,
+                        Float3(0f, 1.8f, 4.4f), maxTraverseDegrees = 150f, maxElevationDegrees = 65f),
+                    VehicleWeaponStation("aft-cannon", "Aft naval cannon", VehicleWeaponRole.CANNON, cannon,
+                        Float3(0f, 1.8f, -4.4f), localRotation = Float3(0f, 180f, 0f), maxTraverseDegrees = 150f, maxElevationDegrees = 65f),
+                    VehicleWeaponStation("missile-deck", "Deck missile launcher", VehicleWeaponRole.MISSILE_LAUNCHER, missile,
+                        Float3(0f, 2.3f, -1.2f), maxTraverseDegrees = 90f, maxElevationDegrees = 80f)
+                )
+            VehicleKind.PATROL_BOAT ->
+                listOf(VehicleWeaponStation("bow-gun", "Patrol boat cannon", VehicleWeaponRole.CANNON, gun,
+                    Float3(0f, 1.1f, 2.1f), maxTraverseDegrees = 150f, maxElevationDegrees = 55f))
+            VehicleKind.SUBMARINE ->
+                listOf(VehicleWeaponStation("torpedo-tube", "Torpedo tube", VehicleWeaponRole.TORPEDO_TUBE, missile,
+                    Float3(0f, 0f, 4.5f), maxTraverseDegrees = 20f, minElevationDegrees = -8f, maxElevationDegrees = 8f))
+            else -> emptyList()
+        }
+        return install(scene, vehicleId, stations)
+    }
+
+    fun fire(scene: GameObjectScene, vehicleId: String, mountId: String, aimDirection: Float3): WeaponOperation {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: error("Vehicle has no installed weapon loadout.")
+        require(mountId in loadout.mountIds) { "Mount does not belong to this vehicle." }
+        val mount = scene.find(mountId) ?: error("Weapon hardpoint no longer exists.")
+        val component = mount.vehicleWeaponMount ?: error("Object is not a weapon hardpoint.")
+        val length = sqrt(aimDirection.x * aimDirection.x + aimDirection.y * aimDirection.y + aimDirection.z * aimDirection.z)
+        require(length > 0.0001f && length.isFinite()) { "Aim direction must be non-zero." }
+        val yaw = Math.toDegrees(atan2(aimDirection.x.toDouble(), aimDirection.z.toDouble())).toFloat()
+        val relativeYaw = normalizeAngle(yaw - root.transform.rotationDegrees.y - mount.transform.rotationDegrees.y)
+        val elevation = Math.toDegrees(atan2(aimDirection.y.toDouble(),
+            sqrt(aimDirection.x * aimDirection.x + aimDirection.z * aimDirection.z).toDouble())).toFloat()
+        if (kotlin.math.abs(relativeYaw) > component.maxTraverseDegrees ||
+            elevation !in component.minElevationDegrees..component.maxElevationDegrees) {
+            return WeaponOperation(loadout.battleState, listOf(WeaponEvent(WeaponEventType.BLOCKED,
+                component.weaponId, mount.id, message = "Aim is outside the hardpoint traverse/elevation limits.")))
+        }
+        val operation = WeaponSystem.fire(scene, loadout.battleState, component.weaponId, aimDirection)
+        root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = operation.state))
+        return operation
+    }
+
+    fun reload(scene: GameObjectScene, vehicleId: String, mountId: String): WeaponOperation {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: error("Vehicle has no installed weapon loadout.")
+        require(mountId in loadout.mountIds) { "Mount does not belong to this vehicle." }
+        val component = scene.find(mountId)?.vehicleWeaponMount ?: error("Weapon hardpoint no longer exists.")
+        val operation = WeaponSystem.reload(loadout.battleState, component.weaponId)
+        root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = operation.state))
+        return operation
+    }
+
+    fun advance(scene: GameObjectScene, vehicleId: String, deltaSeconds: Float): WeaponOperation {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        val loadout = vehicle.weaponLoadout ?: return WeaponOperation(WeaponBattleState())
+        val operation = WeaponSystem.advance(scene, loadout.battleState, deltaSeconds)
+        root.vehicle = vehicle.copy(weaponLoadout = loadout.copy(battleState = operation.state))
+        return operation
+    }
+
+    fun remove(scene: GameObjectScene, vehicleId: String) {
+        val root = scene.find(vehicleId) ?: error("Vehicle root not found.")
+        val vehicle = root.vehicle ?: error("GameObject is not a vehicle.")
+        vehicle.weaponLoadout?.mountIds?.forEach { scene.remove(it) }
+        root.vehicle = vehicle.copy(weaponLoadout = null)
+    }
+
+    private fun normalizeAngle(value: Float): Float {
+        var angle = value % 360f
+        if (angle > 180f) angle -= 360f
+        if (angle < -180f) angle += 360f
+        return angle
+    }
+}

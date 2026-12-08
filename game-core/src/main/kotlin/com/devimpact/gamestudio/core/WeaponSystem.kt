@@ -78,11 +78,16 @@ object WeaponCatalog {
 }
 
 @Serializable
-data class WeaponHealth(val maximum: Float = 100f, val current: Float = maximum, val armor: Float = 0f, val eliminated: Boolean = false) {
+enum class BodyRegion { HEAD, TORSO, PELVIS, LEFT_ARM, RIGHT_ARM, LEFT_LEG, RIGHT_LEG }
+
+@Serializable
+data class WeaponHealth(val maximum: Float = 100f, val current: Float = maximum, val armor: Float = 0f, val eliminated: Boolean = false,
+    val regionHealth: Map<BodyRegion, Float> = emptyMap()) {
     init {
         require(maximum.isFinite() && maximum in 0.1f..1000000f)
         require(current.isFinite() && current in 0f..maximum)
         require(armor.isFinite() && armor in 0f..1000000f)
+        require(regionHealth.values.all { it.isFinite() && it >= 0f && it <= maximum })
         require(eliminated == (current <= 0f))
     }
 }
@@ -138,7 +143,8 @@ data class WeaponBattleState(
 data class WeaponEvent(
     val type: WeaponEventType, val weaponId: String? = null,
     val sourceId: String? = null, val targetId: String? = null,
-    val amount: Float = 0f, val position: Float3? = null, val direction: Float3? = null, val message: String = ""
+    val amount: Float = 0f, val position: Float3? = null, val direction: Float3? = null,
+    val bodyRegion: BodyRegion? = null, val message: String = ""
 )
 data class WeaponOperation(val state: WeaponBattleState, val events: List<WeaponEvent> = emptyList()) {
     /** Ready-to-consume particles, audio cues and recoil generated from this operation's events. */
@@ -151,7 +157,8 @@ object WeaponSystem {
 
     fun registerHealth(state: WeaponBattleState, objectId: String, maximum: Float = 100f, armor: Float = 0f): WeaponBattleState {
         require(objectId.isNotBlank())
-        return state.copy(health = state.health + (objectId to WeaponHealth(maximum, maximum, armor)))
+        return state.copy(health = state.health + (objectId to WeaponHealth(maximum, maximum, armor,
+            regionHealth = BodyRegion.values().associateWith { maximum })))
     }
 
     fun equip(state: WeaponBattleState, weaponId: String, ownerId: String, definition: WeaponDefinition,
@@ -337,16 +344,46 @@ object WeaponSystem {
         targets.forEach { (id, falloff) ->
             val health = next.health[id] ?: return@forEach
             if (health.eliminated) return@forEach
+            val target = scene.find(id)
+            val region = target?.let { resolveBodyRegion(it, position) } ?: BodyRegion.TORSO
+            val multiplier = when (region) {
+                BodyRegion.HEAD -> 2.0f
+                BodyRegion.TORSO -> 1.0f
+                BodyRegion.PELVIS -> 1.1f
+                BodyRegion.LEFT_ARM, BodyRegion.RIGHT_ARM -> 0.75f
+                BodyRegion.LEFT_LEG, BodyRegion.RIGHT_LEG -> 0.8f
+            }
+            val rawDamage = damage * falloff
             val armorAbsorption = if (damageType == WeaponDamageType.MELEE) 0f else (1f - armorPiercing) * 0.65f
-            val absorbed = minOf(health.armor, damage * falloff * armorAbsorption)
-            val healthDamage = (damage * falloff - absorbed).coerceAtLeast(0f)
+            val absorbed = minOf(health.armor, rawDamage * armorAbsorption)
+            val healthDamage = ((rawDamage - absorbed) * multiplier).coerceAtLeast(0f)
             val current = (health.current - healthDamage).coerceAtLeast(0f)
-            val updated = health.copy(current = current, armor = health.armor - absorbed, eliminated = current <= 0f)
+            val regional = health.regionHealth[region] ?: health.maximum
+            val regionDamage = (regional - rawDamage * multiplier).coerceAtLeast(0f)
+            val updated = health.copy(current = current, armor = health.armor - absorbed,
+                eliminated = current <= 0f, regionHealth = health.regionHealth + (region to regionDamage))
             next = next.copy(health = next.health + (id to updated))
             events += WeaponEvent(if (updated.eliminated) WeaponEventType.DESTROYED else WeaponEventType.HIT,
-                sourceId = sourceId, targetId = id, amount = healthDamage, position = position)
+                sourceId = sourceId, targetId = id, amount = healthDamage, position = position, bodyRegion = region)
         }
         return next to events
+    }
+
+    /** Maps a world-space impact point to an anatomical region of the target. */
+    fun resolveBodyRegion(target: GameObject, impactPosition: Float3): BodyRegion {
+        val height = (target.character?.height ?: target.collider?.height ?: 1.8f) * target.transform.scale.y
+        val width = (target.character?.radius ?: target.collider?.radius ?: 0.35f) * target.transform.scale.x
+        val localY = ((impactPosition.y - target.transform.position.y + height * 0.5f) / height).coerceIn(0f, 1f)
+        val localX = (impactPosition.x - target.transform.position.x) / width.coerceAtLeast(0.001f)
+        val left = localX < 0f
+        return when {
+            localY >= 0.84f -> BodyRegion.HEAD
+            localY < 0.27f -> if (left) BodyRegion.LEFT_LEG else BodyRegion.RIGHT_LEG
+            localY < 0.40f -> BodyRegion.PELVIS
+            localY < 0.82f && kotlin.math.abs(localX) >= 0.55f ->
+                if (left) BodyRegion.LEFT_ARM else BodyRegion.RIGHT_ARM
+            else -> BodyRegion.TORSO
+        }
     }
 
     /**

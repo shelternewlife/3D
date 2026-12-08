@@ -157,4 +157,27 @@ class VehicleWeaponSystemTest {
         assertEquals(180f, updated.weaponLoadout!!.battleState.health.getValue(hostile.id).current)
         assertEquals(VehicleCombatAIStatus.NO_USABLE_WEAPON, updated.combatAI!!.status)
     }
+
+    @Test fun combatAIAimsTurretAtRateLimitBeforeFiring() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MILITARY_JEEP)
+        val vehicle = scene.find(built.rootId)!!
+        val mountId = vehicle.vehicle!!.weaponLoadout!!.mountIds.single()
+        val target = scene.create(GameObjectType.SPHERE, "Off-axis hostile")
+        target.transform = ObjectTransform(Float3(12f, vehicle.transform.position.y + 1.35f, 18f))
+        target.collider = ColliderComponent(ColliderShape.SPHERE, radius = 1.5f, height = 2f)
+        VehicleWeaponSystem.registerTarget(scene, built.rootId, target.id, maximumHealth = 180f)
+        VehicleWeaponSystem.configureCombatAI(scene, built.rootId, VehicleCombatAIComponent(
+            enabled = true, hostileTargetIds = listOf(target.id), engagementRange = 100f,
+            decisionIntervalSeconds = 0.05f, aimToleranceDegrees = 4f
+        ))
+        scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f)
+        val firstMount = scene.find(mountId)!!
+        assertTrue(firstMount.transform.rotationDegrees.y > 0f)
+        assertEquals(80, scene.find(built.rootId)!!.vehicle!!.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo)
+        repeat(8) { scene.advanceVehicle(built.rootId, VehicleInput(), 0.05f) }
+        val updated = scene.find(built.rootId)!!.vehicle!!
+        assertTrue(updated.weaponLoadout!!.battleState.weapons.values.single().magazineAmmo < 80)
+        assertTrue(updated.weaponLoadout!!.battleState.health.getValue(target.id).current < 180f)
+    }
 }

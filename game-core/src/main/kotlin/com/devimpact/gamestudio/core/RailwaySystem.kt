@@ -24,12 +24,12 @@ import kotlinx.serialization.Serializable
  }
 }
 @Serializable data class RailTrainComponent(
- val trackIds:List<String> = emptyList(),val distance:Float=0f,val speed:Float=0f,val requestedSpeed:Float=20f,
+ val trackIds:List<String> = emptyList(),val currentTrackIndex:Int=0,val distance:Float=0f,val speed:Float=0f,val requestedSpeed:Float=20f,
  val acceleration:Float=1.8f,val serviceBrake:Float=3.5f,val dwellRemaining:Float=0f,
  val currentStationIndex:Int=-1,val stoppedBySignal:Boolean=false
 ) {
  init {
-  require(trackIds.size<=128 && distance.isFinite() && distance>=0f && speed.isFinite() && speed>=0f)
+  require(trackIds.size<=128 && currentTrackIndex>=0 && (trackIds.isEmpty() || currentTrackIndex<trackIds.size) && distance.isFinite() && distance>=0f && speed.isFinite() && speed>=0f)
   require(requestedSpeed.isFinite() && requestedSpeed in 0f..160f)
   require(acceleration.isFinite() && acceleration in 0.1f..20f && serviceBrake.isFinite() && serviceBrake in 0.1f..30f)
   require(dwellRemaining.isFinite() && dwellRemaining>=0f)
@@ -102,7 +102,7 @@ object RailwaySystem {
  fun advance(scene:GameObjectScene,trainId:String,deltaSeconds:Float):RailTrainComponent {
   require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f);val train=scene.find(trainId)?:error("Train not found.")
   val state=train.railTrain?:error("Vehicle has no assigned rail route.");require(state.trackIds.isNotEmpty());if(deltaSeconds==0f)return state
-  var index=0;var distance=state.distance;var track=scene.find(state.trackIds[index])?.railTrack?:error("Route track is missing.")
+  var index=state.currentTrackIndex;var distance=state.distance;var track=scene.find(state.trackIds[index])?.railTrack?:error("Route track is missing.")
   var length=pathLength(track.points)
   while(distance>length && index<state.trackIds.lastIndex){distance-=length;index++;track=scene.find(state.trackIds[index])?.railTrack?:error("Connected track is missing.");length=pathLength(track.points)}
   val dwell=(state.dwellRemaining-deltaSeconds).coerceAtLeast(0f)
@@ -116,7 +116,7 @@ object RailwaySystem {
   if(dwell>0f)speed=0f
   var nextDistance=distance+speed*deltaSeconds;var nextDwell=dwell;var stationIndex=state.currentStationIndex
   if(station!=null && nextDistance>=station.distance-0.35f && speed<=0.2f){nextDwell=4f;speed=0f;nextDistance=station.distance;stationIndex=track.stations.indexOf(station)}
-  val next=state.copy(distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,stoppedBySignal=red!=null && speed<=0.01f)
+  val next=state.copy(currentTrackIndex=index,distance=nextDistance,speed=speed,dwellRemaining=nextDwell,currentStationIndex=stationIndex,stoppedBySignal=red!=null && speed<=0.01f)
   train.railTrain=next;place(scene,trainId,state.trackIds[index],nextDistance.coerceAtMost(length))
   train.vehicle=train.vehicle!!.copy(state=train.vehicle!!.state.copy(speed=speed,headingDegrees=train.transform.rotationDegrees.y,grounded=true));return next
  }

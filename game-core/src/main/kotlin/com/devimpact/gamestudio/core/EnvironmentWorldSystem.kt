@@ -1,7 +1,11 @@
 package com.devimpact.gamestudio.core
 
 import kotlin.math.*
+import java.io.File
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 
 @Serializable
 enum class EnvironmentBiome { GRASSLAND, FOREST, DESERT, BEACH, MOUNTAIN, ROCKY, URBAN }
@@ -126,6 +130,54 @@ data class EnvironmentWorldDocument(
     }
 }
 
+/** Runtime clock for a game world; all time-dependent systems sample the same clock. */
+class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
+    var settings: EnvironmentWorldSettings = settings
+        private set
+    var elapsedSeconds: Float = 0f
+        private set
+
+    fun reconfigure(next: EnvironmentWorldSettings) { settings = next }
+    fun setTimeOfDay(hours: Float) {
+        require(hours.isFinite() && hours in 0f..24f)
+        settings = settings.copy(timeOfDayHours = hours)
+        elapsedSeconds = 0f
+    }
+    fun advance(deltaSeconds: Float): EnvironmentLightingSnapshot {
+        require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
+        elapsedSeconds = (elapsedSeconds + deltaSeconds.coerceAtMost(10f)) % settings.dayLengthSeconds
+        return EnvironmentWorldSystem.lighting(settings, elapsedSeconds)
+    }
+    fun lighting(): EnvironmentLightingSnapshot = EnvironmentWorldSystem.lighting(settings, elapsedSeconds)
+    fun waterHeight(x: Float, z: Float): Float = EnvironmentWorldSystem.waterHeight(settings, x, z, elapsedSeconds)
+    fun reset() { elapsedSeconds = 0f }
+}
+
+/** Versioned project persistence, independent from a particular game's scene graph. */
+object EnvironmentWorldStore {
+    private val json = Json { prettyPrint = true; encodeDefaults = true; ignoreUnknownKeys = false }
+
+    fun save(projectDirectory: File, document: EnvironmentWorldDocument): File {
+        require(projectDirectory.isDirectory) { "Open a project before saving its environment." }
+        val root = File(projectDirectory, "environment").canonicalFile
+        val target = File(root, "world.environment.json").canonicalFile
+        require(target.toPath().startsWith(root.toPath())) { "Environment data must remain inside the project environment directory." }
+        root.mkdirs()
+        val temporary = File(root, "world.environment.json.tmp")
+        temporary.writeText(json.encodeToString(document), Charsets.UTF_8)
+        if (!temporary.renameTo(target)) {
+            temporary.copyTo(target, overwrite = true)
+            temporary.delete()
+        }
+        return target
+    }
+
+    fun load(projectDirectory: File): EnvironmentWorldDocument {
+        val source = File(projectDirectory, "environment/world.environment.json")
+        return if (source.isFile) json.decodeFromString(source.readText(Charsets.UTF_8)) else EnvironmentWorldDocument()
+    }
+}
+
 data class EnvironmentLightingSnapshot(
     val timeOfDayHours: Float,
     val sunDirection: Float3,
@@ -222,6 +274,15 @@ object EnvironmentWorldSystem {
         val nav=EnvironmentNavigationRegion(Float3(),Float3(settings.terrainWidth/2f,settings.terrainAmplitude,settings.terrainDepth/2f),if(surface==EnvironmentSurface.SAND) 1.7f else 1f)
         return EnvironmentAsset(id,EnvironmentAssetKind.TERRAIN,mesh,normals,material,surface,listOf(collider),listOf(nav),
             mapOf("biome" to settings.biome.name,"seed" to settings.seed.toString(),"heightfield" to "sampled-fractal-noise"))
+    }
+
+    fun generateMountain(settings: EnvironmentWorldSettings, id: String = "mountain"): EnvironmentAsset {
+        val mountainSettings = settings.copy(biome = EnvironmentBiome.MOUNTAIN)
+        return generateTerrain(mountainSettings, id).copy(
+            kind = EnvironmentAssetKind.MOUNTAIN,
+            metadata = mapOf("biome" to "MOUNTAIN", "seed" to settings.seed.toString(),
+                "heightfield" to "ridged-fractal-mountain", "peakAmplitudeMeters" to settings.terrainAmplitude.toString())
+        )
     }
 
     fun generateWater(settings: EnvironmentWorldSettings, width: Float, depth: Float, pond: Boolean = false, resolution: Int = 32, id: String = if(pond) "pond" else "ocean"): EnvironmentAsset {

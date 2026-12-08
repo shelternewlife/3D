@@ -5,6 +5,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import java.nio.file.Files
 
 class EnvironmentWorldSystemTest {
     @Test fun dayNightLightingAndTideAdvanceDeterministically() {
@@ -78,5 +79,31 @@ class EnvironmentWorldSystemTest {
         val restored=json.decodeFromString<EnvironmentWorldDocument>(json.encodeToString(original))
         assertEquals(original,restored)
         assertEquals(3,restored.assets.size)
+    }
+
+    @Test fun mountainAssetHasDedicatedKindAndRidgedProfile() {
+        val mountain=EnvironmentWorldSystem.generateMountain(
+            EnvironmentWorldSettings(terrainResolution=16,terrainAmplitude=120f)
+        )
+        assertEquals(EnvironmentAssetKind.MOUNTAIN,mountain.kind)
+        assertEquals("MOUNTAIN",mountain.metadata["biome"])
+        assertTrue(mountain.mesh.vertices.map { it.y }.distinct().size>50)
+    }
+
+    @Test fun sharedWorldRuntimeAndProjectStorePersistReusableEnvironment() {
+        val directory=Files.createTempDirectory("environment-world-test").toFile()
+        try {
+            val settings=EnvironmentWorldSettings(timeOfDayHours=8f,dayLengthSeconds=600f,biome=EnvironmentBiome.FOREST,terrainResolution=8)
+            val runtime=EnvironmentWorldRuntime(settings)
+            val before=runtime.lighting()
+            val after=runtime.advance(150f)
+            assertEquals(150f,runtime.elapsedSeconds,0.001f)
+            assertNotEquals(before.timeOfDayHours,after.timeOfDayHours,0.001f)
+            val doc=EnvironmentWorldDocument(settings=settings,assets=listOf(EnvironmentWorldSystem.generateMountain(settings)))
+            EnvironmentWorldStore.save(directory,doc)
+            assertEquals(doc,EnvironmentWorldStore.load(directory))
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 }

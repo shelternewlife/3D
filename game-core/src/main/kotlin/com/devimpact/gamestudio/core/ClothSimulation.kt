@@ -156,8 +156,10 @@ object ClothSimulation {
                 return Float3(total.x / indices.size, total.y / indices.size, total.z / indices.size)
             }
             val centers = components.map(::centroid)
-            for (left in components.indices) for (right in left + 1 until components.size) {
-                // Do not call the matching inner/outer shell surfaces a garment seam.
+            val layerSize = if (components.size % 2 == 0) components.size / 2 else components.size
+            val layerOffsets = if (layerSize == components.size) listOf(0) else listOf(0, layerSize)
+            layerOffsets.forEach { layerOffset ->
+                for (left in layerOffset until layerOffset + layerSize) for (right in left + 1 until layerOffset + layerSize) {
                 if (distance(centers[left], centers[right]) < 0.035f) continue
                 val candidates = mutableListOf<Triple<Float, Int, Int>>()
                 components[left].forEach { a ->
@@ -177,6 +179,7 @@ object ClothSimulation {
                         neighbors[a].add(b)
                         neighbors[b].add(a)
                     }
+                }
                 }
             }
         }

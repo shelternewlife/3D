@@ -54,7 +54,7 @@ object GarmentSkinning {
         }
         return GarmentSkinningComponent(
             characterId = characterId,
-            bindBones = characterRig.bones.map { it.copy(rotationDegrees = Float3()) },
+            bindBones = characterRig.bones.map { it.copy() },
             bindVerticesCharacterLocal = bindVertices,
             vertexWeights = weights,
             bindVertexCount = garmentMesh.vertices.size,
@@ -107,7 +107,7 @@ object GarmentSkinning {
         return mesh.copy(vertices = output)
     }
 
-    fun topologyHash(mesh: EditableMesh): Int = 31 * mesh.vertices.size + mesh.indices.hashCode()
+    fun topologyHash(mesh: EditableMesh): Int = 31 * mesh.vertices.hashCode() + mesh.indices.hashCode()
 
     private fun segmentDistanceSquared(point: Float3, start: Float3, end: Float3): Float {
         val delta = subtract(end, start)

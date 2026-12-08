@@ -360,7 +360,7 @@ data class GameObject(
     var surfacePhysics: SurfacePhysicsComponent? = null,
     var characterEnvironmentState: CharacterEnvironmentState? = null,
     var vehicle: VehicleComponent? = null,
-    var vehiclePart: VehiclePartComponent? = null
+    var vehiclePart: VehiclePartComponent? = null,
     var railTrack: RailTrackComponent? = null,
     var railTrain: RailTrainComponent? = null
 ) {

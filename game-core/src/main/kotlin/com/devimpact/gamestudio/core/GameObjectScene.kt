@@ -1387,10 +1387,22 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             fun moveAcrossAxis(targetX: Float,targetZ: Float): Boolean {
                 val currentFootY = y-footOffset
                 if (grounded && vertical <= 0f) {
-                    val support = sampleGroundContact(
-                        targetX,currentFootY+settings.stepHeight,targetZ,obj.id,
-                        settings.stepHeight+settings.stepDownDistance
-                    )
+                    val probeY = currentFootY+settings.stepHeight
+                    val probeDepth = settings.stepHeight+settings.stepDownDistance
+                    val centerSupport = sampleGroundContact(targetX,probeY,targetZ,obj.id,probeDepth)
+                    // The capsule's leading edge reaches a stair before its center does.
+                    // Use a forward support probe only when the center has no ground sample;
+                    // on continuous slopes the center sample remains authoritative.
+                    val moveX = targetX-obj.transform.position.x
+                    val moveZ = targetZ-obj.transform.position.z
+                    val moveLength = sqrt(moveX*moveX+moveZ*moveZ)
+                    val frontSupport = if (centerSupport == null && moveLength > 1e-6f) {
+                        sampleGroundContact(
+                            targetX+moveX/moveLength*settings.radius,probeY,
+                            targetZ+moveZ/moveLength*settings.radius,obj.id,probeDepth
+                        )
+                    } else null
+                    val support = centerSupport ?: frontSupport
                     if (support != null) {
                         val slopeLimit = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
                         // A steep triangle is a real obstruction to walking, not a missing floor

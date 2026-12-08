@@ -7,6 +7,7 @@ class HandWeaponAnimationTest {
     @Test fun characterRigAddsThirtyRealFingerBonesAndSkinnedFingerGeometry() {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER,"Finger Rig")
+        scene.setEditableMesh(character.id,MeshSculpting.createFromPrimitive(character.mesh!!.primitive))
         val originalVertexCount = character.editableMesh!!.vertices.size
         val rig = scene.generateAutoRig(character.id)
 
@@ -28,6 +29,7 @@ class HandWeaponAnimationTest {
     @Test fun regeneratingOrRemovingRigDoesNotDuplicateProceduralFingerMeshes() {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER,"Regeneration Test")
+        scene.setEditableMesh(character.id,MeshSculpting.createFromPrimitive(character.mesh!!.primitive))
         val originalVertices = character.editableMesh!!.vertices.size
         scene.generateAutoRig(character.id)
         val firstCount = character.editableMesh!!.vertices.size

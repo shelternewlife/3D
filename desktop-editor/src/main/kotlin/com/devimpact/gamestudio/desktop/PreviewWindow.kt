@@ -2355,7 +2355,9 @@ private class EmbeddedGameCanvas(
         require(groom.guides.isNotEmpty()) { "There are no hair guides to export." }
         val state=hairDynamicsStates[id]?.takeIf { it.first==groom.guides.hashCode() }?.second
         val primitive=HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=state?.let(HairDynamics::paths).orEmpty())
-        file.writeBytes(HairGlbExporter.export(primitive,state))
+        val previousPaths=state?.strands?.mapValues { it.value.previousPositions }.orEmpty()
+        val previousPrimitive=if(state!=null) HairGrooming.generatePrimitive(groom.guides,groom.settings,dynamicPaths=previousPaths) else null
+        file.writeBytes(HairGlbExporter.export(primitive,state,previousPrimitive))
     }
 
     private fun hairCollisionTriangles(mesh: EditableMesh?): List<HairCollisionTriangle> {

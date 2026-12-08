@@ -507,6 +507,23 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { runCatching { canvas.generateFacialBlendShapes(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Generate Blend Shapes") }
+                    Button(onClick = { runCatching { canvas.resetFacialBlendShapes(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Reset Expressions") }
+                    Button(onClick = { runCatching { canvas.removeFacialBlendShapes(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Remove Blend Shapes") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("smile" to "Smile", "frown" to "Frown", "jaw_open" to "Jaw", "surprise" to "Surprise").forEach { (id,label) ->
+                        Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
+                        Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf("blink_left" to "Blink L", "blink_right" to "Blink R", "brow_raise" to "Brow Up", "brow_furrow" to "Furrow").forEach { (id,label) ->
+                        Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label +") }
+                        Button(onClick = { runCatching { canvas.adjustFacialBlendShape(id,-0.1f); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("$label −") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(rigSelectedBoneUi, color = Color(0xFF8BE9FD))
                     Button(onClick = { canvas.setRigTransformMode("MOVE") }) { Text("Move Gizmo") }
                     Button(onClick = { canvas.setRigTransformMode("ROTATE") }) { Text("Rotate Gizmo") }
@@ -993,6 +1010,45 @@ private class EmbeddedGameCanvas(
         val id = selectedMeshObjectId ?: error("Select a character mesh first.")
         val graph = GameObjectScene(latestGameObjectScene.get())
         graph.removeFacialRig(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun generateFacialBlendShapes() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.generateFacialBlendShapes(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun adjustFacialBlendShape(expressionId: String, delta: Float) {
+        require(delta.isFinite())
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val component = graph.find(id)?.facialBlendShapes ?: error("Generate facial blend shapes first.")
+        val current = component.weights[expressionId] ?: 0f
+        graph.setFacialBlendShapeWeight(id, expressionId, (current + delta).coerceIn(0f,1f))
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun resetFacialBlendShapes() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.resetFacialBlendShapes(id)
+        latestGameObjectScene.set(graph.document())
+        subdivisionPreviewCache.remove(id)
+        publishEditorScene()
+    }
+
+    fun removeFacialBlendShapes() {
+        val id = selectedMeshObjectId ?: error("Select a character mesh first.")
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        graph.removeFacialBlendShapes(id)
         latestGameObjectScene.set(graph.document())
         subdivisionPreviewCache.remove(id)
         publishEditorScene()
@@ -2888,6 +2944,7 @@ private class EmbeddedGameCanvas(
         var result = base
         obj.autoRig?.let { result = AutoRigging.deform(result,it) }
         obj.facialRig?.let { result = FacialRigging.deform(result,it) }
+        obj.facialBlendShapes?.let { result = FacialBlendShapes.deform(result,it) }
         return result
     }
 

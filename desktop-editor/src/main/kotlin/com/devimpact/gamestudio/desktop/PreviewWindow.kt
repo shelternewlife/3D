@@ -331,6 +331,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var clothGravityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("9.81") }
     var clothDampingUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.992") }
     var clothBendUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.22") }
+    var clothWrinkleIntensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.55") }
+    var clothWrinkleFrequencyUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("18") }
+    var clothWrinkleStiffnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
     var clothIterationsUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("7") }
     var clothStructuralUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.92") }
     var clothShearUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.78") }
@@ -480,6 +483,9 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                 structuralStiffness = clothStructuralUi.toFloatOrNull() ?: error("Structural stiffness must be numeric."),
                                 shearStiffness = clothShearUi.toFloatOrNull() ?: error("Shear stiffness must be numeric."),
                                 bendStiffness = clothBendUi.toFloatOrNull() ?: error("Bend stiffness must be numeric."),
+                                wrinkleIntensity = clothWrinkleIntensityUi.toFloatOrNull() ?: error("Wrinkle intensity must be numeric."),
+                                wrinkleFrequency = clothWrinkleFrequencyUi.toFloatOrNull() ?: error("Wrinkle frequency must be numeric."),
+                                wrinkleStiffness = clothWrinkleStiffnessUi.toFloatOrNull() ?: error("Wrinkle stiffness must be numeric."),
                                 collisionRadius = clothCollisionUi.toFloatOrNull() ?: error("Collision radius must be numeric."),
                                 bodyCollision = clothBodyCollisionUi,
                                 selfCollision = clothSelfCollisionUi,
@@ -517,7 +523,12 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         runCatching { canvas.resetClothSimulation(); brushSettingsError = null }
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Reset Cloth") }
-                    Text("Fixed-step PBD · character triangle-surface collision; profile fallback when no character mesh exists", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                    Text("Fixed-step PBD · compression-driven dynamic folds · character triangle collision", color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        androidx.compose.material3.OutlinedTextField(value = clothWrinkleIntensityUi, onValueChange = { clothWrinkleIntensityUi = it }, label = { Text("Wrinkle amount 0–1") }, singleLine = true, modifier = Modifier.width(130.dp))
+                        androidx.compose.material3.OutlinedTextField(value = clothWrinkleFrequencyUi, onValueChange = { clothWrinkleFrequencyUi = it }, label = { Text("Fold frequency 2–80") }, singleLine = true, modifier = Modifier.width(130.dp))
+                        androidx.compose.material3.OutlinedTextField(value = clothWrinkleStiffnessUi, onValueChange = { clothWrinkleStiffnessUi = it }, label = { Text("Fold response 0–1") }, singleLine = true, modifier = Modifier.width(130.dp))
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.Checkbox(checked = clothBodyCollisionUi, onCheckedChange = { clothBodyCollisionUi = it })

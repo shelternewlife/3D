@@ -325,6 +325,8 @@ object VehicleSystem {
         val steeringAngle=input.steering*0.55f
         var yawRate=if(roadLike && v.mobility==VehicleMobility.ROAD) {
             (speed/wheelbase*tan(steeringAngle)).toFloat()
+        } else if(v.mobility==VehicleMobility.WATER || v.mobility==VehicleMobility.SUBMERGED) {
+            if(abs(speed)>0.5f) input.steering*tuning.waterRudderEffectiveness*(speed/wheelbase)*(1f-0.45f*v.state.submergedFraction) else 0f
         } else {
             (input.steering*v.steeringRate*(abs(speed)/v.maxSpeed).coerceIn(0f,1f)*PI.toFloat()/180f)
         }
@@ -441,7 +443,6 @@ object VehicleSystem {
                 hydrodynamicDrag=sqrt(fDrag*fDrag+lDrag*lDrag)
                 propulsiveThrust=abs(effectiveThrottle)*mass*v.acceleration*tuning.propellerEfficiency
                 speed=(v.state.speed+(effectiveThrottle*v.acceleration*tuning.propellerEfficiency-sign(v.state.speed)*(abs(fDrag/mass)+requestedBrake))*dt).coerceIn(-v.maxSpeed*0.65f,v.maxSpeed)
-                yawRate=if(abs(speed)>0.5f) input.steering*tuning.waterRudderEffectiveness*(speed/spec.length.coerceAtLeast(1f))*(1f-0.45f*submergedFraction) else 0f
                 val rollTarget=((samples[2].height-samples[3].height)/spec.width.coerceAtLeast(0.5f)*28f).coerceIn(-18f,18f)
                 val pitchTarget=((samples[0].height-samples[1].height)/spec.length.coerceAtLeast(0.5f)*24f).coerceIn(-14f,14f)
                 rollDegrees+=((rollTarget-rollDegrees)*2.8f+input.steering*speed*0.025f)*dt

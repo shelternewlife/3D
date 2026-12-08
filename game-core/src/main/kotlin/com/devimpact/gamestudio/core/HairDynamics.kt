@@ -162,8 +162,8 @@ object HairDynamics {
                     val center=cell(a)
                     for (ox in -1..1) for (oy in -1..1) for (oz in -1..1) {
                         val ids=buckets[Triple(center.first+ox,center.second+oy,center.third+oz)] ?: continue
-                        ids.forEach { idB ->
-                            if(idB <= idA) return@forEach
+                        ids.forEach candidate@ { idB ->
+                            if(idB <= idA) return@candidate
                             val b=mutable.getValue(idB)[segment]
                             val dx=b.x-a.x; val dy=b.y-a.y; val dz=b.z-a.z
                             val distance=sqrt(dx*dx+dy*dy+dz*dz).coerceAtLeast(0.00001f)
@@ -173,8 +173,8 @@ object HairDynamics {
                                 mutable.getValue(idA)[segment]=Vec3(a.x-correction.x,a.y-correction.y,a.z-correction.z)
                                 mutable.getValue(idB)[segment]=Vec3(b.x+correction.x,b.y+correction.y,b.z+correction.z)
                             } else {
-                                val rootA=guideRoots[idA] ?: return@forEach
-                                val rootB=guideRoots[idB] ?: return@forEach
+                                val rootA=guideRoots[idA] ?: return@candidate
+                                val rootB=guideRoots[idB] ?: return@candidate
                                 val rx=rootB.x-rootA.x; val ry=rootB.y-rootA.y; val rz=rootB.z-rootA.z
                                 val rootDistance=sqrt(rx*rx+ry*ry+rz*rz)
                                 if(rootDistance in settings.selfCollisionDistance..settings.clumpRadius && settings.clumpStrength>0f) {

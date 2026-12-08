@@ -3921,6 +3921,11 @@ private class EmbeddedGameCanvas(
             }
             glTranslatef(t.position.x,t.position.y,t.position.z)
             glRotatef(t.rotationDegrees.x,1f,0f,0f); glRotatef(t.rotationDegrees.y,0f,1f,0f); glRotatef(t.rotationDegrees.z,0f,0f,1f)
+            if (wa != null) {
+                val recoil = WeaponFeedbackRuntime.recoilFor(wa.characterId ?: "")
+                glTranslatef(0f, 0f, -recoil * 0.12f)
+                glRotatef(recoil * 8f, 1f, 0f, 0f)
+            }
             glScalef(t.scale.x,t.scale.y,t.scale.z)
             obj.vehicle?.let { vehicle ->
                 val assetOffset = vehicle.assetOffset

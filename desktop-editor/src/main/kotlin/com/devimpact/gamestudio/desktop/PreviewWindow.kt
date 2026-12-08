@@ -319,6 +319,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var brushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
     var brushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.28") }
     var brushSettingsError by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    var garmentKindUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(GarmentKind.TOP) }
+    var garmentChestUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.96") }
+    var garmentWaistUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.78") }
+    var garmentHipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.98") }
+    var garmentLengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.62") }
+    var garmentWaistShapeUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
+    var garmentFlareUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var hairDensityUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("220") }
     var hairBrushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.16") }
     var hairBrushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.65") }
@@ -409,6 +416,35 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         Button(onClick = { canvas.setEditorTool(tool) }) { Text(tool) }
                     }
                     Button(onClick = { canvas.chooseEnvironmentHdr() }) { Text("Load HDRI") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(GarmentKind.TOP, GarmentKind.SKIRT, GarmentKind.TROUSERS).forEach { kind ->
+                        Button(onClick = { garmentKindUi = kind }) { Text(if (garmentKindUi == kind) "✓ " + kind.name else kind.name) }
+                    }
+                    androidx.compose.material3.OutlinedTextField(value = garmentChestUi, onValueChange = { garmentChestUi = it }, label = { Text("Chest m") }, singleLine = true, modifier = Modifier.width(88.dp))
+                    androidx.compose.material3.OutlinedTextField(value = garmentWaistUi, onValueChange = { garmentWaistUi = it }, label = { Text("Waist m") }, singleLine = true, modifier = Modifier.width(88.dp))
+                    androidx.compose.material3.OutlinedTextField(value = garmentHipUi, onValueChange = { garmentHipUi = it }, label = { Text("Hip m") }, singleLine = true, modifier = Modifier.width(82.dp))
+                    androidx.compose.material3.OutlinedTextField(value = garmentLengthUi, onValueChange = { garmentLengthUi = it }, label = { Text("Length m") }, singleLine = true, modifier = Modifier.width(88.dp))
+                    androidx.compose.material3.OutlinedTextField(value = garmentWaistShapeUi, onValueChange = { garmentWaistShapeUi = it }, label = { Text("Waist shape") }, singleLine = true, modifier = Modifier.width(96.dp))
+                    androidx.compose.material3.OutlinedTextField(value = garmentFlareUi, onValueChange = { garmentFlareUi = it }, label = { Text("Hem flare") }, singleLine = true, modifier = Modifier.width(88.dp))
+                    Button(onClick = {
+                        runCatching {
+                            canvas.createGarment(
+                                GarmentPattern(
+                                    kind = garmentKindUi,
+                                    chest = garmentChestUi.toFloatOrNull() ?: error("Chest measurement must be a number."),
+                                    waist = garmentWaistUi.toFloatOrNull() ?: error("Waist measurement must be a number."),
+                                    hip = garmentHipUi.toFloatOrNull() ?: error("Hip measurement must be a number."),
+                                    length = garmentLengthUi.toFloatOrNull() ?: error("Garment length must be a number.")
+                                ),
+                                GarmentShape(
+                                    waistTaper = garmentWaistShapeUi.toFloatOrNull() ?: error("Waist shaping must be a number."),
+                                    hemFlare = garmentFlareUi.toFloatOrNull() ?: error("Hem flare must be a number.")
+                                )
+                            )
+                            brushSettingsError = null
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Create Garment") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(
@@ -1153,6 +1189,24 @@ private class EmbeddedGameCanvas(
     fun setSubdivisionLevel(level: Int) { require(level in 1..4); subdivisionLevel = level }
     fun setCreaseWeight(weight: Float) { require(weight.isFinite() && weight in 0f..10f); creaseWeight = weight }
     fun setSubdivisionSmoothness(value: Float) { require(value.isFinite() && value in 0f..1f); subdivisionSmoothness = value }
+    /** Creates and selects a dimensioned garment mesh in the active scene. */
+    fun createGarment(pattern: GarmentPattern, shape: GarmentShape) {
+        val graph = GameObjectScene(latestGameObjectScene.get())
+        val garment = graph.createGarment(pattern, shape)
+        latestGameObjectScene.set(graph.document())
+        selectedObjectRef.set(garment.id)
+        selectedMeshObjectId = garment.id
+        selectedVertexIndices.clear()
+        selectedEdge = null
+        selectedEdgeLoop.clear()
+        selectedFaceTriangle = null
+        objectSelectionListener.get().invoke(garment.id)
+        pendingEditorSceneChange = true
+        publishEditorScene()
+        editorTarget = Vec3(0f, pattern.length * 0.5f, 0f)
+        framedCamera = null
+    }
+
     fun addRigBone(name: String) {
         val id = selectedMeshObjectId ?: error("Select a rigged mesh first.")
         val parentIndex = selectedBoneIndex ?: error("Select a parent bone in the viewport first.")

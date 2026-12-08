@@ -334,6 +334,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showEnvironmentDialog by remember { mutableStateOf(false) }
     var showEnvironmentAssetEditor by remember { mutableStateOf(false) }
     var showVehicleEditorDialog by remember { mutableStateOf(false) }
+    var showWeaponEditorDialog by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var buildManagerInitialAction by remember { mutableStateOf<String?>(null) }
@@ -2618,6 +2619,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 showLightingDialog = false
                                 showEnvironmentDialog = false
                                 showVehicleEditorDialog = false
+                                showWeaponEditorDialog = false
                                 showGridSettingsDialog = false
                                 showBuildManager = false
                                 showRunPreviewDialog = false
@@ -2670,6 +2672,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     showCreate3DObjectDialog = true
                 }
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
+                "Weapon Workshop" -> {
+                    if (projectDirectory == null) status = "Open or create a game project before editing weapon definitions."
+                    else showWeaponEditorDialog = true
+                }
                 "Tool Manager", "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor", "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger", "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler", "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression", "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer", "Log Viewer", "Crash Analyzer", "System Information", "Plugin Manager", "Reset Editor Cache" -> { activeToolsTool = command; showToolsWorkbench = true }
                 "Hierarchy" -> { showGameObjectEditor = true; status = "Hierarchy opened: select, create, parent, duplicate and edit scene GameObjects." }
                 "Game View" -> playGame()
@@ -3147,6 +3153,19 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
 
     if (showEnvironmentAssetEditor) {
         EnvironmentAssetEditorDialog(projectDirectory, gameObjectScene, { updateGameObjectScene(it) }, { status = it }, { showEnvironmentAssetEditor = false })
+    }
+
+    if (showWeaponEditorDialog) {
+        val currentProject = projectDirectory
+        if (currentProject != null) {
+            WeaponEditorDialog(
+                projectDirectory = currentProject,
+                onStatus = { status = it },
+                onDismiss = { showWeaponEditorDialog = false }
+            )
+        } else {
+            showWeaponEditorDialog = false
+        }
     }
 
     if (showVehicleEditorDialog) {

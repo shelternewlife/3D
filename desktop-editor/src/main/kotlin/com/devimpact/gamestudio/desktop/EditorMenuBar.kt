@@ -35,7 +35,7 @@ private val editorMenus = listOf(
     EditorMenu("Tools", listOf(
         "Tool Manager", "Android Development Tools", "SDK Manager", "NDK Manager", "CMake Manager",
         "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor",
-        "Texture Tools", "Animation Tools", "Rigging Tools", "Skeletal Skinning Inspector", "Physics Debugger",
+        "Texture Tools", "Animation Tools", "Rigging Tools", "Weapon Workshop", "Skeletal Skinning Inspector", "Physics Debugger",
         "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler",
         "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression",
         "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer",

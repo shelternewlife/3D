@@ -328,7 +328,8 @@ data class GameObject(
     var hairGroom: HairGroomComponent? = null,
     var garment: GarmentComponent? = null,
     var clothSimulation: ClothSimulationComponent? = null,
-    var garmentSkinning: GarmentSkinningComponent? = null
+    var garmentSkinning: GarmentSkinningComponent? = null,
+    var garmentFitReport: GarmentFitReport? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())
@@ -509,6 +510,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val result = GarmentModeling.reshape(pattern, shape)
         garment.editableMesh = result.mesh
         garment.garment = GarmentComponent(pattern, shape)
+        garment.garmentFitReport = null
         garment.garmentSkinning = previousBinding?.let { binding ->
             val character = entries[binding.characterId]
             character?.autoRig?.let { rig ->
@@ -516,6 +518,27 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
         }
         return result
+    }
+
+    /** Measures the target character mesh and rebuilds the garment pattern to the measured body. */
+    fun fitGarmentToCharacter(
+        garmentId: String,
+        characterId: String,
+        settings: GarmentFitSettings = GarmentFitSettings()
+    ): GarmentFitReport {
+        val garment = entries[garmentId] ?: error("Garment object does not exist.")
+        val pattern = garment.garment?.pattern ?: error("The selected object has no procedural garment pattern.")
+        val character = entries[characterId] ?: error("Character object does not exist.")
+        require(character.type == GameObjectType.CHARACTER) { "Fit target must be a character object." }
+        val bodyMesh = character.editableMesh
+            ?: character.mesh?.let { MeshSculpting.createFromPrimitive(it.primitive) }
+            ?: error("The character has no measurable body mesh.")
+        val measurements = GarmentFitting.measureCharacter(bodyMesh, character.transform, settings)
+        val report = GarmentFitting.fit(pattern, measurements, settings, garment.transform)
+            .copy(characterId = character.id)
+        reshapeGarment(garmentId, report.fittedPattern, garment.garment!!.shape)
+        garment.garmentFitReport = report
+        return report
     }
 
     /** Binds an independently weighted garment mesh to a character's existing skeleton. */

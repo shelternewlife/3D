@@ -237,6 +237,35 @@ object ProceduralCharacterGenerator {
         sphere(skinMesh, 0f, 1.625f * headScale, -0.135f * headScale, 0.023f, 0.032f, 0.028f)
         sphere(hairMesh, 0f, 1.575f * headScale, -0.126f * headScale, 0.036f, 0.006f, 0.008f)
 
+        // Scale the actual head accessory and facial meshes around the skull center.
+        // Long hair below the skull keeps its length while the cap follows head height.
+        val headCenter = Vec3(0f, 1.64f * headScale, 0f)
+        fun deformHeadSurface(surface: Surface, scaleHeadHeight: Boolean) {
+            surface.vertices.indices.forEach { vertexIndex ->
+                val vertex = surface.vertices[vertexIndex]
+                val local = vertex.position - headCenter
+                val heightFactor = if (scaleHeadHeight || kotlin.math.abs(local.y) <= 0.22f * headScale) {
+                    bodyProportions.headHeight
+                } else 1f
+                val position = headCenter + Vec3(
+                    local.x * bodyProportions.headWidth,
+                    local.y * heightFactor,
+                    local.z * bodyProportions.headDepth
+                )
+                val rawNormal = Vec3(
+                    vertex.normal.x / bodyProportions.headWidth,
+                    vertex.normal.y / heightFactor,
+                    vertex.normal.z / bodyProportions.headDepth
+                )
+                val normalLength = sqrt(rawNormal.x * rawNormal.x + rawNormal.y * rawNormal.y + rawNormal.z * rawNormal.z)
+                    .coerceAtLeast(0.00001f)
+                val normal = Vec3(rawNormal.x / normalLength, rawNormal.y / normalLength, rawNormal.z / normalLength)
+                surface.vertices[vertexIndex] = vertex.copy(position = position, normal = normal)
+            }
+        }
+        listOf(skinDetailMesh, lipMesh, whitesMesh, pupilsMesh).forEach { deformHeadSurface(it, true) }
+        listOf(hairMesh, strandMesh).forEach { deformHeadSurface(it, false) }
+
         val primitives = surfaces.mapIndexed { index, surface ->
             GltfPrimitive(
                 name = slots[index].name,

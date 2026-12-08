@@ -1958,7 +1958,7 @@ private class EmbeddedGameCanvas(
         val spec = latestSpec.get()
         if (activeSpec != spec) {
             activeSpec = spec
-            generatedCharacterModel.set(ProceduralCharacterGenerator.create(spec.characterStyle, spec.characterClothing, spec.characterSkinTone))
+            generatedCharacterModel.set(ProceduralCharacterGenerator.create(spec.characterStyle, spec.characterClothing, spec.characterSkinTone, spec.characterHairStyle, spec.characterHairColor, spec.characterOutfitStyle))
             engine = createEngine(spec)
             scene.clear()
             populateScene(scene, spec)

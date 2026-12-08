@@ -1536,6 +1536,90 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     /** Detects each foot independently and applies IK only while that foot is physically near a walkable surface. */
     private fun applyCharacterFootIk(obj: GameObject) {
+        val settings = obj.footIkSettings ?: return
+        val sourceRig = obj.autoRig ?: return
+        if (!settings.enabled || settings.weight <= 0f) {
+            obj.footPlantState = FootPlantState()
+            return
+        }
+        val previous = obj.footPlantState ?: FootPlantState()
+        var rig = sourceRig
+
+        fun solve(
+            side: String,
+            previousPlanted: Boolean,
+            previousAnchor: Float3?,
+            previousContact: FootGroundContact?
+        ): Triple<Boolean,Float3?,FootGroundContact?> {
+            val chainNames = listOf("Thigh_"+side,"Shin_"+side,"Foot_"+side)
+            val indices = chainNames.map { name -> rig.bones.indexOfFirst { it.name.equals(name,true) } }
+            if (indices.any { it < 0 }) return Triple(false,null,null)
+
+            val headWorld = characterWorldPoint(obj,AutoRigging.posedHead(rig,indices.last()))
+            val tailWorld = characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
+            val solePoint = if (headWorld.y < tailWorld.y) headWorld else tailWorld
+            val probeY = solePoint.y + settings.probeDistance
+            val hit = sampleGroundContact(
+                solePoint.x,probeY,solePoint.z,obj.id,
+                settings.probeDistance + settings.maximumPenetration
+            ) ?: return Triple(false,null,null)
+
+            val surfaceId = hit.first
+            val groundY = hit.second.y
+            val gap = solePoint.y-groundY
+            val normal = hit.third
+            val minimumNormalY = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
+            if (gap > settings.contactTolerance || gap < -settings.maximumPenetration || normal.y < minimumNormalY) {
+                return Triple(false,null,null)
+            }
+
+            val contact = FootGroundContact(
+                surfaceId = surfaceId,
+                pointWorld = hit.second,
+                normalWorld = normal,
+                distance = gap.coerceAtLeast(0f),
+                penetration = (-gap).coerceAtLeast(0f)
+            )
+            val keepAnchor = previousPlanted && previousAnchor != null && previousContact?.surfaceId == surfaceId
+            val anchor = if (keepAnchor) previousAnchor!! else Float3(
+                hit.second.x + normal.x*settings.soleOffset,
+                hit.second.y + normal.y*settings.soleOffset,
+                hit.second.z + normal.z*settings.soleOffset
+            )
+            val currentWorld = characterWorldPoint(obj,AutoRigging.posedTail(rig,indices.last()))
+            val dx=anchor.x-currentWorld.x
+            val dy=anchor.y-currentWorld.y
+            val dz=anchor.z-currentWorld.z
+            if (sqrt(dx*dx+dy*dy+dz*dz) > settings.maxCorrection) return Triple(true,anchor,contact)
+
+            val targetLocal = characterLocalPoint(obj,anchor)
+            val knee = AutoRigging.posedTail(rig,indices[1])
+            val solved = AutoRigging.solveChainIk(rig,indices,targetLocal,settings.iterations,knee)
+            indices.forEach { boneIndex ->
+                val before=rig.bones[boneIndex].rotationDegrees
+                val after=solved.bones[boneIndex].rotationDegrees
+                rig=AutoRigging.setBoneRotation(rig,boneIndex,Float3(
+                    before.x+(after.x-before.x)*settings.weight,
+                    before.y+(after.y-before.y)*settings.weight,
+                    before.z+(after.z-before.z)*settings.weight
+                ))
+            }
+            return Triple(true,anchor,contact)
+        }
+
+        val left=solve("L",previous.leftPlanted,previous.leftAnchorWorld,previous.leftContact)
+        val right=solve("R",previous.rightPlanted,previous.rightAnchorWorld,previous.rightContact)
+        obj.autoRig=rig
+        obj.footPlantState=FootPlantState(
+            leftAnchorWorld=left.second,
+            rightAnchorWorld=right.second,
+            leftPlanted=left.first,
+            rightPlanted=right.first,
+            leftContact=left.third,
+            rightContact=right.third
+        )
+    }
+
     /** Evaluates state transitions, clip blending and animated IK in one deterministic frame step. */
     fun advanceRigAnimations(deltaSeconds: Float) {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)

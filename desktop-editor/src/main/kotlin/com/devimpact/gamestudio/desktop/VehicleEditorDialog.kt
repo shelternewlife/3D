@@ -149,7 +149,15 @@ internal fun VehicleEditorDialog(
                                         commit(graph,if(!signalVehicle.sirenEnabled) "Emergency siren activated." else "Emergency siren stopped.")
                                     }.onFailure { errorMessage=it.message ?: "Siren control failed." }
                                 },enabled=signalVehicle.emergencyLightIds.isNotEmpty()) { Text(if(signalVehicle.sirenEnabled) "Stop siren" else "Activate siren") }
-                                OutlinedButton(onClick=audioRuntime::stopSiren) { Text("Mute audio") }
+                                OutlinedButton(onClick={
+                                    audioRuntime.stopEngine()
+                                    audioRuntime.stopSiren()
+                                    if(signalVehicle.sirenEnabled) runCatching {
+                                        val graph=GameObjectScene(document)
+                                        graph.setVehicleSiren(selected.id,false)
+                                        commit(graph,"Vehicle audio muted and siren disabled.")
+                                    }.onFailure { errorMessage=it.message ?: "Could not mute vehicle audio." }
+                                }) { Text("Mute audio") }
                             }
                             Text("Headlights and beacon states are stored in the scene; engine and siren audio are synthesized live.",style=MaterialTheme.typography.labelSmall)
                             Text("Parts: " + document.objects.count { it.parentId == selected.id })

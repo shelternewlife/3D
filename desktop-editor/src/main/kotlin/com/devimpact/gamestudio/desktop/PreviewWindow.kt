@@ -1179,6 +1179,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     Button(onClick = { runCatching { canvas.addRigBone(rigNewBoneNameUi); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Add Child Bone") }
                     Button(onClick = { runCatching { canvas.removeSelectedRigBone(); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Delete Bone") }
                 }
+                Text("HUMAN ANIMATION TOPOLOGY — cut anatomical joint loops, rebuild shared quad faces and rebind up to four bone influences per vertex")
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Button(onClick = { canvas.runTopologyOperation("HUMAN_ANIMATION_TOPOLOGY") }) { Text("Build Human Animation Topology") }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(value = rigParentIndexUi, onValueChange = { rigParentIndexUi = it }, label = { Text("New parent #") }, singleLine = true, modifier = Modifier.width(105.dp))
                     Button(onClick = { runCatching { canvas.reparentSelectedRigBone(rigParentIndexUi.toIntOrNull() ?: error("Enter a valid parent index.")); brushSettingsError = null }.onFailure { brushSettingsError = it.message } }) { Text("Reparent Selected") }
@@ -2248,6 +2252,19 @@ private class EmbeddedGameCanvas(
                 val edge = selectedEdge ?: error("Select an edge in EDGE mode first.")
                 selectedEdgeLoop.clear()
                 selectedEdgeLoop.addAll(QuadTopology.selectEdgeLoop(quad, edge.first, edge.second))
+                return@runCatching
+            }
+            if (operation == "HUMAN_ANIMATION_TOPOLOGY") {
+                graph.buildHumanAnimationTopology(id)
+                latestGameObjectScene.set(graph.document())
+                selectedMeshObjectId = id
+                selectedVertexIndices.clear()
+                selectedEdge = null
+                selectedEdgeLoop.clear()
+                selectedFaceTriangle = null
+                subdivisionPreviewCache.remove(id)
+                pendingEditorSceneChange = true
+                publishEditorScene()
                 return@runCatching
             }
             if (operation == "AUTO_RIG") {

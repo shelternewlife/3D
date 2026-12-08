@@ -112,6 +112,11 @@ class CharacterControllerAnimationIntegrationTest {
         assertNotNull(restored.characterControllerState)
         assertNotNull(restored.footIkSettings)
         assertNotNull(restored.footPlantState)
+        val restoredContact=restored.footPlantState!!.leftContact ?: restored.footPlantState!!.rightContact
+            ?: error("Serialized foot contact was not restored.")
+        assertEquals(contact.surfaceId,restoredContact.surfaceId)
+        assertEquals(contact.pointWorld,restoredContact.pointWorld)
+        assertEquals(contact.normalWorld,restoredContact.normalWorld)
     }
     @Test fun footContactDetectionReportsBothFeetAgainstRaisedMeshSurface() {
         val scene=GameObjectScene()

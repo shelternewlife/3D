@@ -28,7 +28,7 @@ import kotlin.math.sqrt
 @Serializable data class CriminalBorderCheckpoint(val id:String,val sceneObjectId:String,val depotId:String,val radius:Float,val controlledGoodIds:Set<String>) {
  init { require(listOf(id,sceneObjectId,depotId).all{it.isNotBlank()}&&radius.isFinite()&&radius in 2f..100f&&controlledGoodIds.isNotEmpty()) }
 }
-@Serializable data class CriminalCargoInspection(val id:String,val checkpointId:String,val vehicleId:String,val inspectedAtSeconds:Float,val contraband:Map<String,Int>,val status:CriminalInspectionStatus,val reportId:String?=null) {
+@Serializable data class CriminalCargoInspection(val id:String,val checkpointId:String,val vehicleId:String,val inspectedAtSeconds:Float,val contraband:Map<String,Int>,val status:CriminalInspectionStatus,val reportId:String?=null,val seized:Map<String,Int> = emptyMap()) {
  init { require(listOf(id,checkpointId,vehicleId).all{it.isNotBlank()}&&inspectedAtSeconds.isFinite()&&inspectedAtSeconds>=0f&&contraband.values.all{it>0}) }
 }
 @Serializable data class CriminalVehiclePursuit(val id:String,val suspectVehicleId:String,val policeVehicleIds:List<String>,val roadblockObjectIds:List<String>,val status:CriminalVehiclePursuitStatus,val startedAtSeconds:Float,val lastKnownPosition:Float3) {
@@ -251,6 +251,8 @@ class CriminalWorldExpansionSystem(
    val contraband=cargo[vehicle.id].orEmpty().filter{it.itemId in checkpoint.controlledGoodIds}.associate{it.itemId to it.quantity}
    val id="inspection:"+checkpoint.id+":"+vehicle.id
    var reportId:String?=null
+   val seized=linkedMapOf<String,Int>()
+   contraband.forEach{(goodId,quantity)->runCatching{transport.unloadCargo(scene,vehicle.id,checkpoint.depotId,goodId,quantity,checkpoint.radius+2f);seized[goodId]=quantity}}
    var status=if(contraband.isEmpty())CriminalInspectionStatus.CLEARED else CriminalInspectionStatus.CONTRABAND_FOUND
    if(contraband.isNotEmpty()){
     val driver=transport.snapshot().passengers[vehicle.id]?.firstOrNull()?.characterId
@@ -262,7 +264,7 @@ class CriminalWorldExpansionSystem(
      reportId=report.id;police.dispatchVehicleToReport(society,report.id);status=CriminalInspectionStatus.REPORT_FILED
     }
    }
-   inspections[id]=CriminalCargoInspection(id,checkpoint.id,vehicle.id,elapsed,contraband,status,reportId)
+   inspections[id]=CriminalCargoInspection(id,checkpoint.id,vehicle.id,elapsed,contraband,status,reportId,seized)
   }
  }
  fun beginVehiclePursuit(id:String,suspectVehicleId:String):CriminalVehiclePursuit {

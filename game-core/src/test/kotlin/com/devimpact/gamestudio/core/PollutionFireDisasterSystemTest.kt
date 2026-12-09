@@ -97,4 +97,32 @@ class PollutionFireDisasterSystemTest {
         assertTrue(system.pollutionAt(Float3(),PollutionKind.SMOKE)>0f)
     }
 
+
+    @Test fun fireSpreadTargetsOnlyExplicitlyRegisteredFuelAndSnapshotPreservesFuelRegistry() {
+        val scene=GameObjectScene()
+        val source=scene.create(GameObjectType.CUBE,"Burning timber")
+        source.collider=ColliderComponent()
+        source.material=MaterialComponent(color=Float3(0.45f,0.2f,0.08f))
+        val target=scene.create(GameObjectType.CUBE,"Dry wood stack")
+        target.transform=ObjectTransform(position=Float3(1f,0f,0f))
+        target.collider=ColliderComponent()
+        target.material=MaterialComponent(color=Float3(0.5f,0.25f,0.1f))
+        val distant=scene.create(GameObjectType.CUBE,"Stored timber")
+        distant.transform=ObjectTransform(position=Float3(30f,0f,0f))
+        distant.collider=ColliderComponent()
+        distant.material=MaterialComponent(color=Float3(0.5f,0.25f,0.1f))
+        val system=PollutionFireDisasterSystem()
+        system.registerFlammableObject(scene,target.id,FireFuelKind.WOOD,200f)
+        system.registerFlammableObject(scene,distant.id,FireFuelKind.WOOD,300f)
+        system.ignite(scene,"source-fire",source.transform.position,2f,1f,FireFuelKind.WOOD,500f,
+            spreadRatePerHour=1f)
+        val result=system.advance(scene,3600f)
+        assertTrue(result.events.any{it.type=="FIRE_SPREAD"&&it.targetId==target.id})
+        assertTrue(system.fires().any{it.burningObjectId==target.id})
+        assertFalse(system.fires().any{it.burningObjectId==distant.id})
+        val restored=PollutionFireDisasterSystem(system.snapshot())
+        assertTrue(restored.flammableObjects().any{it.objectId==distant.id})
+        assertFalse(restored.flammableObjects().any{it.objectId==target.id})
+    }
+
 }

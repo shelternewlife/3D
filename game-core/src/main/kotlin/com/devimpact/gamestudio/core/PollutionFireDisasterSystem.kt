@@ -27,10 +27,15 @@ import kotlin.math.sqrt
 ) {
     init { require(id.isNotBlank()&&radius.isFinite()&&radius>0f&&intensity.isFinite()&&intensity in 0f..1f&&remainingSeconds.isFinite()&&remainingSeconds>=0f&&elapsedSeconds.isFinite()&&elapsedSeconds>=0f) }
 }
+@Serializable data class FlammableObjectState(val objectId:String,val fuelKind:FireFuelKind,val fuelAmount:Float) {
+    init { require(objectId.isNotBlank()&&fuelAmount.isFinite()&&fuelAmount>0f) }
+}
 @Serializable data class PollutionFireDisasterSnapshot(
-    val pollution:List<PollutionCell> = emptyList(),val fires:List<FireState> = emptyList(),val disasters:List<DisasterState> = emptyList(),val sequence:Long=0
+    val pollution:List<PollutionCell> = emptyList(),val fires:List<FireState> = emptyList(),
+    val disasters:List<DisasterState> = emptyList(),val sequence:Long=0,
+    val flammableObjects:List<FlammableObjectState> = emptyList()
 ) {
-    init { require(sequence>=0&&pollution.map{it.id}.distinct().size==pollution.size&&fires.map{it.id}.distinct().size==fires.size&&disasters.map{it.id}.distinct().size==disasters.size) }
+    init { require(sequence>=0&&pollution.map{it.id}.distinct().size==pollution.size&&fires.map{it.id}.distinct().size==fires.size&&disasters.map{it.id}.distinct().size==disasters.size&&flammableObjects.map{it.objectId}.distinct().size==flammableObjects.size) }
 }
 data class HazardEvent(val type:String,val sourceId:String,val targetId:String?=null,val amount:Float=0f,val detail:String="")
 data class HazardAdvanceResult(val snapshot:PollutionFireDisasterSnapshot,val events:List<HazardEvent>,val updatedHealth:Map<String,CharacterHealthState> = emptyMap())
@@ -42,6 +47,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
     private val pollution=linkedMapOf<String,PollutionCell>().apply{initial.pollution.forEach{put(it.id,it)}}
     private val fires=linkedMapOf<String,FireState>().apply{initial.fires.forEach{put(it.id,it)}}
     private val disasters=linkedMapOf<String,DisasterState>().apply{initial.disasters.forEach{put(it.id,it)}}
+    private val flammableObjects=linkedMapOf<String,FlammableObjectState>().apply{initial.flammableObjects.forEach{put(it.objectId,it)}}
     private var sequence=initial.sequence
     private val transientVisuals=mutableListOf<TransientHazardVisual>()
 
@@ -52,6 +58,22 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
     fun pollutionCells()=pollution.values.toList()
     fun fires()=fires.values.toList()
     fun disasters()=disasters.values.toList()
+    fun flammableObjects()=flammableObjects.values.toList()
+    fun registerFlammableObject(scene:GameObjectScene,objectId:String,fuelKind:FireFuelKind,fuelAmount:Float=100f):FlammableObjectState {
+        val obj=scene.find(objectId)?:error("Flammable object does not exist in the scene.")
+        require(obj.active&&obj.type !in setOf(GameObjectType.CHARACTER,GameObjectType.PARTICLE_SYSTEM,GameObjectType.CAMERA,GameObjectType.LIGHT))
+        require(obj.collider?.enabled==true&&obj.material!=null) { "Flammable objects need an active collider and a material." }
+        require(fuelAmount.isFinite()&&fuelAmount>0f&&objectId !in flammableObjects)
+        return FlammableObjectState(objectId,fuelKind,fuelAmount).also{flammableObjects[objectId]=it}
+    }
+    fun unregisterFlammableObject(objectId:String):Boolean = flammableObjects.remove(objectId)!=null
+    fun igniteObject(scene:GameObjectScene,fireId:String,objectId:String,radius:Float=1.5f,intensity:Float=0.6f,
+        spreadRatePerHour:Float=0.15f):FireState {
+        val fuel=flammableObjects[objectId]?:error("Object has not been registered as flammable.")
+        val obj=scene.find(objectId)?:error("Flammable object is missing from the scene.")
+        require(obj.active)
+        return ignite(scene,fireId,obj.transform.position,radius,intensity,fuel.fuelKind,fuel.fuelAmount,objectId,spreadRatePerHour)
+    }
     fun pollutionAt(position:Float3,kind:PollutionKind?=null):Float {
         return pollution.values.filter{kind==null||it.kind==kind}.sumOf { cell ->
             val distance=distance(position,cell.position)
@@ -66,10 +88,12 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         return next
     }
     fun ignite(scene:GameObjectScene,id:String,position:Float3,radius:Float=1.5f,intensity:Float=0.6f,
-        fuelKind:FireFuelKind=FireFuelKind.WOOD,fuelAmount:Float=100f,burningObjectId:String?=null):FireState {
-        require(fires[id]==null&&fuelAmount.isFinite()&&fuelAmount>0f&&intensity.isFinite()&&intensity>0f)
-        val state=FireState(id,position,radius,intensity,fuelKind,fuelAmount,burningObjectId=burningObjectId,smokePollutionId="smoke-$id")
+        fuelKind:FireFuelKind=FireFuelKind.WOOD,fuelAmount:Float=100f,burningObjectId:String?=null,
+        spreadRatePerHour:Float=0.15f):FireState {
+        require(fires[id]==null&&fuelAmount.isFinite()&&fuelAmount>0f&&intensity.isFinite()&&intensity>0f&&spreadRatePerHour.isFinite()&&spreadRatePerHour>=0f)
+        val state=FireState(id,position,radius,intensity,fuelKind,fuelAmount,spreadRatePerHour,burningObjectId,smokePollutionId="smoke-$id")
         fires[id]=state
+        if(burningObjectId!=null)flammableObjects.remove(burningObjectId)
         val flame=scene.create(GameObjectType.PARTICLE_SYSTEM,"Fire $id")
         flame.transform=ObjectTransform(position,scale=Float3(radius,radius,radius))
         flame.particleSystem=ParticleSystemComponent(capacity=512,emissionRate=90f*intensity.coerceAtLeast(0.1f),lifetimeSeconds=1.2f,startSpeed=2.5f,gravity=-1.5f)
@@ -216,13 +240,16 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             }
             val spreadChance=(fire.spreadRatePerHour*hours*fire.intensity).coerceIn(0f,1f)
             if(spreadChance>0f) {
-                val candidates=scene.all().filter{obj->obj.active&&obj.type !in setOf(GameObjectType.CHARACTER,GameObjectType.PARTICLE_SYSTEM,GameObjectType.CAMERA,GameObjectType.LIGHT)&&
-                    obj.collider?.enabled==true&&distance(obj.transform.position,fire.position)<fire.radius*2.5f&&
-                    obj.name!="Fire ${fire.id}"&&obj.name!="Smoke ${fire.id}"&&obj.material?.color?.let{it.x+it.y+it.z>0.15f}==true}
-                candidates.take(2).forEach{target->
+                val candidates=flammableObjects.values.filter{fuel->
+                    scene.find(fuel.objectId)?.let{it.active&&distance(it.transform.position,fire.position)<fire.radius*2.5f}==true
+                }.take(2)
+                candidates.forEach{fuel->
+                    val target=scene.find(fuel.objectId)?:return@forEach
                     val token=((target.id.hashCode().toLong()*31L+fire.id.hashCode().toLong()+fire.elapsedSeconds.toLong()) and 0xffff).toFloat()/65535f
-                    if(token<spreadChance&&fires.values.none{it.burningObjectId==target.id})
-                        runCatching{ignite(scene,"spread-${fire.id}-${target.id}",target.transform.position,fire.radius*0.65f,(fire.intensity*0.65f).coerceAtLeast(0.15f),FireFuelKind.BUILDING,40f,target.id)}.onSuccess{events+=HazardEvent("FIRE_SPREAD",fire.id,target.id)}
+                    if(token<spreadChance)runCatching{
+                        ignite(scene,"spread-${fire.id}-${target.id}",target.transform.position,fire.radius*0.65f,
+                            (fire.intensity*0.65f).coerceAtLeast(0.15f),fuel.fuelKind,fuel.fuelAmount,target.id,fire.spreadRatePerHour)
+                    }.onSuccess{events+=HazardEvent("FIRE_SPREAD",fire.id,target.id)}
                 }
             }
             scene.all().filter{it.type==GameObjectType.CHARACTER&&it.active}.forEach{character->
@@ -306,7 +333,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         return state to output
     }
 
-    fun snapshot()=PollutionFireDisasterSnapshot(pollution.values.toList(),fires.values.toList(),disasters.values.toList(),sequence)
+    fun snapshot()=PollutionFireDisasterSnapshot(pollution.values.toList(),fires.values.toList(),disasters.values.toList(),sequence,flammableObjects.values.toList())
     private fun addOrIncreasePollution(id:String,kind:PollutionKind,position:Float3,radius:Float,concentration:Float,decay:Float,source:String){
         val old=pollution[id];if(old==null)addPollution(id,kind,position,radius,concentration,decay,source)
         else pollution[id]=old.copy(concentration=(old.concentration+concentration*0.02f).coerceAtMost(100f))

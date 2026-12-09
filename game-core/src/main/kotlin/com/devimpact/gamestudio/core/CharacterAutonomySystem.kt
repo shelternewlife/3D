@@ -73,15 +73,18 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
      */
     fun advance(scene:GameObjectScene,movement:PopulationMovementSystem,food:FoodCommerceSystem,
         housing:HousingSystem,employment:EmploymentSystem,social:SocialRelationshipSystem,
-        deltaSeconds:Float,day:WorkDay,hour:Float,world:EnvironmentWorldRuntime?=null):CharacterAutonomyUpdate {
+        deltaSeconds:Float,day:WorkDay,hour:Float,world:EnvironmentWorldRuntime?=null, memory:CharacterMemorySystem?=null):CharacterAutonomyUpdate {
         require(deltaSeconds.isFinite() && deltaSeconds in 0f..2f)
         require(hour.isFinite() && hour in 0f..24f)
         if(deltaSeconds==0f)return CharacterAutonomyUpdate(snapshot(),emptyList(),movement.advance(0f))
         val events=mutableListOf<CharacterDecisionEvent>()
+        val registeredMovementIds=movement.agents().asSequence().map{it.objectId}.toHashSet()
         agents.keys.toList().forEach { id ->
-            if(movement.agents().none{it.objectId==id})movement.registerResident(id)
+            if(id !in registeredMovementIds)movement.registerResident(id)
         }
+        memory?.advance(deltaSeconds)
         agents.values.toList().forEach { old ->
+            val eventStart=events.size
             val character=scene.find(old.characterId)
             if(character==null || !character.active || !old.survival.alive) {
                 if(old.goal!=CharacterGoal.IDLE)events+=CharacterDecisionEvent(old.characterId,"AGENT_INACTIVE",CharacterGoal.IDLE)
@@ -101,7 +104,7 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                 actionCooldown=(old.actionCooldown-deltaSeconds).coerceAtLeast(0f),
                 elapsedSeconds=old.elapsedSeconds+deltaSeconds)
             if(next.decisionCooldown<=0f || !goalStillValid(next,scene,food,housing,employment,day,hour)) {
-                val decision=chooseGoal(next,scene,food,housing,employment,day,hour)
+                val decision=chooseGoal(next,scene,food,housing,employment,day,hour,memory)
                 if(decision.first!=next.goal || decision.second!=next.targetObjectId || decision.third!=next.targetProductId) {
                     events+=CharacterDecisionEvent(next.characterId,"GOAL_SELECTED",decision.first,decision.second,
                         "Utility decision #${next.decisionCount+1}")
@@ -204,6 +207,7 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                     else -> Unit
                 }
             }
+            events.drop(eventStart).forEach { memory?.observe(it) }
             agents[next.characterId]=next
         }
         val movementReport=movement.advance(deltaSeconds)
@@ -213,7 +217,8 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
     }
 
     private fun chooseGoal(state:CharacterAutonomyState,scene:GameObjectScene,food:FoodCommerceSystem,
-        housing:HousingSystem,employment:EmploymentSystem,day:WorkDay,hour:Float):Triple<CharacterGoal,String?,String?> {
+        housing:HousingSystem,employment:EmploymentSystem,day:WorkDay,hour:Float,
+        memory:CharacterMemorySystem?):Triple<CharacterGoal,String?,String?> {
         val id=state.characterId
         if(state.survival.thirst<38f) {
             val candidate=findConsumableShop(scene,food,id,ConsumableKind.DRINK)
@@ -262,7 +267,8 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
             ))?.first
         if(socialCandidate!=null && (state.psychology.happiness<55f || state.psychology.stress>60f ||
                 social.relationship(id,socialCandidate.id)==null ||
-                (social.relationship(id,socialCandidate.id)?.friendship?:100f)<35f)) {
+                (social.relationship(id,socialCandidate.id)?.friendship?:100f)<35f ||
+                (memory?.learnedUtility(id,CharacterGoal.SOCIALIZE) ?: 0f)>0.35f)) {
             return Triple(CharacterGoal.SOCIALIZE,socialCandidate.id,null)
         }
         return Triple(CharacterGoal.WANDER,null,null)

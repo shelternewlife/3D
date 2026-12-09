@@ -92,7 +92,7 @@ object WindowsReleaseSigning {
             if (profile.organizationalUnit.isNotBlank()) add("OU=" + Rdn.escapeValue(profile.organizationalUnit.trim()))
             if (profile.organization.isNotBlank()) add("O=" + Rdn.escapeValue(profile.organization.trim()))
             if (profile.city.isNotBlank()) add("L=" + Rdn.escapeValue(profile.city.trim()))
-            if (profile.state.isNotBlank()) add("S=" + Rdn.escapeValue(profile.state.trim()))
+            if (profile.state.isNotBlank()) add("ST=" + Rdn.escapeValue(profile.state.trim()))
             add("C=" + profile.countryCode.uppercase())
         }.joinToString(", ")
         val ps = '$'

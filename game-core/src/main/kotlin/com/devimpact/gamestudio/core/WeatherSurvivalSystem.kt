@@ -74,10 +74,10 @@ class WeatherSurvivalSystem(initial:WeatherSurvivalSnapshot=WeatherSurvivalSnaps
 
     /** Applies rain/snow wetness, wind chill, heat exposure, hypothermia/heat damage and real movement-speed changes. */
     fun updateCharacter(scene:GameObjectScene,world:EnvironmentWorldRuntime,daily:DailyNeedsState,health:CharacterHealthState,
-        deltaSeconds:Float,shelterProtection:Float=0f,clothingInsulation:Float=0.35f,activityLevel:Float=0f):WeatherCharacterUpdate {
+        deltaSeconds:Float,shelterProtection:Float=0f,clothingInsulation:Float=0.35f,activityLevel:Float=0f,seasonalTemperatureOffsetC:Float=0f):WeatherCharacterUpdate {
         require(deltaSeconds.isFinite()&&deltaSeconds in 0f..86400f)
         require(shelterProtection.isFinite()&&shelterProtection in 0f..1f&&clothingInsulation.isFinite()&&clothingInsulation in 0f..1f)
-        require(activityLevel.isFinite()&&activityLevel in 0f..2f&&daily.characterId==health.characterId)
+        require(activityLevel.isFinite()&&activityLevel in 0f..2f&&seasonalTemperatureOffsetC.isFinite()&&seasonalTemperatureOffsetC in -30f..30f&&daily.characterId==health.characterId)
         val character=scene.find(daily.characterId)?:error("Character does not exist.")
         require(character.active&&character.type==GameObjectType.CHARACTER&&character.character!=null)
         val oldExposure=exposures[daily.characterId]?:WeatherCharacterExposure(daily.characterId,character.character!!.moveSpeed)
@@ -88,7 +88,7 @@ class WeatherSurvivalSystem(initial:WeatherSurvivalSnapshot=WeatherSurvivalSnaps
         val wetness=(daily.wetness+precipitation-drying).coerceIn(0f,100f)
         val baseAmbient=HygieneDailyNeedsSystem.ambientTemperatureC(world.settings,world.lighting().timeOfDayHours,character.transform.position.y)
         val windChill=(p.windSpeed*0.12f*exposed*(1f-clothingInsulation)).coerceAtMost(8f)
-        val ambient=(baseAmbient+p.ambientTemperatureOffsetC*current.intensity-windChill).coerceIn(-40f,60f)
+        val ambient=(baseAmbient+seasonalTemperatureOffsetC+p.ambientTemperatureOffsetC*current.intensity-windChill).coerceIn(-40f,60f)
         val insulation=(clothingInsulation*(1f-wetness/130f)).coerceIn(0f,0.95f)
         val protectedAmbient=22f+(ambient-22f)*(1f-shelterProtection*0.82f)
         val target=(37f+(protectedAmbient-22f)*0.12f*(1f-insulation)+activityLevel*0.12f).coerceIn(25f,45f)

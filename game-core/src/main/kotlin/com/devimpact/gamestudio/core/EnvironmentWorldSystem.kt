@@ -153,6 +153,7 @@ data class EnvironmentWorldSettings(
     val seaLevel: Float = 0f,
     val timeOfDayHours: Float = 12f,
     val dayLengthSeconds: Float = 1200f,
+    val dayOfYear: Int = 172,
     val latitudeDegrees: Float = 35f,
     val cloudCoverage: Float = 0.25f,
     val fogDensity: Float = 0.002f,
@@ -169,6 +170,7 @@ data class EnvironmentWorldSettings(
         require(terrainAmplitude.isFinite() && terrainAmplitude in 0f..5000f)
         require(seaLevel.isFinite() && timeOfDayHours.isFinite() && timeOfDayHours in 0f..24f)
         require(dayLengthSeconds.isFinite() && dayLengthSeconds in 30f..86400f)
+        require(dayOfYear in 1..366)
         require(latitudeDegrees.isFinite() && latitudeDegrees in -89f..89f)
         require(cloudCoverage.isFinite() && cloudCoverage in 0f..1f)
         require(fogDensity.isFinite() && fogDensity in 0f..0.2f)
@@ -223,6 +225,21 @@ class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
         settings = settings.copy(timeOfDayHours = hours)
         elapsedSeconds = 0f
         waterSimulation = WaterSimulationRuntime(settings)
+    }
+
+    /** Updates seasonal solar declination without resetting the shared clock or water simulation. */
+    fun setSeasonalDayOfYear(dayOfYear: Int) {
+        require(dayOfYear in 1..366)
+        settings = settings.copy(dayOfYear = dayOfYear)
+    }
+
+    /** Applies live weather to the atmosphere consumed by desktop and Android sky renderers. */
+    fun setAtmosphere(cloudCoverage: Float, fogDensity: Float, windSpeed: Float, windDirectionDegrees: Float) {
+        require(cloudCoverage.isFinite() && cloudCoverage in 0f..1f)
+        require(fogDensity.isFinite() && fogDensity in 0f..0.2f)
+        require(windSpeed.isFinite() && windSpeed in 0f..100f && windDirectionDegrees.isFinite())
+        settings = settings.copy(cloudCoverage=cloudCoverage, fogDensity=fogDensity,
+            windSpeed=windSpeed, windDirectionDegrees=windDirectionDegrees)
     }
     fun advance(deltaSeconds: Float): EnvironmentLightingSnapshot {
         require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
@@ -290,7 +307,7 @@ object EnvironmentWorldSystem {
         val hours = (settings.timeOfDayHours + elapsedSeconds / settings.dayLengthSeconds * 24f) % 24f
         val angle = (hours / 24f * 2f * PI - PI / 2.0)
         val latitude = settings.latitudeDegrees * PI / 180.0
-        val declination = 23.44 * PI / 180.0 * sin((284.0 + 1.0) / 365.0 * 2.0 * PI)
+        val declination = 23.44 * PI / 180.0 * sin((284.0 + settings.dayOfYear.toDouble()) / 365.0 * 2.0 * PI)
         val elevation = asin((sin(latitude) * sin(declination) + cos(latitude) * cos(declination) * sin(angle)).coerceIn(-1.0,1.0))
         val azimuth = angle
         val sun = normalize(Float3((cos(elevation)*sin(azimuth)).toFloat(),sin(elevation).toFloat(),(cos(elevation)*cos(azimuth)).toFloat()))

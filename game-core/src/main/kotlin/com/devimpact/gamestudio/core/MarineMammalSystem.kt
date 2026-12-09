@@ -100,7 +100,6 @@ data class MarineMammalHabitat(
     val salinityPsu: Float,
     val dissolvedOxygenMgL: Float,
     val depthMetres: Float,
-    val typicalDiveDurationMinutes: Float = 0f,
     val preyBiomassKg: Map<String, Float>,
     val carryingCapacityIndividuals: Float,
     val underwaterNoiseIndex: Float = 0f,
@@ -108,7 +107,8 @@ data class MarineMammalHabitat(
     val fishingGearRisk: Float = 0f,
     val vesselStrikeRisk: Float = 0f,
     val connectedHabitatIds: List<String> = emptyList(),
-    val populations: Map<String, MarineMammalPopulation> = emptyMap()
+    val populations: Map<String, MarineMammalPopulation> = emptyMap(),
+    val typicalDiveDurationMinutes: Float = 0f
 ) {
     init {
         require(habitatId.isNotBlank())
@@ -373,7 +373,10 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
                     val finalJuveniles = remainingJuveniles + dependentCalvesMatured
                     val finalCalves = remainingCalves + newBirths
                     val total = finalAdults + finalJuveniles + finalCalves
-                    val cap = min(profile.maximumPopulation, original.carryingCapacityIndividuals)
+                    val otherIndividuals = populations.filterKeys { it != profile.speciesId }
+                        .values.sumOf { it.totalIndividuals.toDouble() }.toFloat()
+                    val cap = min(profile.maximumPopulation,
+                        (original.carryingCapacityIndividuals - otherIndividuals).coerceAtLeast(0f))
                     val scale = if (total > cap && total > EPS) cap / total else 1f
                     populations[profile.speciesId] = MarineMammalPopulation(
                         adults = finalAdults * scale,

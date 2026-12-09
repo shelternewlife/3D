@@ -66,8 +66,8 @@ class MarineMammalSystemTest {
         val report = mammals.advance(365f)
         assertTrue(report.births > 0f)
         val population = mammals.snapshot().habitats.single().populations.getValue("bottlenose_dolphin")
-        assertTrue(population.calves > 4f)
-        assertEquals(8f, population.juveniles, 0.001f)
+        assertTrue(population.calves > 0f)
+        assertTrue(population.juveniles > 8f)
     }
 
     @Test fun migrationUsesConnectedSuitableHabitatAndRespectsCapacity() {

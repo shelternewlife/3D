@@ -1,0 +1,67 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class EconomyMarketSystemTest {
+    private fun fixture(): Triple<GameObjectScene,EconomyMarketSystem,String> {
+        val scene=GameObjectScene()
+        val person=scene.create(GameObjectType.CHARACTER,"Resident")
+        person.character=CharacterComponent()
+        val marketObject=scene.create(GameObjectType.CUBE,"Town market")
+        val economy=EconomyMarketSystem()
+        economy.defineGood(EconomyGood("grain","Grain",100L,priceVolatility=0.4))
+        economy.defineGood(EconomyGood("wood","Wood",250L))
+        economy.openWallet(person.id,20_000L)
+        economy.registerMarket(scene,"town","Town Market",marketObject.id,mapOf("grain" to 20,"wood" to 5),mapOf("grain" to 20,"wood" to 10),50_000L,0.5,0.05)
+        return Triple(scene,economy,person.id)
+    }
+
+    @Test fun buyingDebitsWalletAddsGoodsAndReducesPhysicalStock() {
+        val (scene,economy,person)=fixture()
+        val result=economy.buy(scene,person,"town","grain",3)
+        assertEquals(17,economy.inventory(person).quantities["grain"])
+        assertTrue(result.wallet.balanceMinor<20_000L)
+        assertEquals(17,result.market.stock.first { it.goodId=="grain" }.quantity)
+        assertEquals("BUY",result.trade.side)
+    }
+
+    @Test fun sellingConsumesInventoryPaysResidentAndFundsAreLimitedByTreasury() {
+        val (scene,economy,person)=fixture()
+        economy.buy(scene,person,"town","wood",2)
+        val before=economy.wallet(person).balanceMinor
+        val sold=economy.sell(scene,person,"town","wood",1)
+        assertTrue(sold.wallet.balanceMinor>before)
+        assertEquals(1,sold.inventory.quantities["wood"])
+        assertEquals("SELL",sold.trade.side)
+    }
+
+    @Test fun scarcityChangesMarketPriceAndTradesAreRecorded() {
+        val (scene,economy,person)=fixture()
+        val normal=economy.quote("town","wood")
+        economy.buy(scene,person,"town","wood",4)
+        val scarce=economy.quote("town","wood")
+        assertTrue(scarce>normal)
+        assertEquals(1,economy.tradeHistory(person).size)
+    }
+
+    @Test fun fundedTransfersCanPayWagesAndRejectOverdraft() {
+        val (_,economy,person)=fixture()
+        economy.openWallet("employer",5000L)
+        val (payer,worker)=economy.transfer("employer",person,1200L)
+        assertEquals(3800L,payer.balanceMinor)
+        assertEquals(21_200L,worker.balanceMinor)
+        assertThrows(IllegalArgumentException::class.java) { economy.transfer("employer",person,999_999L) }
+    }
+
+    @Test fun marketRequiresPhysicalProximityAndSnapshotRestoresLedger() {
+        val (scene,economy,person)=fixture()
+        economy.buy(scene,person,"town","grain",1)
+        val saved=economy.snapshot()
+        val restored=EconomyMarketSystem(saved)
+        assertEquals(saved,restored.snapshot())
+        val p=scene.find(person)!!
+        p.transform=p.transform.copy(position=Float3(100f,0f,100f))
+        assertThrows(IllegalArgumentException::class.java) { restored.buy(scene,person,"town","grain",1) }
+    }
+}

@@ -256,6 +256,8 @@ class SocialOrganizationSystem(
         organizations[organizationId]?.let{changeReputation(it.leaderId,-12,"AGREEMENT_BREACH:"+reason,it.communityId)}
         return next
     }
+    fun canTrade(characterId:String,marketInstitutionId:String):Boolean = reputation(characterId)>-60 && reputation(marketInstitutionId)>-60
+
     fun reputationPriceMultiplier(characterId:String,marketInstitutionId:String):Double {
         val customer=reputation(characterId)
         val institution=reputation(marketInstitutionId)
@@ -264,6 +266,7 @@ class SocialOrganizationSystem(
     }
     fun buy(scene:GameObjectScene,characterId:String,marketId:String,goodId:String,quantity:Int,marketInstitutionId:String,interactionRadius:Float=4f):SocialTradeResult {
         val engine=economy?:error("Economy integration was not supplied.")
+        check(canTrade(characterId,marketInstitutionId)) { "Trade refused: the character or institution is under an active community boycott." }
         val market=engine.market(marketId)?:error("Market does not exist.")
         val multiplier=reputationPriceMultiplier(characterId,marketInstitutionId)
         val trade=engine.buy(scene,characterId,marketId,goodId,quantity,interactionRadius,multiplier)

@@ -55,6 +55,7 @@ val InfantryEquipmentKind.slot: InfantryEquipmentSlot get() = when(this) {
 data class InfantryPerception(val visible:Boolean,val audible:Boolean,val distance:Float,val visibilityScore:Float,val soundLevel:Float)
 data class InfantryRadioMessage(val senderId:String,val receiverId:String,val channel:String,val text:String,val delivered:Boolean,val signalQuality:Float=1f,val interferenceSources:Int=0)
 data class InfantryNavigationReading(val targetId:String,val distanceMeters:Float,val bearingDegrees:Float,val targetPosition:Float3,val source:String)
+data class InfantryDetectionContact(val objectId:String,val name:String,val distanceMeters:Float)
 
 /** Slot-based equipment with persisted item condition, rarity, real wear, breakage and service operations. */
 class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmentSnapshot()) {
@@ -181,6 +182,44 @@ class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmen
   consumeDurability(scene,receiverId,InfantryEquipmentKind.RADIO,0.01f)
   return InfantryRadioMessage(senderId,receiverId,sender.channel,text,delivered,quality,jammers)
  }
+
+ fun backpackCapacityBonusKg(characterId:String):Float = usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.BACKPACK}?.let{12f*it.condition*rarityFactor(it.rarity)}?:0f
+ fun applyBackpackCapacity(inventory:InventoryCapacitySystem,characterId:String):CarryResult =
+  inventory.setCapacityBonus(characterId,backpackCapacityBonusKg(characterId))
+ fun bootMovementMultiplier(characterId:String):Float = usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.BOOTS}?.let{1f+0.12f*it.condition*rarityFactor(it.rarity)}?:1f
+ fun headlampRadiusMeters(characterId:String):Float = usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.HEADLAMP}?.let{18f*it.condition*rarityFactor(it.rarity)}?:0f
+ fun respiratorExposureMultiplier(characterId:String):Float = usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.RESPIRATOR}?.let{1f-0.75f*it.condition*rarityFactor(it.rarity)}?.coerceIn(0.1f,1f)?:1f
+ fun handToolEfficiency(characterId:String):Float = usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.GLOVES}?.let{1f+0.1f*it.condition*rarityFactor(it.rarity)}?:1f
+ fun climbingSafetyMultiplier(characterId:String):Float {
+  val harness=usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.CLIMBING_HARNESS}?:return 1f
+  val rope=usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.ROPE}?:return 1f
+  return (1f+0.65f*harness.condition*rope.condition).coerceAtMost(1.65f)
+ }
+ fun detectNearby(scene:GameObjectScene,characterId:String,radius:Float=45f):List<InfantryDetectionContact> {
+  require(radius.isFinite()&&radius in 1f..500f)
+  val detector=usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.DETECTOR}?:error("Equip a working detector.")
+  val origin=scene.find(characterId)?:error("Detector carrier missing.")
+  val contacts=scene.all().filter{it.active&&it.id!=characterId}.mapNotNull{o->
+   val d=distance(origin.transform.position,o.transform.position)
+   if(d<=radius*detector.condition*rarityFactor(detector.rarity)) InfantryDetectionContact(o.id,o.name,d) else null
+  }.sortedBy{it.distanceMeters}
+  consumeDurability(scene,characterId,InfantryEquipmentKind.DETECTOR,0.08f)
+  return contacts
+ }
+ fun repairWithKit(scene:GameObjectScene,characterId:String,targetKind:InfantryEquipmentKind,amount:Float=30f):InfantryEquipmentItem {
+  require(targetKind!=InfantryEquipmentKind.REPAIR_KIT&&targetKind!=InfantryEquipmentKind.MULTITOOL)
+  val kit=usable(characterId).firstOrNull{it.kind==InfantryEquipmentKind.REPAIR_KIT||it.kind==InfantryEquipmentKind.MULTITOOL}?:error("Equip a working repair kit or multitool.")
+  val repaired=repair(scene,characterId,targetKind,amount*handToolEfficiency(characterId))
+  consumeDurability(scene,characterId,kit.kind,5f)
+  return repaired
+ }
+ fun useMedicalKit(scene:GameObjectScene,carrierId:String,targetState:CharacterHealthState,injuryId:String?=null):HealthUpdate {
+  val kit=usable(carrierId).firstOrNull{it.kind==InfantryEquipmentKind.MEDICAL_KIT}?:error("Equip a working medical kit.")
+  val result=if(injuryId!=null) HealthInjuryDiseaseSystem.treatInjury(targetState,injuryId,20f*kit.condition) else HealthInjuryDiseaseSystem.restoreHealth(targetState,12f*kit.condition)
+  consumeDurability(scene,carrierId,InfantryEquipmentKind.MEDICAL_KIT,8f)
+  return result
+ }
+
  private fun usable(characterId:String)=loadouts[characterId]?.items.orEmpty().filter{!it.broken}
  private fun rarityFactor(r:InfantryEquipmentRarity)=when(r){InfantryEquipmentRarity.COMMON->1f;InfantryEquipmentRarity.RARE->1.05f;InfantryEquipmentRarity.EPIC->1.1f;InfantryEquipmentRarity.LEGENDARY->1.15f}
  private fun persist(actor:GameObject,next:InfantryEquipmentLoadout):InfantryEquipmentLoadout {

@@ -11,6 +11,7 @@ class FoodServiceSystemTest {
         hunting.addItems(character.id,"fish_sardine",2)
         val food=FoodServiceSystem()
         food.registerStandardRecipes()
+        assertTrue(food.ingredientDefinitions().any { it.itemId=="fish_fillet" })
         food.processFish(character.id,hunting,"fish_sardine",2)
         food.addIngredient(character.id,"olive_oil",1,0.95f,500f)
         food.addIngredient(character.id,"herbs",1,0.9f,500f)

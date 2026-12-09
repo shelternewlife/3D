@@ -2,10 +2,38 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+val releaseSigningStoreFile = providers.gradleProperty("devimpactSigningStoreFile").orNull
+val releaseSigningStorePassword = providers.gradleProperty("devimpactSigningStorePassword").orNull
+val releaseSigningKeyAlias = providers.gradleProperty("devimpactSigningKeyAlias").orNull
+val releaseSigningKeyPassword = providers.gradleProperty("devimpactSigningKeyPassword").orNull
+val releaseSigningConfigured = !releaseSigningStoreFile.isNullOrBlank() &&
+    !releaseSigningStorePassword.isNullOrBlank() &&
+    !releaseSigningKeyAlias.isNullOrBlank() &&
+    !releaseSigningKeyPassword.isNullOrBlank()
+val releaseVariantRequested = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+if (releaseVariantRequested && !releaseSigningConfigured) {
+    error("Release APK/AAB builds must be signed. Configure a .jks keystore and signing credentials in GPlatform Android Signing.")
+}
+
 android {
     namespace = "com.devimpact.gamestudio.android"
     buildFeatures { buildConfig = true }
     compileSdk = providers.gradleProperty("devimpactCompileSdk").orElse("35").get().toInt()
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = file(releaseSigningStoreFile!!)
+                storePassword = releaseSigningStorePassword
+                keyAlias = releaseSigningKeyAlias
+                keyPassword = releaseSigningKeyPassword
+            }
+        }
+    }
+    buildTypes {
+        getByName("release") {
+            if (releaseSigningConfigured) signingConfig = signingConfigs.getByName("release")
+        }
+    }
     defaultConfig {
         manifestPlaceholders["devimpactAdMobAppId"] =
             providers.gradleProperty("devimpactAdMobAppId").orElse("").get().ifBlank { "ca-app-pub-3940256099942544~3347511713" }

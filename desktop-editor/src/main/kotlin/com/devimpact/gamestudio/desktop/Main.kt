@@ -338,6 +338,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showWeaponEditorDialog by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
+    var showGPlatformEmulatorSystem by remember { mutableStateOf(false) }
     var buildManagerInitialAction by remember { mutableStateOf<String?>(null) }
     var activeSceneFile by remember { mutableStateOf<File?>(null) }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
@@ -2930,12 +2931,25 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 ) {
                     EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled)
                 }
+                OutlinedButton(
+                    onClick = { showGPlatformEmulatorSystem = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = projectDirectory != null
+                ) { Text("GPlatform Emulator System — Run exported game") }
                 Text(
                     "The scene refreshes when the current specification parses successfully.",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
+    }
+
+    if (showGPlatformEmulatorSystem) {
+        GPlatformEmulatorSystemDialog(
+            projectDirectory = projectDirectory,
+            onDismiss = { showGPlatformEmulatorSystem = false },
+            onStatus = { status = it }
+        )
     }
 
     if (showBuildManager) {

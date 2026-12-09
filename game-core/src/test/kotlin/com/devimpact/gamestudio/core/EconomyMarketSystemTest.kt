@@ -45,6 +45,33 @@ class EconomyMarketSystemTest {
         assertEquals(1,economy.tradeHistory(person).size)
     }
 
+    @Test fun demandAndSupplyFlowsIndependentlyMovePricesAndAreSaved() {
+        val (scene,economy,person)=fixture()
+        val initial=economy.quote("town","grain")
+        economy.buy(scene,person,"town","grain",2)
+        val demandPrice=economy.quote("town","grain")
+        assertTrue("Buying increases demand pressure",demandPrice>initial)
+        assertEquals(2L,economy.market("town")!!.stock.first { it.goodId=="grain" }.demandUnits)
+        val saved=economy.snapshot()
+        assertEquals(saved,EconomyMarketSystem(saved).snapshot())
+        economy.deliverStock("town","grain",10)
+        assertTrue("Deliveries reduce scarcity and supply pressure",economy.quote("town","grain")<demandPrice)
+        assertEquals(10L,economy.market("town")!!.stock.first { it.goodId=="grain" }.suppliedUnits)
+        economy.advance()
+        val closed=economy.market("town")!!.stock.first { it.goodId=="grain" }
+        assertEquals(0L,closed.demandUnits)
+        assertEquals(0L,closed.suppliedUnits)
+    }
+
+    @Test fun sellingAddsSupplyFlowAndReducesPricePressure() {
+        val (scene,economy,person)=fixture()
+        economy.buy(scene,person,"town","wood",3)
+        val elevated=economy.quote("town","wood")
+        economy.sell(scene,person,"town","wood",2)
+        assertEquals(2L,economy.market("town")!!.stock.first { it.goodId=="wood" }.suppliedUnits)
+        assertTrue(economy.quote("town","wood")<elevated)
+    }
+
     @Test fun marketPurchasesAndSalesUseTheRealGatheringInventory() {
         val (scene,economy,person)=fixture()
         val gathering=ResourceGatheringSystem()

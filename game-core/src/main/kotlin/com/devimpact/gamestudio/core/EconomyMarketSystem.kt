@@ -40,8 +40,14 @@ data class EconomyInventory(val ownerId: String, val quantities: Map<String, Int
 }
 
 @Serializable
-data class EconomyMarketStock(val goodId: String, val quantity: Int, val targetQuantity: Int) {
-    init { require(goodId.isNotBlank() && quantity >= 0 && targetQuantity > 0) }
+data class EconomyMarketStock(
+    val goodId: String, val quantity: Int, val targetQuantity: Int,
+    val demandUnits: Long = 0L, val suppliedUnits: Long = 0L
+) {
+    init {
+        require(goodId.isNotBlank() && quantity >= 0 && targetQuantity > 0)
+        require(demandUnits >= 0L && suppliedUnits >= 0L)
+    }
 }
 
 @Serializable
@@ -160,7 +166,9 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val good=goods[goodId] ?: error("Good does not exist.")
         val stock=market.stock.firstOrNull { it.goodId==goodId } ?: error("Market does not trade this good.")
         val scarcity=(stock.targetQuantity.toDouble()/max(1,stock.quantity)).coerceIn(0.25,4.0)
-        val pressure=(1.0+good.priceVolatility*(scarcity-1.0)).coerceIn(0.25,4.0)
+        val flowImbalance=(stock.demandUnits-stock.suppliedUnits).toDouble()/stock.targetQuantity
+        val pressure=(1.0+good.priceVolatility*(scarcity-1.0)+
+            good.priceVolatility*0.10*flowImbalance).coerceIn(0.25,4.0)
         return (good.basePriceMinor*pressure).toLong().coerceIn(good.minimumPriceMinor,good.maximumPriceMinor)
     }
 
@@ -179,8 +187,10 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val oldCount=oldInventory.quantities[goodId] ?: 0
         val nextInventory=oldInventory.copy(quantities=oldInventory.quantities+(goodId to Math.addExact(oldCount,quantity)))
         val nextWallet=oldWallet.copy(balanceMinor=oldWallet.balanceMinor-total,lifetimeSpentMinor=Math.addExact(oldWallet.lifetimeSpentMinor,total))
-        val nextMarket=market.copy(stock=market.stock.map { if(it.goodId==goodId)it.copy(quantity=it.quantity-quantity)else it },
-            treasuryMinor=Math.addExact(market.treasuryMinor,subtotal))
+        val nextMarket=market.copy(stock=market.stock.map {
+            if(it.goodId==goodId) it.copy(quantity=it.quantity-quantity,
+                demandUnits=Math.addExact(it.demandUnits,quantity.toLong())) else it
+        }, treasuryMinor=Math.addExact(market.treasuryMinor,subtotal))
         val trade=EconomyTrade(nextTradeId++,ownerId,marketId,goodId,quantity,unit,tax,total,"BUY",timeIndex)
         inventories[ownerId]=nextInventory;wallets[ownerId]=nextWallet;markets[marketId]=nextMarket;trades+=trade
         return EconomyTradeResult(nextWallet,nextInventory,nextMarket,trade)
@@ -202,8 +212,10 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val nextInventory=oldInventory.copy(quantities=nextItems)
         val oldWallet=wallet(ownerId)
         val nextWallet=oldWallet.copy(balanceMinor=Math.addExact(oldWallet.balanceMinor,payout),lifetimeEarnedMinor=Math.addExact(oldWallet.lifetimeEarnedMinor,payout))
-        val nextMarket=market.copy(stock=market.stock.map { if(it.goodId==goodId)it.copy(quantity=Math.addExact(it.quantity,quantity))else it },
-            treasuryMinor=market.treasuryMinor-payout)
+        val nextMarket=market.copy(stock=market.stock.map {
+            if(it.goodId==goodId) it.copy(quantity=Math.addExact(it.quantity,quantity),
+                suppliedUnits=Math.addExact(it.suppliedUnits,quantity.toLong())) else it
+        }, treasuryMinor=market.treasuryMinor-payout)
         val trade=EconomyTrade(nextTradeId++,ownerId,marketId,goodId,quantity,unit,tax,payout,"SELL",timeIndex)
         inventories[ownerId]=nextInventory;wallets[ownerId]=nextWallet;markets[marketId]=nextMarket;trades+=trade
         return EconomyTradeResult(nextWallet,nextInventory,nextMarket,trade)
@@ -234,7 +246,9 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
             lifetimeSpentMinor = Math.addExact(oldWallet.lifetimeSpentMinor, total)
         )
         val nextMarket = market.copy(
-            stock = market.stock.map { if (it.goodId == goodId) it.copy(quantity = it.quantity - quantity) else it },
+            stock = market.stock.map { if (it.goodId == goodId) it.copy(
+                quantity = it.quantity - quantity, demandUnits = Math.addExact(it.demandUnits, quantity.toLong())
+            ) else it },
             treasuryMinor = Math.addExact(market.treasuryMinor, subtotal)
         )
         val trade = EconomyTrade(nextTradeId++, ownerId, marketId, goodId, quantity, unit, tax, total, "BUY", timeIndex)
@@ -269,7 +283,10 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val gathered = gathering.removeItems(ownerId, mapOf(goodId to quantity))
         val nextInventory = EconomyInventory(ownerId, gathered.items)
         val nextMarket = market.copy(
-            stock = market.stock.map { if (it.goodId == goodId) it.copy(quantity = Math.addExact(it.quantity, quantity)) else it },
+            stock = market.stock.map { if (it.goodId == goodId) it.copy(
+                quantity = Math.addExact(it.quantity, quantity),
+                suppliedUnits = Math.addExact(it.suppliedUnits, quantity.toLong())
+            ) else it },
             treasuryMinor = market.treasuryMinor - payout
         )
         val trade = EconomyTrade(nextTradeId++, ownerId, marketId, goodId, quantity, unit, tax, payout, "SELL", timeIndex)
@@ -297,12 +314,25 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val market=markets[marketId] ?: error("Market does not exist.")
         require(goodId in goods)
         val old=market.stock.firstOrNull { it.goodId==goodId }
-        val stock=if(old==null)market.stock+EconomyMarketStock(goodId,quantity,quantity)
-            else market.stock.map { if(it.goodId==goodId)it.copy(quantity=Math.addExact(it.quantity,quantity))else it }
+        val stock=if(old==null)market.stock+EconomyMarketStock(goodId,quantity,quantity,suppliedUnits=quantity.toLong())
+            else market.stock.map { if(it.goodId==goodId)it.copy(
+                quantity=Math.addExact(it.quantity,quantity),
+                suppliedUnits=Math.addExact(it.suppliedUnits,quantity.toLong())
+            )else it }
         markets[marketId]=market.copy(stock=stock)
     }
 
-    fun advance(periods: Int = 1) { require(periods in 0..100000);timeIndex=Math.addExact(timeIndex,periods.toLong()) }
+    fun advance(periods: Int = 1) {
+        require(periods in 0..100000)
+        if (periods == 0) return
+        markets.keys.toList().forEach { marketId ->
+            val market = markets.getValue(marketId)
+            markets[marketId] = market.copy(
+                stock = market.stock.map { it.copy(demandUnits = 0L, suppliedUnits = 0L) }
+            )
+        }
+        timeIndex=Math.addExact(timeIndex,periods.toLong())
+    }
 
     fun snapshot()=EconomyMarketSnapshot(goods.values.toList(),wallets.values.toList(),inventories.values.toList(),
         markets.values.toList(),trades.toList(),nextTradeId,timeIndex)

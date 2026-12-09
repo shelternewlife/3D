@@ -1,0 +1,79 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class SocietyGrowthAndPoliceTest {
+ @Test fun policeUsesPatrolVehicleDispatchAndPhysicalForensicEvidence() {
+  val scene=GameObjectScene()
+  val officer=scene.create(GameObjectType.CHARACTER,"Patrol Officer")
+  val suspect=scene.create(GameObjectType.CHARACTER,"Suspect")
+  val witness=scene.create(GameObjectType.CHARACTER,"Witness")
+  val judge=scene.create(GameObjectType.CHARACTER,"Judge")
+  val society=SocietySystem()
+  society.createCommunity(scene,"town","Town",suspect.id,CommunityCulture("Common",emptySet(),emptyList()))
+  society.addMember(scene,"town",witness.id,25f,"WORKER",Lifestyle.URBAN,0L)
+  society.addMember(scene,"town",judge.id,80f,"JUDGE",Lifestyle.GOVERNANCE,0L)
+  society.defineLaw(CommunityLaw("assault","Assault","Physical assault.",CrimeSeverity.SERIOUS,100L.toFloat(),1,0f))
+  society.fileCrime(scene,"report","town","assault",suspect.id,null,witness.id,0L,listOf(CrimeEvidence("statement","Witness statement",0.7f,witness.id)))
+  val courtBuilding=scene.create(GameObjectType.CUBE,"Town Court")
+  society.registerCourt(scene,"court","town",courtBuilding.id,setOf(judge.id),8)
+  society.openCourtCase("case","report","court")
+
+  val movement=PopulationMovementSystem(scene)
+  val police=PoliceSystem(scene,movement)
+  police.registerOfficer(officer.id)
+  val holding=police.createHoldingFacility("holding","Town Detention",Float3(80f,0f,80f))
+  assertTrue(scene.children(holding.rootObjectId).size>=35)
+  assertEquals(4,holding.cellSlots.size)
+  val patrol=police.createPatrolVehicle("Town Police SUV",Float3(0f,0f,-8f),officer.id,listOf(Float3(0f,0f,-8f),Float3(0f,0f,8f)))
+  assertEquals(VehicleKind.POLICE_SUV,scene.find(patrol.vehicleId)!!.vehicle!!.kind)
+
+  val evidence=scene.create(GameObjectType.CUBE,"Recovered physical evidence")
+  evidence.transform=ObjectTransform(Float3(0f,0f,0f))
+  evidence.collider=ColliderComponent(shape=ColliderShape.BOX)
+  police.registerEvidenceTarget(society,"bag-1","report",evidence.id,"Recovered physical trace",0.92f,witness.id)
+  police.advance(society)
+
+  assertEquals(PoliceResponseStatus.EN_ROUTE,police.snapshot().patrolVehicles.single().status)
+  assertTrue(scene.find(patrol.vehicleId)!!.vehicle!!.sirenEnabled)
+  assertTrue(society.crimeReport("report")!!.evidence.any{it.id=="forensic:bag-1"})
+  assertEquals(PoliceInvestigationStatus.SEARCHING,police.snapshot().investigations.single().status)
+ }
+
+ @Test fun automaticCivilizationGrowthBuildsFundedDistrictsAndRoads() {
+  val scene=GameObjectScene()
+  val economy=EconomyMarketSystem()
+  val movement=PopulationMovementSystem(scene)
+  val citySystem=CitySettlementSystem(scene,HousingSystem(),movement)
+  val city=citySystem.createSettlement(economy,"growing-town","Growing Town",SettlementKind.TOWN,60_000L)
+  val founder=scene.create(GameObjectType.CHARACTER,"Founder")
+  val society=SocietySystem()
+  society.createCommunity(scene,"community","Growing Town",founder.id,CommunityCulture("Common",emptySet(),emptyList()))
+  val police=PoliceSystem(scene,movement)
+  val runtime=SocietySimulationRuntime(scene,society,economy,movement,police,citySystem)
+  runtime.bindCommunityToSettlement("community",city.id)
+
+  repeat(135){runtime.advance(2f)}
+
+  val grown=citySystem.settlement(city.id)!!
+  assertEquals(5,grown.districts.size)
+  assertEquals(4,grown.roads.size)
+  assertTrue(grown.roads.all{scene.find(it.sceneObjectId)?.collider?.enabled==true})
+  assertTrue(economy.wallet(city.treasuryOwnerId).balanceMinor<60_000L)
+  assertTrue(society.community("community")!!.civilizationScore>=0f)
+ }
+
+ @Test fun civicConstructionCreatesCollidableBuildingWithServiceCapacity() {
+  val scene=GameObjectScene()
+  val system=CitySettlementSystem(scene,HousingSystem(),PopulationMovementSystem(scene))
+  val economy=EconomyMarketSystem()
+  val city=system.createSettlement(economy,"c","Civic Town",SettlementKind.TOWN,0L)
+  val district=system.ensureDistrict(city.id,"civic","Civic District",CityZoneKind.CIVIC,Float3())
+  val facility=system.constructPublicFacility(city.id,"clinic","civic","Community Clinic",CityServiceKind.HEALTH,Float3(),80,120f)
+  assertEquals(80,facility.capacity)
+  assertTrue(scene.children(facility.sceneObjectId).size>=20)
+  assertTrue(scene.children(facility.sceneObjectId).any{it.collider?.enabled==true})
+  assertEquals(1,system.report(city.id).facilityCount)
+ }
+}

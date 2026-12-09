@@ -355,12 +355,13 @@ class SocietySimulationRuntime(
     return@forEach
    }
    val current=settlements.settlement(city.id)?:return@forEach
-   val requiredRoads=(current.districts.size-1).coerceAtLeast(1)
+   val centers=current.districts.map{it.center}.distinctBy{it.x.toString()+":"+it.z.toString()}
+   val requiredRoads=centers.size.coerceAtLeast(1)
    if(current.roads.size<requiredRoads) {
-    val first=current.districts.firstOrNull()?:return@forEach
-    val second=current.districts.getOrNull((current.roads.size+1).coerceAtMost(current.districts.lastIndex))?:return@forEach
-    val start=if(current.roads.isEmpty())Float3(0f,0f,0f) else first.center
-    val end=second.center
+    var end=centers.getOrNull(current.roads.size)?:return@forEach
+    val start=if(current.roads.isEmpty())Float3(0f,0f,0f) else centers[current.roads.size-1]
+    val dx=end.x-start.x;val dz=end.z-start.z
+    if(kotlin.math.sqrt(dx*dx+dz*dz)<2f)end=end.copy(x=end.x+12f)
     spend(6000L){settlements.buildRoad(city.id,"auto-road-"+current.roads.size,start,end,6f)}
     return@forEach
    }

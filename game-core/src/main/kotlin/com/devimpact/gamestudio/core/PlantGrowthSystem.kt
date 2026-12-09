@@ -202,7 +202,7 @@ class PlantGrowthSystem(initial:PlantGrowthSnapshot=PlantGrowthSnapshot()) {
             for((originId,seed) in seedTransfers) {
                 val origin=patches.getValue(originId); val sp=species.getValue(seed.speciesId)
                 val target=patches.values.filter { candidate ->
-                    (sp.preferredBiomes[candidate.biome] ?: 0f)>0f && distance(origin,candidate)<=sp.seedDispersalRadiusMetres
+                    candidate.id != originId && (sp.preferredBiomes[candidate.biome] ?: 0f)>0f && distance(origin,candidate)<=sp.seedDispersalRadiusMetres
                 }.minByOrNull { distance(origin,it) } ?: origin
                 val existing=target.cohorts.indexOfFirst { it.id==seed.id }
                 val cohorts=if(existing<0) target.cohorts+seed else target.cohorts.toMutableList().also { it[existing]=it[existing].copy(count=it[existing].count+seed.count) }

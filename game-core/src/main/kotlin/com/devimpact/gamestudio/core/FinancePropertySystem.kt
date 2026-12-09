@@ -36,7 +36,8 @@ data class FinancePropertySnapshot(
  val loans:List<BankLoan> = emptyList(),val investments:List<FinancialInvestment> = emptyList(),
  val properties:List<OwnedProperty> = emptyList(),val leases:List<PropertyLease> = emptyList(),
  val companyLedger:List<CompanyLedgerEntry> = emptyList(),val nextTransactionId:Long=1L,
- val nextLedgerId:Long=1L,val elapsedWorldSeconds:Double=0.0
+ val nextLedgerId:Long=1L,val elapsedWorldSeconds:Double=0.0,
+ val infrastructure:EconomicInfrastructureSnapshot=EconomicInfrastructureSnapshot()
 ) {
  init {
   require(accounts.map{it.id}.distinct().size==accounts.size && loans.map{it.id}.distinct().size==loans.size)
@@ -58,6 +59,20 @@ class FinancePropertySystem(initial:FinancePropertySnapshot=FinancePropertySnaps
  private var nextTransactionId=initial.nextTransactionId
  private var nextLedgerId=initial.nextLedgerId
  private var elapsed=initial.elapsedWorldSeconds
+ private val infrastructure=EconomicInfrastructureSystem(initial.infrastructure)
+ fun infrastructureSystem():EconomicInfrastructureSystem=infrastructure
+ fun debitAccount(accountId:String,ownerId:String,amountMinor:Long,kind:String="ACCOUNT_DEBIT"):FinanceResult {
+  val a=accounts[accountId]?:error("Bank account missing.")
+  require(a.active&&a.ownerId==ownerId&&amountMinor>0L&&kind.isNotBlank()&&a.balanceMinor>=amountMinor)
+  val next=a.copy(balanceMinor=a.balanceMinor-amountMinor);accounts[accountId]=next
+  return FinanceResult(account=next,transaction=record(accountId,null,amountMinor,kind),message="Account debit settled.")
+ }
+ fun creditAccount(accountId:String,ownerId:String,amountMinor:Long,kind:String="ACCOUNT_CREDIT"):FinanceResult {
+  val a=accounts[accountId]?:error("Bank account missing.")
+  require(a.active&&a.ownerId==ownerId&&amountMinor>0L&&kind.isNotBlank())
+  val next=a.copy(balanceMinor=Math.addExact(a.balanceMinor,amountMinor));accounts[accountId]=next
+  return FinanceResult(account=next,transaction=record(null,accountId,amountMinor,kind),message="Account credit settled.")
+ }
 
  fun account(id:String)=accounts[id]
  fun accounts(ownerId:String?=null)=accounts.values.filter{ownerId==null||it.ownerId==ownerId}
@@ -161,6 +176,7 @@ class FinancePropertySystem(initial:FinancePropertySnapshot=FinancePropertySnaps
  fun advance(deltaSeconds:Double) {
   require(deltaSeconds.isFinite()&&deltaSeconds in 0.0..60.0);if(deltaSeconds==0.0)return
   elapsed+=deltaSeconds
+  infrastructure.advance(deltaSeconds)
   loans.values.filter{it.active&&it.outstandingMinor>0L}.toList().forEach{loan->
    val exactInterest=loan.outstandingMinor.toDouble()*loan.annualRate*deltaSeconds/(365.0*24.0*3600.0)+loan.fractionalInterestMinor
    val interest=kotlin.math.floor(exactInterest).toLong()
@@ -183,5 +199,5 @@ class FinancePropertySystem(initial:FinancePropertySnapshot=FinancePropertySnaps
    } else leases[lease.id]=lease.copy(elapsedSeconds=elapsedPeriod)
   }
  }
- fun snapshot()=FinancePropertySnapshot(accounts.values.toList(),transactions.toList(),loans.values.toList(),investments.values.toList(),properties.values.toList(),leases.values.toList(),companyLedger.toList(),nextTransactionId,nextLedgerId,elapsed)
+ fun snapshot()=FinancePropertySnapshot(accounts=accounts.values.toList(),transactions=transactions.toList(),loans=loans.values.toList(),investments=investments.values.toList(),properties=properties.values.toList(),leases=leases.values.toList(),companyLedger=companyLedger.toList(),nextTransactionId=nextTransactionId,nextLedgerId=nextLedgerId,elapsedWorldSeconds=elapsed,infrastructure=infrastructure.snapshot())
 }

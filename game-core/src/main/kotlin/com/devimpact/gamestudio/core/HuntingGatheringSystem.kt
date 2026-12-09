@@ -40,11 +40,42 @@ data class ForageNode(
     init { require(id.isNotBlank() && sceneObjectId.isNotBlank() && remaining >= 0 && depletedSeconds.isFinite() && depletedSeconds >= 0f) }
 }
 @Serializable
+enum class FishingLocationKind { RIVER, LAKE, POND, COAST, REEF, DEEP_SEA }
+
+@Serializable
+enum class FishingWeather { CLEAR, CLOUDY, RAIN, STORM }
+
+@Serializable
+data class FishingConditions(
+    val waterTemperatureC:Float=18f,
+    val currentSpeed:Float=0.2f,
+    val waterClarity:Float=0.8f,
+    val weather:FishingWeather=FishingWeather.CLEAR,
+    val timeOfDayHour:Float=8f,
+    val depthMetres:Float=3f
+) {
+    init { require(listOf(waterTemperatureC,currentSpeed,waterClarity,timeOfDayHour,depthMetres).all { it.isFinite() });require(currentSpeed>=0f && waterClarity in 0f..1f && timeOfDayHour in 0f..24f && depthMetres>=0f) }
+    fun catchMultiplier():Float {
+        val clarity=0.55f+waterClarity*0.55f
+        val current=(1f-currentSpeed/3f).coerceIn(0.35f,1.15f)
+        val weatherFactor=when(weather){FishingWeather.CLEAR->1f;FishingWeather.CLOUDY->1.12f;FishingWeather.RAIN->1.08f;FishingWeather.STORM->0.35f}
+        val timeFactor=if(timeOfDayHour in 5f..9f || timeOfDayHour in 17f..21f) 1.2f else 0.85f
+        return (clarity*current*weatherFactor*timeFactor).coerceIn(0.2f,1.5f)
+    }
+}
+
+@Serializable
+data class FishingBaitDefinition(val itemId:String,val attractionMultiplier:Float,val preferredSpeciesIds:Set<String> = emptySet()) {
+    init { require(itemId.isNotBlank() && attractionMultiplier.isFinite() && attractionMultiplier in 0.1f..3f && preferredSpeciesIds.none { it.isBlank() }) }
+}
+
+@Serializable
 data class FishingSpot(
     val id: String, val sceneObjectId: String, val position: Float3,
     val fishItemId: String, val fishStock: Int, val maximumStock: Int,
     val biteSeconds: Float, val respawnSeconds: Float, val depletedSeconds: Float = 0f,
-    val fishSpeciesId: String? = null, val habitatId: String? = null, val biomassPerCatchKg: Float = 0.5f
+    val fishSpeciesId: String? = null, val habitatId: String? = null, val biomassPerCatchKg: Float = 0.5f,
+    val locationKind:FishingLocationKind=FishingLocationKind.LAKE, val conditions:FishingConditions=FishingConditions()
 ) {
     init {
         require(id.isNotBlank() && sceneObjectId.isNotBlank() && fishItemId.isNotBlank())
@@ -71,7 +102,8 @@ data class HuntGatherSnapshot(
     val wildlifeDefinitions: List<WildlifeDefinition> = emptyList(), val wildlife: List<WildlifeRecord> = emptyList(),
     val forageDefinitions: List<ForageDefinition> = emptyList(), val forageNodes: List<ForageNode> = emptyList(),
     val fishingSpots: List<FishingSpot> = emptyList(), val fishingSessions: List<FishingSession> = emptyList(),
-    val inventories: List<HuntFoodInventory> = emptyList(), val tracks: List<WildlifeTrack> = emptyList(), val marineFish: MarineFishSnapshot = MarineFishSnapshot(), val marineFishElapsedSeconds: Float = 0f
+    val inventories: List<HuntFoodInventory> = emptyList(), val tracks: List<WildlifeTrack> = emptyList(), val marineFish: MarineFishSnapshot = MarineFishSnapshot(), val marineFishElapsedSeconds: Float = 0f,
+    val baitDefinitions:List<FishingBaitDefinition> = emptyList()
 ) {
     init {
         require(wildlifeDefinitions.map { it.kind }.distinct().size == wildlifeDefinitions.size)
@@ -82,6 +114,7 @@ data class HuntGatherSnapshot(
         require(fishingSessions.map { it.characterId }.distinct().size == fishingSessions.size)
         require(inventories.map { it.characterId }.distinct().size == inventories.size)
         require(tracks.map { it.id }.distinct().size == tracks.size)
+        require(baitDefinitions.map { it.itemId }.distinct().size==baitDefinitions.size)
         require(marineFishElapsedSeconds.isFinite() && marineFishElapsedSeconds in 0f..86400f)
         require(wildlife.all { a -> wildlifeDefinitions.any { it.kind == a.kind } })
         require(forageNodes.all { n -> forageDefinitions.any { it.kind == n.kind } })
@@ -133,7 +166,19 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     fun wildlife(): List<WildlifeRecord> = wildlife.values.toList()
     fun forageNodes(): List<ForageNode> = forageNodes.values.toList()
     fun fishingSpots(): List<FishingSpot> = fishingSpots.values.toList()
+    fun registerStandardBaits() {
+        listOf(FishingBaitDefinition("worm_bait",1.35f),FishingBaitDefinition("minnow_bait",1.55f),FishingBaitDefinition("dough_bait",1.12f),FishingBaitDefinition("artificial_lure",1.28f)).forEach { baitDefinitions.putIfAbsent(it.itemId,it) }
+    }
+    fun defineBait(definition:FishingBaitDefinition) { require(definition.itemId !in baitDefinitions);baitDefinitions[definition.itemId]=definition }
+    fun updateFishingConditions(spotId:String,conditions:FishingConditions) { val spot=fishingSpots[spotId] ?: error("Fishing spot does not exist.");fishingSpots[spotId]=spot.copy(conditions=conditions) }
     fun inventory(characterId: String): HuntFoodInventory = inventories[characterId] ?: HuntFoodInventory(characterId)
+
+    fun removeItems(characterId:String,itemId:String,quantity:Int):HuntFoodInventory {
+        require(quantity>0 && itemId.isNotBlank())
+        val current=inventory(characterId)
+        require((current.items[itemId]?:0)>=quantity) { "Not enough items: "+itemId }
+        return current.copy(items=consume(current.items,itemId,quantity)).also { inventories[characterId]=it }
+    }
 
     fun addItems(characterId: String, itemId: String, quantity: Int): HuntFoodInventory {
         require(characterId.isNotBlank() && itemId.isNotBlank() && quantity > 0)
@@ -226,23 +271,23 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
         return HuntGatherResult(inventory=inv,forage=next,collected=collected,message="Wild food gathered.")
     }
 
-    fun createSpeciesFishingSpot(scene:GameObjectScene,id:String,position:Float3,habitatId:String,speciesId:String,fishItemId:String="fish_"+speciesId,biomassPerCatchKg:Float=0.5f,biteSeconds:Float=8f):FishingSpot {
+    fun createSpeciesFishingSpot(scene:GameObjectScene,id:String,position:Float3,habitatId:String,speciesId:String,fishItemId:String="fish_"+speciesId,biomassPerCatchKg:Float=0.5f,biteSeconds:Float=8f,locationKind:FishingLocationKind=FishingLocationKind.COAST,conditions:FishingConditions=FishingConditions()):FishingSpot {
         require(habitatId.isNotBlank() && speciesId.isNotBlank() && biomassPerCatchKg.isFinite() && biomassPerCatchKg>0f)
         val system=marineFishRuntime ?: error("Bind a marine fish population system before creating a species fishing spot.")
         require(system.snapshot().species.any { it.speciesId==speciesId } && system.snapshot().habitats.any { it.habitatId==habitatId })
         val base=createFishingSpot(scene,id,position,fishItemId,Int.MAX_VALUE,biteSeconds,0f)
-        return base.copy(fishSpeciesId=speciesId,habitatId=habitatId,biomassPerCatchKg=biomassPerCatchKg).also { fishingSpots[id]=it }
+        return base.copy(fishSpeciesId=speciesId,habitatId=habitatId,biomassPerCatchKg=biomassPerCatchKg,locationKind=locationKind,conditions=conditions).also { fishingSpots[id]=it }
     }
 
     fun createFishingSpot(scene:GameObjectScene,id:String,position:Float3,fishItemId:String="fish",
-        stock:Int=12,biteSeconds:Float=8f,respawnSeconds:Float=30f):FishingSpot {
+        stock:Int=12,biteSeconds:Float=8f,respawnSeconds:Float=30f,locationKind:FishingLocationKind=FishingLocationKind.LAKE,conditions:FishingConditions=FishingConditions()):FishingSpot {
         require(id.isNotBlank() && id !in fishingSpots && fishItemId.isNotBlank() && stock>0)
         requireFinite(position)
         val obj=scene.create(GameObjectType.SPHERE,"Fishing water: $id")
         obj.transform=ObjectTransform(position=position,scale=Float3(2f,0.12f,2f))
         obj.material=MaterialComponent(Float3(0.08f,0.34f,0.68f),metallic=0.1f,roughness=0.2f)
         obj.collider=ColliderComponent(shape=ColliderShape.BOX,radius=2f,height=0.2f,isTrigger=true)
-        return FishingSpot(id,obj.id,position,fishItemId,stock,stock,biteSeconds,respawnSeconds).also { fishingSpots[id]=it }
+        return FishingSpot(id,obj.id,position,fishItemId,stock,stock,biteSeconds,respawnSeconds,locationKind=locationKind,conditions=conditions).also { fishingSpots[id]=it }
     }
 
     fun startFishing(scene:GameObjectScene,characterId:String,spotId:String,baitItemId:String?=null,radius:Float=4f):FishingSession {
@@ -252,6 +297,7 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
         require(distanceSquared(characterPosition(scene,characterId),spot.position)<=radius*radius) { "Move closer to the water." }
         require(characterId !in fishingSessions) { "Character is already fishing." }
         if(baitItemId!=null) {
+            require(baitDefinitions.containsKey(baitItemId)) { "Unknown bait item; register a bait definition first." }
             val inv=inventory(characterId);require((inv.items[baitItemId]?:0)>0) { "No bait available." }
             inventories[characterId]=inv.copy(items=consume(inv.items,baitItemId,1))
         }
@@ -328,7 +374,12 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
             marineFishElapsedSeconds=0f
         }
         fishingSessions.values.toList().forEach { session ->
-            if(scene.find(session.characterId)!=null) fishingSessions[session.characterId]=session.copy(elapsedSeconds=session.elapsedSeconds+deltaSeconds)
+            if(scene.find(session.characterId)!=null) {
+                val spot=fishingSpots[session.spotId] ?: return@forEach
+                val baitMultiplier=session.baitItemId?.let { baitDefinitions[it]?.attractionMultiplier } ?: 1f
+                val progress=deltaSeconds*baitMultiplier*spot.conditions.catchMultiplier()
+                fishingSessions[session.characterId]=session.copy(elapsedSeconds=session.elapsedSeconds+progress)
+            }
         }
         fishingSpots.values.toList().forEach { spot ->
             if(spot.fishStock>=spot.maximumStock || spot.respawnSeconds<=0f) return@forEach
@@ -351,7 +402,7 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     }
 
     fun snapshot():HuntGatherSnapshot=HuntGatherSnapshot(wildlifeDefinitions.values.toList(),wildlife.values.toList(),
-        forageDefinitions.values.toList(),forageNodes.values.toList(),fishingSpots.values.toList(),fishingSessions.values.toList(),inventories.values.toList(),tracks.values.toList(),marineFishRuntime?.snapshot() ?: MarineFishSnapshot(),marineFishElapsedSeconds)
+        forageDefinitions.values.toList(),forageNodes.values.toList(),fishingSpots.values.toList(),fishingSessions.values.toList(),inventories.values.toList(),tracks.values.toList(),marineFishRuntime?.snapshot() ?: MarineFishSnapshot(),marineFishElapsedSeconds,baitDefinitions.values.toList())
 
     private fun characterPosition(scene:GameObjectScene,id:String):Float3 {
         val character=scene.find(id) ?: error("Character does not exist.")

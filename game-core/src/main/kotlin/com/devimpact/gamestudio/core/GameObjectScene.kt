@@ -436,7 +436,8 @@ data class GameObjectSceneDocument(
     val resourceGathering: GatheringSnapshot = GatheringSnapshot(),
     val farming: FarmingSnapshot = FarmingSnapshot(),
     val fieldOperations: FieldOperationsSnapshot = FieldOperationsSnapshot(),
-    val hunting: HuntGatherSnapshot = HuntGatherSnapshot()
+    val hunting: HuntGatherSnapshot = HuntGatherSnapshot(),
+    val foodService:FoodServiceSnapshot = FoodServiceSnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -448,6 +449,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     var farmingSnapshot: FarmingSnapshot = initial.farming
     var fieldOperationsSnapshot: FieldOperationsSnapshot = initial.fieldOperations
     var huntingSnapshot: HuntGatherSnapshot = initial.hunting
+    var foodServiceSnapshot:FoodServiceSnapshot=initial.foodService
+    private var foodServiceRuntime:FoodServiceSystem=FoodServiceSystem(initial.foodService)
+    fun foodServiceSystem():FoodServiceSystem=foodServiceRuntime
+    fun bindFoodService(runtime:FoodServiceSystem=FoodServiceSystem(foodServiceSnapshot)) { foodServiceRuntime=runtime;foodServiceSnapshot=runtime.snapshot() }
     private var huntingSimulationRuntime: HuntingGatheringSystem? = HuntingGatheringSystem(initial.hunting)
     fun bindHuntingSimulation(runtime:HuntingGatheringSystem=HuntingGatheringSystem(huntingSnapshot)) { huntingSimulationRuntime=runtime;huntingSnapshot=runtime.snapshot() }
     fun huntingGatheringSystem():HuntingGatheringSystem? = huntingSimulationRuntime
@@ -1742,6 +1747,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 hunting.advance(this,dt)
                 huntingSnapshot=hunting.snapshot()
             }
+            foodServiceRuntime.advance(dt)
+            foodServiceSnapshot=foodServiceRuntime.snapshot()
             waterSimulation.advance(dt)
             fluidSimulation?.advance(dt)
             multiphaseMaterialSimulation?.let { materials ->
@@ -4300,7 +4307,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         resourceGathering = resourceGatheringSnapshot,
         farming = farmingSimulationRuntime?.snapshot() ?: farmingSnapshot,
         fieldOperations = fieldOperationsSnapshot,
-        hunting = huntingSimulationRuntime?.snapshot() ?: huntingSnapshot
+        hunting = huntingSimulationRuntime?.snapshot() ?: huntingSnapshot,
+        foodService = foodServiceRuntime.snapshot()
     )
 
     private fun validateGraph() {

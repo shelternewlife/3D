@@ -277,7 +277,7 @@ import SwiftUI
 import SwiftUI
 import SceneKit
 struct GameRootView: View {
-    @Environment(\\.scenePhase) private var scenePhase
+    @Environment(\.scenePhase) private var scenePhase
     @State private var runtime: DevImpactSceneRuntime?
     var body: some View {
         NativeGameView(runtime: $runtime).ignoresSafeArea()

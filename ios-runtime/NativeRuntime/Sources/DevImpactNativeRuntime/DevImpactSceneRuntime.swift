@@ -207,7 +207,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
             try session.setActive(true)
             audioSessionConfigured = true
         } catch {
-            onRuntimeError?("Unable to activate iOS audio session: \\(error)")
+            onRuntimeError?("Unable to activate iOS audio session: \(error)")
         }
     }
 
@@ -216,7 +216,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
         } catch {
-            onRuntimeError?("Unable to deactivate iOS audio session: \\(error)")
+            onRuntimeError?("Unable to deactivate iOS audio session: \(error)")
         }
         audioSessionConfigured = false
     }

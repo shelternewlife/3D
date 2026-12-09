@@ -126,7 +126,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  fun registerEvidenceTarget(society:SocietySystem,id:String,reportId:String,sceneObjectId:String,description:String,reliability:Float,submittedBy:String):PoliceEvidenceTarget {
   require(id !in evidenceTargets&&society.crimeReport(reportId)!=null)
   val physical=scene.find(sceneObjectId)?:error("Evidence object is not present in the scene.")
-  require(physical.active&&physical.type!=GameObjectType.CHARACTER&&physical.vehicle==null&&physical.parentId!=null)
+  require(physical.active&&physical.type!=GameObjectType.CHARACTER&&physical.vehicle==null&&physical.collider?.let{it.enabled&&!it.isTrigger}==true)
   val witness=scene.find(submittedBy)?:error("Evidence submitter is missing.")
   require(witness.active&&witness.type==GameObjectType.CHARACTER&&witness.character!=null)
   return PoliceEvidenceTarget(id,reportId,sceneObjectId,description,reliability,submittedBy).also{evidenceTargets[id]=it}
@@ -159,7 +159,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   val root=scene.find(facility.rootObjectId)?:error("Holding facility scene object missing.")
   val occupied=custody.values.filter{it.holdingFacilityId==holdingFacilityId&&it.status!=PoliceCustodyStatus.RELEASED}.map{it.cellIndex}.toSet()
   val cellIndex=facility.cellSlots.indices.firstOrNull{it !in occupied}?:error("All detention cells are occupied.")
-  facility.cellDoorIds.getOrNull(cellIndex)?.let{doorId->scene.find(doorId)?.collider=scene.find(doorId)?.collider?.copy(enabled=false)}
+  facility.cellDoorIds.getOrNull(cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=false)}}
   val slot=facility.cellSlots[cellIndex]
   val target=Float3(root.transform.position.x+slot.x,root.transform.position.y+slot.y,root.transform.position.z+slot.z)
   movement.setDestination(suspect.id,target,speed=1.0f)
@@ -189,7 +189,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
     return@forEach
    }
    if(distance(officer.transform.position,evidenceObject.transform.position)>2.2f) {
-    val agent=movement.agents().firstOrNull{it.objectId=investigation.officerId}
+    val agent=movement.agents().firstOrNull{it.objectId==investigation.officerId}
     if(agent==null||!agent.moving)movement.setDestination(investigation.officerId,evidenceObject.transform.position,speed=2.0f)
     investigations[investigation.id]=investigation.copy(currentTargetId=target.id,status=PoliceInvestigationStatus.TRAVELLING)
    } else {

@@ -230,7 +230,9 @@ class SurvivalGameplayRuntime(
             var healthAfterHazards = old.health
             if (healthAfterHazards.alive && hazardPressure.damagePerSecond > 0f) {
                 val damage = (hazardPressure.damagePerSecond * deltaSeconds).coerceAtMost(healthAfterHazards.maximumHealth * 0.15f)
-                if (damage >= 0.01f) healthAfterHazards = HealthInjuryDiseaseSystem.applyDamage(healthAfterHazards, damage, BodyRegion.TORSO).state
+                if (damage >= 0.001f) healthAfterHazards = healthAfterHazards.copy(
+                    health = (healthAfterHazards.health - damage).coerceAtLeast(0f)
+                )
             }
             if (healthAfterHazards.alive && hazards != null) {
                 val toxic = hazards.pollutionAt(character.transform.position, PollutionKind.TOXIC_GAS) + hazards.pollutionAt(character.transform.position, PollutionKind.SMOKE)
@@ -379,7 +381,7 @@ class SurvivalGameplayRuntime(
             events += "AUTOMATIC_WATER_CONSUMPTION:${waterQuality.quality.name}"
         }
         val emergency = assessEmergency(current, shelter?.id)
-        if (current.health.alive && current.health.bleeding && current.needs.hunger > 0f && (inventory.inventory(character.id).items["first_aid"] ?: 0) > 0) {
+        if (current.health.alive && current.health.bleeding && (inventory.inventory(character.id).items["first_aid"] ?: 0) > 0) {
             val injury = current.health.injuries.firstOrNull { !it.resolved && it.bleedingPerHour > 0f }
             if (injury != null) {
                 val treated = HealthInjuryDiseaseSystem.treatInjury(current.health, injury.id, 35f).state

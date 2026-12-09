@@ -1,0 +1,29 @@
+# Per-game iOS / iPadOS Xcode project export
+
+The Build Manager's **Generate Xcode Project** action creates an independent Xcode application under:
+
+`<game-project>/build/ios/<GameName>/<GameName>.xcodeproj`
+
+Each game export has its own bundle identifier, display name, version, orientation policy, shared Xcode scheme, Info.plist, native SceneKit runtime source, asset catalog, copied project resources and build script. It does not modify Android, Desktop or Web build targets.
+
+## iPhone and iPad configuration
+
+- Xcode target device family is `1,2` (iPhone and iPad).
+- iPhone and iPad supported orientations are written independently to Info.plist.
+- Minimum deployment target is iOS 15.
+- A supplied PNG/JPEG icon is cropped square and resized into the iPhone/iPad AppIcon slots plus the 1024×1024 App Store icon. If no source image is supplied, a branded initials icon is generated from the app display name.
+- The generated shared scheme can be built with `xcodebuild`.
+
+## Scene and resource export
+
+The generator copies the game's `assets/` and `scenes/` folders. If `scenes/main.scene.json` exists, it reads the actual `GameObjectSceneDocument` and converts its object hierarchy into the native runtime manifest. Primitive mesh types, transforms, visibility, base PBR material values, enabled collider/rigid-body settings, transform keyframes and audio cues are transferred. Audio files are copied using safe project-relative paths.
+
+An explicit `.devimpact/ios/scene.json` or `ios/scene.json` manifest takes precedence over automatic conversion.
+
+## Known export boundaries
+
+This is a real native Xcode project generator and native SceneKit host, not a complete cross-platform gameplay port. Custom editable meshes, imported mesh geometry, custom camera/light rigs, terrain deformation, particle systems, arbitrary game scripts, skeletal skinning, cloth, advanced physics constraints and game-specific input/controller logic are not fully translated by the current GameObject-scene converter. Those systems need their corresponding native/shared adapters before the exported app can reproduce them. The current host renders the exported scene and runs the supported SceneKit physics, transform animation and audio components.
+
+## Build and signing
+
+Project generation can run on Windows, Linux or macOS. Building, simulator execution, device signing, archive creation and IPA export require macOS with Xcode installed. Select an Apple Development Team and signing identity in Xcode's Signing & Capabilities. The generator never creates, stores or guesses Apple private keys, certificates or provisioning profiles.

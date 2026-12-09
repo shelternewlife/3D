@@ -40,6 +40,16 @@ internal fun BuildManagerDialog(
     var windowsSigningPassword by remember(projectDirectory) { mutableStateOf("") }
     var creatingWindowsCertificate by remember { mutableStateOf(false) }
     var windowsSigningStatus by remember { mutableStateOf("PFX/P12 passwords remain in memory only; they are never saved.") }
+    val iosSaved = remember(projectDirectory) { IosXcodeProjectGenerator.loadSettings(projectDirectory) }
+    val defaultIosBundleIdentifier = remember(projectDirectory) {
+        val slug = (projectDirectory?.name ?: "game").lowercase().replace(Regex("[^a-z0-9]+"), "").ifBlank { "game" }
+        "com.devimpact.game." + if (slug.first().isLetter()) slug else "game" + slug
+    }
+    var iosBundleIdentifier by remember(projectDirectory) { mutableStateOf(iosSaved.getProperty("bundleIdentifier", defaultIosBundleIdentifier)) }
+    var iosDisplayName by remember(projectDirectory) { mutableStateOf(iosSaved.getProperty("displayName", projectDirectory?.name ?: "MyGame")) }
+    var iosOrientation by remember(projectDirectory) { mutableStateOf(iosSaved.getProperty("orientation", "all")) }
+    var iosIconPath by remember(projectDirectory) { mutableStateOf(iosSaved.getProperty("iconSource", "")) }
+    var iosExportStatus by remember(projectDirectory) { mutableStateOf("Creates a separate native Xcode project for this game. Xcode builds require macOS.") }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
     fun targetEnabled(target: BuildTarget): Boolean = when (target) {
@@ -132,6 +142,33 @@ internal fun BuildManagerDialog(
         }
     }
 
+    fun generateIosProject() {
+        val selectedProject = projectDirectory ?: return
+        if (running) return
+        running = true
+        iosExportStatus = "Generating Xcode project and iPhone/iPad icon catalog…"
+        val bundle = iosBundleIdentifier.trim()
+        val display = iosDisplayName.trim()
+        val orientation = iosOrientation
+        val icon = iosIconPath.trim().takeIf { it.isNotEmpty() }?.let(::File)
+        val version = configuration.version
+        thread(name = "devimpact-ios-xcode-generator", isDaemon = true) {
+            val result = runCatching {
+                IosXcodeProjectGenerator.generate(selectedProject, File(selectedProject, "build/ios"), bundle, display, version, orientation, icon)
+            }
+            SwingUtilities.invokeLater {
+                running = false
+                iosExportStatus = result.fold(
+                    { generated ->
+                        "Xcode project: ${generated.projectFile.absolutePath}\nApp icon: ${generated.iconFile.absolutePath}\nCopied files: ${generated.copiedFiles}. " +
+                            if (generated.hasSceneManifest) "Native scene manifest included." else "No native scene manifest found; app starts with a default SceneKit scene."
+                    },
+                    { "Xcode generation failed: ${it.message}" }
+                )
+            }
+        }
+    }
+
     fun createWindowsCertificate() {
         if (creatingWindowsCertificate || running || projectDirectory == null) return
         if (windowsSigningPassword.length < 8) { windowsSigningStatus = "PFX password must contain at least 8 characters."; return }
@@ -210,6 +247,32 @@ internal fun BuildManagerDialog(
                 modifier = Modifier.fillMaxWidth().heightIn(max = 650.dp).verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
+                Text("iOS / iPadOS — independent Xcode project", style = MaterialTheme.typography.titleSmall)
+                Text("Creates a separate native Xcode application, copies this game's assets/scenes and native SceneKit runtime, and generates iPhone/iPad app icon sizes. Generation works on Windows/Linux/macOS; compiling and signing require macOS and Xcode.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = iosDisplayName, onValueChange = { iosDisplayName = it }, label = { Text("iOS app display name") }, supportingText = { Text("1–30 characters; used as the Xcode project and app name.") }, singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = iosBundleIdentifier, onValueChange = { iosBundleIdentifier = it }, label = { Text("iOS bundle identifier") }, supportingText = { Text("Unique reverse-DNS identifier, e.g. com.company.mygame.") }, singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth())
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Orientation:")
+                    listOf("portrait", "landscape", "all").forEach { value ->
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            RadioButton(selected = iosOrientation == value, onClick = { iosOrientation = value }, enabled = !running)
+                            Text(value.replaceFirstChar { it.uppercase() })
+                        }
+                    }
+                }
+                OutlinedTextField(value = iosIconPath, onValueChange = { iosIconPath = it }, label = { Text("Optional source app icon (PNG/JPEG)") }, supportingText = { Text("Leave blank to create a branded initials icon from the game name. All iPhone/iPad resolutions are generated.") }, singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = {
+                        val chooser = JFileChooser(projectDirectory)
+                        chooser.dialogTitle = "Choose source app icon"
+                        chooser.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("PNG or JPEG image", "png", "jpg", "jpeg")
+                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) iosIconPath = chooser.selectedFile.absolutePath
+                    }, enabled = !running && projectDirectory != null) { Text("Choose icon…") }
+                    Button(onClick = { generateIosProject() }, enabled = !running && projectDirectory != null) { Text("Generate Xcode Project") }
+                }
+                Text(iosExportStatus, style = MaterialTheme.typography.bodySmall)
+                Text("Output: build/ios/<GameName>/<GameName>.xcodeproj. Each game gets its own bundle ID, Info.plist, shared Xcode scheme, runtime, copied assets and AppIcon.appiconset. Apple signing is configured later in Xcode.", style = MaterialTheme.typography.bodySmall)
+                Divider()
                 Text("Project build target", style = MaterialTheme.typography.titleSmall)
                 targets.forEach { target ->
                     Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

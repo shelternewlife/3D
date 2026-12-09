@@ -77,7 +77,10 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
         installDefaultCameraAndLighting(into: nextScene)
         try loadAudio(manifest.audio, relativeTo: root)
         for definition in manifest.nodes {
-            if let animation = definition.animation, let node = nodes[definition.id] { install(animation: animation, on: node) }
+            if let animation = definition.animation, let node = nodes[definition.id] {
+                install(animation: animation, on: node)
+                if animation.playOnLoad { playAnimation(nodeId: definition.id) }
+            }
         }
         view.setNeedsDisplay()
     }
@@ -169,11 +172,22 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
 
     private func makePhysicsBody(_ definition: DevImpactPhysicsDefinition, node: SCNNode) -> SCNPhysicsBody {
         let type: SCNPhysicsBodyType = definition.type == "static" ? .static : (definition.type == "kinematic" ? .kinematic : .dynamic)
-        let shape = node.geometry.map { SCNPhysicsShape(geometry: $0, options: [.keepAsCompound: true]) } ?? SCNPhysicsShape(node: node, options: [.keepAsCompound: true])
+        let shape: SCNPhysicsShape
+        switch definition.shape {
+        case "sphere":
+            shape = SCNPhysicsShape(geometry: SCNSphere(radius: CGFloat(max(0.001, definition.radius))), options: [.keepAsCompound: true])
+        case "capsule":
+            shape = SCNPhysicsShape(geometry: SCNCapsule(capRadius: CGFloat(max(0.001, definition.radius)), height: CGFloat(max(definition.height, definition.radius * 2))), options: [.keepAsCompound: true])
+        default:
+            shape = node.geometry.map { SCNPhysicsShape(geometry: $0, options: [.keepAsCompound: true]) }
+                ?? SCNPhysicsShape(node: node, options: [.keepAsCompound: true])
+        }
         let body = SCNPhysicsBody(type: type, shape: shape)
         body.mass = CGFloat(max(0.001, definition.mass))
         body.restitution = CGFloat(min(1, max(0, definition.restitution)))
         body.friction = CGFloat(min(1, max(0, definition.friction)))
+        body.damping = CGFloat(max(0, definition.linearDamping))
+        body.velocity = vector(definition.velocity)
         body.isAffectedByGravity = definition.usesGravity
         body.categoryBitMask = definition.trigger ? 2 : 1
         body.collisionBitMask = definition.trigger ? 0 : 1
@@ -194,6 +208,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
             target.eulerAngles = Self.interpolate(pair.0.rotationDegrees, pair.1.rotationDegrees, amount, degrees: true)
             target.scale = Self.interpolate(pair.0.scale, pair.1.scale, amount)
         }
+        action.speed = animation.speed
         animationActions[node.name ?? ""] = animation.loop ? SCNAction.repeatForever(action) : action
     }
 
@@ -221,6 +236,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
             source.isPositional = definition.positional
             source.loops = definition.loop
             audioSources[definition.id] = source
+            if definition.playOnStart { playAudio(cue: definition.id, on: definition.nodeId) }
         }
     }
 
@@ -328,25 +344,34 @@ private struct DevImpactTransformDefinition: Decodable {
     }
 }
 private struct DevImpactPhysicsDefinition: Decodable {
-    let type: String; let mass: Float; let restitution: Float; let friction: Float; let usesGravity: Bool; let trigger: Bool
-    enum CodingKeys: String, CodingKey { case type, mass, restitution, friction, usesGravity, trigger }
+    let type: String; let shape: String; let mass: Float; let restitution: Float; let friction: Float
+    let linearDamping: Float; let velocity: [Float]; let radius: Float; let height: Float
+    let usesGravity: Bool; let trigger: Bool
+    enum CodingKeys: String, CodingKey { case type, shape, mass, restitution, friction, linearDamping, velocity, radius, height, usesGravity, trigger }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         type = try c.decodeIfPresent(String.self, forKey: .type) ?? "static"
+        shape = try c.decodeIfPresent(String.self, forKey: .shape) ?? "box"
         mass = try c.decodeIfPresent(Float.self, forKey: .mass) ?? 1
         restitution = try c.decodeIfPresent(Float.self, forKey: .restitution) ?? 0.1
         friction = try c.decodeIfPresent(Float.self, forKey: .friction) ?? 0.5
+        linearDamping = try c.decodeIfPresent(Float.self, forKey: .linearDamping) ?? 0.05
+        velocity = try c.decodeIfPresent([Float].self, forKey: .velocity) ?? [0,0,0]
+        radius = try c.decodeIfPresent(Float.self, forKey: .radius) ?? 0.5
+        height = try c.decodeIfPresent(Float.self, forKey: .height) ?? 1
         usesGravity = try c.decodeIfPresent(Bool.self, forKey: .usesGravity) ?? true
         trigger = try c.decodeIfPresent(Bool.self, forKey: .trigger) ?? false
     }
 }
 private struct DevImpactAnimationDefinition: Decodable {
-    let duration: Double; let loop: Bool; let keyframes: [DevImpactKeyframe]
-    enum CodingKeys: String, CodingKey { case duration, loop, keyframes }
+    let duration: Double; let loop: Bool; let playOnLoad: Bool; let speed: Float; let keyframes: [DevImpactKeyframe]
+    enum CodingKeys: String, CodingKey { case duration, loop, playOnLoad, speed, keyframes }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         duration = try c.decode(Double.self, forKey: .duration)
         loop = try c.decodeIfPresent(Bool.self, forKey: .loop) ?? true
+        playOnLoad = try c.decodeIfPresent(Bool.self, forKey: .playOnLoad) ?? false
+        speed = try c.decodeIfPresent(Float.self, forKey: .speed) ?? 1
         keyframes = try c.decode([DevImpactKeyframe].self, forKey: .keyframes)
     }
 }
@@ -363,12 +388,15 @@ private struct DevImpactKeyframe: Decodable {
 }
 private struct DevImpactAudioDefinition: Decodable {
     let id: String; let file: String; let gain: Float; let loop: Bool; let positional: Bool
-    enum CodingKeys: String, CodingKey { case id, file, gain, loop, positional }
+    let nodeId: String?; let playOnStart: Bool
+    enum CodingKeys: String, CodingKey { case id, file, gain, loop, positional, nodeId, playOnStart }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id); file = try c.decode(String.self, forKey: .file)
         gain = try c.decodeIfPresent(Float.self, forKey: .gain) ?? 1
         loop = try c.decodeIfPresent(Bool.self, forKey: .loop) ?? false
         positional = try c.decodeIfPresent(Bool.self, forKey: .positional) ?? true
+        nodeId = try c.decodeIfPresent(String.self, forKey: .nodeId)
+        playOnStart = try c.decodeIfPresent(Bool.self, forKey: .playOnStart) ?? false
     }
 }

@@ -1,0 +1,236 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.atan2
+import kotlin.math.sqrt
+
+@Serializable enum class UtilityNetworkKind { WATER, ELECTRICITY, GAS }
+@Serializable enum class UtilityNodeRole { SOURCE, STORAGE, CONSUMER, JUNCTION }
+@Serializable data class UtilityNetworkNode(
+    val id:String,
+    val sceneObjectId:String,
+    val network:UtilityNetworkKind,
+    val role:UtilityNodeRole,
+    val position:Float3,
+    val stored:Float=0f,
+    val capacity:Float=0f,
+    val productionPerSecond:Float=0f,
+    val demandPerSecond:Float=0f,
+    val active:Boolean=true,
+    val deliveredLastStep:Float=0f,
+    val suppliedLastStep:Float=0f,
+    val powered:Boolean=false
+) {
+    init {
+        require(id.isNotBlank()&&sceneObjectId.isNotBlank())
+        require(listOf(stored,capacity,productionPerSecond,demandPerSecond,deliveredLastStep,suppliedLastStep).all{it.isFinite()&&it>=0f})
+        require(stored<=capacity&&productionPerSecond>=0f&&demandPerSecond>=0f)
+        require(role==UtilityNodeRole.CONSUMER||demandPerSecond==0f)
+        require(role==UtilityNodeRole.SOURCE||productionPerSecond==0f)
+    }
+}
+@Serializable data class UtilityPipe(
+    val id:String,
+    val sceneObjectId:String,
+    val fromNodeId:String,
+    val toNodeId:String,
+    val network:UtilityNetworkKind,
+    val capacityPerSecond:Float,
+    val open:Boolean=true,
+    val integrity:Float=1f,
+    val leakRate:Float=0f
+) {
+    init {
+        require(id.isNotBlank()&&sceneObjectId.isNotBlank()&&fromNodeId.isNotBlank()&&toNodeId.isNotBlank()&&fromNodeId!=toNodeId)
+        require(capacityPerSecond.isFinite()&&capacityPerSecond>0f&&integrity.isFinite()&&integrity in 0f..1f&&leakRate.isFinite()&&leakRate>=0f)
+    }
+}
+@Serializable data class UtilityNetworkSnapshot(val nodes:List<UtilityNetworkNode> = emptyList(),val pipes:List<UtilityPipe> = emptyList()) {
+    init { require(nodes.map{it.id}.distinct().size==nodes.size&&pipes.map{it.id}.distinct().size==pipes.size) }
+}
+data class UtilityNetworkUpdate(
+    val nodes:List<UtilityNetworkNode>,
+    val pipes:List<UtilityPipe>,
+    val events:List<String>,
+    val leakedByNetwork:Map<UtilityNetworkKind,Float>
+)
+
+/**
+ * Physical utility graph simulation. Water/gas quantities are liters, electricity is kWh.
+ * Sources replenish node storage; consumers receive resources only through open, intact pipes.
+ * Pipe capacity, leaks, valves, source depletion and power availability are simulated each tick.
+ */
+class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot()) {
+    private val nodes=linkedMapOf<String,UtilityNetworkNode>().apply{initial.nodes.forEach{put(it.id,it)}}
+    private val pipes=linkedMapOf<String,UtilityPipe>().apply{initial.pipes.forEach{put(it.id,it)}}
+
+    fun nodes()=nodes.values.toList()
+    fun pipes()=pipes.values.toList()
+    fun node(id:String)=nodes[id]
+    fun pipe(id:String)=pipes[id]
+
+    fun createNode(
+        scene:GameObjectScene,id:String,network:UtilityNetworkKind,role:UtilityNodeRole,position:Float3,
+        capacity:Float=0f,initialStored:Float=0f,productionPerSecond:Float=0f,demandPerSecond:Float=0f
+    ):UtilityNetworkNode {
+        require(id.isNotBlank()&&id !in nodes)
+        require(capacity.isFinite()&&capacity>=0f&&initialStored.isFinite()&&initialStored in 0f..capacity)
+        require(productionPerSecond.isFinite()&&productionPerSecond>=0f&&demandPerSecond.isFinite()&&demandPerSecond>=0f)
+        val obj=scene.create(GameObjectType.CUBE,"Utility $network $id")
+        obj.transform=ObjectTransform(position,scale=Float3(0.55f,0.55f,0.55f))
+        obj.material=MaterialComponent(color=when(network){
+            UtilityNetworkKind.WATER->Float3(0.08f,0.38f,0.92f)
+            UtilityNetworkKind.ELECTRICITY->Float3(0.95f,0.72f,0.08f)
+            UtilityNetworkKind.GAS->Float3(0.15f,0.72f,0.25f)
+        },emissive=if(network==UtilityNetworkKind.ELECTRICITY)Float3(0.12f,0.08f,0f)else Float3())
+        obj.collider=ColliderComponent()
+        if(network==UtilityNetworkKind.ELECTRICITY&&role==UtilityNodeRole.CONSUMER)
+            obj.light=LightComponent(kind="POINT",intensity=0f,enabled=false)
+        return UtilityNetworkNode(id,obj.id,network,role,position,initialStored,capacity,
+            if(role==UtilityNodeRole.SOURCE)productionPerSecond else 0f,
+            if(role==UtilityNodeRole.CONSUMER)demandPerSecond else 0f).also{nodes[id]=it}
+    }
+
+    fun connect(scene:GameObjectScene,id:String,fromNodeId:String,toNodeId:String,capacityPerSecond:Float):UtilityPipe {
+        require(id.isNotBlank()&&id !in pipes&&capacityPerSecond.isFinite()&&capacityPerSecond>0f)
+        val from=nodes[fromNodeId]?:error("Pipe source node does not exist.")
+        val to=nodes[toNodeId]?:error("Pipe destination node does not exist.")
+        require(from.network==to.network){"Different utility types cannot share a pipe."}
+        val dx=to.position.x-from.position.x;val dy=to.position.y-from.position.y;val dz=to.position.z-from.position.z
+        val length=sqrt(dx*dx+dy*dy+dz*dz).coerceAtLeast(0.1f)
+        val obj=scene.create(GameObjectType.CYLINDER,"Pipe $id")
+        val yaw=Math.toDegrees(atan2(dx,dz).toDouble()).toFloat()
+        val pitch=-Math.toDegrees(atan2(dy.toDouble(),sqrt(dx*dx+dz*dz).coerceAtLeast(0.0001f).toDouble())).toFloat()
+        obj.transform=ObjectTransform(
+            position=Float3((from.position.x+to.position.x)*0.5f,(from.position.y+to.position.y)*0.5f,(from.position.z+to.position.z)*0.5f),
+            rotationDegrees=Float3(pitch,yaw,0f),scale=Float3(0.07f,length*0.5f,0.07f))
+        obj.material=MaterialComponent(color=when(from.network){
+            UtilityNetworkKind.WATER->Float3(0.05f,0.32f,0.9f)
+            UtilityNetworkKind.ELECTRICITY->Float3(0.95f,0.68f,0.05f)
+            UtilityNetworkKind.GAS->Float3(0.1f,0.62f,0.18f)
+        })
+        obj.collider=ColliderComponent(ColliderShape.CAPSULE,isTrigger=true,radius=0.09f,height=length)
+        return UtilityPipe(id,obj.id,fromNodeId,toNodeId,from.network,capacityPerSecond).also{pipes[id]=it}
+    }
+
+    fun setValve(scene:GameObjectScene,pipeId:String,open:Boolean):UtilityPipe {
+        val old=pipes[pipeId]?:error("Pipe does not exist.")
+        scene.find(old.sceneObjectId)?.let{it.material=it.material?.copy(color=if(open)pipeColor(old.network)else Float3(0.28f,0.28f,0.28f))}
+        return old.copy(open=open).also{pipes[pipeId]=it}
+    }
+
+    fun damagePipe(scene:GameObjectScene,pipeId:String,damage:Float):UtilityPipe {
+        require(damage.isFinite()&&damage>0f)
+        val old=pipes[pipeId]?:error("Pipe does not exist.")
+        val next=old.copy(integrity=(old.integrity-damage).coerceAtLeast(0f),
+            leakRate=(old.leakRate+damage*old.capacityPerSecond*0.25f).coerceAtMost(old.capacityPerSecond*2f))
+        pipes[pipeId]=next
+        scene.find(old.sceneObjectId)?.let{it.material=it.material?.copy(color=Float3(0.8f,0.12f,0.08f))}
+        return next
+    }
+
+    fun repairPipe(scene:GameObjectScene,pipeId:String,repair:Float=1f):UtilityPipe {
+        require(repair.isFinite()&&repair>0f)
+        val old=pipes[pipeId]?:error("Pipe does not exist.")
+        val next=old.copy(integrity=(old.integrity+repair).coerceAtMost(1f),
+            leakRate=(old.leakRate-repair*old.capacityPerSecond*0.25f).coerceAtLeast(0f))
+        pipes[pipeId]=next
+        scene.find(old.sceneObjectId)?.let{it.material=it.material?.copy(color=if(next.open)pipeColor(next.network)else Float3(0.28f,0.28f,0.28f))}
+        return next
+    }
+
+    fun setNodeActive(nodeId:String,active:Boolean):UtilityNetworkNode {
+        val old=nodes[nodeId]?:error("Utility node does not exist.")
+        return old.copy(active=active).also{nodes[nodeId]=it}
+    }
+
+    fun advance(scene:GameObjectScene,deltaSeconds:Float):UtilityNetworkUpdate {
+        require(deltaSeconds.isFinite()&&deltaSeconds in 0f..60f)
+        val events=mutableListOf<String>()
+        val leaked=UtilityNetworkKind.entries.associateWith{0f}.toMutableMap()
+        val working=nodes.mapValues{(_,n)->n.copy(deliveredLastStep=0f,suppliedLastStep=0f,powered=false)}.toMutableMap()
+        val leakByPipe=mutableMapOf<String,Float>()
+        pipes.values.forEach{p->
+            if(!p.open||p.integrity<=0f||deltaSeconds<=0f)return@forEach
+            val leak=(p.leakRate*deltaSeconds).coerceAtMost(p.capacityPerSecond*deltaSeconds)
+            if(leak>0f){leakByPipe[p.id]=leak;leaked[p.network]=(leaked[p.network]?:0f)+leak;events+="PIPE_LEAK:${p.id}:$leak"}
+        }
+        UtilityNetworkKind.entries.forEach{kind->
+            val sources=working.values.filter{it.network==kind&&it.active&&(it.role==UtilityNodeRole.SOURCE||(it.role==UtilityNodeRole.STORAGE&&it.stored>0f))}.map{it.id}
+            sources.forEach{id->
+                val n=working[id]!!
+                val produced=n.productionPerSecond*deltaSeconds
+                val available=(n.stored+produced).coerceAtMost(n.capacity)
+                working[id]=n.copy(stored=available,suppliedLastStep=produced)
+            }
+            // Pipe leaks consume actual stock at the nearest upstream source.
+            leakByPipe.forEach{(pipeId,amount)->
+                val pipe=pipes[pipeId]?:return@forEach
+                if(pipe.network!=kind)return@forEach
+                val upstream=findSourcePaths(pipe.fromNodeId,sources,working).firstOrNull()?.first()?:return@forEach
+                val source=working[upstream]?:return@forEach
+                working[upstream]=source.copy(stored=(source.stored-amount).coerceAtLeast(0f))
+            }
+            val consumers=working.values.filter{it.network==kind&&it.active&&it.role==UtilityNodeRole.CONSUMER}
+            consumers.forEach{consumer->
+                var remaining=consumer.demandPerSecond*deltaSeconds
+                var delivered=0f
+                val paths=findSourcePaths(consumer.id,sources,working)
+                paths.forEach{path->
+                    if(remaining<=0.000001f)return@forEach
+                    val sourceId=path.first()
+                    val source=working[sourceId]?:return@forEach
+                    if(!source.active||source.stored<=0f)return@forEach
+                    val pathCapacity=path.drop(1).mapNotNull{pipes[it]}.minOfOrNull{p->
+                        if(p.open&&p.integrity>0f)p.capacityPerSecond*deltaSeconds*(p.integrity)- (leakByPipe[p.id]?:0f) else 0f
+                    }?:0f
+                    val amount=minOf(remaining,source.stored,pathCapacity.coerceAtLeast(0f))
+                    if(amount>0f){
+                        working[sourceId]=source.copy(stored=(source.stored-amount).coerceAtLeast(0f))
+                        remaining-=amount;delivered+=amount
+                    }
+                }
+                val powered=remaining<=0.0001f&&consumer.demandPerSecond>0f
+                working[consumer.id]=consumer.copy(deliveredLastStep=delivered,powered=powered)
+                if(consumer.demandPerSecond>0f&&!powered)events+="UTILITY_SHORTAGE:$kind:${consumer.id}"
+                scene.find(consumer.sceneObjectId)?.let{obj->
+                    when(kind){
+                        UtilityNetworkKind.ELECTRICITY->obj.light?.let{light->obj.light=light.copy(enabled=powered,intensity=if(powered)4f else 0f)}
+                        UtilityNetworkKind.WATER->obj.material=obj.material?.copy(color=if(powered)Float3(0.08f,0.38f,0.92f)else Float3(0.25f,0.25f,0.3f))
+                        UtilityNetworkKind.GAS->obj.material=obj.material?.copy(emissive=if(powered)Float3(0.12f,0.08f,0f)else Float3())
+                    }
+                }
+            }
+        }
+        pipes.values.forEach{p->
+            val obj=scene.find(p.sceneObjectId)?:return@forEach
+            if(p.integrity<=0f)obj.active=false
+        }
+        nodes.clear();nodes.putAll(working)
+        return UtilityNetworkUpdate(nodes.values.toList(),pipes.values.toList(),events,leaked)
+    }
+
+    private fun findSourcePaths(targetId:String,sourceIds:List<String>,state:Map<String,UtilityNetworkNode>):List<List<String>> {
+        val results=mutableListOf<List<String>>()
+        sourceIds.forEach{sourceId->
+            val queue=ArrayDeque<Pair<String,List<String>>>()
+            val visited=mutableSetOf(sourceId)
+            queue.add(sourceId to listOf(sourceId))
+            while(queue.isNotEmpty()){
+                val (current,path)=queue.removeFirst()
+                if(current==targetId){results+=path;break}
+                pipes.values.filter{it.open&&it.integrity>0f&&it.fromNodeId==current}.forEach{pipe->
+                    if(pipe.toNodeId in state&&visited.add(pipe.toNodeId))queue.add(pipe.toNodeId to (path+pipe.toNodeId+pipe.id))
+                }
+            }
+        }
+        return results.sortedBy{path->path.size}
+    }
+
+    fun snapshot()=UtilityNetworkSnapshot(nodes.values.toList(),pipes.values.toList())
+    private fun pipeColor(kind:UtilityNetworkKind)=when(kind){
+        UtilityNetworkKind.WATER->Float3(0.05f,0.32f,0.9f)
+        UtilityNetworkKind.ELECTRICITY->Float3(0.95f,0.68f,0.05f)
+        UtilityNetworkKind.GAS->Float3(0.1f,0.62f,0.18f)
+    }
+}

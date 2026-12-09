@@ -1,0 +1,77 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class UtilityNetworkSystemTest {
+    @Test fun waterFlowsThroughOpenPipeAndValveStopsSupply() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"well",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(),capacity=100f,productionPerSecond=4f)
+        val tap=system.createNode(scene,"tap",UtilityNetworkKind.WATER,UtilityNodeRole.CONSUMER,Float3(4f,0f,0f),demandPerSecond=2f)
+        system.connect(scene,"water-main","well","tap",3f)
+        val flowing=system.advance(scene,2f)
+        assertEquals(4f,system.node("tap")!!.deliveredLastStep,0.001f)
+        assertTrue(flowing.events.none{it.contains("UTILITY_SHORTAGE")})
+        system.setValve(scene,"water-main",false)
+        val stopped=system.advance(scene,2f)
+        assertEquals(0f,system.node("tap")!!.deliveredLastStep,0.001f)
+        assertTrue(stopped.events.any{it=="UTILITY_SHORTAGE:WATER:tap"})
+        assertTrue(scene.find(tap.sceneObjectId)!!.active)
+    }
+
+    @Test fun electricityNetworkPowersRealLightAndGasNetworkDeliversFuel() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        val generator=system.createNode(scene,"generator",UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.SOURCE,
+            Float3(),capacity=10f,productionPerSecond=1f)
+        val lamp=system.createNode(scene,"street-lamp",UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.CONSUMER,
+            Float3(3f,0f,0f),demandPerSecond=0.25f)
+        system.connect(scene,"power-cable","generator","street-lamp",1f)
+        system.advance(scene,2f)
+        assertTrue(system.node("street-lamp")!!.powered)
+        assertTrue(scene.find(lamp.sceneObjectId)!!.light!!.enabled)
+
+        system.createNode(scene,"gas-tank",UtilityNetworkKind.GAS,UtilityNodeRole.SOURCE,
+            Float3(0f,0f,3f),capacity=20f,initialStored=10f)
+        val stove=system.createNode(scene,"stove",UtilityNetworkKind.GAS,UtilityNodeRole.CONSUMER,
+            Float3(3f,0f,3f),demandPerSecond=0.5f)
+        system.connect(scene,"gas-line","gas-tank","stove",1f)
+        system.advance(scene,2f)
+        assertEquals(1f,system.node("stove")!!.deliveredLastStep,0.001f)
+        assertTrue(system.node("stove")!!.powered)
+        assertEquals(9f,system.node("gas-tank")!!.stored,0.001f)
+        assertEquals(1f,system.node("generator")!!.stored,0.001f)
+    }
+
+    @Test fun damagedPipeLeaksConsumesSourceAndCanBeRepaired() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"reservoir",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,
+            Float3(),capacity=100f,initialStored=50f)
+        system.createNode(scene,"house-tap",UtilityNetworkKind.WATER,UtilityNodeRole.CONSUMER,
+            Float3(2f,0f,0f),demandPerSecond=1f)
+        system.connect(scene,"street-pipe","reservoir","house-tap",2f)
+        system.damagePipe(scene,"street-pipe",0.5f)
+        val result=system.advance(scene,2f)
+        assertTrue(result.leakedByNetwork[UtilityNetworkKind.WATER]!!>0f)
+        assertTrue(system.node("reservoir")!!.stored<50f)
+        assertTrue(system.pipe("street-pipe")!!.leakRate>0f)
+        system.repairPipe(scene,"street-pipe",1f)
+        assertEquals(0f,system.pipe("street-pipe")!!.leakRate,0.001f)
+        assertEquals(1f,system.pipe("street-pipe")!!.integrity,0.001f)
+    }
+
+    @Test fun snapshotRestoresNetworkTopologyAndValveState() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"tank",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(),capacity=30f,initialStored=12f)
+        system.createNode(scene,"sink",UtilityNetworkKind.WATER,UtilityNodeRole.CONSUMER,Float3(2f,0f,0f),demandPerSecond=1f)
+        system.connect(scene,"pipe","tank","sink",2f)
+        system.setValve(scene,"pipe",false)
+        val restored=UtilityNetworkSystem(system.snapshot())
+        assertEquals(12f,restored.node("tank")!!.stored,0.001f)
+        assertFalse(restored.pipe("pipe")!!.open)
+        assertEquals(UtilityNetworkKind.WATER,restored.pipe("pipe")!!.network)
+    }
+}

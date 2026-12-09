@@ -63,4 +63,39 @@ class InfantryRoleSystemTest {
         val again=InfantryRoleSystem(result.snapshot).advance(scene,teams,squad,result.battleState,emptyMap(),0.25f)
         assertEquals(base.damage,again.battleState.weapons.getValue("rifle-1").definition.damage,0.001f)
     }
+
+    @Test fun sniperUsesEquippedPrecisionWeaponToFireAtHostileTarget() {
+        val scene=GameObjectScene();val sniper=character(scene,"sniper");val enemy=character(scene,"enemy",0f,30f)
+        val teams=TeamSystem();teams.createTeam("blue","Blue");teams.createTeam("red","Red")
+        teams.assign(scene,sniper.id,"blue");teams.assign(scene,enemy.id,"red");teams.setRelation("blue","red",TeamRelation.HOSTILE)
+        var battle=WeaponSystem.registerHealth(WeaponBattleState(),enemy.id)
+        battle=WeaponSystem.registerHealth(battle,sniper.id)
+        battle=WeaponSystem.equip(battle,"sniper-rifle",sniper.id,WeaponCatalog.find("sniper")!!)
+        val squad=InfantrySquad("s","blue",listOf(InfantryMember(sniper.id,InfantryRole.SNIPER,"sniper-rifle")))
+        val result=InfantryRoleSystem().advance(scene,teams,squad,battle,emptyMap(),0.25f)
+        assertTrue(result.events.any{it.startsWith("SNIPER_ENGAGING")})
+        assertTrue(result.weaponEvents.any{it.type==WeaponEventType.FIRED})
+        assertTrue(result.battleState.weapons.getValue("sniper-rifle").magazineAmmo<5)
+    }
+    @Test fun reconReportsHostileContactsWithExtendedRange() {
+        val scene=GameObjectScene();val recon=character(scene,"recon");val enemy=character(scene,"enemy",0f,190f)
+        val teams=TeamSystem();teams.createTeam("blue","Blue");teams.createTeam("red","Red")
+        teams.assign(scene,recon.id,"blue");teams.assign(scene,enemy.id,"red");teams.setRelation("blue","red",TeamRelation.HOSTILE)
+        val battle=WeaponSystem.registerHealth(WeaponBattleState(),enemy.id)
+        val squad=InfantrySquad("s","blue",listOf(InfantryMember(recon.id,InfantryRole.RECON)))
+        val system=InfantryRoleSystem()
+        val result=system.advance(scene,teams,squad,battle,emptyMap(),0.25f,scoutDetectionRange=160f)
+        assertEquals(listOf(enemy.id),system.markedTargets(recon.id))
+        assertTrue(result.events.any{it.startsWith("RECON_CONTACTS_REPORTED")})
+    }
+    @Test fun medicTreatsActiveDiseaseAsWellAsWounds() {
+        val scene=GameObjectScene();val medic=character(scene,"medic");val patient=character(scene,"patient",1f,0f)
+        val teams=TeamSystem();teams.createTeam("blue","Blue")
+        teams.assign(scene,medic.id,"blue");teams.assign(scene,patient.id,"blue")
+        val sick=HealthInjuryDiseaseSystem.inflictDisease(HealthInjuryDiseaseSystem.create(patient.id),DiseaseType.INFECTION,30f).state
+        val squad=InfantrySquad("s","blue",listOf(InfantryMember(medic.id,InfantryRole.MEDIC),InfantryMember(patient.id)))
+        val result=InfantryRoleSystem().advance(scene,teams,squad,WeaponBattleState(),mapOf(patient.id to sick),0.25f)
+        assertTrue(result.healthStates.getValue(patient.id).diseases.first().severity<sick.diseases.first().severity)
+    }
+
 }

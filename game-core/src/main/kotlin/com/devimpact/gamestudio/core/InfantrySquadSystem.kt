@@ -5,7 +5,7 @@ import kotlin.math.*
 
 @Serializable enum class InfantryFormation { LINE, COLUMN, WEDGE, SQUARE }
 @Serializable enum class InfantryOrder { HOLD, MOVE, ATTACK, RETREAT, PATROL }
-@Serializable enum class InfantryRole { LEADER, RIFLEMAN, SUPPORT, MEDIC, SCOUT }
+@Serializable enum class InfantryRole { LEADER, RIFLEMAN, SUPPORT, MEDIC, SCOUT, SNIPER, RECON }
 @Serializable data class InfantryMember(val characterId:String,val role:InfantryRole=InfantryRole.RIFLEMAN,val weaponId:String?=null) {
     init { require(characterId.isNotBlank()&&weaponId?.isNotBlank()!=false) }
 }

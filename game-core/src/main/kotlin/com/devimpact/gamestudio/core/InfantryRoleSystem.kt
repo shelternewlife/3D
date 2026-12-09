@@ -20,7 +20,8 @@ data class InfantryRoleAdvanceResult(
     val battleState:WeaponBattleState,
     val healthStates:Map<String,CharacterHealthState>,
     val detectedTargets:Map<String,List<TargetCandidate>>,
-    val events:List<String>
+    val events:List<String>,
+    val weaponEvents:List<WeaponEvent> = emptyList()
 )
 
 /**
@@ -57,6 +58,7 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
         require(riflemanDamageMultiplier.isFinite()&&riflemanDamageMultiplier in 1f..2f)
 
         val events=mutableListOf<String>()
+        val weaponEvents=mutableListOf<WeaponEvent>()
         val nextHealth=healthStates.toMutableMap()
         var battle=battleState
         val detected=linkedMapOf<String,List<TargetCandidate>>()
@@ -98,7 +100,11 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
                 val bleeding=treated.injuries.firstOrNull{!it.resolved&&it.bleedingPerHour>0f}
                 if(bleeding!=null)treated=HealthInjuryDiseaseSystem.treatInjury(treated,bleeding.id,medicalHealingPerSecond*deltaSeconds*4f).state
                 val healed=HealthInjuryDiseaseSystem.restoreHealth(treated,medicalHealingPerSecond*deltaSeconds)
-                nextHealth[member.characterId]=healed.state
+                var medicallyTreated=healed.state
+                medicallyTreated.diseases.filter{it.stage!=DiseaseStage.RECOVERING}.forEach { disease ->
+                    medicallyTreated=HealthInjuryDiseaseSystem.treatDisease(medicallyTreated,disease.type,(medicalHealingPerSecond*deltaSeconds*2f).coerceAtLeast(0.1f)).state
+                }
+                nextHealth[member.characterId]=medicallyTreated
                 events.add("MEDIC_TREATED:"+medic.characterId+":"+member.characterId)
             }
         }
@@ -115,11 +121,34 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
             }
         }
 
-        members.filter{it.first.role==InfantryRole.SCOUT}.forEach{(scout,_) ->
-            val targets=teams.selectTargets(scene,scout.characterId,battle.health,scoutDetectionRange,32)
+        members.filter{it.first.role==InfantryRole.SCOUT||it.first.role==InfantryRole.RECON}.forEach{(scout,_) ->
+            val recon=scout.role==InfantryRole.RECON
+            val range=(scoutDetectionRange*(if(recon)1.25f else 1f)).coerceAtMost(2000f)
+            val targets=teams.selectTargets(scene,scout.characterId,battle.health,range,if(recon)64 else 32)
             detected[scout.characterId]=targets
             markedTargets[scout.characterId]=targets.map{it.objectId}.toMutableList()
-            if(targets.isNotEmpty())events.add("SCOUT_TARGETS_MARKED:"+scout.characterId+":"+targets.size)
+            if(targets.isNotEmpty())events.add((if(recon)"RECON_CONTACTS_REPORTED:" else "SCOUT_TARGETS_MARKED:")+scout.characterId+":"+targets.size)
+        }
+
+        members.filter{it.first.role==InfantryRole.SNIPER}.forEach{(sniper,object3d)->
+            val weaponId=sniper.weaponId
+            val weapon=weaponId?.let{battle.weapons[it]}
+            if(weapon==null||weapon.ownerId!=sniper.characterId||weapon.definition.weaponClass !in setOf(WeaponClass.SNIPER,WeaponClass.MARKSMAN)){
+                if(weaponId!=null&&battle.weapons[weaponId]?.ownerId==sniper.characterId) battle=WeaponSystem.setTrigger(battle,weaponId,false,Float3(0f,0f,1f))
+                events.add("SNIPER_REQUIRES_PRECISION_WEAPON:"+sniper.characterId)
+                return@forEach
+            }
+            val target=teams.selectTargets(scene,sniper.characterId,battle.health,minOf(weapon.definition.maximumRange,scoutDetectionRange*2f),1).firstOrNull()
+            if(target==null){battle=WeaponSystem.setTrigger(battle,weaponId,false,Float3(0f,0f,1f));return@forEach}
+            val targetObject=scene.find(target.objectId)?:return@forEach
+            val from=object3d.transform.position;val to=targetObject.transform.position
+            battle=WeaponSystem.setTrigger(battle,weaponId,true,Float3(to.x-from.x,to.y-from.y,to.z-from.z))
+            events.add("SNIPER_ENGAGING:"+sniper.characterId+":"+target.objectId)
+        }
+        if(deltaSeconds>0f&&members.any{it.first.role==InfantryRole.SNIPER}){
+            val fired=WeaponSystem.advance(scene,battle,deltaSeconds)
+            battle=fired.state
+            weaponEvents.addAll(fired.events)
         }
 
         members.filter{it.first.role==InfantryRole.RIFLEMAN}.forEach{(rifleman,_) ->
@@ -133,7 +162,7 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
                 events.add("RIFLEMAN_COMBAT_TRAINING:"+rifleman.characterId)
             }
         }
-        return InfantryRoleAdvanceResult(snapshot(),battle,nextHealth,detected,events)
+        return InfantryRoleAdvanceResult(snapshot(),battle,nextHealth,detected,events,weaponEvents)
     }
 
     fun markedTargets(scoutId:String):List<String> = markedTargets[scoutId]?.toList()?:emptyList()

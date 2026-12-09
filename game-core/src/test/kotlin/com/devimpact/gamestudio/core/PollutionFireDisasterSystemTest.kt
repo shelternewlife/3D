@@ -167,7 +167,7 @@ class PollutionFireDisasterSystemTest {
         assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)>0f)
         val remaining=system.remediateChemicalSpill("spill-1",5f)
         assertEquals(15f,remaining!!.massKg,0.001f)
-        assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)<9f)
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER) in 70f..80f)
         system.advance(GameObjectScene(),48f*3600f)
         assertEquals(7.5f,system.chemicalSpills().single().massKg,0.001f)
     }

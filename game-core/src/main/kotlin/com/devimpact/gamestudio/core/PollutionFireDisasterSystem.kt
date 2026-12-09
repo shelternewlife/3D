@@ -357,8 +357,12 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             var stability=cell.soilStability
             var fuel=cell.vegetationFuel
             var waterDepth=cell.surfaceWaterDepthMeters
-            disasters.values.filter{distance(it.center,cell.center)<it.radius+cell.radius}.forEach{hazard->
-                val falloff=(1f-distance(hazard.center,cell.center)/(hazard.radius+cell.radius)).coerceIn(0f,1f)
+            disasters.values.filter{hazard->
+                val influenceRadius=if(hazard.kind==NaturalDisasterKind.TSUNAMI)min(hazard.radius,(hazard.elapsedSeconds+deltaSeconds)*hazard.waveSpeedMetersPerSecond)else hazard.radius
+                distance(hazard.center,cell.center)<influenceRadius+cell.radius
+            }.forEach{hazard->
+                val influenceRadius=if(hazard.kind==NaturalDisasterKind.TSUNAMI)min(hazard.radius,(hazard.elapsedSeconds+deltaSeconds)*hazard.waveSpeedMetersPerSecond)else hazard.radius
+                val falloff=(1f-distance(hazard.center,cell.center)/(influenceRadius+cell.radius)).coerceIn(0f,1f)
                 when(hazard.kind){
                     NaturalDisasterKind.DROUGHT->{moisture=(moisture-0.015f*hazard.intensity*falloff*hours).coerceAtLeast(0f);fuel=(fuel-0.003f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
                     NaturalDisasterKind.FLOOD->{moisture=(moisture+0.08f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.18f*hazard.intensity*falloff*hours;stability=(stability-0.012f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
@@ -467,9 +471,9 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
     /** Integrates accumulated air/smoke/toxic exposure into respiratory disease and persistent health damage. */
     fun updateCharacterExposure(position:Float3,health:CharacterHealthState,deltaSeconds:Float,protection:Float=0f):Pair<CharacterHealthState,List<HazardEvent>> {
         require(deltaSeconds.isFinite()&&deltaSeconds>=0f&&protection.isFinite()&&protection in 0f..1f)
-        val air=(pollutionAt(position,PollutionKind.AIR)+pollutionAt(position,PollutionKind.SMOKE)+pollutionAt(position,PollutionKind.TOXIC_GAS)).coerceIn(0f,100f)*(1f-protection)
-        val water=pollutionAt(position,PollutionKind.WATER)
-        val soil=pollutionAt(position,PollutionKind.SOIL)
+        val air=(pollutionAt(position,PollutionKind.AIR)+pollutionAt(position,PollutionKind.SMOKE)+pollutionAt(position,PollutionKind.TOXIC_GAS)+pollutionAt(position,PollutionKind.CHEMICAL)).coerceIn(0f,100f)*(1f-protection)
+        val water=(pollutionAt(position,PollutionKind.WATER)+pollutionAt(position,PollutionKind.WASTE_LEACHATE)).coerceIn(0f,100f)
+        val soil=(pollutionAt(position,PollutionKind.SOIL)+pollutionAt(position,PollutionKind.WASTE_LEACHATE)).coerceIn(0f,100f)
         var state=health;val events=mutableListOf<HazardEvent>()
         if(air>=15f&&state.alive){
             val damage=air*deltaSeconds/3600f*0.025f

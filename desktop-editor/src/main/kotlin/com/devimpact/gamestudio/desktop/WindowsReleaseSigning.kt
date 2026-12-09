@@ -119,8 +119,10 @@ object WindowsReleaseSigning {
         val script = """
             ${'$'}ErrorActionPreference = 'Stop'
             ${'$'}secure = ConvertTo-SecureString ${'$'}env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-            ${'$'}certs = Import-PfxCertificate -FilePath ${'$'}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${'$'}secure
-            ${'
+            ${'$'}certs = Import-PfxCertificate -FilePath ${'$'}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\\CurrentUser\\My' -Password ${'$'}secure
+            ${'$'}codeSigningCert = ${'$'}certs | Where-Object { ${'HasPrivateKey -and (${'$'}_ .EnhancedKeyUsageList | Where-Object { ${'$'}_ .ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' }) } | Select-Object -First 1
+            if (-not ${'$'}codeSigningCert) { throw 'PFX contains no private-key Code Signing certificate' }
+            ${'$'}thumb = ${'$'}codeSigningCert.Thumbprint
             try {
                 foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
                     if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
@@ -131,7 +133,52 @@ object WindowsReleaseSigning {
                     Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
                 }
             } finally {
-                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()}_.HasPrivateKey -and (${'EnhancedKeyUsageList | Where-Object { ${'$'}_ .ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' }) } | Select-Object -First 1
+            if (-not ${'$'}codeSigningCert) { throw 'PFX contains no private-key Code Signing certificate' }
+            ${'$'}thumb = ${'$'}codeSigningCert.Thumbprint
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()}_.EnhancedKeyUsageList | Where-Object { ${'ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' }) } | Select-Object -First 1
+            if (-not ${'$'}codeSigningCert) { throw 'PFX contains no private-key Code Signing certificate' }
+            ${'$'}thumb = ${'$'}codeSigningCert.Thumbprint
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()}_.ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' }) } | Select-Object -First 1
+            if (-not ${'$'}codeSigningCert) { throw 'PFX contains no private-key Code Signing certificate' }
+            ${'$'}thumb = ${'$'}codeSigningCert.Thumbprint
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
             }
         """.trimIndent()
         val result = runPowerShell(script, mapOf(

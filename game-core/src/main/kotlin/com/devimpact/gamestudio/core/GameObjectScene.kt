@@ -555,11 +555,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             system.createHospital(this, "auto-medical-center", "Medical Center", center)
         }
         if (createDefaultInfrastructure && all().none { it.vehicle?.kind == VehicleKind.AMBULANCE }) {
-            val ambulanceId = system.createAmbulance(
-                this, "Emergency Ambulance", Float3(center.x + 5f, center.y, center.z + 7f)
-            )
-            system.configureAmbulanceCrew(ambulanceId, paramedics = 2, firstAidKits = 3, bandages = 6, oxygenUnits = 2)
+            system.createAmbulance(this, "Emergency Ambulance", Float3(center.x + 5f, center.y, center.z + 7f))
         }
+        val registeredCrews = system.advancedCareSnapshot().ambulanceCrews.map { it.ambulanceId }.toSet()
+        all().filter { it.active && it.vehicle?.kind == VehicleKind.AMBULANCE && it.id !in registeredCrews }
+            .forEach { ambulance ->
+                system.configureAmbulanceCrew(ambulance.id, paramedics = 2, firstAidKits = 3, bandages = 6, oxygenUnits = 2)
+            }
         medicalEmergencyRuntime = system
     }
 

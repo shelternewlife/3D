@@ -20,6 +20,7 @@ class IncompressibleFluid3D(val settings:Fluid3DSettings=Fluid3DSettings()) {
     private var vx=FloatArray(count); private var vy=FloatArray(count); private var vz=FloatArray(count)
     private var pressure=FloatArray(count); private var solid=BooleanArray(count)
     private var elapsed=0.0
+    val elapsedSeconds:Double get()=elapsed
     private fun id(x:Int,y:Int,z:Int)=(z*sy+y)*sx+x
     private fun inside(x:Int,y:Int,z:Int)=x in 0 until sx&&y in 0 until sy&&z in 0 until sz
     private fun clampX(x:Int)=x.coerceIn(0,sx-1)
@@ -147,9 +148,21 @@ object RockFractureSystem {
             val sourceIndices=triangles.flatMap{t->mesh.indices.subList(t*3,t*3+3)}
             val points=sourceIndices.map{mesh.vertices[it]}
             val center=Float3(points.map{it.x}.average().toFloat(),points.map{it.y}.average().toFloat(),points.map{it.z}.average().toFloat())
-            val local=points.map{Float3(it.x-center.x,it.y-center.y,it.z-center.z)}
-            val indices=local.indices.toList()
-            val shardMesh=EditableMesh(local,indices)
+            val shardVertices=mutableListOf<Float3>();val shardIndices=mutableListOf<Int>()
+            triangles.forEach{triangle->
+                val a=mesh.vertices[mesh.indices[triangle*3]]
+                val b=mesh.vertices[mesh.indices[triangle*3+1]]
+                val c=mesh.vertices[mesh.indices[triangle*3+2]]
+                val base=shardVertices.size
+                shardVertices+=listOf(
+                    Float3(a.x-center.x,a.y-center.y,a.z-center.z),
+                    Float3(b.x-center.x,b.y-center.y,b.z-center.z),
+                    Float3(c.x-center.x,c.y-center.y,c.z-center.z),
+                    Float3(0f,0f,0f))
+                shardIndices.addAll(listOf(base,base+1,base+2,base,base+3,base+1,
+                    base+1,base+3,base+2,base+2,base+3,base))
+            }
+            val shardMesh=EditableMesh(shardVertices,shardIndices)
             val mass=(source.rigidBody?.mass?:max(1f,energyJoules/1000f))/fragmentCount
             val dx=center.x*source.transform.scale.x;val dy=center.y*source.transform.scale.y;val dz=center.z*source.transform.scale.z
             val p=source.transform.position

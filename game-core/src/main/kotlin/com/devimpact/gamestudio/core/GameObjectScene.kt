@@ -447,6 +447,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     )
     private var marineHydrology: MarineHydrologyGeologySystem? = null
+    private var fluidSimulation: IncompressibleFluid3D? = null
     private var hazardSimulation: PollutionFireDisasterSystem? = null
     private var hazardDestruction: EnvironmentDestructionSystem? = null
     private var hazardCharacterHealth: Map<String,CharacterHealthState> = emptyMap()
@@ -497,6 +498,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun bindMarineHydrology(system:MarineHydrologyGeologySystem) { marineHydrology=system }
     fun marineHydrologySystem():MarineHydrologyGeologySystem? = marineHydrology
     fun unbindMarineHydrology() { marineHydrology=null }
+
+    /** Binds the 3-D pressure-projected fluid domain to the fixed-step world physics loop. */
+    fun bindFluidSimulation(system:IncompressibleFluid3D) { fluidSimulation=system }
+    fun fluidSimulationRuntime():IncompressibleFluid3D? = fluidSimulation
+    fun unbindFluidSimulation() { fluidSimulation=null }
 
     fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
 
@@ -677,6 +683,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val dt = total / steps
         repeat(steps) {
             waterSimulation.advance(dt)
+            fluidSimulation?.advance(dt)
             marineHydrology?.let { hydro -> hydro.advance(dt); hydro.applyToScene(this,dt); hydro.syncWaterfallSprayToScene(this) }
             advanceVehicleSimulations(dt)
             entries.values.filter { it.active && it.vehicle == null && it.rigidBody?.let { body -> !body.isKinematic } == true }

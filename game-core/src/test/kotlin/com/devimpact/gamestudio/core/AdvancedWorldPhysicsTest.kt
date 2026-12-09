@@ -47,4 +47,12 @@ class AdvancedWorldPhysicsTest {
   assertTrue(geology.strata("column").any{it.topMeters==10f&&it.bottomMeters==7f})
   assertTrue(geology.strata("column").any{it.topMeters==3f&&it.bottomMeters==0f})
  }
+ @Test fun fluidDomainAdvancesInsideWorldFixedStep(){
+  val scene=GameObjectScene()
+  val fluid=IncompressibleFluid3D(Fluid3DSettings(nx=8,ny=8,nz=8,pressureIterations=8))
+  scene.bindFluidSimulation(fluid)
+  scene.advanceWorldPhysics(0.04f)
+  assertTrue(fluid.elapsedSeconds>0.0)
+ }
+
 }

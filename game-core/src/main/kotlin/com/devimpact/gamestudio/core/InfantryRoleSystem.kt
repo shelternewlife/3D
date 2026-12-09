@@ -92,7 +92,7 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
                 if(distance>medicalRadius)return@mapNotNull null
                 Triple(member,obj,state)
             }.sortedByDescending{(_,_,state)->
-                (state.maximumHealth-state.health)+state.injuries.filter{!it.resolved}.sumOf{it.severity.toDouble()}.toFloat()
+                (state.maximumHealth-state.health)+state.injuries.filter{!it.resolved}.sumOf{it.severity.toDouble()}.toFloat()+state.diseases.sumOf{it.severity.toDouble()}.toFloat()
             }.firstOrNull()
             if(patient!=null&&deltaSeconds>0f&&medicalHealingPerSecond>0f){
                 val (member,_,state)=patient
@@ -142,6 +142,7 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
             if(target==null){battle=WeaponSystem.setTrigger(battle,weaponId,false,Float3(0f,0f,1f));return@forEach}
             val targetObject=scene.find(target.objectId)?:return@forEach
             val from=object3d.transform.position;val to=targetObject.transform.position
+            battle=WeaponSystem.setTrigger(battle,weaponId,false,Float3(to.x-from.x,to.y-from.y,to.z-from.z))
             battle=WeaponSystem.setTrigger(battle,weaponId,true,Float3(to.x-from.x,to.y-from.y,to.z-from.z))
             events.add("SNIPER_ENGAGING:"+sniper.characterId+":"+target.objectId)
         }

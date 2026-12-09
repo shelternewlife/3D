@@ -34,8 +34,8 @@ import kotlin.math.sqrt
 ) {
  init { require(officers.map{it.characterId}.distinct().size==officers.size&&warrants.map{it.id}.distinct().size==warrants.size&&custody.map{it.characterId}.distinct().size==custody.size&&facilities.map{it.id}.distinct().size==facilities.size&&patrolVehicles.map{it.vehicleId}.distinct().size==patrolVehicles.size&&evidenceTargets.map{it.id}.distinct().size==evidenceTargets.size&&investigations.map{it.id}.distinct().size==investigations.size) }
 }
-@Serializable data class PoliceHoldingFacility(val id:String,val rootObjectId:String,val cellPosition:Float3,val releasePosition:Float3,val cellSlots:List<Float3> = listOf(cellPosition),val cellDoorIds:List<String> = emptyList()) {
- init { require(id.isNotBlank()&&rootObjectId.isNotBlank()&&cellSlots.isNotEmpty()&&cellSlots.all{listOf(it.x,it.y,it.z).all(Float::isFinite)}&&cellDoorIds.size<=cellSlots.size) }
+@Serializable data class PoliceHoldingFacility(val id:String,val rootObjectId:String,val cellPosition:Float3,val releasePosition:Float3,val cellSlots:List<Float3> = listOf(cellPosition),val cellDoorIds:List<String> = emptyList(),val entranceGateObjectId:String?=null) {
+ init { require(id.isNotBlank()&&rootObjectId.isNotBlank()&&cellSlots.isNotEmpty()&&cellSlots.all{listOf(it.x,it.y,it.z).all(Float::isFinite)}&&cellDoorIds.size<=cellSlots.size&&(entranceGateObjectId==null||entranceGateObjectId.isNotBlank())) }
 }
 
 /** Scene-backed police: waypoint patrols, judicial warrants, physical walking to custody and release movement. */
@@ -57,7 +57,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   val root=scene.create(GameObjectType.EMPTY_PARENT,name+" - Secure Police Detention Centre");root.transform=ObjectTransform(origin)
   fun part(label:String,p:Float3,s:Float3,color:Float3,solid:Boolean=true):GameObject {
    val o=scene.create(GameObjectType.CUBE,label,root.id);o.transform=ObjectTransform(p,scale=s);o.material=MaterialComponent(color=color,roughness=0.84f)
-   if(solid)o.collider=o.collider!!.copy(shape=ColliderShape.BOX)
+   if(solid)o.collider=o.collider!!.copy(shape=ColliderShape.BOX) else o.collider=o.collider?.copy(enabled=false)
    return o
   }
   val concrete=Float3(0.39f,0.42f,0.45f);val steel=Float3(0.16f,0.19f,0.22f);val floor=Float3(0.55f,0.56f,0.54f)
@@ -91,9 +91,21 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   part("Interview room partition",Float3(-9.0f,1.6f,-3.0f),Float3(0.2f,3.2f,6f),concrete)
   part("Perimeter watch tower",Float3(10.0f,4.5f,-9.0f),Float3(3.2f,9f,3.2f),steel)
   part("Watch tower observation deck",Float3(10.0f,9.2f,-9.0f),Float3(4.2f,0.4f,4.2f),concrete)
+  val gate=part("Motorized secure sally port gate",Float3(0f,2.5f,10.4f),Float3(7.0f,4.5f,0.22f),steel,false)
   val floodlight=scene.create(GameObjectType.LIGHT,"Detention perimeter floodlights",root.id)
   floodlight.transform=ObjectTransform(Float3(0f,4.8f,0f));floodlight.light=LightComponent(kind="AREA",color=Float3(0.82f,0.9f,1f),intensity=3.5f,range=32f,enabled=true)
-  return PoliceHoldingFacility(id,root.id,slots.first(),Float3(0f,0f,14f),slots,doors).also{facilities[id]=it}
+  return PoliceHoldingFacility(id,root.id,slots.first(),Float3(0f,0f,14f),slots,doors,gate.id).also{facilities[id]=it}
+ }
+ fun setHoldingGate(facilityId:String,open:Boolean) {
+  val facility=facilities[facilityId]?:error("Holding facility missing.")
+  val gateId=facility.entranceGateObjectId?:return
+  val gate=scene.find(gateId)?:error("Holding gate scene object is missing.")
+  gate.collider=gate.collider?.copy(enabled=!open)
+  gate.transform=gate.transform.copy(rotationDegrees=Float3(0f,if(open)90f else 0f,0f))
+ }
+ private fun refreshHoldingGate(facilityId:String) {
+  val moving=custody.values.any{it.holdingFacilityId==facilityId&&it.status in setOf(PoliceCustodyStatus.MOVING_TO_CELL,PoliceCustodyStatus.ESCORTING_TO_COURT,PoliceCustodyStatus.RELEASING)}
+  setHoldingGate(facilityId,moving)
  }
  fun registerOfficer(characterId:String):PoliceOfficer {
   val obj=scene.find(characterId)?:error("Police officer character missing.")
@@ -168,7 +180,10 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   val slot=facility.cellSlots[cellIndex]
   val target=Float3(root.transform.position.x+slot.x,root.transform.position.y+slot.y,root.transform.position.z+slot.z)
   movement.setDestination(suspect.id,target,speed=1.0f)
-  return PoliceCustody(suspect.id,warrantId,holdingFacilityId,PoliceCustodyStatus.MOVING_TO_CELL,cellIndex=cellIndex).also{custody[suspect.id]=it}
+  val record=PoliceCustody(suspect.id,warrantId,holdingFacilityId,PoliceCustodyStatus.MOVING_TO_CELL,cellIndex=cellIndex)
+  custody[suspect.id]=record
+  refreshHoldingGate(holdingFacilityId)
+  return record
  }
 
  fun escortToCourt(characterId:String,courtPosition:Float3):PoliceCustody {
@@ -176,7 +191,10 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   require(listOf(courtPosition.x,courtPosition.y,courtPosition.z).all{it.isFinite()})
   facilities[record.holdingFacilityId]?.cellDoorIds?.getOrNull(record.cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=false)}}
   movement.setDestination(characterId,courtPosition,speed=1.3f)
-  return record.copy(status=PoliceCustodyStatus.ESCORTING_TO_COURT,courtPosition=courtPosition).also{custody[characterId]=it}
+  val next=record.copy(status=PoliceCustodyStatus.ESCORTING_TO_COURT,courtPosition=courtPosition)
+  custody[characterId]=next
+  refreshHoldingGate(record.holdingFacilityId)
+  return next
  }
  private fun advanceInvestigations(society:SocietySystem) {
   investigations.values.toList().forEach{investigation->
@@ -287,6 +305,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
     }
    }
   }
+  facilities.keys.toList().forEach(::refreshHoldingGate)
  }
  private fun distance(a:Float3,b:Float3):Float {val x=a.x-b.x;val y=a.y-b.y;val z=a.z-b.z;return sqrt(x*x+y*y+z*z)}
 }

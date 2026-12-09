@@ -55,12 +55,15 @@ data class FishingConditions(
     val depthMetres:Float=3f
 ) {
     init { require(listOf(waterTemperatureC,currentSpeed,waterClarity,timeOfDayHour,depthMetres).all { it.isFinite() });require(currentSpeed>=0f && waterClarity in 0f..1f && timeOfDayHour in 0f..24f && depthMetres>=0f) }
-    fun catchMultiplier():Float {
+    fun catchMultiplier(location:FishingLocationKind):Float {
         val clarity=0.55f+waterClarity*0.55f
         val current=(1f-currentSpeed/3f).coerceIn(0.35f,1.15f)
         val weatherFactor=when(weather){FishingWeather.CLEAR->1f;FishingWeather.CLOUDY->1.12f;FishingWeather.RAIN->1.08f;FishingWeather.STORM->0.35f}
         val timeFactor=if(timeOfDayHour in 5f..9f || timeOfDayHour in 17f..21f) 1.2f else 0.85f
-        return (clarity*current*weatherFactor*timeFactor).coerceIn(0.2f,1.5f)
+        val temperatureFactor=(1f-kotlin.math.abs(waterTemperatureC-18f)/35f).coerceIn(0.4f,1f)
+        val depthLimit=when(location){FishingLocationKind.RIVER->30f;FishingLocationKind.LAKE->100f;FishingLocationKind.POND->12f;FishingLocationKind.COAST->200f;FishingLocationKind.REEF->80f;FishingLocationKind.DEEP_SEA->1500f}
+        val depthFactor=if(depthMetres<=depthLimit) 1f else 0.4f
+        return (clarity*current*weatherFactor*timeFactor*temperatureFactor*depthFactor).coerceIn(0.15f,1.6f)
     }
 }
 
@@ -377,7 +380,10 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
             if(scene.find(session.characterId)!=null) {
                 val spot=fishingSpots[session.spotId] ?: return@forEach
                 val baitMultiplier=session.baitItemId?.let { baitDefinitions[it]?.attractionMultiplier } ?: 1f
-                val progress=deltaSeconds*baitMultiplier*spot.conditions.catchMultiplier()
+                val preferredBaitMultiplier=if(spot.fishSpeciesId!=null && session.baitItemId?.let { baitDefinitions[it]?.preferredSpeciesIds?.contains(spot.fishSpeciesId) }==true) 1.4f else 1f
+                val speciesProfile=spot.fishSpeciesId?.let { id -> marineFishRuntime?.speciesProfiles()?.firstOrNull { it.speciesId==id } }
+                val temperatureSuitability=if(speciesProfile==null || spot.conditions.waterTemperatureC in speciesProfile.temperatureMinC..speciesProfile.temperatureMaxC) 1f else 0.45f
+                val progress=deltaSeconds*baitMultiplier*preferredBaitMultiplier*temperatureSuitability*spot.conditions.catchMultiplier(spot.locationKind)
                 fishingSessions[session.characterId]=session.copy(elapsedSeconds=session.elapsedSeconds+progress)
             }
         }

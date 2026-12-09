@@ -124,10 +124,16 @@ class FoodServiceSystem(initial:FoodServiceSnapshot=FoodServiceSnapshot()) {
     }
     fun stockRestaurant(restaurantId:String,fromOwnerId:String,itemId:String,quantity:Int):FoodIngredientLot {
         val r=restaurants[restaurantId] ?: error("Restaurant does not exist.")
-        val available=lots.values.filter { it.lotId.startsWith(fromOwnerId+"|") && it.itemId==itemId && !it.spoiled && it.freshnessSeconds>0f }.sumOf { it.quantity }
+        val source=lots.values.filter { it.lotId.startsWith(fromOwnerId+"|") && it.itemId==itemId && !it.spoiled && it.freshnessSeconds>0f }
+        val available=source.sumOf { it.quantity }
         require(available>=quantity && quantity>0) { "Not enough fresh ingredients to stock the restaurant." }
-        consumeLots(fromOwnerId,itemId,quantity)
-        return addIngredient(r.id,itemId,quantity,0.95f,2400f)
+        val transferred=consumeLots(fromOwnerId,itemId,quantity)
+        val total=transferred.sumOf { it.quantity }.coerceAtLeast(1)
+        val quality=transferred.fold(0f) { sum,lot -> sum+lot.quality*lot.quantity }/total
+        val remainingLife=transferred.minOf { it.freshnessSeconds }
+        val newLot=FoodIngredientLot(r.id+"|"+UUID.randomUUID().toString(),itemId,quantity,quality,remainingLife,remainingLife)
+        lots[newLot.lotId]=newLot
+        return newLot
     }
 
     fun cook(ownerId:String,recipeId:String,cookingTemperatureC:Float,cookingSeconds:Float):FoodCookingReport {
@@ -139,8 +145,8 @@ class FoodServiceSystem(initial:FoodServiceSnapshot=FoodServiceSnapshot()) {
         }
         val used=recipe.ingredients.flatMap { (item,qty) -> consumeLots(ownerId,item,qty) }
         val total=used.sumOf { it.quantity }.coerceAtLeast(1)
-        val ingredientQuality=used.sumOf { it.quality*it.quantity }/total
-        val freshness=used.sumOf { (it.freshnessSeconds/it.originalShelfLifeSeconds).coerceIn(0f,1f)*it.quantity }/total
+        val ingredientQuality=used.fold(0f) { sum,lot -> sum+lot.quality*lot.quantity }/total
+        val freshness=used.fold(0f) { sum,lot -> sum+(lot.freshnessSeconds/lot.originalShelfLifeSeconds).coerceIn(0f,1f)*lot.quantity }/total
         val tempAccuracy=(1f-abs(cookingTemperatureC-recipe.idealCookingTemperatureC)/max(80f,recipe.idealCookingTemperatureC)).coerceIn(0f,1f)
         val timeAccuracy=(1f-abs(cookingSeconds-recipe.preparationSeconds)/max(30f,recipe.preparationSeconds)).coerceIn(0f,1f)
         val safe=cookingTemperatureC>=recipe.safeInternalTemperatureC

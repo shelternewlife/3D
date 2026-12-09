@@ -164,7 +164,7 @@ internal fun FieldOperationsDialog(
                             operations.triggerAlarm(g, alarm.id, 3, "MANUAL SECURITY ALERT")
                             alarmAudio.playSiren(alarm.transform.position, actor?.transform?.position ?: alarm.transform.position,
                                 Float3(0f, 0f, 1f), 0f, 3)
-                            commit(g, "Security beacon activated and stereo siren playing for six seconds.")
+                            commit(g, "Security beacon activated and stereo siren playing until the alarm is silenced.")
                         }.onFailure { status = it.message ?: "Alarm failed." } }) { Text("Install & trigger alarm") }
                         OutlinedButton(onClick = { runCatching {
                             val g = GameObjectScene(document)

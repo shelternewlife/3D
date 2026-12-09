@@ -208,7 +208,9 @@ class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSn
                 if (overlapWithSignal <= 0f) return@sumOf 0.0
                 val jp = jammer.transform.position
                 val jx = jp.x - p.x; val jy = jp.y - p.y; val jz = jp.z - p.z
-                val jammerDistanceKm = (sqrt(jx*jx + jy*jy + jz*jz) / 1000f).coerceAtLeast(0.001f)
+                val jammerDistance = sqrt(jx*jx + jy*jy + jz*jz)
+                if (jammerDistance > jammerSignal.effectiveRange) return@sumOf 0.0
+                val jammerDistanceKm = (jammerDistance / 1000f).coerceAtLeast(0.001f)
                 val jammerLoss = 92.45f + 20f * kotlin.math.log10(jammerDistanceKm) +
                     20f * kotlin.math.log10((jammerSignal.frequencyMHz / 1000f).coerceAtLeast(0.001f))
                 val jammerDbm = 10f * kotlin.math.log10(jammerSignal.transmitPower.coerceAtLeast(0.0001f)) + 30f -

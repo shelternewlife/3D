@@ -30,11 +30,11 @@ internal class SpatialAudioRuntime:Closeable {
     val dx=source.x-listener.x;val dz=source.z-listener.z;val distance=sqrt(dx*dx+(source.y-listener.y)*(source.y-listener.y)+dz*dz)
     val pan=((dx*forward.z-dz*forward.x)/distance.coerceAtLeast(0.001f)).coerceIn(-1f,1f)
     val leftGain=cos((pan+1f)*PI/4.0).toFloat();val rightGain=sin((pan+1f)*PI/4.0).toFloat()
-    val attenuation=1f/(1f+distance*0.035f)*(1f-0.65f*occlusion);val bytes=ByteArray(4096);var frames=0
-    while(!closed&&!Thread.currentThread().isInterrupted&&frames<44100*6){var offset=0
-     while(offset<bytes.size&&frames<44100*6&&!Thread.currentThread().isInterrupted){
-      val frequency=if((frames/11025)%2==0) 760.0+level*95.0 else 1080.0+level*115.0
-      val phase=2.0*PI*frequency*(frames%44100)/44100.0
+    val attenuation=1f/(1f+distance*0.035f)*(1f-0.65f*occlusion);val bytes=ByteArray(4096);var frames=0L
+    while(!closed&&!Thread.currentThread().isInterrupted){var offset=0
+     while(offset<bytes.size&&!Thread.currentThread().isInterrupted){
+      val frequency=if((frames/11025L)%2L==0L) 760.0+level*95.0 else 1080.0+level*115.0
+      val phase=2.0*PI*frequency*(frames%44100L)/44100.0
       val envelope=0.22+0.08*sin(2.0*PI*2.2*frames/44100.0)
       val sample=(sin(phase)*envelope*attenuation*32767.0).toInt().coerceIn(-32767,32767)
       val left=(sample*leftGain).toInt();val right=(sample*rightGain).toInt()

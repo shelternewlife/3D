@@ -151,7 +151,7 @@ object BuildManager {
         validateSigningProfile(profile)
         val file=File(projectDirectory,".devimpact/settings.properties")
         val s=readProjectSettings(projectDirectory)
-        s.setProperty("android.signing.storeFile",File(profile.storeFile).absoluteFile.normalize().path)
+        s.setProperty("android.signing.storeFile",File(profile.storeFile).absoluteFile.canonicalFile.path)
         s.setProperty("android.signing.keyAlias",profile.keyAlias)
         s.setProperty("android.signing.validityYears",profile.validityYears.toString())
         s.setProperty("android.signing.developerName",profile.developerName.trim())
@@ -175,7 +175,7 @@ object BuildManager {
     fun createAndroidKeystore(p: AndroidSigningProfile, storePassword: String, keyPassword: String): String {
         validateSigningProfile(p)
         require(storePassword.length >= 6 && keyPassword.length >= 6) { "Both passwords must contain at least 6 characters." }
-        val target=File(p.storeFile).absoluteFile.normalize()
+        val target=File(p.storeFile).absoluteFile.canonicalFile
         require(!target.exists()) { "This keystore already exists. Choose another file; existing signing keys are never overwritten." }
         require(target.parentFile.exists() || target.parentFile.mkdirs()) { "Cannot create keystore directory." }
         val bin=File(System.getProperty("java.home"),"bin")

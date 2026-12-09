@@ -162,7 +162,16 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                         }
                     }
                     CharacterGoal.WORK -> {
-                        val employee=employment.employee(next.characterId)
+                        var employee=employment.employee(next.characterId)
+                        if(employee==null && next.targetProductId!=null) {
+                            val offered=employment.job(next.targetProductId)
+                            if(offered!=null && offered.requiredQualifications.isEmpty()) {
+                                employment.apply(scene,next.characterId,offered.id,emptySet(),WorkSchedule())
+                                employee=employment.employee(next.characterId)
+                                events+=CharacterDecisionEvent(next.characterId,"JOB_ACCEPTED",CharacterGoal.WORK,offered.id,
+                                    "Autonomously accepted an available entry-level job.")
+                            }
+                        }
                         val job=employee?.let{employment.job(it.jobId)}
                         val inShift=employee!=null && employee.status==EmploymentStatus.ACTIVE && employee.schedule.isWorkingTime(day,hour)
                         if(!inShift && employee?.clockedIn==true) {
@@ -229,15 +238,32 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
         val job=employee?.let{employment.job(it.jobId)}
         if(employee!=null && employee.status==EmploymentStatus.ACTIVE && employee.schedule.isWorkingTime(day,hour)) {
             val site=job?.worksiteObjectId
-            if(site!=null && scene.find(site)?.active==true)return Triple(CharacterGoal.WORK,site,null)
-            if(site==null)return Triple(CharacterGoal.WORK,null,null)
+            if(site!=null && scene.find(site)?.active==true)return Triple(CharacterGoal.WORK,site,job.id)
+            if(site==null)return Triple(CharacterGoal.WORK,null,job.id)
+        } else if(employee==null) {
+            val available=employment.availableJobs().asSequence()
+                .filter{it.requiredQualifications.isEmpty()}
+                .filter{it.worksiteObjectId==null || scene.find(it.worksiteObjectId)?.active==true}
+                .minByOrNull{candidate->
+                    candidate.worksiteObjectId?.let{siteId->scene.find(siteId)?.let{distance(scene.find(id)!!.transform.position,it.transform.position)}}?:0f
+                }
+            if(available!=null)return Triple(CharacterGoal.WORK,available.worksiteObjectId,available.id)
         }
-        if(state.psychology.happiness<42f || state.psychology.stress>72f) {
-            val nearby=scene.all().asSequence().filter{it.id!=id && it.active && it.type==GameObjectType.CHARACTER && it.character!=null}
-                .filter{distance(scene.find(id)!!.transform.position,it.transform.position)<=18f}
-                .sortedBy{distance(scene.find(id)!!.transform.position,it.transform.position)}
-                .firstOrNull()
-            if(nearby!=null)return Triple(CharacterGoal.SOCIALIZE,nearby.id,null)
+        val characterPosition=scene.find(id)!!.transform.position
+        val socialCandidate=scene.all().asSequence()
+            .filter{it.id!=id && it.active && it.type==GameObjectType.CHARACTER && it.character!=null}
+            .filter{distance(characterPosition,it.transform.position)<=18f}
+            .map{candidate->candidate to social.relationship(id,candidate.id)}
+            .filter{(_,bond)->bond?.isEnemy!=true}
+            .filter{(_,bond)->bond==null || (bond.friendship<35f && bond.secondsSinceInteraction>=30f)}
+            .minWithOrNull(compareBy<Pair<GameObject,SocialBond?>>(
+                {it.second?.friendship?:0f},
+                {distance(characterPosition,it.first.transform.position)}
+            ))?.first
+        if(socialCandidate!=null && (state.psychology.happiness<55f || state.psychology.stress>60f ||
+                social.relationship(id,socialCandidate.id)==null ||
+                (social.relationship(id,socialCandidate.id)?.friendship?:100f)<35f)) {
+            return Triple(CharacterGoal.SOCIALIZE,socialCandidate.id,null)
         }
         return Triple(CharacterGoal.WANDER,null,null)
     }

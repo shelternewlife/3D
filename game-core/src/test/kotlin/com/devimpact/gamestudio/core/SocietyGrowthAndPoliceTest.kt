@@ -7,6 +7,7 @@ class SocietyGrowthAndPoliceTest {
  @Test fun policeUsesPatrolVehicleDispatchAndPhysicalForensicEvidence() {
   val scene=GameObjectScene()
   val officer=scene.create(GameObjectType.CHARACTER,"Patrol Officer")
+  val investigator=scene.create(GameObjectType.CHARACTER,"Investigator")
   val suspect=scene.create(GameObjectType.CHARACTER,"Suspect")
   val witness=scene.create(GameObjectType.CHARACTER,"Witness")
   val judge=scene.create(GameObjectType.CHARACTER,"Judge")
@@ -22,7 +23,7 @@ class SocietyGrowthAndPoliceTest {
 
   val movement=PopulationMovementSystem(scene)
   val police=PoliceSystem(scene,movement)
-  police.registerOfficer(officer.id)
+  police.registerOfficer(officer.id);police.registerOfficer(investigator.id)
   val holding=police.createHoldingFacility("holding","Town Detention",Float3(80f,0f,80f))
   assertTrue(scene.children(holding.rootObjectId).size>=35)
   assertEquals(4,holding.cellSlots.size)
@@ -128,6 +129,31 @@ class SocietyGrowthAndPoliceTest {
   val smuggling=crimes.beginSmuggling("smuggle-1","crime-town",actor.id,"market-1","electronics",1,gang.id,0.1f,0f)
   crimes.advance(0.2f);assertEquals(CriminalActivityStatus.COMPLETED,crimes.activity(smuggling.id)!!.status)
   assertEquals(1,economy.inventory(actor.id).quantities["electronics"]);assertTrue(crimes.gang(gang.id)!!.influence>0f)
+ }
+
+ @Test fun criminalWorldAddsForgedDocumentsForensicsCustomsAndAutomaticPopulation() {
+  val scene=GameObjectScene();val economy=EconomyMarketSystem();val society=SocietySystem()
+  val movement=PopulationMovementSystem(scene);val police=PoliceSystem(scene,movement)
+  val founder=scene.create(GameObjectType.CHARACTER,"Founder")
+  society.createCommunity(scene,"expansion-town","Expansion Town",founder.id,CommunityCulture("Common",emptySet(),emptyList()))
+  economy.openWallet(founder.id,5000L)
+  economy.defineGood(EconomyGood("restricted","Restricted cargo",100L))
+  val expansion=CriminalWorldExpansionSystem(scene,society,economy,police,movement)
+  val profile=expansion.registerProfile(founder.id,0.8f)
+  val forged=expansion.issueForgedDocument("fake-id",CriminalDocumentKind.IDENTITY,founder.id,"City Registry",founder.id)
+  val target=scene.create(GameObjectType.CHARACTER,"Inspector")
+  val deception=expansion.presentDocument("deception-1",founder.id,target.id,"Official identity",75f)
+  assertTrue(deception.exposed)
+  val evidence=scene.create(GameObjectType.CUBE,"Trace sample")
+  evidence.collider=ColliderComponent(ColliderShape.BOX)
+  val sample=expansion.collectForensicSample("sample-1",evidence.id,founder.id,target.id)
+  assertEquals(1f,expansion.matchForensicSample(sample.id,founder.id),0.0001f)
+  val checkpoint=expansion.registerBorderCheckpoint("north-gate",Float3(40f,0f,40f),setOf("restricted"))
+  assertTrue(scene.find(checkpoint.sceneObjectId)!=null)
+  expansion.advance(2f)
+  repeat(10){expansion.advance(2f)}
+  assertTrue(society.community("expansion-town")!!.members.size>1)
+  assertTrue(expansion.snapshot().identities.isNotEmpty())
  }
 
 }

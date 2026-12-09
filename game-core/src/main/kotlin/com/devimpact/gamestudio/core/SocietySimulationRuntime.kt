@@ -47,7 +47,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  private val patrolVehicles=linkedMapOf<String,PolicePatrolVehicle>().apply{initial.patrolVehicles.forEach{put(it.vehicleId,it)}}
  private val evidenceTargets=linkedMapOf<String,PoliceEvidenceTarget>().apply{initial.evidenceTargets.forEach{put(it.id,it)}}
  private val investigations=linkedMapOf<String,PoliceInvestigation>().apply{initial.investigations.forEach{put(it.id,it)}}
- private val transport=VehicleTransportLogisticsSystem(initial.transport)
+ val transport=VehicleTransportLogisticsSystem(initial.transport)
  fun snapshot()=PoliceSnapshot(officers.values.toList(),warrants.values.toList(),custody.values.toList(),facilities.values.toList(),patrolVehicles.values.toList(),evidenceTargets.values.toList(),investigations.values.toList(),transport.snapshot())
  fun custodyOf(characterId:String)=custody[characterId]
  fun warrant(id:String)=warrants[id]

@@ -43,7 +43,8 @@ import kotlin.math.sqrt
  val extortions:List<CriminalExtortion> = emptyList(),val checkpoints:List<CriminalBorderCheckpoint> = emptyList(),
  val inspections:List<CriminalCargoInspection> = emptyList(),val vehiclePursuits:List<CriminalVehiclePursuit> = emptyList(),
  val forensicSamples:List<CriminalForensicSample> = emptyList(),val health:List<CharacterHealthState> = emptyList(),
- val elapsedSeconds:Float = 0f,val autonomousAccumulator:Float = 0f
+ val elapsedSeconds:Float = 0f,val autonomousAccumulator:Float = 0f,
+ val criminalEconomy:CriminalActivitySnapshot = CriminalActivitySnapshot()
 ) {
  init { require(elapsedSeconds.isFinite()&&elapsedSeconds>=0f&&autonomousAccumulator.isFinite()&&autonomousAccumulator>=0f) }
 }
@@ -55,7 +56,7 @@ import kotlin.math.sqrt
 class CriminalWorldExpansionSystem(
  private val scene:GameObjectScene,private val society:SocietySystem,private val economy:EconomyMarketSystem,
  private val police:PoliceSystem,private val movement:PopulationMovementSystem,initial:CriminalWorldSnapshot=CriminalWorldSnapshot(),
- private val populationCapPerCommunity:Int=24,private val transport:VehicleTransportLogisticsSystem=VehicleTransportLogisticsSystem()
+ private val populationCapPerCommunity:Int=24,private val transport:VehicleTransportLogisticsSystem=police.transport
 ) {
  private val identities=linkedMapOf<String,CriminalIdentityProfile>().apply{initial.identities.forEach{put(it.characterId,it)}}
  private val documents=linkedMapOf<String,CriminalDocument>().apply{initial.documents.forEach{put(it.id,it)}}
@@ -67,11 +68,11 @@ class CriminalWorldExpansionSystem(
  private val pursuits=linkedMapOf<String,CriminalVehiclePursuit>().apply{initial.vehiclePursuits.forEach{put(it.id,it)}}
  private val samples=linkedMapOf<String,CriminalForensicSample>().apply{initial.forensicSamples.forEach{put(it.id,it)}}
  private val health=linkedMapOf<String,CharacterHealthState>().apply{initial.health.forEach{put(it.characterId,it)}}
- private val criminalActivities=CriminalActivitySystem(scene,economy,society,police,movement)
+ private val criminalActivities=CriminalActivitySystem(scene,economy,society,police,movement,initial.criminalEconomy)
  private var elapsed=initial.elapsedSeconds
  private var autonomousAccumulator=initial.autonomousAccumulator
  init { require(populationCapPerCommunity in 1..500) }
- fun snapshot()=CriminalWorldSnapshot(identities.values.toList(),documents.values.toList(),deceptions.values.toList(),conflicts.values.toList(),extortions.values.toList(),checkpoints.values.toList(),inspections.values.toList(),pursuits.values.toList(),samples.values.toList(),health.values.toList(),elapsed,autonomousAccumulator)
+ fun snapshot()=CriminalWorldSnapshot(identities.values.toList(),documents.values.toList(),deceptions.values.toList(),conflicts.values.toList(),extortions.values.toList(),checkpoints.values.toList(),inspections.values.toList(),pursuits.values.toList(),samples.values.toList(),health.values.toList(),elapsed,autonomousAccumulator,criminalActivities.snapshot())
  fun profile(characterId:String)=identities[characterId]
  fun document(id:String)=documents[id]
  fun inspection(id:String)=inspections[id]
@@ -206,8 +207,19 @@ class CriminalWorldExpansionSystem(
    if(inspections.values.any{it.checkpointId==checkpoint.id&&it.vehicleId==vehicle.id})return@forEach
    val contraband=cargo[vehicle.id].orEmpty().filter{it.itemId in checkpoint.controlledGoodIds}.associate{it.itemId to it.quantity}
    val id="inspection:"+checkpoint.id+":"+vehicle.id
-   val status=if(contraband.isEmpty())CriminalInspectionStatus.CLEARED else CriminalInspectionStatus.CONTRABAND_FOUND
-   inspections[id]=CriminalCargoInspection(id,checkpoint.id,vehicle.id,elapsed,contraband,status)
+   var reportId:String?=null
+   var status=if(contraband.isEmpty())CriminalInspectionStatus.CLEARED else CriminalInspectionStatus.CONTRABAND_FOUND
+   if(contraband.isNotEmpty()){
+    val driver=transport.snapshot().passengers[vehicle.id]?.firstOrNull()?.characterId
+    val communityId=driver?.let{society.memberOf(it)?.id}
+    if(driver!=null&&communityId!=null){
+     val lawId="customs-smuggling"
+     if(society.law(lawId)==null)society.defineLaw(CommunityLaw(lawId,"Undeclared contraband","Transport of controlled undeclared cargo.",CrimeSeverity.SERIOUS,500L,2,0f))
+     val report=society.fileCrime(scene,"customs-report:"+id,communityId,lawId,driver,null,driver,0L,listOf(CrimeEvidence("customs-evidence:"+id,"Checkpoint scan found controlled cargo: "+contraband.entries.joinToString{it.key+" x"+it.value},0.95f,driver)))
+     reportId=report.id;police.dispatchVehicleToReport(society,report.id);status=CriminalInspectionStatus.REPORT_FILED
+    }
+   }
+   inspections[id]=CriminalCargoInspection(id,checkpoint.id,vehicle.id,elapsed,contraband,status,reportId)
   }
  }
  fun beginVehiclePursuit(id:String,suspectVehicleId:String):CriminalVehiclePursuit {
@@ -232,7 +244,8 @@ class CriminalWorldExpansionSystem(
    val suspect=scene.find(p.suspectVehicleId)
    if(suspect==null||!suspect.active||suspect.vehicle==null){pursuits[p.id]=p.copy(status=CriminalVehiclePursuitStatus.ESCAPED);return@forEach}
    val d=p.policeVehicleIds.mapNotNull{scene.find(it)?.takeIf{v->v.active}?.let{v->distance(v.transform.position,suspect.transform.position)}}.minOrNull()
-   if(d!=null&&d<=7f){VehicleNavigationSystem.stop(scene,p.suspectVehicleId);p.policeVehicleIds.forEach{VehicleNavigationSystem.stop(scene,it)};pursuits[p.id]=p.copy(status=CriminalVehiclePursuitStatus.STOPPED)}
+   val roadblockReached=p.roadblockObjectIds.any{id->scene.find(id)?.let{distance(it.transform.position,suspect.transform.position)<=4.5f}==true}
+   if((d!=null&&d<=7f)||roadblockReached){VehicleNavigationSystem.stop(scene,p.suspectVehicleId);p.policeVehicleIds.forEach{VehicleNavigationSystem.stop(scene,it)};pursuits[p.id]=p.copy(status=CriminalVehiclePursuitStatus.STOPPED)}
    else pursuits[p.id]=p.copy(status=CriminalVehiclePursuitStatus.ROADBLOCK_DEPLOYED,lastKnownPosition=suspect.transform.position)
   }
  }

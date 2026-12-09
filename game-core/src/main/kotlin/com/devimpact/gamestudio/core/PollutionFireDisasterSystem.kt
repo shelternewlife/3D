@@ -356,7 +356,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             var moisture=cell.soilMoisture
             var stability=cell.soilStability
             var fuel=cell.vegetationFuel
-            var waterDepth=cell.surfaceWaterDepthMeters
+            var waterDepth=(cell.surfaceWaterDepthMeters-0.015f*hours).coerceAtLeast(0f)
             disasters.values.filter{hazard->
                 val influenceRadius=if(hazard.kind==NaturalDisasterKind.TSUNAMI)min(hazard.radius,(hazard.elapsedSeconds+deltaSeconds)*hazard.waveSpeedMetersPerSecond)else hazard.radius
                 distance(hazard.center,cell.center)<influenceRadius+cell.radius
@@ -447,7 +447,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         // Unstable, steep terrain fails into a downhill debris flow and damages nearby structures.
         terrain.values.filter{it.soilStability<0.18f&&it.slopeDegrees>=18f}.forEach{cell->
             val triggerId="landslide-${cell.id}-${sequence++}"
-            if(disasters[triggerId]==null){
+            if(disasters[triggerId]==null&&disasters.values.none{it.kind==NaturalDisasterKind.LANDSLIDE&&distance(it.center,cell.center)<it.radius+cell.radius}){
                 val slide=DisasterState(triggerId,NaturalDisasterKind.LANDSLIDE,cell.center,cell.radius*1.5f,0.75f,90f,direction=cell.downhillDirection)
                 disasters[triggerId]=slide
                 events+=HazardEvent("LANDSLIDE_TRIGGERED",cell.id,triggerId,cell.soilStability,"slope=${cell.slopeDegrees}")

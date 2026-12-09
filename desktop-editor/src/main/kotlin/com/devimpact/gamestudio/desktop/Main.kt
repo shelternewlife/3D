@@ -290,6 +290,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var confirmSceneDeletion by remember { mutableStateOf(projectPreferences.getBoolean("scene.confirmDeletion", true)) }
     var restoreLastProject by remember { mutableStateOf(projectPreferences.getBoolean("startup.restoreLastProject", true)) }
     var showPreferencesDialog by remember { mutableStateOf(false) }
+    var showAdMobSettingsDialog by remember { mutableStateOf(false) }
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showAnatomyProportionsDialog by remember { mutableStateOf(false) }
     var showMorphTargetsDialog by remember { mutableStateOf(false) }
@@ -1701,6 +1702,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     ) {
         EditorMenuBar { command ->
             when (command) {
+                "AdMob Settings" -> showAdMobSettingsDialog = true
                 "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences" -> editCommand(command, sceneContext = true)
                 "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About GPlatform" -> helpTopic = command
                 "New Project" -> { runCatching { projectDirectory?.let { DevImpactProjectStore.saveWorkingCopy(it, source) } }; newProjectName = ""; showNewProjectDialog = true }
@@ -3625,6 +3627,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 TextButton(onClick = { showVersionNameDialog = false }) { Text("Cancel") }
             }
         )
+    }
+
+    if (showAdMobSettingsDialog) {
+        AdMobSettingsDialog(projectDirectory = projectDirectory, onDismiss = { showAdMobSettingsDialog = false }, onSaved = { status = it })
     }
 
     if (showAndroidToolchainManager) {

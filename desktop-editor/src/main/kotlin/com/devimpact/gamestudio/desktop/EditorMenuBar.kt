@@ -32,6 +32,7 @@ private val editorMenus = listOf(
     EditorMenu("Scene", listOf("New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All")),
     EditorMenu("Build", listOf("Build Game", "Build for Windows", "Build for Android", "Build for Linux", "Build for Web", "Build Configuration", "Clean Build", "Rebuild Project", "Export APK", "Export AAB", "Build Report")),
     EditorMenu("Run", listOf("Play", "Pause", "Stop", "Restart", "Open 3D Preview", "Game Simulation", "Debug Mode", "Performance Monitor", "Frame Rate Monitor", "Runtime Diagnostics")),
+    EditorMenu("AdMob", listOf("AdMob Settings")),
     EditorMenu("Tools", listOf(
         "Tool Manager", "Android Development Tools", "SDK Manager", "NDK Manager", "CMake Manager",
         "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor",

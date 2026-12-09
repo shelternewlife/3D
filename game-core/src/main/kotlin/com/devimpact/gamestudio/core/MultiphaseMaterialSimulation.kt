@@ -110,6 +110,17 @@ class MultiphaseMaterialSimulation(val settings:MultiphaseGridSettings=Multiphas
   f.energy[i]+=energyJoules;updateTemperature(f,i)
  }
 
+ fun phaseVolumeFraction(materialId:String,x:Int,y:Int,z:Int,phase:MaterialPhase):Float {
+  require(inside(x,y,z))
+  val f=field(materialId);val i=index(x,y,z);val m=f.material
+  val phaseVolume=when(phase){
+   MaterialPhase.SOLID->f.solid[i]/m.solidDensityKgM3
+   MaterialPhase.LIQUID->f.liquid[i]/m.liquidDensityKgM3
+   MaterialPhase.GAS->f.gas[i]/m.gasDensityKgM3
+  }
+  return (phaseVolume/cellVolume).coerceIn(0f,1f)
+ }
+
  fun sample(materialId:String,x:Int,y:Int,z:Int):MultiphaseCellState {
   require(inside(x,y,z));val f=field(materialId);val i=index(x,y,z);val m=f.material
   val sm=f.solid[i];val lm=f.liquid[i];val gm=f.gas[i];val total=sm+lm+gm

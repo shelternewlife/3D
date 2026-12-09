@@ -16,20 +16,17 @@ object MultiphaseSceneCoupling {
         materialId: String,
         phase: SurfacePhase,
         isoFraction: Float = 0.5f,
-        maxTriangles: Int = 120_000
+        maxTriangles: Int = 30_000
     ): EditableMesh? {
         require(isoFraction.isFinite() && isoFraction in 0.01f..0.99f)
-        require(maxTriangles in 12..500_000)
+        require(maxTriangles in 12..33_000)
         val s = simulation.settings
         val values = FloatArray(s.nx * s.ny * s.nz)
         fun id(x:Int,y:Int,z:Int) = (z*s.ny+y)*s.nx+x
         for (z in 0 until s.nz) for (y in 0 until s.ny) for (x in 0 until s.nx) {
             val cell = simulation.sample(materialId,x,y,z)
-            val materialDensity = when (phase) {
-                SurfacePhase.LIQUID -> cell.liquidMassKg / max(cell.densityKgM3, 1e-6f)
-                SurfacePhase.GAS -> cell.gasMassKg / max(cell.densityKgM3, 1e-6f)
-            }
-            values[id(x,y,z)] = (materialDensity / s.cellSizeMeters.pow(3)).coerceIn(0f,1f)
+            val materialPhase = if (phase == SurfacePhase.LIQUID) MaterialPhase.LIQUID else MaterialPhase.GAS
+            values[id(x,y,z)] = simulation.phaseVolumeFraction(materialId,x,y,z,materialPhase)
         }
         val vertices = mutableListOf<Float3>()
         val indices = mutableListOf<Int>()

@@ -94,7 +94,10 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   val gate=part("Motorized secure sally port gate",Float3(0f,2.5f,10.4f),Float3(7.0f,4.5f,0.22f),steel,false)
   val floodlight=scene.create(GameObjectType.LIGHT,"Detention perimeter floodlights",root.id)
   floodlight.transform=ObjectTransform(Float3(0f,4.8f,0f));floodlight.light=LightComponent(kind="AREA",color=Float3(0.82f,0.9f,1f),intensity=3.5f,range=32f,enabled=true)
-  return PoliceHoldingFacility(id,root.id,slots.first(),Float3(0f,0f,14f),slots,doors,gate.id).also{facilities[id]=it}
+  val facility=PoliceHoldingFacility(id,root.id,slots.first(),Float3(0f,0f,14f),slots,doors,gate.id)
+  facilities[id]=facility
+  setHoldingGate(id,false)
+  return facility
  }
  fun setHoldingGate(facilityId:String,open:Boolean) {
   val facility=facilities[facilityId]?:error("Holding facility missing.")
@@ -281,9 +284,11 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
     }
    } else if(record.status==PoliceCustodyStatus.RELEASING) {
     val exit=record.releasedAt?:return@forEach
+    if(distance(obj.transform.position,cell)>1.5f)facility.cellDoorIds.getOrNull(record.cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=true)}}
     if(distance(obj.transform.position,exit)<=1.5f)custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED)
    } else if(record.status==PoliceCustodyStatus.ESCORTING_TO_COURT) {
     val destination=record.courtPosition?:return@forEach
+    if(distance(obj.transform.position,cell)>1.5f)facility.cellDoorIds.getOrNull(record.cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=true)}}
     if(distance(obj.transform.position,destination)<=1.5f) custody[record.characterId]=record.copy(status=PoliceCustodyStatus.AT_COURT)
    } else if(record.status==PoliceCustodyStatus.DETAINED||record.status==PoliceCustodyStatus.AT_COURT) {
     val warrant=warrants[record.warrantId]?:return@forEach

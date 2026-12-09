@@ -46,6 +46,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  private val patrolVehicles=linkedMapOf<String,PolicePatrolVehicle>().apply{initial.patrolVehicles.forEach{put(it.vehicleId,it)}}
  private val evidenceTargets=linkedMapOf<String,PoliceEvidenceTarget>().apply{initial.evidenceTargets.forEach{put(it.id,it)}}
  private val investigations=linkedMapOf<String,PoliceInvestigation>().apply{initial.investigations.forEach{put(it.id,it)}}
+ private val transport=VehicleTransportLogisticsSystem()
  fun snapshot()=PoliceSnapshot(officers.values.toList(),warrants.values.toList(),custody.values.toList(),facilities.values.toList(),patrolVehicles.values.toList(),evidenceTargets.values.toList(),investigations.values.toList())
  fun custodyOf(characterId:String)=custody[characterId]
  fun warrant(id:String)=warrants[id]
@@ -106,7 +107,10 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  }
  fun createPatrolVehicle(name:String,position:Float3,officerId:String,patrolRoute:List<Float3>):PolicePatrolVehicle {
   require(officerId in officers&&patrolRoute.isNotEmpty()&&patrolRoute.size<=128)
+  val officer=scene.find(officerId)?:error("Patrol officer is missing.")
+  require(distance(officer.transform.position,position)<=10f){"Place the patrol vehicle within boarding distance of its assigned officer."}
   val build=scene.createVehicle(VehicleKind.POLICE_SUV,name,position)
+  transport.board(scene,build.rootId,officerId,radius=10f)
   scene.setVehicleLighting(build.rootId,headlights=true,emergency=false)
   scene.setVehicleSiren(build.rootId,false)
   scene.startVehicleAutopilot(build.rootId,patrolRoute,targetSpeed=11f,waypointRadius=3f)
@@ -200,14 +204,21 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   }
  }
  /** Call after movement.advance(): completes arrivals, schedules patrols and releases served detainees. */
- fun advance(society:SocietySystem) {
+ fun advance(society:SocietySystem,deltaSeconds:Float=0f) {
+  require(deltaSeconds.isFinite()&&deltaSeconds in 0f..0.25f)
+  transport.advance(scene,deltaSeconds)
   society.snapshot().cases.filter{it.status!=CourtCaseStatus.CLOSED}.forEach{case->
    val report=society.crimeReport(case.reportId)?:return@forEach
    if(patrolVehicles.values.none{it.activeCaseId==report.id})dispatchVehicleToReport(society,report.id)
    if(evidenceTargets.values.any{it.reportId==report.id&&!it.collected}&&investigations.values.none{it.reportId==report.id&&it.status!=PoliceInvestigationStatus.COMPLETED}) {
-    val assigned=investigations.values.map{it.officerId}.toSet()
-    val investigator=officers.values.firstOrNull{it.characterId !in assigned}
-    if(investigator!=null)startInvestigation(society,"auto-investigation:"+report.id+":"+investigations.size,report.id,investigator.characterId)
+    val response=patrolVehicles.values.firstOrNull{it.activeCaseId==report.id}
+    val officerStillInVehicle=response?.let{transport.passengers(it.vehicleId).any{passenger->passenger.characterId==it.officerId}}==true
+    if(response==null||response.status==PoliceResponseStatus.ON_SCENE||!officerStillInVehicle) {
+     if(response?.status==PoliceResponseStatus.ON_SCENE&&officerStillInVehicle)runCatching{transport.exit(scene,response.vehicleId,response.officerId,4f)}
+     val assigned=investigations.values.map{it.officerId}.toSet()
+     val investigator=officers.values.firstOrNull{it.characterId !in assigned&&transport.passengers(patrolVehicles.values.firstOrNull{vehicle->vehicle.officerId==it.characterId}?.vehicleId.orEmpty()).isEmpty()}
+     if(investigator!=null)startInvestigation(society,"auto-investigation:"+report.id+":"+investigations.size,report.id,investigator.characterId)
+    }
    }
   }
   patrolVehicles.values.toList().forEach{record->
@@ -215,6 +226,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
    val nav=vehicle.vehicle?.navigation
    if(record.status==PoliceResponseStatus.EN_ROUTE&&nav?.status=="ARRIVED") {
     scene.setVehicleSiren(record.vehicleId,false)
+    runCatching{transport.exit(scene,record.vehicleId,record.officerId,4f)}
     patrolVehicles[record.vehicleId]=record.copy(status=PoliceResponseStatus.ON_SCENE)
    } else if(record.status==PoliceResponseStatus.PATROL&&nav?.status=="ARRIVED") {
     scene.startVehicleAutopilot(record.vehicleId,record.patrolRoute,targetSpeed=11f,waypointRadius=3f)
@@ -225,12 +237,14 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
    if(completed) {
     scene.setVehicleSiren(record.vehicleId,false)
     scene.setVehicleLighting(record.vehicleId,headlights=true,emergency=false)
+    runCatching{transport.board(scene,record.vehicleId,record.officerId,10f)}
     scene.startVehicleAutopilot(record.vehicleId,record.patrolRoute,targetSpeed=11f,waypointRadius=3f)
     patrolVehicles[record.vehicleId]=record.copy(activeCaseId=null,status=PoliceResponseStatus.PATROL)
    }
   }
   advanceInvestigations(society)
-  val assignedOfficers=investigations.values.filter{it.status!=PoliceInvestigationStatus.COMPLETED}.map{it.officerId}.toSet()
+  val vehiclePassengers=patrolVehicles.values.flatMap{record->transport.passengers(record.vehicleId).map{it.characterId}}.toSet()
+  val assignedOfficers=investigations.values.filter{it.status!=PoliceInvestigationStatus.COMPLETED}.map{it.officerId}.toSet()+vehiclePassengers
   officers.values.toList().filter{it.characterId !in assignedOfficers}.forEach{officer->
    val agent=movement.agents().firstOrNull{it.objectId==officer.characterId}
    if(agent!=null&&!agent.moving){val next=(officer.nextWaypoint+1)%officer.patrolWaypoints.size;movement.setDestination(officer.characterId,officer.patrolWaypoints[next]);officers[officer.characterId]=officer.copy(nextWaypoint=next)}
@@ -307,7 +321,7 @@ class SocietySimulationRuntime(
   if(advancePopulation) movement.advance(deltaSeconds)
   settlements.advanceClock(deltaSeconds)
   production?.advance(scene,deltaSeconds)
-  police.advance(society)
+  police.advance(society,deltaSeconds)
   elapsedSeconds+=deltaSeconds.toDouble()
   val update=society.advance((elapsedSeconds/86400.0).toLong(),deltaSeconds,economy,treasuryWallets)
   metricsAccumulator+=deltaSeconds

@@ -288,7 +288,10 @@ private data class GPlatformIosDeviceProfile(
     val widthPoints: Int,
     val heightPoints: Int,
     val safeTop: Int,
-    val safeBottom: Int
+    val safeBottom: Int,
+    val scaleFactor: Int,
+    val pixelWidth: Int,
+    val pixelHeight: Int
 )
 
 @Composable
@@ -298,17 +301,25 @@ internal fun GPlatformIosWindowsSimulatorDialog(
     onDismiss: () -> Unit
 ) {
     val profiles = listOf(
-        GPlatformIosDeviceProfile("iPhone SE", 375, 667, 20, 0),
-        GPlatformIosDeviceProfile("iPhone 16", 393, 852, 59, 34),
-        GPlatformIosDeviceProfile("iPhone 16 Pro Max", 440, 956, 62, 34),
-        GPlatformIosDeviceProfile("iPad 11-inch", 820, 1180, 24, 20)
+        GPlatformIosDeviceProfile("iPhone SE", 375, 667, 20, 0, 2, 750, 1334),
+        GPlatformIosDeviceProfile("iPhone 16", 393, 852, 59, 34, 3, 1179, 2556),
+        GPlatformIosDeviceProfile("iPhone 16 Pro Max", 440, 956, 62, 34, 3, 1320, 2868),
+        GPlatformIosDeviceProfile("iPad 11-inch", 820, 1180, 24, 20, 2, 1640, 2360)
     )
     var selectedProfile by remember { mutableStateOf(profiles[1]) }
     var landscape by remember { mutableStateOf(false) }
     var commandSequence by remember { mutableStateOf(1L) }
     var runCommand by remember { mutableStateOf(Triple("PLAY", null as String?, 1L)) }
     var metrics by remember { mutableStateOf(RuntimeMetrics()) }
+    var activeTouches by remember { mutableStateOf(setOf<String>()) }
+    var lifecycleStatus by remember { mutableStateOf("Foreground • Active") }
     val ratio = if (landscape) selectedProfile.heightPoints.toFloat() / selectedProfile.widthPoints else selectedProfile.widthPoints.toFloat() / selectedProfile.heightPoints
+    val frameWidth = if (landscape) 520.dp else 520.dp * ratio
+    val frameHeight = if (landscape) 520.dp * ratio else 520.dp
+    val logicalWidth = if (landscape) selectedProfile.heightPoints else selectedProfile.widthPoints
+    val logicalHeight = if (landscape) selectedProfile.widthPoints else selectedProfile.heightPoints
+    val backingWidth = if (landscape) selectedProfile.pixelHeight else selectedProfile.pixelWidth
+    val backingHeight = if (landscape) selectedProfile.pixelWidth else selectedProfile.pixelHeight
 
     androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -332,16 +343,11 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                     FilterChip(selected = !landscape, onClick = { landscape = false }, label = { Text("Portrait") })
                     FilterChip(selected = landscape, onClick = { landscape = true }, label = { Text("Landscape") })
                     Spacer(Modifier.weight(1f))
-                    Text(
-                        if (landscape) "\${selectedProfile.heightPoints} × \${selectedProfile.widthPoints} pt"
-                        else "\${selectedProfile.widthPoints} × \${selectedProfile.heightPoints} pt",
-                        style = MaterialTheme.typography.labelMedium
-                    )
+                    Text("$logicalWidth × $logicalHeight pt • ${selectedProfile.scaleFactor}× • $backingWidth × $backingHeight px", style = MaterialTheme.typography.labelMedium)
                 }
                 Box(Modifier.fillMaxWidth().height(570.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
                     Surface(
-                        modifier = Modifier.width(if (landscape) 540.dp else 540.dp * ratio)
-                            .height(if (landscape) 540.dp / ratio else 540.dp),
+                        modifier = Modifier.width(frameWidth).height(frameHeight),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(34.dp),
                         color = androidx.compose.ui.graphics.Color(0xFF090B10),
                         tonalElevation = 6.dp
@@ -360,7 +366,8 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                                 onRuntimeMetrics = { metrics = it },
                                 showDebugOverlay = false,
                                 sceneOnly = false,
-                                editorCameraControls = false
+                                editorCameraControls = false,
+                                touchControls = activeTouches
                             )
                             Surface(
                                 modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
@@ -376,6 +383,11 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                             )
                             Surface(
                                 modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                                    .fillMaxWidth().height((frameHeight / logicalHeight) * selectedProfile.safeBottom),
+                                color = androidx.compose.ui.graphics.Color(0x553B82F6)
+                            ) {}
+                            Surface(
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
                                     .padding(bottom = 5.dp).width(if (landscape) 76.dp else 110.dp).height(4.dp),
                                 shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
                                 color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
@@ -384,15 +396,34 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                     }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { commandSequence++; runCommand = Triple("PLAY", null, commandSequence) }) { Text("Run") }
-                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("PAUSE", null, commandSequence) }) { Text("Pause") }
-                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("RESTART", null, commandSequence) }) { Text("Restart") }
-                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("STOP", null, commandSequence) }) { Text("Stop") }
+                    Button(onClick = { commandSequence++; runCommand = Triple("PLAY", null, commandSequence); lifecycleStatus = "Foreground • Active" }) { Text("Run") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("PAUSE", null, commandSequence); lifecycleStatus = "Foreground • Paused" }) { Text("Pause") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("RESTART", null, commandSequence); lifecycleStatus = "Foreground • Restarted" }) { Text("Restart") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("STOP", null, commandSequence); activeTouches = emptySet(); lifecycleStatus = "Stopped" }) { Text("Stop") }
                     Spacer(Modifier.weight(1f))
                     Text("FPS \${"%.0f".format(metrics.fps)}", style = MaterialTheme.typography.labelMedium)
                 }
+                Text("Multi-touch contact pad • select several contacts simultaneously", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("LEFT", "RIGHT", "JUMP", "SLIDE").forEach { control ->
+                        FilterChip(
+                            selected = control in activeTouches,
+                            onClick = { activeTouches = if (control in activeTouches) activeTouches - control else activeTouches + control },
+                            label = { Text(control) }
+                        )
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Text("\${activeTouches.size} active", style = MaterialTheme.typography.labelSmall)
+                }
+                Text("Lifecycle / interruption simulation • $lifecycleStatus", style = MaterialTheme.typography.labelLarge)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("BACKGROUND", null, commandSequence); lifecycleStatus = "Background" }) { Text("Background") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("FOREGROUND", null, commandSequence); lifecycleStatus = "Foreground" }) { Text("Foreground") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("INTERRUPT_BEGIN", null, commandSequence); lifecycleStatus = "Interrupted" }) { Text("Incoming call") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("INTERRUPT_END", null, commandSequence); lifecycleStatus = "Interruption ended" }) { Text("Resume") }
+                }
                 Text(
-                    "Viewport profile only: physical pixel density, iOS system services, Metal rendering, App Store signing, UIKit lifecycle and device sensors are not emulated. Desktop mouse/touch input is forwarded through the desktop runtime.",
+                    "Density/resolution values are device-profile metadata mapped to points and pixels; the OpenGL backing surface still uses the Windows host display resolution. Safe-area bands are visual guides. UIKit lifecycle, native iOS services, Metal, signing, sensors and IPA execution are not emulated.",
                     style = MaterialTheme.typography.bodySmall
                 )
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {

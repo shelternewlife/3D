@@ -1,0 +1,162 @@
+name: GPlatform - Manual Build
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gplatform-manual-build
+  cancel-in-progress: false
+
+jobs:
+  build-test-package:
+    name: Test and build Windows + Android
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Configure Git SHA-256 object format before checkout
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          git config --global init.defaultObjectFormat sha256
+          $probe = Join-Path $env:RUNNER_TEMP "git-sha256-format-probe"
+          if (Test-Path $probe) { Remove-Item $probe -Recurse -Force }
+          git init --quiet $probe
+          if ($LASTEXITCODE -ne 0) { throw "Git SHA-256 initialization is not supported by this runner" }
+          $format = (git -C $probe rev-parse --show-object-format).Trim()
+          Remove-Item $probe -Recurse -Force
+          if ($format -ne "sha256") { throw "Git initialized with unexpected object format: $format" }
+          Write-Host "Git default object format verified: $format"
+
+      - name: Checkout repository source
+        uses: actions/checkout@v4
+        with:
+          ref: refs/heads/main
+          path: source
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          # The action defaults to the retired "tools" package, which makes sdkmanager fail.
+          # Install only the supported platform-tools here; API 35 and build-tools are installed below.
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          if ($LASTEXITCODE -ne 0) { throw "Android SDK package installation failed" }
+
+      - name: Install WiX Toolset for Windows installers
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          choco install wixtoolset --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "WiX Toolset installation failed" }
+          $wix = Get-ChildItem "C:\Program Files (x86)" -Directory -Filter "WiX Toolset*" | Sort-Object Name -Descending | Select-Object -First 1
+          if ($null -eq $wix) { throw "WiX Toolset directory was not found after installation" }
+          "$($wix.FullName)\bin" | Out-File -FilePath $env:GITHUB_PATH -Append
+
+      - name: Verify checked-out source
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          if (!(Test-Path "source/settings.gradle.kts")) {
+            throw "Checked-out repository source did not contain settings.gradle.kts"
+          }
+
+      - name: Compile game core and desktop editor; run JVM tests
+        shell: pwsh
+        working-directory: source
+        run: |
+          gradle clean :game-core:test :desktop-editor:compileKotlin --no-build-cache --project-prop=kotlin.incremental=false --stacktrace --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
+
+      - name: Run explicit Windows character runtime smoke test
+        shell: pwsh
+        working-directory: source
+        run: |
+          $ErrorActionPreference = "Stop"
+          if ($env:RUNNER_OS -ne "Windows") { throw "Character runtime smoke test requires a Windows runner" }
+          Write-Host "Windows version:"
+          Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsArchitecture
+          gradle :game-core:test --tests "com.devimpact.gamestudio.core.CharacterRuntimeValidationTest.windowsRuntimeSupportsNativeFilesystemAndCharacterRoundTrip" --rerun-tasks --no-build-cache --stacktrace --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Windows character runtime smoke test failed" }
+
+      - name: Upload JVM test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gplatform-jvm-test-reports
+          path: source/game-core/build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Build Windows desktop installers
+        shell: pwsh
+        working-directory: source
+        run: |
+          gradle :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable --stacktrace --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed" }
+
+      - name: Build Android APK and AAB
+        shell: pwsh
+        working-directory: source
+        run: |
+          gradle :android-game:assembleDebug :android-game:bundleRelease --stacktrace --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Android APK/AAB build failed" }
+
+      - name: Collect build outputs
+        if: success()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $out = Join-Path $env:GITHUB_WORKSPACE "release-artifacts"
+          $sourceDir = Join-Path $env:GITHUB_WORKSPACE "source"
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          $patterns = @(
+            @{ Path = (Join-Path $sourceDir "desktop-editor/build/compose/binaries/main/exe"); Name = "windows-exe" },
+            @{ Path = (Join-Path $sourceDir "desktop-editor/build/compose/binaries/main/msi"); Name = "windows-msi" },
+            @{ Path = (Join-Path $sourceDir "android-game/build/outputs/apk/debug"); Name = "android-apk" },
+            @{ Path = (Join-Path $sourceDir "android-game/build/outputs/bundle/release"); Name = "android-aab" }
+          )
+          foreach ($item in $patterns) {
+            if (Test-Path $item.Path) {
+              Copy-Item $item.Path (Join-Path $out $item.Name) -Recurse -Force
+            }
+          }
+          $appDir = Join-Path $sourceDir "desktop-editor/build/compose/binaries/main/app"
+          if (Test-Path $appDir) {
+            $portableDir = Join-Path $out "windows-portable"
+            New-Item -ItemType Directory -Force -Path $portableDir | Out-Null
+            Copy-Item (Join-Path $appDir "*") $portableDir -Recurse -Force
+            Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath (Join-Path $out "GPlatform-portable.zip") -Force
+          }
+          $files = Get-ChildItem $out -Recurse -File
+          if ($files.Count -eq 0) { throw "Build completed but no distributable files were collected" }
+          $files | ForEach-Object { Write-Host $_.FullName }
+
+      - name: Upload all build artifacts
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gplatform-all-builds
+          path: release-artifacts/
+          if-no-files-found: error
+          retention-days: 14

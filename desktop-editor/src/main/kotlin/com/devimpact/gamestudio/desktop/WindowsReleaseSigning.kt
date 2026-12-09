@@ -92,9 +92,9 @@ object WindowsReleaseSigning {
         val script = """
             ${'$'}ErrorActionPreference = 'Stop'
             ${'$'}secure = ConvertTo-SecureString ${'$'}env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-            ${'$'}cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject ${'$'}env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\\CurrentUser\\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${'$'}env:DEVIMPACT_CERT_YEARS)
+            ${'$'}cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject ${'$'}env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${'$'}env:DEVIMPACT_CERT_YEARS)
             try { Export-PfxCertificate -Cert ${'$'}cert -FilePath ${'$'}env:DEVIMPACT_PFX_PATH -Password ${'$'}secure | Out-Null }
-            finally { Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${'$'}cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+            finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
         """.trimIndent()
         val result = runPowerShell(script, mapOf(
             "DEVIMPACT_PFX_PASSWORD" to password,
@@ -119,7 +119,7 @@ object WindowsReleaseSigning {
         val script = """
             ${'$'}ErrorActionPreference = 'Stop'
             ${'$'}secure = ConvertTo-SecureString ${'$'}env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-            ${'$'}certs = Import-PfxCertificate -FilePath ${'$'}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\\CurrentUser\\My' -Password ${'$'}secure
+            ${'$'}certs = Import-PfxCertificate -FilePath ${'$'}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${'$'}secure
             if (-not ${'$'}certs) { throw 'PFX import failed' }
             ${'$'}thumb = ${'$'}certs[0].Thumbprint
             try {
@@ -132,7 +132,7 @@ object WindowsReleaseSigning {
                     Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
                 }
             } finally {
-                Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
             }
         """.trimIndent()
         val result = runPowerShell(script, mapOf(

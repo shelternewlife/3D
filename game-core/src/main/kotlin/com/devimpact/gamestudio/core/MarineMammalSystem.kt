@@ -100,6 +100,7 @@ data class MarineMammalHabitat(
     val salinityPsu: Float,
     val dissolvedOxygenMgL: Float,
     val depthMetres: Float,
+    val typicalDiveDurationMinutes: Float = 0f,
     val preyBiomassKg: Map<String, Float>,
     val carryingCapacityIndividuals: Float,
     val underwaterNoiseIndex: Float = 0f,
@@ -112,9 +113,9 @@ data class MarineMammalHabitat(
     init {
         require(habitatId.isNotBlank())
         require(listOf(waterTemperatureC, salinityPsu, dissolvedOxygenMgL, depthMetres,
-            carryingCapacityIndividuals, underwaterNoiseIndex, pollutionIndex, fishingGearRisk,
+            typicalDiveDurationMinutes, carryingCapacityIndividuals, underwaterNoiseIndex, pollutionIndex, fishingGearRisk,
             vesselStrikeRisk).all { it.isFinite() })
-        require(salinityPsu >= 0f && dissolvedOxygenMgL >= 0f && depthMetres >= 0f)
+        require(salinityPsu >= 0f && dissolvedOxygenMgL >= 0f && depthMetres >= 0f && typicalDiveDurationMinutes >= 0f)
         require(carryingCapacityIndividuals > 0f)
         require(underwaterNoiseIndex in 0f..1f && pollutionIndex in 0f..1f &&
             fishingGearRisk in 0f..1f && vesselStrikeRisk in 0f..1f)
@@ -217,6 +218,7 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
         salinityPsu: Float? = null,
         dissolvedOxygenMgL: Float? = null,
         depthMetres: Float? = null,
+        typicalDiveDurationMinutes: Float? = null,
         underwaterNoiseIndex: Float? = null,
         pollutionIndex: Float? = null,
         fishingGearRisk: Float? = null,
@@ -228,15 +230,16 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
             salinityPsu = salinityPsu ?: old.salinityPsu,
             dissolvedOxygenMgL = dissolvedOxygenMgL ?: old.dissolvedOxygenMgL,
             depthMetres = depthMetres ?: old.depthMetres,
+            typicalDiveDurationMinutes = typicalDiveDurationMinutes ?: old.typicalDiveDurationMinutes,
             underwaterNoiseIndex = underwaterNoiseIndex ?: old.underwaterNoiseIndex,
             pollutionIndex = pollutionIndex ?: old.pollutionIndex,
             fishingGearRisk = fishingGearRisk ?: old.fishingGearRisk,
             vesselStrikeRisk = vesselStrikeRisk ?: old.vesselStrikeRisk
         )
         require(listOf(updated.waterTemperatureC, updated.salinityPsu, updated.dissolvedOxygenMgL,
-            updated.depthMetres, updated.underwaterNoiseIndex, updated.pollutionIndex,
+            updated.depthMetres, updated.typicalDiveDurationMinutes, updated.underwaterNoiseIndex, updated.pollutionIndex,
             updated.fishingGearRisk, updated.vesselStrikeRisk).all { it.isFinite() })
-        require(updated.salinityPsu >= 0f && updated.dissolvedOxygenMgL >= 0f && updated.depthMetres >= 0f)
+        require(updated.salinityPsu >= 0f && updated.dissolvedOxygenMgL >= 0f && updated.depthMetres >= 0f && updated.typicalDiveDurationMinutes >= 0f)
         require(listOf(updated.underwaterNoiseIndex, updated.pollutionIndex,
             updated.fishingGearRisk, updated.vesselStrikeRisk).all { it in 0f..1f })
         habitats[habitatId] = updated
@@ -322,7 +325,8 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
                     }
                     consumed += eaten
                     val foodCoverage = if (dailyDemand <= EPS) 1f else (eaten / dailyDemand).coerceIn(0f, 1f)
-                    val diveStress = if (original.depthMetres > profile.maximumForagingDepthMetres) 0.35f else 0f
+                    val diveStress = (if (original.depthMetres > profile.maximumForagingDepthMetres) 0.35f else 0f) +
+                        (if (original.typicalDiveDurationMinutes > profile.maximumDiveDurationMinutes) 0.2f else 0f)
                     val oxygenStress = if (original.dissolvedOxygenMgL < profile.oxygenMinimumMgL) 0.25f else 0f
                     val disturbance = (original.underwaterNoiseIndex * 0.18f +
                         original.pollutionIndex * 0.2f + original.fishingGearRisk * 0.25f +
@@ -363,15 +367,18 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
                         conditionFactor * fit * dt / 365f
                     births += newBirths
                     val aged = pop.meanAgeYears + dt / 365f
-                    val ageSurvival = if (aged > profile.maximumAgeYears) 0.98f else 1f
-                    val finalAdults = adults * ageSurvival + matured + dependentCalvesMatured
-                    val total = finalAdults + remainingJuveniles + remainingCalves + newBirths
+                    val ageDeaths = if (aged > profile.maximumAgeYears) adults * 0.02f * dt else 0f
+                    adultDeaths += ageDeaths
+                    val finalAdults = (adults - ageDeaths).coerceAtLeast(0f) + matured
+                    val finalJuveniles = remainingJuveniles + dependentCalvesMatured
+                    val finalCalves = remainingCalves + newBirths
+                    val total = finalAdults + finalJuveniles + finalCalves
                     val cap = min(profile.maximumPopulation, original.carryingCapacityIndividuals)
                     val scale = if (total > cap && total > EPS) cap / total else 1f
                     populations[profile.speciesId] = MarineMammalPopulation(
                         adults = finalAdults * scale,
-                        juveniles = (remainingJuveniles + newBirths) * scale,
-                        calves = remainingCalves * scale,
+                        juveniles = finalJuveniles * scale,
+                        calves = finalCalves * scale,
                         averageBodyCondition = condition,
                         meanAgeYears = aged
                     )
@@ -454,11 +461,13 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
         val oxygen = ((habitat.dissolvedOxygenMgL - profile.oxygenMinimumMgL) /
             max(0.1f, profile.oxygenMinimumMgL * 2f)).coerceIn(0f, 1f)
         val depth = if (habitat.depthMetres <= profile.maximumForagingDepthMetres) 1f else 0.25f
+        val diveDuration = if (habitat.typicalDiveDurationMinutes <= profile.maximumDiveDurationMinutes) 1f else
+            (profile.maximumDiveDurationMinutes / habitat.typicalDiveDurationMinutes).coerceIn(0.1f, 1f)
         val noise = 1f - habitat.underwaterNoiseIndex * 0.55f
         val pollution = 1f - habitat.pollutionIndex * 0.65f
         val gear = 1f - habitat.fishingGearRisk * 0.7f
         val vessels = 1f - habitat.vesselStrikeRisk * 0.65f
-        return (temperature * salinity * oxygen * depth * noise * pollution * gear * vessels).coerceIn(0f, 1f)
+        return (temperature * salinity * oxygen * depth * diveDuration * noise * pollution * gear * vessels).coerceIn(0f, 1f)
     }
 
     private fun reportFor(habitat: MarineMammalHabitat): MarineMammalHabitatReport {

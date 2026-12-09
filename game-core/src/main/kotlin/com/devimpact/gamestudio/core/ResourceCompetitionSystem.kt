@@ -97,21 +97,32 @@ class ResourceCompetitionSystem(initial: ResourceCompetitionSnapshot = ResourceC
             var available = nextStock.getValue(poolId)
             poolDemands.groupBy { it.priority }.toSortedMap(compareByDescending { it }).forEach { (_, tier) ->
                 if (available <= 0f) return@forEach
-                val totalWeighted = tier.sumOf { (it.amount.toDouble() * it.weight.toDouble()) }
-                if (totalWeighted <= 0.0) return@forEach
-                val tierGrant = minOf(available.toDouble(), totalWeighted)
-                var assigned = 0f
-                tier.sortedBy { it.agentId }.forEachIndexed { index, demand ->
-                    val value = if (index == tier.size - 1) {
-                        (tierGrant.toFloat() - assigned).coerceAtLeast(0f)
-                    } else {
-                        (tierGrant * demand.amount.toDouble() * demand.weight.toDouble() / totalWeighted).toFloat()
-                            .coerceAtMost(demand.amount)
+                val tierBudget = minOf(available, tier.sumOf { it.amount.toDouble() }.toFloat())
+                var budgetLeft = tierBudget
+                val remaining = tier.associate { (it.agentId to poolId) to it.amount }.toMutableMap()
+                val active = tier.toMutableList()
+                while (budgetLeft > 0.000001f && active.isNotEmpty()) {
+                    val totalWeight = active.sumOf { it.weight.toDouble() }
+                    var distributed = 0f
+                    val saturated = mutableListOf<ResourceDemand>()
+                    active.sortedBy { it.agentId }.forEach { demand ->
+                        val key = demand.agentId to poolId
+                        val need = remaining.getValue(key)
+                        val share = (budgetLeft.toDouble() * demand.weight.toDouble() / totalWeight).toFloat()
+                        val amount = minOf(need, share)
+                        if (amount > 0f) {
+                            granted[key] = (granted[key] ?: 0f) + amount
+                            remaining[key] = need - amount
+                            distributed += amount
+                        }
+                        if (remaining.getValue(key) <= 0.000001f) saturated += demand
                     }
-                    val safe = value.coerceIn(0f, demand.amount)
-                    granted[demand.agentId to poolId] = safe
-                    assigned += safe
+                    active.removeAll(saturated.toSet())
+                    if (distributed <= 0.000001f) break
+                    budgetLeft = (budgetLeft - distributed).coerceAtLeast(0f)
+                    if (saturated.isEmpty()) break
                 }
+                val assigned = tier.sumOf { (granted[it.agentId to poolId] ?: 0f).toDouble() }.toFloat()
                 available = (available - assigned).coerceAtLeast(0f)
                 nextStock[poolId] = available
             }

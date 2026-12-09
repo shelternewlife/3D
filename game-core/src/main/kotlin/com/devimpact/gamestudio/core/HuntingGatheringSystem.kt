@@ -119,6 +119,16 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
         return WeaponSystem.equip(state,weaponId,ownerCharacterId,definition)
     }
     fun defineWildlife(definition: WildlifeDefinition) { require(definition.kind !in wildlifeDefinitions); wildlifeDefinitions[definition.kind]=definition }
+    fun registerStandardWildlife() {
+        val defaults=listOf(
+            WildlifeDefinition(WildlifeKind.DEER,55f,"venison",5,14f,4f),
+            WildlifeDefinition(WildlifeKind.RABBIT,18f,"rabbit_meat",2,7f,3.5f),
+            WildlifeDefinition(WildlifeKind.BOAR,75f,"pork",6,10f,3f),
+            WildlifeDefinition(WildlifeKind.FOX,30f,"wild_game",2,12f,4.5f),
+            WildlifeDefinition(WildlifeKind.DUCK,24f,"duck_meat",2,9f,3f)
+        )
+        defaults.forEach { if(it.kind !in wildlifeDefinitions) wildlifeDefinitions[it.kind]=it }
+    }
     fun defineForage(definition: ForageDefinition) { require(definition.kind !in forageDefinitions); forageDefinitions[definition.kind]=definition }
     fun wildlife(): List<WildlifeRecord> = wildlife.values.toList()
     fun forageNodes(): List<ForageNode> = forageNodes.values.toList()

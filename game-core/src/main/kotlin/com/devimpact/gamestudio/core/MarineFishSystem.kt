@@ -156,6 +156,37 @@ class MarineFishSystem(initial: MarineFishSnapshot = MarineFishSnapshot()) {
         species[profile.speciesId] = profile
     }
 
+    fun speciesProfiles():List<MarineFishSpeciesProfile> = species.values.toList()
+
+    /** Registers a mixed freshwater/coastal/ocean fish catalogue and its food-web links. */
+    fun registerStandardSpecies() {
+        val profiles=listOf(
+            MarineFishSpeciesProfile("sardine",MarineFishGuild.PLANKTIVORE,100000f,0.035f,0.008f,0.018f,0.045f,
+                temperatureMinC=8f,temperatureOptimalC=20f,temperatureMaxC=29f,salinityMinPsu=28f,salinityOptimalPsu=35f,salinityMaxPsu=40f,oxygenMinimumMgL=4f,depthMinMetres=0f,depthMaxMetres=220f),
+            MarineFishSpeciesProfile("tuna",MarineFishGuild.CARNIVORE,70000f,0.022f,0.006f,0.004f,0.03f,
+                temperatureMinC=10f,temperatureOptimalC=22f,temperatureMaxC=30f,salinityMinPsu=30f,salinityOptimalPsu=35f,salinityMaxPsu=40f,oxygenMinimumMgL=4f,depthMinMetres=0f,depthMaxMetres=650f),
+            MarineFishSpeciesProfile("sea_bream",MarineFishGuild.OMNIVORE,45000f,0.024f,0.007f,0.008f,0.025f,
+                temperatureMinC=10f,temperatureOptimalC=21f,temperatureMaxC=29f,salinityMinPsu=25f,salinityOptimalPsu=36f,salinityMaxPsu=42f,oxygenMinimumMgL=3.5f,depthMinMetres=0f,depthMaxMetres=180f),
+            MarineFishSpeciesProfile("sea_bass",MarineFishGuild.CARNIVORE,40000f,0.02f,0.007f,0.006f,0.025f,
+                temperatureMinC=7f,temperatureOptimalC=19f,temperatureMaxC=28f,salinityMinPsu=20f,salinityOptimalPsu=35f,salinityMaxPsu=42f,oxygenMinimumMgL=3.5f,depthMinMetres=0f,depthMaxMetres=200f),
+            MarineFishSpeciesProfile("mackerel",MarineFishGuild.PLANKTIVORE,60000f,0.03f,0.008f,0.012f,0.04f,
+                temperatureMinC=7f,temperatureOptimalC=17f,temperatureMaxC=25f,salinityMinPsu=28f,salinityOptimalPsu=35f,salinityMaxPsu=40f,oxygenMinimumMgL=4f,depthMinMetres=0f,depthMaxMetres=300f),
+            MarineFishSpeciesProfile("trout",MarineFishGuild.CARNIVORE,25000f,0.025f,0.009f,0.008f,0.025f,
+                temperatureMinC=2f,temperatureOptimalC=12f,temperatureMaxC=20f,salinityMinPsu=0f,salinityOptimalPsu=4f,salinityMaxPsu=12f,oxygenMinimumMgL=6f,depthMinMetres=0f,depthMaxMetres=80f),
+            MarineFishSpeciesProfile("carp",MarineFishGuild.HERBIVORE,50000f,0.028f,0.01f,0.012f,0.035f,
+                temperatureMinC=5f,temperatureOptimalC=20f,temperatureMaxC=30f,salinityMinPsu=0f,salinityOptimalPsu=3f,salinityMaxPsu=10f,oxygenMinimumMgL=2f,depthMinMetres=0f,depthMaxMetres=40f),
+            MarineFishSpeciesProfile("catfish",MarineFishGuild.OMNIVORE,30000f,0.026f,0.012f,0.01f,0.03f,
+                temperatureMinC=5f,temperatureOptimalC=22f,temperatureMaxC=32f,salinityMinPsu=0f,salinityOptimalPsu=2f,salinityMaxPsu=8f,oxygenMinimumMgL=1.5f,depthMinMetres=0f,depthMaxMetres=50f)
+        )
+        profiles.forEach { if(it.speciesId !in species) species[it.speciesId]=it }
+        val linksToAdd=listOf(
+            MarineFishFeedingLink("tuna","sardine",0.025f,0.22f),
+            MarineFishFeedingLink("sea_bass","sardine",0.018f,0.2f),
+            MarineFishFeedingLink("sea_bream","sardine",0.008f,0.18f),
+            MarineFishFeedingLink("catfish","carp",0.006f,0.16f)
+        )
+        linksToAdd.forEach { if(it !in links && it.consumerSpeciesId in species && it.preySpeciesId in species) links+=it }
+    }
     fun addFeedingLink(link: MarineFishFeedingLink) {
         require(link !in links) { "Feeding link already exists." }
         require(link.consumerSpeciesId in species && link.preySpeciesId in species) {

@@ -32,6 +32,12 @@ class HuntingGatheringSystemTest {
         assertEquals(2,system.inventory(character.id).items["raw_meat"])
         assertNotNull(runCatching { system.harvestCarcass(scene,character.id,animal.id) }.exceptionOrNull())
     }
+    @Test fun standardWildlifeDefinitionsProvideHuntableSpecies() {
+        val system=HuntingGatheringSystem()
+        system.registerStandardWildlife()
+        assertEquals(5,system.snapshot().wildlifeDefinitions.size)
+        assertTrue(system.snapshot().wildlifeDefinitions.any { it.kind==WildlifeKind.DEER })
+    }
     @Test fun foragingConsumesFiniteNodeAndRespawns() {
         val (scene,character,system)=fixture()
         val node=system.spawnForage(scene,"berries-1",ForageKind.BERRY_BUSH,Float3())

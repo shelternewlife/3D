@@ -80,6 +80,14 @@ class MarineFishSystemTest {
         assertEquals(fish.reports(), restored.reports())
     }
 
+    @Test fun standardCatalogueRegistersFreshwaterAndMarineSpeciesAndFoodWeb() {
+        val fish=MarineFishSystem()
+        fish.registerStandardSpecies()
+        assertTrue(fish.speciesProfiles().any { it.speciesId=="tuna" })
+        assertTrue(fish.speciesProfiles().any { it.speciesId=="trout" })
+        assertTrue(fish.snapshot().feedingLinks.any { it.consumerSpeciesId=="tuna" && it.preySpeciesId=="sardine" })
+    }
+
     @Test fun rejectsUnknownSpeciesAndInvalidWaterValues() {
         val fish = system()
         try {

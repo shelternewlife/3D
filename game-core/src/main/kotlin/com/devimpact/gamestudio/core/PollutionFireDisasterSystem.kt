@@ -84,7 +84,19 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             fires.remove(id)
             pollution.remove(fire.smokePollutionId)
             scene.all().filter{it.name=="Fire $id"}.forEach{scene.remove(it.id)}
-        } else fires[id]=next
+        } else {
+            fires[id]=next
+            scene.all().firstOrNull{it.name=="Fire $id"}?.let{flame->
+                flame.particleSystem=flame.particleSystem?.copy(emissionRate=90f*next.intensity.coerceAtLeast(0.1f))
+                flame.transform=flame.transform.copy(scale=Float3(next.radius*next.intensity.coerceAtLeast(0.1f),next.radius,next.radius*next.intensity.coerceAtLeast(0.1f)))
+            }
+            scene.all().firstOrNull{it.name=="Smoke $id"}?.let{smoke->
+                smoke.particleSystem=smoke.particleSystem?.copy(emissionRate=42f*next.intensity.coerceAtLeast(0.05f))
+            }
+            pollution[fire.smokePollutionId]?.let{cell->
+                pollution[cell.id]=cell.copy(concentration=(cell.concentration*(next.intensity/fire.intensity.coerceAtLeast(0.001f))).coerceAtLeast(0f))
+            }
+        }
         return true
     }
     fun startDisaster(id:String,kind:NaturalDisasterKind,center:Float3,radius:Float,intensity:Float,durationSeconds:Float):DisasterState {
@@ -110,7 +122,12 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             else pollution[smoke.id]=smoke.copy(concentration=(smoke.concentration+12f*fire.intensity*hours).coerceAtMost(100f))
             val updated=fire.copy(fuelRemaining=remaining,elapsedSeconds=fire.elapsedSeconds+deltaSeconds,
                 intensity=if(remaining<=0f)0f else fire.intensity)
-            if(remaining<=0f){fires.remove(fire.id);pollution[fire.smokePollutionId]?.let{pollution[it.id]=it.copy(concentration=(it.concentration*0.5f).coerceAtLeast(0f))};events+=HazardEvent("FIRE_BURNED_OUT",fire.id)}
+            if(remaining<=0f){
+                fires.remove(fire.id)
+                scene.all().filter{it.name=="Fire ${fire.id}"||it.name=="Smoke ${fire.id}"}.forEach{scene.remove(it.id)}
+                pollution[fire.smokePollutionId]?.let{pollution[it.id]=it.copy(concentration=(it.concentration*0.5f).coerceAtLeast(0f))}
+                events+=HazardEvent("FIRE_BURNED_OUT",fire.id)
+            }
             else fires[fire.id]=updated
             val spreadChance=(fire.spreadRatePerHour*hours*fire.intensity).coerceIn(0f,1f)
             if(spreadChance>0f) {
@@ -190,7 +207,8 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         val output=mutableListOf<HealthEvent>()
         events.filter{it.targetId==health.characterId&&it.amount>0f&&it.type in setOf("FIRE_HEAT_EXPOSURE","DISASTER_EXPOSURE")}.forEach{event->
             if(state.alive){
-                val damage=HealthInjuryDiseaseSystem.applyDamage(state,event.amount,BodyRegion.TORSO,WeaponDamageType.KINETIC)
+                val damageType=if(event.type=="FIRE_HEAT_EXPOSURE") WeaponDamageType.EXPLOSIVE else WeaponDamageType.KINETIC
+                val damage=HealthInjuryDiseaseSystem.applyDamage(state,event.amount,BodyRegion.TORSO,damageType)
                 state=damage.state
                 output+=damage.events
             }

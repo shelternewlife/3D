@@ -54,4 +54,47 @@ class PollutionFireDisasterSystemTest {
         val restored=PollutionFireDisasterSystem(system.snapshot())
         assertEquals(system.snapshot(),restored.snapshot())
     }
+
+    @Test fun fireCreatesSmokePlumeAndDamagesRegisteredStructuresOverTime() {
+        val scene=GameObjectScene()
+        val house=scene.create(GameObjectType.CUBE,"Wooden house")
+        house.collider=ColliderComponent()
+        house.material=MaterialComponent(color=Float3(0.5f,0.25f,0.1f))
+        val destruction=EnvironmentDestructionSystem()
+        val structure=destruction.register(scene,"house",house.id,DestructibleEnvironmentKind.BUILDING,100f)
+        val system=PollutionFireDisasterSystem()
+        system.ignite(scene,"house-fire",house.transform.position,2f,0.8f,FireFuelKind.WOOD,500f,house.id)
+        assertTrue(scene.all().any{it.name=="Smoke house-fire"&&it.particleSystem!=null})
+        val result=system.advance(scene,3600f,destruction)
+        assertTrue(result.events.any{it.type=="FIRE_STRUCTURE_DAMAGE"&&it.targetId==structure.id})
+        assertTrue(destruction.structure("house")!!.health<100f)
+        assertTrue(system.pollutionAt(house.transform.position,PollutionKind.SMOKE)>0f)
+    }
+
+    @Test fun explosionDamagesCharactersStructuresAndPushesRigidBodies() {
+        val scene=GameObjectScene()
+        val survivor=scene.create(GameObjectType.CHARACTER,"Survivor")
+        val crate=scene.create(GameObjectType.CUBE,"Crate")
+        crate.transform=ObjectTransform(position=Float3(1f,0f,0f))
+        crate.collider=ColliderComponent()
+        crate.rigidBody=RigidBodyComponent(mass=2f)
+        val house=scene.create(GameObjectType.CUBE,"House")
+        house.transform=ObjectTransform(position=Float3(0.5f,0f,0f))
+        house.collider=ColliderComponent()
+        val destruction=EnvironmentDestructionSystem()
+        destruction.register(scene,"house",house.id,DestructibleEnvironmentKind.BUILDING,100f)
+        val health=HealthInjuryDiseaseSystem.create(survivor.id)
+        val system=PollutionFireDisasterSystem()
+        val result=system.explode(scene,"blast-1",Float3(),5f,160f,destruction,mapOf(survivor.id to health))
+
+        assertTrue(result.events.any{it.type=="EXPLOSION_DETONATED"})
+        assertTrue(result.affectedObjectIds.contains(crate.id))
+        assertTrue(crate.rigidBody!!.linearVelocity.x>0f)
+        assertTrue(result.updatedHealth[survivor.id]!!.health<100f)
+        assertTrue(result.updatedHealth[survivor.id]!!.injuries.any{it.type==InjuryType.BURN})
+        assertTrue(result.destroyedStructureIds.contains("house"))
+        assertTrue(scene.all().any{it.name=="Explosion Smoke blast-1"})
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.SMOKE)>0f)
+    }
+
 }

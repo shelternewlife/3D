@@ -272,19 +272,20 @@ class PlantReproductionSystem(initial: PlantReproductionSnapshot = PlantReproduc
                 val canGerminate = age >= profile.dormancyDays && age >= profile.germinationDays &&
                     patch.soilMoisture >= 0.15f && (profile.preferredBiomes[patch.biome] ?: 0f) > 0f
                 if (canGerminate && viableCount > EPS) {
-                    val probability = profile.germinationProbability * profile.seedlingSurvivalRate *
-                        patch.soilMoisture * (1f - patch.disturbance) * (profile.preferredBiomes[patch.biome] ?: 0f)
-                    val seedlings = min(surviving, viableCount) * probability
-                    if (seedlings > EPS) {
+                    val probability = profile.germinationProbability * patch.soilMoisture *
+                        (1f - patch.disturbance) * (profile.preferredBiomes[patch.biome] ?: 0f)
+                    val germinatingSeeds = min(surviving, viableCount) * probability
+                    val seedlings = germinatingSeeds * profile.seedlingSurvivalRate
+                    if (germinatingSeeds > EPS) {
                         val seedlingId = "seedling-${seedId}"
                         val existing = populations[seedlingId]
                         populations[seedlingId] = if (existing == null)
                             ReproductivePlantPopulation(seedlingId, lot.speciesId, lot.targetPatchId, seedlings, 0f)
                         else existing.copy(count = existing.count + seedlings)
-                        germinated += min(surviving, viableCount)
+                        germinated += germinatingSeeds
                         established += seedlings
                     }
-                    val remainder = (surviving - min(surviving, viableCount)).coerceAtLeast(0f)
+                    val remainder = (surviving - germinatingSeeds).coerceAtLeast(0f)
                     if (remainder > EPS) updatedLots += lot.copy(count = remainder, ageDays = age)
                 } else if (surviving > EPS) updatedLots += lot.copy(count = surviving, ageDays = age)
                 seedBank.remove(seedId)

@@ -54,7 +54,7 @@ class ExternalReputationVerificationSystem(
     }
     fun apply(attestation:ExternalReputationAttestation,social:SocialOrganizationSystem,communityId:String?=null):SocialStanding {
         require(verify(attestation)){"External reputation proof is untrusted, expired, invalid, or replayed."}
-        val standing=social.changeReputation(attestation.subjectId,attestation.reputation-social.reputation(attestation.subjectId),
+        val standing=social.applyVerifiedReputation(attestation.subjectId,attestation.reputation,
             "VERIFIED_EXTERNAL:"+attestation.issuerId,communityId)
         val id=proofId(attestation);accepted+=id;lastBySubject[attestation.subjectId]=id
         return standing

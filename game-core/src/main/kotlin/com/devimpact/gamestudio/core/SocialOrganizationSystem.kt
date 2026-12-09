@@ -288,6 +288,15 @@ class SocialOrganizationSystem(
             conflicts[old.id]=old.copy(elapsedDays=elapsed)
         }
     }
+    internal fun applyVerifiedReputation(subjectId:String,value:Int,reason:String,communityId:String?=null):SocialStanding {
+        require(subjectId.isNotBlank()&&value in -100..100&&reason.isNotBlank())
+        val old=standings[subjectId]?:ensureStanding(subjectId,if(scene.find(subjectId)?.character!=null)SocialSubjectKind.CHARACTER else SocialSubjectKind.INSTITUTION)
+        val next=old.copy(reputation=value,lastChangeReason=reason)
+        standings[subjectId]=next
+        val community=communityId?:society.memberOf(subjectId)?.id
+        if(community!=null)publishReaction(community,subjectId,reason)
+        return next
+    }
     fun setWorldDay(day:Long) { require(day>=currentDay);currentDay=day }
     private fun ensureStanding(id:String,kind:SocialSubjectKind)=standings.getOrPut(id){SocialStanding(id,kind)}
     private fun isAtWar(a:String,b:String)=conflicts.values.any{it.status==SocialConflictStatus.ACTIVE&&setOf(it.aggressorOrganizationId,it.defenderOrganizationId)==setOf(a,b)}

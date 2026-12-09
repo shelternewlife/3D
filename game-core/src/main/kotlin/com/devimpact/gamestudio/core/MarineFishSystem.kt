@@ -296,8 +296,10 @@ class MarineFishSystem(initial: MarineFishSnapshot = MarineFishSnapshot()) {
                     biomass[profile.speciesId] = ((biomass[profile.speciesId] ?: 0f) - deaths).coerceAtLeast(0f)
                     mortality += deaths
                     val mature = biomass[profile.speciesId] ?: 0f
+                    val matureBiomass = (mature - profile.maximumBiomassKg * profile.maturityBiomassFraction)
+                        .coerceAtLeast(0f)
                     val recruits = min(profile.maximumBiomassKg - mature,
-                        mature * profile.dailyRecruitmentRate * fit * dt)
+                        matureBiomass * profile.dailyRecruitmentRate * fit * dt)
                     biomass[profile.speciesId] = mature + recruits
                     recruited += recruits
                 }

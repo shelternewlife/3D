@@ -19,7 +19,7 @@ internal fun MilitaryCommandDialog(
     onDismiss: () -> Unit
 ) {
     var document by remember { mutableStateOf(scene) }
-    var selectedId by remember { mutableStateOf(scene.objects.firstOrNull { it.vehicle?.kind in militaryVehicleKinds }?.id) }
+    var selectedId by remember { mutableStateOf(scene.objects.firstOrNull { it.vehicle?.kind?.let { kind -> kind in militaryVehicleKinds } == true }?.id) }
     var targetId by remember { mutableStateOf<String?>(null) }
     var kind by remember { mutableStateOf(VehicleKind.MAIN_BATTLE_TANK) }
     var kindExpanded by remember { mutableStateOf(false) }
@@ -31,7 +31,7 @@ internal fun MilitaryCommandDialog(
     var message by remember { mutableStateOf("Select a military vehicle, deploy one, or issue a movement / engagement command.") }
     val latestDocument by rememberUpdatedState(document)
     val latestOnSceneChange by rememberUpdatedState(onSceneChange)
-    val vehicles = document.objects.filter { it.vehicle?.kind in militaryVehicleKinds }
+    val vehicles = document.objects.filter { it.vehicle?.kind?.let { kind -> kind in militaryVehicleKinds } == true }
     val selected = vehicles.firstOrNull { it.id == selectedId }
     val target = vehicles.firstOrNull { it.id == targetId && it.id != selectedId }
 
@@ -45,7 +45,7 @@ internal fun MilitaryCommandDialog(
     LaunchedEffect(Unit) {
         while (true) {
             val graph = GameObjectScene(latestDocument)
-            val active = graph.all().filter { obj -> obj.vehicle?.kind in militaryVehicleKinds && obj.active }
+            val active = graph.all().filter { obj -> obj.vehicle?.kind?.let { kind -> kind in militaryVehicleKinds } == true && obj.active }
             if (active.any { it.vehicle?.navigation?.enabled == true }) graph.advanceVehicleSimulations(1f / 60f)
             active.forEach { obj ->
                 val updated = graph.find(obj.id)?.vehicle ?: return@forEach
@@ -115,18 +115,20 @@ internal fun MilitaryCommandDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(enabled = selected != null, onClick = {
                         runCatching {
+                            val activeVehicle = selected ?: error("Select a military vehicle first.")
                             val destination = Float3(x.toFloat(), y.toFloat(), z.toFloat())
                             val velocity = speed.toFloat().also { require(it.isFinite() && it > 0f) }
                             val graph = GameObjectScene(document)
-                            graph.startVehicleAutopilot(selected!!.id, listOf(destination), targetSpeed = velocity, waypointRadius = 4f)
-                            commit(graph, "Movement order sent to " + selected.name + ".")
+                            graph.startVehicleAutopilot(activeVehicle.id, listOf(destination), targetSpeed = velocity, waypointRadius = 4f)
+                            commit(graph, "Movement order sent to " + activeVehicle.name + ".")
                         }.onFailure { message = "Order rejected: " + (it.message ?: "invalid command") }
                     }) { Text("Move to coordinates") }
                     OutlinedButton(enabled = selected?.vehicle?.navigation?.enabled == true, onClick = {
                         runCatching {
+                            val activeVehicle = selected ?: error("Select a military vehicle first.")
                             val graph = GameObjectScene(document)
-                            graph.stopVehicleAutopilot(selected!!.id)
-                            commit(graph, "Autopilot stopped for " + selected.name + ".")
+                            graph.stopVehicleAutopilot(activeVehicle.id)
+                            commit(graph, "Autopilot stopped for " + activeVehicle.name + ".")
                         }.onFailure { message = it.message ?: "Could not stop autopilot." }
                     }) { Text("Stop") }
                 }
@@ -145,21 +147,24 @@ internal fun MilitaryCommandDialog(
                     }
                     Button(enabled = selected != null && target != null, onClick = {
                         runCatching {
+                            val activeVehicle = selected ?: error("Select an attacking vehicle first.")
+                            val hostileVehicle = target ?: error("Choose an opposing vehicle.")
                             val graph = GameObjectScene(document)
-                            val root = graph.find(selected!!.id) ?: error("Attacker disappeared.")
+                            val root = graph.find(activeVehicle.id) ?: error("Attacker disappeared.")
                             require(root.vehicle?.weaponLoadout != null) { "Selected vehicle has no installed weapon stations." }
-                            VehicleWeaponSystem.registerTarget(graph, selected.id, target!!.id, 240f, if (target.vehicle!!.kind == VehicleKind.MAIN_BATTLE_TANK) 70f else 20f)
+                            VehicleWeaponSystem.registerTarget(graph, activeVehicle.id, hostileVehicle.id, 240f, if (hostileVehicle.vehicle!!.kind == VehicleKind.MAIN_BATTLE_TANK) 70f else 20f)
                             val ai = root.vehicle!!.combatAI ?: VehicleCombatAIComponent()
-                            VehicleWeaponSystem.configureCombatAI(graph, selected.id, ai.copy(enabled = true, hostileTargetIds = (ai.hostileTargetIds + target.id).distinct(), engagementRange = 500f))
-                            commit(graph, "Engagement authorized: " + selected.name + " will acquire " + target.name + " using installed hardpoints, ammunition and damage simulation.")
+                            VehicleWeaponSystem.configureCombatAI(graph, activeVehicle.id, ai.copy(enabled = true, hostileTargetIds = (ai.hostileTargetIds + hostileVehicle.id).distinct(), engagementRange = 500f))
+                            commit(graph, "Engagement authorized: " + activeVehicle.name + " will acquire " + hostileVehicle.name + " using installed hardpoints, ammunition and damage simulation.")
                         }.onFailure { message = "Engagement rejected: " + (it.message ?: "invalid target") }
                     }) { Text("Engage target") }
                     OutlinedButton(enabled = selected?.vehicle?.combatAI?.enabled == true, onClick = {
                         runCatching {
+                            val activeVehicle = selected ?: error("Select a vehicle first.")
                             val graph = GameObjectScene(document)
-                            val root = graph.find(selected!!.id) ?: error("Vehicle missing.")
-                            VehicleWeaponSystem.configureCombatAI(graph, selected.id, (root.vehicle!!.combatAI ?: VehicleCombatAIComponent()).copy(enabled = false))
-                            commit(graph, "Weapon engagement AI disabled for " + selected.name + ".")
+                            val root = graph.find(activeVehicle.id) ?: error("Vehicle missing.")
+                            VehicleWeaponSystem.configureCombatAI(graph, activeVehicle.id, (root.vehicle!!.combatAI ?: VehicleCombatAIComponent()).copy(enabled = false))
+                            commit(graph, "Weapon engagement AI disabled for " + activeVehicle.name + ".")
                         }.onFailure { message = it.message ?: "Could not disable engagement." }
                     }) { Text("Cease fire") }
                 }

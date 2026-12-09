@@ -33,7 +33,9 @@ import kotlin.math.sqrt
     init { require(sequence>=0&&pollution.map{it.id}.distinct().size==pollution.size&&fires.map{it.id}.distinct().size==fires.size&&disasters.map{it.id}.distinct().size==disasters.size) }
 }
 data class HazardEvent(val type:String,val sourceId:String,val targetId:String?=null,val amount:Float=0f,val detail:String="")
-data class HazardAdvanceResult(val snapshot:PollutionFireDisasterSnapshot,val events:List<HazardEvent>)
+data class HazardAdvanceResult(val snapshot:PollutionFireDisasterSnapshot,val events:List<HazardEvent>,val updatedHealth:Map<String,CharacterHealthState> = emptyMap())
+data class ExplosionResult(val id:String,val affectedObjectIds:List<String>,val destroyedStructureIds:List<String>,val updatedHealth:Map<String,CharacterHealthState>,val events:List<HazardEvent>)
+private data class TransientHazardVisual(val objectId:String,var remainingSeconds:Float)
 
 /** Persistent environmental hazards: pollution exposure, spreading fires, suppression and natural-disaster damage. */
 class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=PollutionFireDisasterSnapshot()) {
@@ -41,6 +43,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
     private val fires=linkedMapOf<String,FireState>().apply{initial.fires.forEach{put(it.id,it)}}
     private val disasters=linkedMapOf<String,DisasterState>().apply{initial.disasters.forEach{put(it.id,it)}}
     private var sequence=initial.sequence
+    private val transientVisuals=mutableListOf<TransientHazardVisual>()
 
     fun addPollution(id:String,kind:PollutionKind,position:Float3,radius:Float,concentration:Float,decayPerHour:Float=0.5f,sourceId:String?=null):PollutionCell {
         require(id.isNotBlank()&&pollution[id]==null)
@@ -72,6 +75,11 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         flame.particleSystem=ParticleSystemComponent(capacity=512,emissionRate=90f*intensity.coerceAtLeast(0.1f),lifetimeSeconds=1.2f,startSpeed=2.5f,gravity=-1.5f)
         flame.material=MaterialComponent(color=Float3(1f,0.28f,0.025f),emissive=Float3(1f,0.18f,0.01f))
         flame.collider=ColliderComponent(ColliderShape.SPHERE,true,radius=radius,height=radius*2f)
+        val smoke=scene.create(GameObjectType.PARTICLE_SYSTEM,"Smoke $id")
+        smoke.transform=ObjectTransform(position.copy(y=position.y+radius*0.45f),scale=Float3(radius*1.8f,radius*2.4f,radius*1.8f))
+        smoke.particleSystem=ParticleSystemComponent(capacity=768,emissionRate=42f*intensity.coerceAtLeast(0.1f),lifetimeSeconds=4.5f,startSpeed=0.8f,gravity=-0.18f)
+        smoke.material=MaterialComponent(color=Float3(0.22f,0.22f,0.22f),roughness=1f)
+        smoke.collider=ColliderComponent(ColliderShape.SPHERE,true,radius=radius*1.5f,height=radius*3f)
         addPollution(state.smokePollutionId,PollutionKind.SMOKE,position,radius*8f,35f*intensity,decayPerHour=2f,sourceId=id)
         return state
     }
@@ -104,11 +112,71 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         return DisasterState(id,kind,center,radius,intensity,durationSeconds).also{disasters[id]=it}
     }
 
+    /** Applies a radial blast to real scene rigid bodies, registered structures and supplied character health states. */
+    fun explode(scene:GameObjectScene,id:String,center:Float3,radius:Float,power:Float,
+        destruction:EnvironmentDestructionSystem?=null,
+        characterHealth:Map<String,CharacterHealthState> = emptyMap()):ExplosionResult {
+        require(id.isNotBlank()&&radius.isFinite()&&radius>0f&&power.isFinite()&&power>0f)
+        val affected=mutableListOf<String>()
+        val destroyed=mutableListOf<String>()
+        val events=mutableListOf<HazardEvent>()
+        val updatedHealth=characterHealth.toMutableMap()
+        scene.all().filter{it.active&&it.type!=GameObjectType.PARTICLE_SYSTEM}.forEach{obj->
+            val d=distance(obj.transform.position,center)
+            if(d>radius)return@forEach
+            val falloff=(1f-d/radius).coerceAtLeast(0f)
+            affected+=obj.id
+            obj.rigidBody?.let{body->
+                val dx=obj.transform.position.x-center.x;val dy=obj.transform.position.y-center.y;val dz=obj.transform.position.z-center.z
+                val length=sqrt(dx*dx+dy*dy+dz*dz).coerceAtLeast(0.001f)
+                val impulse=power*falloff/body.mass
+                obj.rigidBody=body.copy(linearVelocity=Float3(body.linearVelocity.x+dx/length*impulse,
+                    body.linearVelocity.y+dy/length*impulse+impulse*0.22f,body.linearVelocity.z+dz/length*impulse))
+                events+=HazardEvent("EXPLOSION_IMPULSE",id,obj.id,impulse)
+            }
+            if(obj.type==GameObjectType.CHARACTER&&obj.character!=null) {
+                val state=updatedHealth[obj.id]
+                if(state!=null&&state.alive) {
+                    val damage=HealthInjuryDiseaseSystem.applyDamage(state,(power*falloff).coerceAtMost(state.maximumHealth*2f),
+                        BodyRegion.TORSO,WeaponDamageType.EXPLOSIVE)
+                    updatedHealth[obj.id]=damage.state
+                    events+=HazardEvent("EXPLOSION_CHARACTER_DAMAGE",id,obj.id,state.health-damage.state.health)
+                } else events+=HazardEvent("EXPLOSION_CHARACTER_EXPOSED",id,obj.id,power*falloff)
+            }
+        }
+        destruction?.structures()?.forEach{structure->
+            val root=scene.find(structure.rootObjectId)?:return@forEach
+            val d=distance(root.transform.position,center)
+            if(d>radius)return@forEach
+            val result=destruction.applyDamage(scene,structure.id,power*(1f-d/radius).coerceAtLeast(0f))
+            events+=HazardEvent("EXPLOSION_STRUCTURE_DAMAGE",id,structure.id,result.appliedDamage)
+            if(result.destroyedNow){destroyed+=structure.id;events+=HazardEvent("EXPLOSION_STRUCTURE_DESTROYED",id,structure.id)}
+        }
+        val flash=scene.create(GameObjectType.PARTICLE_SYSTEM,"Explosion $id")
+        flash.transform=ObjectTransform(center,scale=Float3(radius*0.8f,radius*0.8f,radius*0.8f))
+        flash.particleSystem=ParticleSystemComponent(capacity=1024,emissionRate=900f,lifetimeSeconds=0.65f,startSpeed=power.coerceAtMost(35f),gravity=2.5f)
+        flash.material=MaterialComponent(color=Float3(1f,0.48f,0.08f),emissive=Float3(1f,0.42f,0.04f))
+        transientVisuals+=TransientHazardVisual(flash.id,0.8f)
+        val smoke=scene.create(GameObjectType.PARTICLE_SYSTEM,"Explosion Smoke $id")
+        smoke.transform=ObjectTransform(center,scale=Float3(radius,radius*1.4f,radius))
+        smoke.particleSystem=ParticleSystemComponent(capacity=1200,emissionRate=160f,lifetimeSeconds=5f,startSpeed=1.2f,gravity=-0.12f)
+        smoke.material=MaterialComponent(color=Float3(0.18f,0.18f,0.18f),roughness=1f)
+        transientVisuals+=TransientHazardVisual(smoke.id,5f)
+        addOrIncreasePollution("explosion-smoke-$id",PollutionKind.SMOKE,center,radius*5f,(power*1.8f).coerceIn(1f,100f),0.6f,id)
+        events+=HazardEvent("EXPLOSION_DETONATED",id,amount=power,detail="radius=$radius")
+        return ExplosionResult(id,affected,destroyed,updatedHealth,events)
+    }
+
     /** Call from the world tick. Fire consumes fuel, spreads to nearby flammable scene objects and emits smoke. */
-    fun advance(scene:GameObjectScene,deltaSeconds:Float):HazardAdvanceResult {
+    fun advance(scene:GameObjectScene,deltaSeconds:Float,destruction:EnvironmentDestructionSystem?=null,
+        characterHealth:Map<String,CharacterHealthState> = emptyMap()):HazardAdvanceResult {
         require(deltaSeconds.isFinite()&&deltaSeconds in 0f..3600f)
         val events=mutableListOf<HazardEvent>()
         val hours=deltaSeconds/3600f
+        transientVisuals.toList().forEach{effect->
+            effect.remainingSeconds-=deltaSeconds
+            if(effect.remainingSeconds<=0f){scene.remove(effect.objectId);transientVisuals.remove(effect)}
+        }
         pollution.values.toList().forEach{cell->
             val next=cell.copy(concentration=(cell.concentration-cell.decayPerHour*hours).coerceAtLeast(0f))
             if(next.concentration<=0.01f)pollution.remove(cell.id) else pollution[cell.id]=next
@@ -119,7 +187,13 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             val remaining=(fire.fuelRemaining-consumed).coerceAtLeast(0f)
             val smoke=pollution[fire.smokePollutionId]
             if(smoke==null)addPollution(fire.smokePollutionId,PollutionKind.SMOKE,fire.position,fire.radius*8f,35f*fire.intensity,2f,fire.id)
-            else pollution[smoke.id]=smoke.copy(concentration=(smoke.concentration+12f*fire.intensity*hours).coerceAtMost(100f))
+            else pollution[smoke.id]=smoke.copy(position=smoke.position.copy(y=smoke.position.y+deltaSeconds*0.08f),
+                radius=(smoke.radius+deltaSeconds*0.025f).coerceAtMost(fire.radius*12f),
+                concentration=(smoke.concentration+12f*fire.intensity*hours).coerceAtMost(100f))
+            scene.all().firstOrNull{it.name=="Smoke ${fire.id}"}?.let{visual->
+                visual.transform=visual.transform.copy(position=visual.transform.position.copy(y=visual.transform.position.y+deltaSeconds*0.08f),
+                    scale=Float3(visual.transform.scale.x+deltaSeconds*0.01f,visual.transform.scale.y+deltaSeconds*0.015f,visual.transform.scale.z+deltaSeconds*0.01f))
+            }
             val updated=fire.copy(fuelRemaining=remaining,elapsedSeconds=fire.elapsedSeconds+deltaSeconds,
                 intensity=if(remaining<=0f)0f else fire.intensity)
             if(remaining<=0f){
@@ -129,10 +203,22 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
                 events+=HazardEvent("FIRE_BURNED_OUT",fire.id)
             }
             else fires[fire.id]=updated
+            if(destruction!=null)destruction.structures().forEach{structure->
+                val root=scene.find(structure.rootObjectId)?:return@forEach
+                if(distance(root.transform.position,fire.position)<=fire.radius*1.5f&&!structure.destroyed) {
+                    val burnDamage=burnRate*fire.intensity*hours*5f
+                    if(burnDamage>0f) {
+                        val result=destruction.applyDamage(scene,structure.id,burnDamage)
+                        if(result.appliedDamage>0f)events+=HazardEvent("FIRE_STRUCTURE_DAMAGE",fire.id,structure.id,result.appliedDamage)
+                        if(result.destroyedNow)events+=HazardEvent("FIRE_STRUCTURE_DESTROYED",fire.id,structure.id)
+                    }
+                }
+            }
             val spreadChance=(fire.spreadRatePerHour*hours*fire.intensity).coerceIn(0f,1f)
             if(spreadChance>0f) {
                 val candidates=scene.all().filter{obj->obj.active&&obj.type !in setOf(GameObjectType.CHARACTER,GameObjectType.PARTICLE_SYSTEM,GameObjectType.CAMERA,GameObjectType.LIGHT)&&
-                    distance(obj.transform.position,fire.position)<fire.radius*2.5f&&obj.name!="Fire ${fire.id}"&&obj.material?.color?.let{it.x+it.y+it.z>0.15f}!=false}
+                    obj.collider?.enabled==true&&distance(obj.transform.position,fire.position)<fire.radius*2.5f&&
+                    obj.name!="Fire ${fire.id}"&&obj.name!="Smoke ${fire.id}"&&obj.material?.color?.let{it.x+it.y+it.z>0.15f}==true}
                 candidates.take(2).forEach{target->
                     val token=((target.id.hashCode().toLong()*31L+fire.id.hashCode().toLong()+fire.elapsedSeconds.toLong()) and 0xffff).toFloat()/65535f
                     if(token<spreadChance&&fires.values.none{it.burningObjectId==target.id})
@@ -181,7 +267,11 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
                 }
             }
         }
-        return HazardAdvanceResult(snapshot(),events)
+        val updatedHealth=characterHealth.toMutableMap()
+        characterHealth.forEach{(characterId,state)->
+            if(state.alive)updatedHealth[characterId]=applyHazardEvents(state,events.filter{it.targetId==characterId}).first
+        }
+        return HazardAdvanceResult(snapshot(),events,updatedHealth)
     }
 
     /** Integrates accumulated air/smoke/toxic exposure into respiratory disease and persistent health damage. */

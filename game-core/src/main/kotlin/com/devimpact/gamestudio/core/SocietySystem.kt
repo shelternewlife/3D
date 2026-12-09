@@ -172,7 +172,13 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
    movement.setDestination(characterId,Float3(room.transform.position.x+local.x,room.transform.position.y+local.y,room.transform.position.z+local.z),speed)
   }
   stage(judgeId,Float3(0f,0f,-5.4f),1.0f)
-  stage(report.accusedId,Float3(0f,0f,1.1f),1.0f)
+  val detainee=police?.custodyOf(report.accusedId)
+  if(detainee?.status==PoliceCustodyStatus.DETAINED) {
+   police.escortToCourt(report.accusedId,Float3(room.transform.position.x,room.transform.position.y,room.transform.position.z+1.1f))
+  } else {
+   require(detainee==null||detainee.status==PoliceCustodyStatus.RELEASED){"Accused is currently being transported by police."}
+   stage(report.accusedId,Float3(0f,0f,1.1f),1.0f)
+  }
   stage(report.reportedBy,Float3(-3.2f,0f,-1.5f),1.0f)
   val session=CourtSession("session:"+caseId,caseId,judgeId,report.accusedId,report.reportedBy,day)
   sessions[session.id]=session

@@ -3,14 +3,14 @@ package com.devimpact.gamestudio.core
 import kotlinx.serialization.Serializable
 import kotlin.math.sqrt
 
-@Serializable enum class PoliceCustodyStatus { MOVING_TO_CELL, DETAINED, RELEASED }
+@Serializable enum class PoliceCustodyStatus { MOVING_TO_CELL, DETAINED, ESCORTING_TO_COURT, AT_COURT, RELEASED }
 @Serializable data class PoliceWarrant(val id:String,val caseId:String,val accusedId:String,val issuedBy:String,val reason:String,val issuedAtDay:Long) {
  init { require(id.isNotBlank()&&caseId.isNotBlank()&&accusedId.isNotBlank()&&issuedBy.isNotBlank()&&reason.isNotBlank()&&issuedAtDay>=0L) }
 }
 @Serializable data class PoliceOfficer(val characterId:String,val patrolWaypoints:List<Float3>,val nextWaypoint:Int=0) {
  init { require(characterId.isNotBlank()&&patrolWaypoints.isNotEmpty()&&nextWaypoint>=0) }
 }
-@Serializable data class PoliceCustody(val characterId:String,val warrantId:String,val holdingFacilityId:String,val status:PoliceCustodyStatus,val releasedAt:Float3?=null)
+@Serializable data class PoliceCustody(val characterId:String,val warrantId:String,val holdingFacilityId:String,val status:PoliceCustodyStatus,val releasedAt:Float3?=null,val courtPosition:Float3?=null)
 @Serializable data class PoliceSnapshot(val officers:List<PoliceOfficer> = emptyList(),val warrants:List<PoliceWarrant> = emptyList(),val custody:List<PoliceCustody> = emptyList(),val facilities:List<PoliceHoldingFacility> = emptyList()) {
  init { require(officers.map{it.characterId}.distinct().size==officers.size&&warrants.map{it.id}.distinct().size==warrants.size&&custody.map{it.characterId}.distinct().size==custody.size&&facilities.map{it.id}.distinct().size==facilities.size) }
 }
@@ -80,6 +80,12 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   return PoliceCustody(suspect.id,warrantId,holdingFacilityId,PoliceCustodyStatus.MOVING_TO_CELL).also{custody[suspect.id]=it}
  }
 
+ fun escortToCourt(characterId:String,courtPosition:Float3):PoliceCustody {
+  val record=custody[characterId]?.takeIf{it.status==PoliceCustodyStatus.DETAINED}?:error("Only a detained person can be escorted to court.")
+  require(listOf(courtPosition.x,courtPosition.y,courtPosition.z).all{it.isFinite()})
+  movement.setDestination(characterId,courtPosition,speed=1.3f)
+  return record.copy(status=PoliceCustodyStatus.ESCORTING_TO_COURT,courtPosition=courtPosition).also{custody[characterId]=it}
+ }
  /** Call after movement.advance(): completes arrivals, schedules patrols and releases served detainees. */
  fun advance(society:SocietySystem) {
   officers.values.toList().forEach{officer->
@@ -90,20 +96,27 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
    val obj=scene.find(record.characterId)?:return@forEach
    val facility=facilities[record.holdingFacilityId]?:return@forEach
    val root=scene.find(facility.rootObjectId)?:return@forEach
+   val cell=Float3(root.transform.position.x+facility.cellPosition.x,root.transform.position.y+facility.cellPosition.y,root.transform.position.z+facility.cellPosition.z)
    if(record.status==PoliceCustodyStatus.MOVING_TO_CELL) {
-    val target=Float3(root.transform.position.x+facility.cellPosition.x,root.transform.position.y+facility.cellPosition.y,root.transform.position.z+facility.cellPosition.z)
-    if(distance(obj.transform.position,target)<=1.5f) custody[record.characterId]=record.copy(status=PoliceCustodyStatus.DETAINED)
-   } else if(record.status==PoliceCustodyStatus.DETAINED) {
+    if(distance(obj.transform.position,cell)<=1.5f) custody[record.characterId]=record.copy(status=PoliceCustodyStatus.DETAINED,courtPosition=null)
+   } else if(record.status==PoliceCustodyStatus.ESCORTING_TO_COURT) {
+    val destination=record.courtPosition?:return@forEach
+    if(distance(obj.transform.position,destination)<=1.5f) custody[record.characterId]=record.copy(status=PoliceCustodyStatus.AT_COURT)
+   } else if(record.status==PoliceCustodyStatus.DETAINED||record.status==PoliceCustodyStatus.AT_COURT) {
     val warrant=warrants[record.warrantId]?:return@forEach
     val courtCase=society.courtCase(warrant.caseId)
-    val related=society.snapshot().sentences.filter{it.caseId==warrant.caseId}
-    val custodySentences=related.filter{it.type==SentenceType.CUSTODY}
-    val authorized=courtCase?.status==CourtCaseStatus.CLOSED &&
-      (courtCase.verdict!=Verdict.GUILTY || custodySentences.isEmpty() || custodySentences.all{it.served})
-    if(authorized) {
-     val release=Float3(root.transform.position.x+facility.releasePosition.x,root.transform.position.y+facility.releasePosition.y,root.transform.position.z+facility.releasePosition.z)
-     movement.setDestination(record.characterId,release,speed=1.2f)
-     custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED,releasedAt=release)
+    if(courtCase?.status==CourtCaseStatus.CLOSED) {
+     val related=society.snapshot().sentences.filter{it.caseId==warrant.caseId}
+     val custodySentences=related.filter{it.type==SentenceType.CUSTODY}
+     val mustReturnToCell=courtCase.verdict==Verdict.GUILTY&&custodySentences.any{!it.served}
+     if(mustReturnToCell&&record.status==PoliceCustodyStatus.AT_COURT) {
+      movement.setDestination(record.characterId,cell,speed=1.0f)
+      custody[record.characterId]=record.copy(status=PoliceCustodyStatus.MOVING_TO_CELL,courtPosition=null)
+     } else if(!mustReturnToCell) {
+      val release=Float3(root.transform.position.x+facility.releasePosition.x,root.transform.position.y+facility.releasePosition.y,root.transform.position.z+facility.releasePosition.z)
+      movement.setDestination(record.characterId,release,speed=1.2f)
+      custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED,releasedAt=release,courtPosition=null)
+     }
     }
    }
   }

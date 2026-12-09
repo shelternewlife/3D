@@ -114,6 +114,7 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   val next=old.copy(infrastructureLevel=infrastructure,publicOrder=publicOrder,educationLevel=education,civilizationScore=score,civilizationStage=stage)
   communities[communityId]=next; return next
  }
+ fun law(id:String)=laws[id]
  fun defineLaw(law:CommunityLaw) { require(law.id !in laws); laws[law.id]=law }
  fun updateLaw(law:CommunityLaw) { require(law.id in laws); laws[law.id]=law }
  fun fileCrime(scene:GameObjectScene,id:String,communityId:String,lawId:String,accusedId:String,victimId:String?,reportedBy:String,day:Long,evidence:List<CrimeEvidence>):CrimeReport {

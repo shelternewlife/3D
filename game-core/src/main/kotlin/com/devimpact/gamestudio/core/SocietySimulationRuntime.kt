@@ -325,7 +325,8 @@ class SocietySimulationRuntime(
  private val settlements:CitySettlementSystem,
  private val production:CraftingProductionSystem?=null,
  private val advancePopulation:Boolean=true,
- private val autoConstruction:Boolean=true
+ private val autoConstruction:Boolean=true,
+ private val criminalActivities:CriminalActivitySystem?=null
 ) {
  private val communitySettlements=linkedMapOf<String,String>()
  private val treasuryWallets=linkedMapOf<String,String>()
@@ -347,6 +348,7 @@ class SocietySimulationRuntime(
   settlements.advanceClock(deltaSeconds)
   production?.advance(scene,deltaSeconds)
   police.advance(society,deltaSeconds)
+  criminalActivities?.advance(deltaSeconds)
   elapsedSeconds+=deltaSeconds.toDouble()
   val update=society.advance((elapsedSeconds/86400.0).toLong(),deltaSeconds,economy,treasuryWallets)
   metricsAccumulator+=deltaSeconds

@@ -91,4 +91,32 @@ class SocietyGrowthAndPoliceTest {
   assertTrue(scene.children(facility.sceneObjectId).any{it.collider?.enabled==true})
   assertEquals(1,system.report(city.id).facilityCount)
  }
+ @Test fun criminalEconomyExecutesTheftFraudSmugglingGangAndPursuit() {
+  val scene=GameObjectScene();val economy=EconomyMarketSystem();val society=SocietySystem()
+  val movement=PopulationMovementSystem(scene);val police=PoliceSystem(scene,movement)
+  val actor=scene.create(GameObjectType.CHARACTER,"Criminal");val victim=scene.create(GameObjectType.CHARACTER,"Victim")
+  val officer=scene.create(GameObjectType.CHARACTER,"Officer");val witness=scene.create(GameObjectType.CHARACTER,"Witness")
+  society.createCommunity(scene,"crime-town","Crime Town",actor.id,CommunityCulture("Common",emptySet(),emptyList()))
+  society.addMember(scene,"crime-town",victim.id,30f,"RESIDENT",Lifestyle.URBAN,0L)
+  society.addMember(scene,"crime-town",officer.id,30f,"POLICE",Lifestyle.GOVERNANCE,0L)
+  society.addMember(scene,"crime-town",witness.id,30f,"RESIDENT",Lifestyle.URBAN,0L)
+  economy.openWallet(actor.id,1000L);economy.openWallet(victim.id,5000L)
+  economy.defineGood(EconomyGood("electronics","Electronics",100L))
+  val origin=Float3(0f,0f,0f);actor.transform=ObjectTransform(Float3(1f,0f,0f));victim.transform=ObjectTransform(Float3(1.5f,0f,0f))
+  police.registerOfficer(officer.id)
+  val crimes=CriminalActivitySystem(scene,economy,society,police,movement)
+  val gang=crimes.createGang("gang-1","crime-town","Canal Crew",actor.id,setOf(actor.id),origin)
+  crimes.registerBlackMarket("market-1","crime-town","Hidden Exchange",origin,setOf("electronics"),20,10000L,gang.id)
+  val theft=crimes.beginTheft("theft-1","crime-town",actor.id,victim.id,200L,gang.id,0.1f,1f)
+  crimes.advance(0.2f)
+  assertEquals(CriminalActivityStatus.DETECTED,crimes.activity(theft.id)!!.status)
+  assertEquals(1200L,economy.wallet(actor.id).balanceMinor);assertEquals(4800L,economy.wallet(victim.id).balanceMinor)
+  assertEquals(CriminalPursuitStatus.ACTIVE,crimes.snapshot().pursuits.single().status)
+  val purchase=crimes.beginBlackMarketPurchase("purchase-1","crime-town",actor.id,"market-1","electronics",2,gang.id,0.1f,0f)
+  crimes.advance(0.2f);assertEquals(2,economy.inventory(actor.id).quantities["electronics"])
+  val smuggling=crimes.beginSmuggling("smuggle-1","crime-town",actor.id,"market-1","electronics",1,gang.id,0.1f,0f)
+  crimes.advance(0.2f);assertEquals(CriminalActivityStatus.COMPLETED,crimes.activity(smuggling.id)!!.status)
+  assertEquals(1,economy.inventory(actor.id).quantities["electronics"]);assertTrue(crimes.gang(gang.id)!!.influence>0f)
+ }
+
 }

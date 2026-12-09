@@ -247,7 +247,12 @@ object DefenseTurretSystem {
         val turret = runtime.turret
         if (amount == 0f || turret.health >= turret.maximumHealth) return runtime
         val health = (turret.health + amount).coerceAtMost(turret.maximumHealth)
-        scene.subtree(turret.rootObjectId).forEach { part -> scene.find(part.id)?.active = true }
+        scene.subtree(turret.rootObjectId).forEach { part ->
+            scene.find(part.id)?.let { obj ->
+                obj.active = true
+                obj.collider = obj.collider?.copy(enabled = true)
+            }
+        }
         return runtime.copy(turret = turret.copy(health = health,
             status = if (health > 0f) DefenseTurretStatus.IDLE else DefenseTurretStatus.DISABLED))
     }

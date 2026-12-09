@@ -81,6 +81,19 @@ class DefenseConstructionSystemTest {
         assertTrue(scene.find(wall.objectIds.single())!!.active)
     }
 
+    @Test fun trenchAndGuardPostAreRealCollidableStructures() {
+        val scene = GameObjectScene()
+        val base = DefenseConstructionSystem.buildBase(scene)
+        val trenchBase = DefenseConstructionSystem.addTrench(scene, base, Float3(0f, 0f, 0f))
+        val complete = DefenseConstructionSystem.addGuardPost(scene, trenchBase, Float3(8f, 0f, 0f))
+        val trench = complete.structures.single { it.kind == DefenseStructureKind.TRENCH }
+        val post = complete.structures.single { it.kind == DefenseStructureKind.GUARD_POST }
+        assertTrue(trench.objectIds.size >= 5)
+        assertTrue(post.objectIds.size >= 9)
+        assertTrue((trench.objectIds + post.objectIds).map { scene.find(it)!! }
+            .all { it.mesh != null && it.collider?.enabled == true })
+    }
+
     @Test fun baseStateAndScenePersist() {
         val scene = GameObjectScene()
         val base = DefenseConstructionSystem.buildBase(scene)

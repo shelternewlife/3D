@@ -5,7 +5,7 @@ import kotlin.math.max
 import kotlin.math.min
 
 @Serializable
-enum class DefenseStructureKind { WALL, FENCE, GATE, DOOR, WATCHTOWER, BUNKER, BARRICADE }
+enum class DefenseStructureKind { WALL, FENCE, GATE, DOOR, WATCHTOWER, BUNKER, BARRICADE, TRENCH, GUARD_POST }
 
 @Serializable
 data class DefenseBaseConfig(
@@ -163,6 +163,45 @@ object DefenseConstructionSystem {
         return base.copy(structures = base.structures + item)
     }
 
+    /** Adds a walkable recessed trench with a floor, revetment walls and a protected firing bay. */
+    fun addTrench(scene: GameObjectScene, base: DefenseBase, center: Float3, length: Float = 12f,
+        width: Float = 2.4f, depth: Float = 1.6f): DefenseBase {
+        require(listOf(center.x,center.y,center.z,length,width,depth).all(Float::isFinite))
+        require(length in 3f..100f && width in 1.2f..8f && depth in 0.8f..4f)
+        require(scene.find(base.rootObjectId)!=null)
+        val wallThickness=0.22f
+        val parts=listOf(
+            PartSpec("Trench floor",Float3(center.x,center.y-depth+0.08f,center.z),Float3(length/2f,0.08f,width/2f)),
+            PartSpec("Trench left revetment",Float3(center.x,center.y-depth/2f,center.z-width/2f),Float3(length/2f,depth/2f,wallThickness/2f)),
+            PartSpec("Trench right revetment",Float3(center.x,center.y-depth/2f,center.z+width/2f),Float3(length/2f,depth/2f,wallThickness/2f)),
+            PartSpec("Trench rear end",Float3(center.x-length/2f,center.y-depth/2f,center.z),Float3(wallThickness/2f,depth/2f,width/2f)),
+            PartSpec("Trench firing step",Float3(center.x+length*0.28f,center.y-depth*0.62f,center.z),Float3(length*0.16f,0.12f,width*0.28f))
+        )
+        val item=createStructure(scene,base.rootObjectId,base.id+"-trench-"+base.structures.size,DefenseStructureKind.TRENCH,parts,2600f+length*depth*80f)
+        return base.copy(structures=base.structures+item)
+    }
+
+    /** Raised guard post with platform, support legs, parapet and access ramp; every part collides. */
+    fun addGuardPost(scene: GameObjectScene, base: DefenseBase, center: Float3, height: Float = 4.5f,
+        platformWidth: Float = 3f): DefenseBase {
+        require(listOf(center.x,center.y,center.z,height,platformWidth).all(Float::isFinite))
+        require(height in 2.5f..15f && platformWidth in 2f..8f && scene.find(base.rootObjectId)!=null)
+        val half=platformWidth/2f
+        val parts=mutableListOf(
+            PartSpec("Guard platform",Float3(center.x,center.y+height,center.z),Float3(half,0.18f,half)),
+            PartSpec("Guard parapet north",Float3(center.x,center.y+height+0.45f,center.z-half+0.12f),Float3(half,0.45f,0.12f)),
+            PartSpec("Guard parapet south",Float3(center.x,center.y+height+0.45f,center.z+half-0.12f),Float3(half,0.45f,0.12f)),
+            PartSpec("Guard parapet east",Float3(center.x+half-0.12f,center.y+height+0.45f,center.z),Float3(0.12f,0.45f,half)),
+            PartSpec("Guard parapet west",Float3(center.x-half+0.12f,center.y+height+0.45f,center.z),Float3(0.12f,0.45f,half)),
+            PartSpec("Guard access ramp",Float3(center.x-half-0.6f,center.y+height/2f,center.z),Float3(0.55f,height/2f,0.35f),Float3(0f,0f,-18f))
+        )
+        val leg=0.18f
+        for((index,offset) in listOf(Float3(-half+leg,0f,-half+leg),Float3(half-leg,0f,-half+leg),Float3(-half+leg,0f,half-leg),Float3(half-leg,0f,half-leg)).withIndex())
+            parts+=PartSpec("Guard support $index",Float3(center.x+offset.x,center.y+height/2f,center.z+offset.z),Float3(leg,height/2f,leg))
+        val item=createStructure(scene,base.rootObjectId,base.id+"-guard-post-"+base.structures.size,DefenseStructureKind.GUARD_POST,parts,5200f)
+        return base.copy(structures=base.structures+item)
+    }
+
     fun setDoorOpen(scene: GameObjectScene, base: DefenseBase, doorId: String, open: Boolean): DefenseBase {
         val index = base.structures.indexOfFirst { it.id == doorId && it.kind == DefenseStructureKind.DOOR }
         require(index >= 0) { "Unknown door." }
@@ -259,6 +298,8 @@ object DefenseConstructionSystem {
                 DefenseStructureKind.BUNKER -> Float3(0.34f, 0.37f, 0.38f)
                 DefenseStructureKind.BARRICADE -> Float3(0.48f, 0.34f, 0.18f)
                 DefenseStructureKind.WALL -> Float3(0.38f, 0.40f, 0.42f)
+                DefenseStructureKind.TRENCH -> Float3(0.30f, 0.29f, 0.24f)
+                DefenseStructureKind.GUARD_POST -> Float3(0.42f, 0.40f, 0.34f)
             }
             obj.material = MaterialComponent(color, 0.08f, 0.9f)
             obj.collider = ColliderComponent(ColliderShape.BOX, radius = 1f, height = 2f)

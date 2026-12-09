@@ -82,6 +82,15 @@ class BusinessOperationsSystem(initial:BusinessOperationsSnapshot=BusinessOperat
   return BusinessFactory(id,companyId,name,sceneObjectId).also { factories[id]=it }
  }
  fun defineRecipe(recipe:FactoryRecipe) { require(recipe.id !in recipes);recipes[recipe.id]=recipe }
+ fun procureGatheredResources(gathering:ResourceGatheringSystem,companyId:String,employeeId:String,itemId:String,quantity:Int):BusinessOperationResult {
+  require(companies[companyId]?.employeeIds?.contains(employeeId)==true && itemId.isNotBlank() && quantity>0)
+  val old=inventory(companyId)
+  val count=Math.addExact(old.items[itemId]?:0,quantity)
+  val next=old.copy(items=old.items+(itemId to count))
+  gathering.removeItems(employeeId,mapOf(itemId to quantity))
+  inventories[companyId]=next
+  return BusinessOperationResult(employee=employees[employeeId],inventory=next,message="Resident resources transferred into company raw-material stock.")
+ }
  fun addCompanyStock(companyId:String,itemId:String,quantity:Int):BusinessInventory {
   require(companies[companyId]?.active==true && itemId.isNotBlank() && quantity>0)
   val old=inventory(companyId);val next=old.copy(items=old.items+(itemId to Math.addExact(old.items[itemId]?:0,quantity)))

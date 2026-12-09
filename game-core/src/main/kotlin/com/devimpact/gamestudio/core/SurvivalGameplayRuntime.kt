@@ -318,11 +318,10 @@ class SurvivalGameplayRuntime(
         if (!h.alive || !n.alive) { causes += "LIFE_THREATENING"; actions += "EMERGENCY_MEDICAL_RESPONSE" }
         val level = when {
             !h.alive || !n.alive -> SurvivalEmergencyLevel.FATAL
-            hazardEvents.isNotEmpty() && hazardEvents.any { it.startsWith("DISASTER_EXPOSURE") } -> SurvivalEmergencyLevel.CRITICAL
-            hazardEvents.isNotEmpty() -> SurvivalEmergencyLevel.WARNING
             d.bodyTemperatureC < 33f || d.bodyTemperatureC > 41f || h.health < 15f ||
                 n.thirst <= 2f || n.hunger <= 2f -> SurvivalEmergencyLevel.CRITICAL
-            causes.isNotEmpty() -> SurvivalEmergencyLevel.WARNING
+            hazardEvents.isNotEmpty() && hazardEvents.any { it.startsWith("DISASTER_EXPOSURE") } -> SurvivalEmergencyLevel.CRITICAL
+            causes.isNotEmpty() || hazardEvents.isNotEmpty() -> SurvivalEmergencyLevel.WARNING
             n.hunger < 25f || n.thirst < 25f || n.sleepiness > 75f || n.fatigue > 75f -> SurvivalEmergencyLevel.WATCH
             else -> SurvivalEmergencyLevel.NONE
         }

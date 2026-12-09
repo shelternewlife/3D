@@ -36,6 +36,7 @@ internal class AdMobController(private val activity: Activity) {
     private var interstitialCount = 0
     private var lastAppOpenAt = 0L
     private var wasBackgrounded = false
+    private var showingFullScreenAd = false
     private val testMode get() = BuildConfig.ADMOB_TEST_MODE
     private fun unit(configured: String, sample: String) = if (testMode) sample else configured.trim()
 
@@ -91,9 +92,10 @@ internal class AdMobController(private val activity: Activity) {
         val now = System.currentTimeMillis()
         if (now - lastInterstitialAt < TimeUnit.SECONDS.toMillis(90) || interstitialCount >= 4) return
         interstitial = null; lastInterstitialAt = now; interstitialCount++
+        showingFullScreenAd = true
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() { loadInterstitial() }
-            override fun onAdFailedToShowFullScreenContent(error: AdError) { loadInterstitial() }
+            override fun onAdDismissedFullScreenContent() { showingFullScreenAd = false; loadInterstitial() }
+            override fun onAdFailedToShowFullScreenContent(error: AdError) { showingFullScreenAd = false; loadInterstitial() }
         }
         ad.show(activity)
     }
@@ -107,9 +109,10 @@ internal class AdMobController(private val activity: Activity) {
     }
     fun showRewarded(onReward: () -> Unit) {
         val ad = rewarded ?: return; rewarded = null
+        showingFullScreenAd = true
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() { loadRewarded() }
-            override fun onAdFailedToShowFullScreenContent(error: AdError) { loadRewarded() }
+            override fun onAdDismissedFullScreenContent() { showingFullScreenAd = false; loadRewarded() }
+            override fun onAdFailedToShowFullScreenContent(error: AdError) { showingFullScreenAd = false; loadRewarded() }
         }
         ad.show(activity) { onReward() }
     }
@@ -123,9 +126,10 @@ internal class AdMobController(private val activity: Activity) {
     }
     fun showRewardedInterstitial(onReward: () -> Unit) {
         val ad = rewardedInterstitial ?: return; rewardedInterstitial = null
+        showingFullScreenAd = true
         ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-            override fun onAdDismissedFullScreenContent() { loadRewardedInterstitial() }
-            override fun onAdFailedToShowFullScreenContent(error: AdError) { loadRewardedInterstitial() }
+            override fun onAdDismissedFullScreenContent() { showingFullScreenAd = false; loadRewardedInterstitial() }
+            override fun onAdFailedToShowFullScreenContent(error: AdError) { showingFullScreenAd = false; loadRewardedInterstitial() }
         }
         ad.show(activity) { onReward() }
     }
@@ -137,16 +141,17 @@ internal class AdMobController(private val activity: Activity) {
             override fun onAdFailedToLoad(error: LoadAdError) { appOpen = null }
         })
     }
-    fun onPause() { wasBackgrounded = true }
+    fun onPause() { if (!showingFullScreenAd) wasBackgrounded = true; banner?.pause() }
+    fun onActivityResume() { banner?.resume() }
     fun onResume() {
         if (!wasBackgrounded) return
         wasBackgrounded = false
         val ad = appOpen
         if (BuildConfig.ADMOB_APP_OPEN_ENABLED && ad != null && System.currentTimeMillis() - lastAppOpenAt >= TimeUnit.HOURS.toMillis(4)) {
-            appOpen = null; lastAppOpenAt = System.currentTimeMillis()
+            appOpen = null; lastAppOpenAt = System.currentTimeMillis(); showingFullScreenAd = true
             ad.fullScreenContentCallback = object : FullScreenContentCallback() {
-                override fun onAdDismissedFullScreenContent() { loadAppOpen() }
-                override fun onAdFailedToShowFullScreenContent(error: AdError) { loadAppOpen() }
+                override fun onAdDismissedFullScreenContent() { showingFullScreenAd = false; loadAppOpen() }
+                override fun onAdFailedToShowFullScreenContent(error: AdError) { showingFullScreenAd = false; loadAppOpen() }
             }
             ad.show(activity)
         } else if (appOpen == null) loadAppOpen()

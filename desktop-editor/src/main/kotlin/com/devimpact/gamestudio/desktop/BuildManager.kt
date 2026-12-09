@@ -263,7 +263,6 @@ object BuildManager {
                     "-PdevimpactInputInvertY=" + configuration.inputInvertY,
                     "-PdevimpactInputDeadZone=" + configuration.inputDeadZone
                 ) + adMobGradleArguments(projectDirectory) + listOf(task)
-                )
                 onOutput("> " + command.joinToString(" "))
                 val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
                 process.inputStream.bufferedReader().useLines { lines ->

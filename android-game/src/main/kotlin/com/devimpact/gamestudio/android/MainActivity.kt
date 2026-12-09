@@ -366,7 +366,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         surface.onResume()
-        if (::adMob.isInitialized) adMob.onResume()
+        if (::adMob.isInitialized) { adMob.onActivityResume(); adMob.onResume() }
     }
 
     override fun onDestroy() {

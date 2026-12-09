@@ -61,7 +61,7 @@ internal fun EditorMenuBar(onCommand: (String) -> Unit) {
         editorMenus.forEachIndexed { index, menu ->
             Box {
                 TextButton(
-                    onClick = { expandedMenu = if (expandedMenu == menu.title) null else menu.title },
+                    onClick = { if (menu.title == "AdMob") onCommand("AdMob Settings") else expandedMenu = if (expandedMenu == menu.title) null else menu.title },
                     modifier = Modifier.height(32.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
                 ) {

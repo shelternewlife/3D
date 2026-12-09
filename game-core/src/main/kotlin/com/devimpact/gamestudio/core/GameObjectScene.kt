@@ -426,7 +426,10 @@ data class SceneSettings(
 data class GameObjectSceneDocument(
     val formatVersion: Int = 1,
     val objects: List<GameObject> = emptyList(),
-    val settings: SceneSettings = SceneSettings()
+    val settings: SceneSettings = SceneSettings(),
+    val resourceGathering: GatheringSnapshot = GatheringSnapshot(),
+    val farming: FarmingSnapshot = FarmingSnapshot(),
+    val fieldOperations: FieldOperationsSnapshot = FieldOperationsSnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -434,6 +437,9 @@ data class GameObjectSceneDocument(
 /** Mutable scene graph with referential integrity and cycle-safe parenting. */
 class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument()) {
     private val entries = linkedMapOf<String, GameObject>()
+    var resourceGatheringSnapshot: GatheringSnapshot = initial.resourceGathering
+    var farmingSnapshot: FarmingSnapshot = initial.farming
+    var fieldOperationsSnapshot: FieldOperationsSnapshot = initial.fieldOperations
     private var societySimulationRuntime: SocietySimulationRuntime? = null
 
     /** Binds society, police, fines, population and civilization growth to fixed world-physics ticks. */
@@ -3300,10 +3306,15 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return replacement
     }
 
-    fun document() = GameObjectSceneDocument(objects = all().map { obj ->
-        // Persist the original bind geometry, not transient deformed cloth vertices.
-        obj.copy(editableMesh = clothRuntimes[obj.id]?.bindMesh ?: obj.editableMesh)
-    })
+    fun document() = GameObjectSceneDocument(
+        objects = all().map { obj ->
+            // Persist the original bind geometry, not transient deformed cloth vertices.
+            obj.copy(editableMesh = clothRuntimes[obj.id]?.bindMesh ?: obj.editableMesh)
+        },
+        resourceGathering = resourceGatheringSnapshot,
+        farming = farmingSnapshot,
+        fieldOperations = fieldOperationsSnapshot
+    )
 
     private fun validateGraph() {
         entries.values.forEach { obj ->

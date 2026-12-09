@@ -26,30 +26,41 @@ internal fun FieldOperationsDialog(
     var status by remember { mutableStateOf("Choose an actor to run detection, signals, and field tools.") }
     var contacts by remember { mutableStateOf<List<FieldEnemyContact>>(emptyList()) }
     var signals by remember { mutableStateOf<List<FieldSignalContact>>(emptyList()) }
-    var resources by remember { mutableStateOf<List<ResourceNode>>(emptyList()) }
-    var plots by remember { mutableStateOf<List<FarmPlot>>(emptyList()) }
+    var resources by remember(document.resourceGathering) { mutableStateOf(document.resourceGathering.nodes) }
+    var plots by remember(document.farming) { mutableStateOf(document.farming.plots) }
     var structures by remember { mutableStateOf<List<GameObject>>(emptyList()) }
-    val operations = remember { FieldOperationsSystem() }
-    val gathering = remember {
-        ResourceGatheringSystem().apply {
+    val operations = remember(document.fieldOperations) { FieldOperationsSystem(document.fieldOperations) }
+    val gathering = remember(document.resourceGathering) {
+        ResourceGatheringSystem(document.resourceGathering).apply {
+            if (snapshot().definitions.isEmpty()) {
             define(ResourceDefinition(NaturalResourceKind.IRON_ORE, "iron_ore", 12, 12f, GatheringTool.PICKAXE, 1.2f))
             define(ResourceDefinition(NaturalResourceKind.COPPER_ORE, "copper_ore", 10, 10f, GatheringTool.PICKAXE, 1f))
             define(ResourceDefinition(NaturalResourceKind.ROCK, "stone", 16, 16f, GatheringTool.PICKAXE, 1.5f))
             define(ResourceDefinition(NaturalResourceKind.TREE, "wood", 12, 12f, GatheringTool.AXE, 1.3f))
+            }
         }
     }
-    val farming = remember {
-        FarmingLivestockSystem().apply {
-            defineCrop(CropDefinition(FarmCropKind.WHEAT, "wheat_seed", "wheat", 45f, yieldMin = 3, yieldMax = 6))
-            defineCrop(CropDefinition(FarmCropKind.CARROT, "carrot_seed", "carrot", 35f, yieldMin = 2, yieldMax = 5))
+    val farming = remember(document.farming) {
+        FarmingLivestockSystem(document.farming).apply {
+            if (snapshot().crops.isEmpty()) {
+                defineCrop(CropDefinition(FarmCropKind.WHEAT, "wheat_seed", "wheat", 45f, yieldMin = 3, yieldMax = 6))
+                defineCrop(CropDefinition(FarmCropKind.CARROT, "carrot_seed", "carrot", 35f, yieldMin = 2, yieldMax = 5))
+            }
         }
     }
+    val alarmAudio = remember { SpatialAudioRuntime() }
+    DisposableEffect(alarmAudio) { onDispose { alarmAudio.close() } }
     val graph = remember(document) { GameObjectScene(document) }
     val actors = graph.all().filter { it.active && it.character != null }
     val actor = actors.firstOrNull { it.id == selectedId }
     val target = actors.firstOrNull { it.id == targetId }
     fun commit(g: GameObjectScene, message: String) {
+        g.resourceGatheringSnapshot = gathering.snapshot()
+        g.farmingSnapshot = farming.snapshot()
+        g.fieldOperationsSnapshot = operations.snapshot()
         document = g.document()
+        resources = g.resourceGatheringSnapshot.nodes
+        plots = g.farmingSnapshot.plots
         onSceneChange(document)
         status = message
         onStatus(message)
@@ -95,11 +106,13 @@ internal fun FieldOperationsDialog(
                             val g = GameObjectScene(document)
                             val value = stealth.toFloatOrNull() ?: error("Invalid visual signature.")
                             val n = noise.toFloatOrNull() ?: error("Invalid noise signature.")
-                            operations.setStealth(g, selectedId ?: error("Select an actor."), FieldStealthComponent(
+                            val profile = FieldStealthComponent(
                                 visualSignature = value.coerceIn(0f, 2f), thermalSignature = (value + 0.25f).coerceIn(0f, 2f),
-                                radarSignature = (value + 0.2f).coerceIn(0f, 2f), noiseSignature = n, movementNoise = n
-                            ))
-                            commit(g, "Stealth profile applied. Visual, thermal, radar and movement-noise signatures are now used by detection.")
+                                radarSignature = (value + 0.2f).coerceIn(0f, 2f), noiseSignature = n, movementNoise = n,
+                                camouflageCoverage = 0.78f
+                            )
+                            operations.applyVisualCamouflage(g, selectedId ?: error("Select an actor."), profile)
+                            commit(g, "Camouflage material blend applied to the actor and rendered attachments; sensor signatures updated.")
                         }.onFailure { status = it.message ?: "Stealth update failed." } }, enabled = actor != null) { Text("Apply stealth profile") }
                         OutlinedButton(onClick = { runCatching {
                             val g = GameObjectScene(document)
@@ -149,13 +162,16 @@ internal fun FieldOperationsDialog(
                             alarm.transform = ObjectTransform(position = point())
                             alarm.light = LightComponent(kind = "POINT", color = Float3(1f, 0.02f, 0.02f), intensity = 0f, range = 24f, enabled = false)
                             operations.triggerAlarm(g, alarm.id, 3, "MANUAL SECURITY ALERT")
-                            commit(g, "Security alarm installed and activated with a visible emergency beacon.")
+                            alarmAudio.playSiren(alarm.transform.position, actor?.transform?.position ?: alarm.transform.position,
+                                Float3(0f, 0f, 1f), 0f, 3)
+                            commit(g, "Security beacon activated and stereo siren playing for six seconds.")
                         }.onFailure { status = it.message ?: "Alarm failed." } }) { Text("Install & trigger alarm") }
                         OutlinedButton(onClick = { runCatching {
                             val g = GameObjectScene(document)
                             val alarm = g.all().firstOrNull { it.name == "Field Security Alarm" } ?: error("No field alarm exists.")
                             operations.silenceAlarm(g, alarm.id)
-                            commit(g, "Alarm silenced.")
+                            alarmAudio.stop()
+                            commit(g, "Alarm silenced; audio playback stopped.")
                         }.onFailure { status = it.message ?: "Silence failed." } }) { Text("Silence alarm") }
                     }
                     Divider()
@@ -185,8 +201,7 @@ internal fun FieldOperationsDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(onClick = { runCatching {
                             val g = GameObjectScene(document)
-                            val node = gathering.spawn(g, "ore-${System.currentTimeMillis()}", NaturalResourceKind.IRON_ORE, point())
-                            resources = resources + node
+                            gathering.spawn(g, "ore-${System.currentTimeMillis()}", NaturalResourceKind.IRON_ORE, point())
                             commit(g, "Placed an iron-ore node. Mining requires a nearby character and a pickaxe.")
                         }.onFailure { status = it.message ?: "Ore placement failed." } }) { Text("Place iron ore") }
                         OutlinedButton(onClick = { runCatching {
@@ -203,8 +218,7 @@ internal fun FieldOperationsDialog(
                             farming.addItems(owner, "wheat_seed", 5)
                             farming.till(g, plot.id, owner)
                             farming.plant(g, plot.id, owner, FarmCropKind.WHEAT)
-                            plots = plots + plot.copy(tilled = true, crop = FarmCropKind.WHEAT, growth = 0f)
-                            commit(g, "Created, tilled and seeded a wheat plot. Water and growth are handled by the farming simulation.")
+                            commit(g, "Created, tilled and seeded a wheat plot. Plot, seed inventory and growth state are saved with the scene.")
                         }.onFailure { status = it.message ?: "Farm setup failed." } }, enabled = actor != null) { Text("Create & plant wheat") }
                         OutlinedButton(onClick = { runCatching {
                             val g = GameObjectScene(document)
@@ -212,15 +226,14 @@ internal fun FieldOperationsDialog(
                             farming.water(g, plot.id, selectedId ?: error("Select farmer."), 40f)
                             farming.advance(g, 45f)
                             val harvested = farming.harvest(g, plot.id, selectedId!!)
-                            plots = plots.filterNot { it.id == plot.id }
-                            commit(g, "Farm operation complete. Harvested ${harvested.produced} crop units.")
+                            commit(g, "Farm operation complete. Harvested ${harvested.produced} crop units; inventory and field state saved.")
                         }.onFailure { status = it.message ?: "Farming failed." } }, enabled = actor != null) { Text("Water, grow & harvest") }
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { runCatching {
                             val stock = operations.addRepairMaterials(20f)
-                            status = "Supplied 20 repair-material units; stock is now $stock."
-                            onStatus(status)
+                            val g = GameObjectScene(document)
+                            commit(g, "Supplied 20 repair-material units; persisted stock is now $stock.")
                         }.onFailure { status = it.message ?: "Material supply failed." } }) { Text("Supply repair materials") }
                         OutlinedButton(onClick = { runCatching {
                             val g = GameObjectScene(document)
@@ -236,7 +249,7 @@ internal fun FieldOperationsDialog(
                             commit(g, "Damage simulation applied to ${repairable.name}; use repair to restore it.")
                         }.onFailure { status = it.message ?: "Damage simulation failed." } }) { Text("Damage test") }
                     }
-                    Text("Mining and farming actions validate tool, distance, resource quantity, crop state and inventory. Resource/farm runtime snapshots remain session-local in this editor panel.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Resource nodes, depleted yield, mining inventories, crop plots, growth, moisture, seeds, harvested produce and repair-material stock are serialized into the scene document and survive save/reopen.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 Divider()
                 Text(status, style = MaterialTheme.typography.bodySmall)

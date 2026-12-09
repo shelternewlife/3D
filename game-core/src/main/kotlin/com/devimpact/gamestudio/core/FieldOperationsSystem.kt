@@ -9,10 +9,14 @@ data class FieldStealthComponent(
     val thermalSignature: Float = 1f,
     val radarSignature: Float = 1f,
     val noiseSignature: Float = 1f,
-    val movementNoise: Float = 1f
+    val movementNoise: Float = 1f,
+    val camouflageColor: Float3 = Float3(0.24f, 0.31f, 0.18f),
+    val camouflageCoverage: Float = 0f
 ) {
     init {
         require(listOf(visualSignature, thermalSignature, radarSignature, noiseSignature, movementNoise).all { it.isFinite() && it in 0f..2f })
+        require(listOf(camouflageColor.x, camouflageColor.y, camouflageColor.z).all { it.isFinite() && it in 0f..1f })
+        require(camouflageCoverage.isFinite() && camouflageCoverage in 0f..1f)
     }
 }
 
@@ -104,6 +108,29 @@ class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSn
         actor.fieldStealth = profile
     }
 
+    /** Applies a persistent material blend as well as changing the sensor signature. */
+    fun applyVisualCamouflage(scene: GameObjectScene, objectId: String, profile: FieldStealthComponent): FieldStealthComponent {
+        val actor = scene.find(objectId) ?: error("Camouflage target not found.")
+        require(actor.mesh != null || actor.meshRenderer != null || actor.editableMesh != null) { "Camouflage requires a renderable object." }
+        val base = actor.material ?: MaterialComponent(Float3(0.5f, 0.5f, 0.5f))
+        val amount = profile.camouflageCoverage
+        actor.material = base.copy(color = Float3(
+            base.color.x * (1f - amount) + profile.camouflageColor.x * amount,
+            base.color.y * (1f - amount) + profile.camouflageColor.y * amount,
+            base.color.z * (1f - amount) + profile.camouflageColor.z * amount
+        ), roughness = maxOf(base.roughness, 0.92f))
+        actor.fieldStealth = profile.copy(visualSignature = (profile.visualSignature * (1f - amount * 0.58f)).coerceIn(0f, 2f))
+        scene.all().filter { it.parentId == objectId && (it.mesh != null || it.meshRenderer != null || it.editableMesh != null) }.forEach { child ->
+            val material = child.material ?: return@forEach
+            child.material = material.copy(color = Float3(
+                material.color.x * (1f - amount) + profile.camouflageColor.x * amount,
+                material.color.y * (1f - amount) + profile.camouflageColor.y * amount,
+                material.color.z * (1f - amount) + profile.camouflageColor.z * amount
+            ), roughness = maxOf(material.roughness, 0.92f))
+        }
+        return actor.fieldStealth!!
+    }
+
     fun setSignal(scene: GameObjectScene, objectId: String, signal: FieldSignalComponent?) {
         val actor = scene.find(objectId) ?: error("Signal source not found.")
         actor.fieldSignal = signal
@@ -155,9 +182,11 @@ class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSn
         require(maximumRange.isFinite() && maximumRange in 1f..10000f)
         val observer = scene.find(observerId) ?: error("Receiver not found.")
         val origin = observer.transform.position
-        val found = scene.all().mapNotNull { emitter ->
-            val signal = emitter.fieldSignal?.takeIf { it.active } ?: return@mapNotNull null
-            if (emitter.id == observerId) return@mapNotNull null
+        val emitters = scene.all().mapNotNull { emitter ->
+            emitter.fieldSignal?.takeIf { it.active && emitter.id != observerId }?.let { emitter to it }
+        }
+        val jammers = emitters.filter { it.second.kind == FieldSignalKind.JAMMER }
+        val found = emitters.asSequence().filter { it.second.kind != FieldSignalKind.JAMMER }.mapNotNull { (emitter, signal) ->
             val delta = signal.frequencyMHz - tunedFrequencyMHz
             val overlap = ((bandwidthMHz + signal.bandwidthMHz) * 0.5f - kotlin.math.abs(delta)).coerceAtLeast(0f)
             if (overlap <= 0f) return@mapNotNull null
@@ -166,21 +195,35 @@ class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSn
             val distance = sqrt(dx * dx + dy * dy + dz * dz)
             if (distance > minOf(maximumRange, signal.effectiveRange) || distance <= 0.001f) return@mapNotNull null
             val obstruction = obstructionCount(scene, origin, p, observerId, emitter.id)
-            val received = signal.transmitPower / (1f + distance * distance * 0.00002f) *
-                (overlap / signal.bandwidthMHz.coerceAtLeast(0.01f)) *
-                (1f - 0.22f * obstruction).coerceAtLeast(0.05f)
-            val jamming = scene.all().mapNotNull { it.fieldSignal?.takeIf { s -> s.active && s.kind == FieldSignalKind.JAMMER }?.let { s -> it to s } }
-                .filter { (jammer, s) -> kotlin.math.abs(s.frequencyMHz - signal.frequencyMHz) <= (s.bandwidthMHz + signal.bandwidthMHz) * 0.5f }
-                .count { (jammer, s) ->
-                    val j = jammer.transform.position
-                    val x = j.x - p.x; val y = j.y - p.y; val z = j.z - p.z
-                    sqrt(x*x + y*y + z*z) <= s.effectiveRange
-                }
-            val quality = (received * (1f - 0.3f * jamming).coerceAtLeast(0.05f)).coerceIn(0f, 1f)
-            if (quality < 0.015f) null else FieldSignalContact(
-                emitter.id, emitter.name, signal.kind, signal.frequencyMHz, distance, received, quality, signal.encrypted
+            // Friis free-space path loss: frequency MHz converted to GHz, distance to km.
+            val distanceKm = (distance / 1000f).coerceAtLeast(0.001f)
+            val frequencyGHz = (signal.frequencyMHz / 1000f).coerceAtLeast(0.001f)
+            val pathLossDb = 92.45f + 20f * kotlin.math.log10(distanceKm) + 20f * kotlin.math.log10(frequencyGHz)
+            val receivedDbm = 10f * kotlin.math.log10(signal.transmitPower.coerceAtLeast(0.0001f)) + 30f -
+                pathLossDb - obstruction * 12f
+            val signalMilliwatts = 10f.pow(receivedDbm / 10f)
+            val jammerMilliwatts = jammers.sumOf { (jammer, jammerSignal) ->
+                val overlapWithSignal = ((signal.bandwidthMHz + jammerSignal.bandwidthMHz) * 0.5f -
+                    kotlin.math.abs(signal.frequencyMHz - jammerSignal.frequencyMHz)).coerceAtLeast(0f)
+                if (overlapWithSignal <= 0f) return@sumOf 0.0
+                val jp = jammer.transform.position
+                val jx = jp.x - p.x; val jy = jp.y - p.y; val jz = jp.z - p.z
+                val jammerDistanceKm = (sqrt(jx*jx + jy*jy + jz*jz) / 1000f).coerceAtLeast(0.001f)
+                val jammerLoss = 92.45f + 20f * kotlin.math.log10(jammerDistanceKm) +
+                    20f * kotlin.math.log10((jammerSignal.frequencyMHz / 1000f).coerceAtLeast(0.001f))
+                val jammerDbm = 10f * kotlin.math.log10(jammerSignal.transmitPower.coerceAtLeast(0.0001f)) + 30f -
+                    jammerLoss - obstructionCount(scene, jp, p, jammer.id, emitter.id) * 12f
+                10.0.pow(jammerDbm / 10.0) * (overlapWithSignal / jammerSignal.bandwidthMHz.coerceAtLeast(0.01f))
+            }.toFloat()
+            val noiseDbm = -174f + 10f * kotlin.math.log10((bandwidthMHz * 1_000_000f).coerceAtLeast(1f)) + 6f
+            val noiseMilliwatts = 10f.pow(noiseDbm / 10f)
+            val sinr = signalMilliwatts / (noiseMilliwatts + jammerMilliwatts).coerceAtLeast(1e-12f)
+            val quality = (sinr / (sinr + 1f)).coerceIn(0f, 1f)
+            val strength = ((receivedDbm + 120f) / 120f).coerceIn(0f, 1f)
+            if (quality < 0.015f || strength < 0.005f) null else FieldSignalContact(
+                emitter.id, emitter.name, signal.kind, signal.frequencyMHz, distance, strength, quality, signal.encrypted
             )
-        }.sortedByDescending { it.receivedStrength }
+        }.sortedByDescending { it.receivedStrength }.toList()
         contacts = found
         return found
     }

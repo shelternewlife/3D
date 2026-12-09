@@ -17,7 +17,6 @@ data class InfantryRadioMessage(val senderId:String,val receiverId:String,val ch
 class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmentSnapshot()) {
  private val loadouts=linkedMapOf<String,InfantryEquipmentLoadout>().apply{initial.loadouts.forEach{put(it.characterId,it)}}
  fun snapshot()=InfantryEquipmentSnapshot(loadouts.values.toList())
- fun hydrate(scene:GameObjectScene) { scene.all().filter{it.infantryEquipment!=null}.forEach{o->val visuals=scene.all().filter{it.parentId==o.id&&it.name.startsWith("gear-")}.map{it.id};loadouts[o.id]=InfantryEquipmentLoadout(o.id,o.infantryEquipment!!.items,visuals)} }
  fun hydrate(scene:GameObjectScene) { scene.all().filter{it.infantryEquipment!=null}.forEach{o->val component=o.infantryEquipment!!;loadouts[o.id]=InfantryEquipmentLoadout(o.id,component.items,loadouts[o.id]?.visualObjectIds.orEmpty().filter{scene.find(it)!=null})} }
  fun loadout(characterId:String)=loadouts[characterId]
  fun armorRating(characterId:String):Float {

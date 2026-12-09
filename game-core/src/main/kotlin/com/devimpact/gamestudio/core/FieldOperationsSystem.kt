@@ -1,0 +1,258 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.sqrt
+
+@Serializable
+data class FieldStealthComponent(
+    val visualSignature: Float = 1f,
+    val thermalSignature: Float = 1f,
+    val radarSignature: Float = 1f,
+    val noiseSignature: Float = 1f,
+    val movementNoise: Float = 1f
+) {
+    init {
+        require(listOf(visualSignature, thermalSignature, radarSignature, noiseSignature, movementNoise).all { it.isFinite() && it in 0f..2f })
+    }
+}
+
+@Serializable
+enum class FieldSignalKind { RADIO, RADAR, JAMMER, DISTRESS }
+
+@Serializable
+data class FieldSignalComponent(
+    val kind: FieldSignalKind,
+    val frequencyMHz: Float,
+    val transmitPower: Float = 1f,
+    val effectiveRange: Float = 500f,
+    val bandwidthMHz: Float = 1f,
+    val active: Boolean = true,
+    val encrypted: Boolean = false
+) {
+    init {
+        require(frequencyMHz.isFinite() && frequencyMHz in 1f..6000f)
+        require(transmitPower.isFinite() && transmitPower in 0f..100f)
+        require(effectiveRange.isFinite() && effectiveRange in 1f..10000f)
+        require(bandwidthMHz.isFinite() && bandwidthMHz in 0.01f..100f)
+    }
+}
+
+@Serializable
+data class FieldIntegrityComponent(val maximum: Float = 100f, val current: Float = maximum) {
+    init { require(maximum.isFinite() && maximum > 0f && current.isFinite() && current in 0f..maximum) }
+}
+
+@Serializable
+data class FieldSignalContact(
+    val emitterId: String,
+    val emitterName: String,
+    val kind: FieldSignalKind,
+    val frequencyMHz: Float,
+    val distance: Float,
+    val receivedStrength: Float,
+    val confidence: Float,
+    val encrypted: Boolean
+)
+
+@Serializable
+data class FieldAlarmState(
+    val objectId: String,
+    val active: Boolean,
+    val level: Int,
+    val elapsedSeconds: Float = 0f,
+    val lastCause: String = ""
+) {
+    init { require(objectId.isNotBlank() && level in 0..3 && elapsedSeconds.isFinite() && elapsedSeconds >= 0f) }
+}
+
+@Serializable
+data class FieldOperationsSnapshot(
+    val alarms: List<FieldAlarmState> = emptyList(),
+    val signalContacts: List<FieldSignalContact> = emptyList()
+) {
+    init { require(alarms.map { it.objectId }.distinct().size == alarms.size) }
+}
+
+data class FieldEnemyContact(
+    val objectId: String,
+    val distance: Float,
+    val visualConfidence: Float,
+    val thermalConfidence: Float,
+    val radarConfidence: Float,
+    val detectedBy: Set<String>
+)
+
+/** Scene-backed stealth, signal intelligence, alarms and resource-consuming field work. */
+class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSnapshot()) {
+    private val alarms = linkedMapOf<String, FieldAlarmState>().apply { initial.alarms.forEach { put(it.objectId, it) } }
+    private var contacts: List<FieldSignalContact> = initial.signalContacts
+
+    fun snapshot() = FieldOperationsSnapshot(alarms.values.toList(), contacts)
+
+    fun setStealth(scene: GameObjectScene, objectId: String, profile: FieldStealthComponent) {
+        val actor = scene.find(objectId) ?: error("Scene object not found.")
+        actor.fieldStealth = profile
+    }
+
+    fun setSignal(scene: GameObjectScene, objectId: String, signal: FieldSignalComponent?) {
+        val actor = scene.find(objectId) ?: error("Signal source not found.")
+        actor.fieldSignal = signal
+    }
+
+    fun detectEnemies(
+        scene: GameObjectScene,
+        teams: TeamSystem,
+        observerId: String,
+        maximumRange: Float,
+        ambientLight: Float = 1f
+    ): List<FieldEnemyContact> {
+        require(maximumRange.isFinite() && maximumRange in 1f..5000f)
+        require(ambientLight.isFinite() && ambientLight in 0f..1f)
+        val observer = scene.find(observerId) ?: error("Observer not found.")
+        require(observer.active)
+        val origin = observer.transform.position
+        return scene.all().asSequence()
+            .filter { it.active && it.id != observerId && it.character != null && teams.areHostile(observerId, it.id) }
+            .mapNotNull { target ->
+                val p = target.transform.position
+                val dx = p.x - origin.x; val dy = p.y - origin.y; val dz = p.z - origin.z
+                val distance = sqrt(dx * dx + dy * dy + dz * dz)
+                if (distance > maximumRange || distance <= 0.001f || blocked(scene, origin, p, observerId, target.id)) return@mapNotNull null
+                val stealth = target.fieldStealth ?: FieldStealthComponent()
+                val posture = target.infantryEquipment?.items?.firstOrNull { it.kind == InfantryEquipmentKind.CAMOUFLAGE }?.visionMultiplier ?: 1f
+                val rangeFactor = (1f - distance / maximumRange).coerceIn(0f, 1f)
+                val visual = (rangeFactor * ambientLight.coerceAtLeast(0.08f) * stealth.visualSignature / posture.coerceAtLeast(0.5f)).coerceIn(0f, 1f)
+                val thermal = (rangeFactor * stealth.thermalSignature).coerceIn(0f, 1f)
+                val radar = (rangeFactor * stealth.radarSignature).coerceIn(0f, 1f)
+                val methods = buildSet {
+                    if (visual >= 0.12f) add("VISUAL")
+                    if (thermal >= 0.2f) add("THERMAL")
+                    if (radar >= 0.2f) add("RADAR")
+                }
+                if (methods.isEmpty()) null else FieldEnemyContact(target.id, distance, visual, thermal, radar, methods)
+            }.sortedBy { it.distance }.toList()
+    }
+
+    fun scanSignals(
+        scene: GameObjectScene,
+        observerId: String,
+        tunedFrequencyMHz: Float,
+        bandwidthMHz: Float = 2f,
+        maximumRange: Float = 3000f
+    ): List<FieldSignalContact> {
+        require(tunedFrequencyMHz.isFinite() && tunedFrequencyMHz in 1f..6000f)
+        require(bandwidthMHz.isFinite() && bandwidthMHz in 0.01f..100f)
+        require(maximumRange.isFinite() && maximumRange in 1f..10000f)
+        val observer = scene.find(observerId) ?: error("Receiver not found.")
+        val origin = observer.transform.position
+        val found = scene.all().mapNotNull { emitter ->
+            val signal = emitter.fieldSignal?.takeIf { it.active } ?: return@mapNotNull null
+            if (emitter.id == observerId) return@mapNotNull null
+            val delta = signal.frequencyMHz - tunedFrequencyMHz
+            val overlap = ((bandwidthMHz + signal.bandwidthMHz) * 0.5f - kotlin.math.abs(delta)).coerceAtLeast(0f)
+            if (overlap <= 0f) return@mapNotNull null
+            val p = emitter.transform.position
+            val dx = p.x - origin.x; val dy = p.y - origin.y; val dz = p.z - origin.z
+            val distance = sqrt(dx * dx + dy * dy + dz * dz)
+            if (distance > minOf(maximumRange, signal.effectiveRange) || distance <= 0.001f) return@mapNotNull null
+            val obstruction = obstructionCount(scene, origin, p, observerId, emitter.id)
+            val received = signal.transmitPower / (1f + distance * distance * 0.00002f) *
+                (overlap / signal.bandwidthMHz.coerceAtLeast(0.01f)) *
+                (1f - 0.22f * obstruction).coerceAtLeast(0.05f)
+            val jamming = scene.all().mapNotNull { it.fieldSignal?.takeIf { s -> s.active && s.kind == FieldSignalKind.JAMMER }?.let { s -> it to s } }
+                .filter { (jammer, s) -> kotlin.math.abs(s.frequencyMHz - signal.frequencyMHz) <= (s.bandwidthMHz + signal.bandwidthMHz) * 0.5f }
+                .count { (jammer, s) ->
+                    val j = jammer.transform.position
+                    val x = j.x - p.x; val y = j.y - p.y; val z = j.z - p.z
+                    sqrt(x*x + y*y + z*z) <= s.effectiveRange
+                }
+            val quality = (received * (1f - 0.3f * jamming).coerceAtLeast(0.05f)).coerceIn(0f, 1f)
+            if (quality < 0.015f) null else FieldSignalContact(
+                emitter.id, emitter.name, signal.kind, signal.frequencyMHz, distance, received, quality, signal.encrypted
+            )
+        }.sortedByDescending { it.receivedStrength }
+        contacts = found
+        return found
+    }
+
+    fun triggerAlarm(scene: GameObjectScene, objectId: String, level: Int, cause: String): FieldAlarmState {
+        require(level in 1..3 && cause.isNotBlank())
+        val alarm = scene.find(objectId) ?: error("Alarm object not found.")
+        require(alarm.light != null || alarm.audioSource != null) { "Alarm needs a Light or Audio Source component." }
+        alarm.light?.let { light ->
+            val color = when (level) { 1 -> Float3(1f, 0.78f, 0.08f); 2 -> Float3(1f, 0.28f, 0.02f); else -> Float3(1f, 0.02f, 0.02f) }
+            alarm.light = light.copy(kind = "POINT", color = color, intensity = 3f + level * 2f, enabled = true)
+        }
+        alarm.audioSource?.let { alarm.audioSource = it.copy(enabled = true, playOnStart = true) }
+        return FieldAlarmState(objectId, true, level, 0f, cause).also { alarms[objectId] = it }
+    }
+
+    fun silenceAlarm(scene: GameObjectScene, objectId: String): FieldAlarmState {
+        val alarm = scene.find(objectId) ?: error("Alarm object not found.")
+        alarm.light?.let { alarm.light = it.copy(enabled = false, intensity = 0f) }
+        alarm.audioSource?.let { alarm.audioSource = it.copy(enabled = false, playOnStart = false) }
+        return FieldAlarmState(objectId, false, 0, 0f, "SILENCED").also { alarms[objectId] = it }
+    }
+
+    fun buildFieldStructure(scene: GameObjectScene, name: String, position: Float3, kind: String, durability: Float = 160f): GameObject {
+        require(name.isNotBlank() && kind in setOf("BARRIER", "WATCH_POST", "WORKBENCH", "STORAGE"))
+        require(durability.isFinite() && durability > 0f)
+        val (type, scale, color) = when (kind) {
+            "BARRIER" -> Triple(GameObjectType.CUBE, Float3(2.4f, 1.1f, 0.45f), Float3(0.32f, 0.36f, 0.3f))
+            "WATCH_POST" -> Triple(GameObjectType.CUBE, Float3(1.5f, 3.2f, 1.5f), Float3(0.25f, 0.3f, 0.24f))
+            "WORKBENCH" -> Triple(GameObjectType.CUBE, Float3(1.8f, 0.9f, 0.8f), Float3(0.42f, 0.28f, 0.16f))
+            else -> Triple(GameObjectType.CUBE, Float3(1.4f, 1.2f, 1.2f), Float3(0.3f, 0.34f, 0.38f))
+        }
+        return scene.create(type, name).also {
+            it.transform = ObjectTransform(position = position, scale = scale)
+            it.material = MaterialComponent(color, roughness = 0.88f)
+            it.collider = ColliderComponent(ColliderShape.BOX, radius = 0.5f, height = scale.y * 2f)
+            it.fieldIntegrity = FieldIntegrityComponent(durability)
+        }
+    }
+
+    fun damageStructure(scene: GameObjectScene, objectId: String, damage: Float): FieldIntegrityComponent {
+        require(damage.isFinite() && damage > 0f)
+        val target = scene.find(objectId) ?: error("Structure not found.")
+        val integrity = target.fieldIntegrity ?: error("Object is not a repairable field structure.")
+        return integrity.copy(current = (integrity.current - damage).coerceAtLeast(0f)).also {
+            target.fieldIntegrity = it
+            if (it.current <= 0f) target.collider = target.collider?.copy(enabled = false)
+        }
+    }
+
+    fun repairStructure(scene: GameObjectScene, objectId: String, materialUnits: Float, unitsPerHealth: Float = 0.1f): Pair<FieldIntegrityComponent, Float> {
+        require(materialUnits.isFinite() && materialUnits > 0f && unitsPerHealth.isFinite() && unitsPerHealth > 0f)
+        val target = scene.find(objectId) ?: error("Structure not found.")
+        val integrity = target.fieldIntegrity ?: error("Object is not a repairable field structure.")
+        val restored = minOf(integrity.maximum - integrity.current, materialUnits / unitsPerHealth)
+        require(restored > 0f) { "Structure is already at full integrity." }
+        val next = integrity.copy(current = integrity.current + restored)
+        target.fieldIntegrity = next
+        if (next.current > 0f) target.collider = target.collider?.copy(enabled = true)
+        return next to (restored * unitsPerHealth)
+    }
+
+    private fun blocked(scene: GameObjectScene, a: Float3, b: Float3, firstId: String, secondId: String) =
+        obstructionCount(scene, a, b, firstId, secondId) > 0
+
+    private fun obstructionCount(scene: GameObjectScene, a: Float3, b: Float3, firstId: String, secondId: String): Int {
+        val dx = b.x-a.x; val dy=b.y-a.y; val dz=b.z-a.z
+        val length2=dx*dx+dy*dy+dz*dz
+        if (length2 < 0.0001f) return 0
+        return scene.all().count { o ->
+            if (!o.active || o.id==firstId || o.id==secondId || o.parentId==firstId || o.parentId==secondId) return@count false
+            val collider=o.collider?.takeIf { it.enabled && !it.isTrigger } ?: return@count false
+            val t=(((o.transform.position.x-a.x)*dx+(o.transform.position.y-a.y)*dy+(o.transform.position.z-a.z)*dz)/length2).coerceIn(0f,1f)
+            if (t<=0.02f || t>=0.98f) return@count false
+            val px=a.x+dx*t; val py=a.y+dy*t; val pz=a.z+dz*t
+            val radius=when(collider.shape) {
+                ColliderShape.SPHERE -> collider.radius
+                ColliderShape.CAPSULE -> collider.radius+collider.height*0.5f
+                ColliderShape.BOX -> sqrt(o.transform.scale.x*o.transform.scale.x+o.transform.scale.y*o.transform.scale.y+o.transform.scale.z*o.transform.scale.z)*0.5f
+            }
+            val x=o.transform.position.x-px; val y=o.transform.position.y-py; val z=o.transform.position.z-pz
+            x*x+y*y+z*z<=radius*radius
+        }
+    }
+}

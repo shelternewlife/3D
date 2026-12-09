@@ -27,7 +27,7 @@ class MilitaryTheaterSystem(private val scene:GameObjectScene,private val comman
  fun war(id:String)=wars[id]
  fun asset(id:String)=assets[id]
  fun registerTerritory(id:String,name:String,center:Float3,radius:Float,ownerOrganizationId:String):TheaterTerritory { require(id !in territories&&organizations.organization(ownerOrganizationId)!=null&&valid(center)&&radius.isFinite()&&radius>0f);return TheaterTerritory(id,name,center,radius,ownerOrganizationId).also{territories[id]=it} }
- fun startWar(id:String,conflictId:String):TheaterWar { require(id !in wars);val c=organizations.snapshot().conflicts.firstOrNull{it.id==conflictId&&it.status==SocialConflictStatus.ACTIVE}?:error("Active organizational conflict required.");return TheaterWar(id,conflictId,c.aggressorOrganizationId,c.defenderOrganizationId,startedAtSeconds=elapsed).also{wars[id]=it} }
+ fun startWar(id:String,conflictId:String):TheaterWar { require(id !in wars);val c=organizations.snapshot().conflicts.firstOrNull{it.id==conflictId&&it.status==SocialConflictStatus.ACTIVE}?:error("Active organizational conflict required.");command.snapshot().soldiers.filter{!it.active}.forEach{recordedSoldierLosses+=it.characterId};return TheaterWar(id,conflictId,c.aggressorOrganizationId,c.defenderOrganizationId,startedAtSeconds=elapsed).also{wars[id]=it} }
  fun addObjective(id:String,warId:String,territoryId:String,kind:TheaterObjectiveKind,assignedOrganizationId:String,targetAssetId:String?=null):TheaterObjective { val w=wars[warId]?:error("War missing.");require(id !in objectives&&territoryId in territories&&assignedOrganizationId in setOf(w.aggressorOrganizationId,w.defenderOrganizationId));require((kind in setOf(TheaterObjectiveKind.DESTROY,TheaterObjectiveKind.ESCORT))==(targetAssetId!=null)){"DESTROY and ESCORT objectives require a target asset; other objectives do not."};if(targetAssetId!=null){val target=assets[targetAssetId]?:error("Objective target asset missing.");require(target.warId==warId);require(if(kind==TheaterObjectiveKind.DESTROY)target.organizationId!=assignedOrganizationId else target.organizationId==assignedOrganizationId)};val duration=when(kind){TheaterObjectiveKind.DEFEND->60f;TheaterObjectiveKind.ESCORT->5f;TheaterObjectiveKind.CONTROL_AIRSPACE,TheaterObjectiveKind.CONTROL_SEA->20f;else->100f};return TheaterObjective(id,warId,territoryId,kind,assignedOrganizationId,requiredProgress=duration,targetAssetId=targetAssetId).also{objectives[id]=it} }
  /** Creates a real scene vehicle with vehicle dynamics and, when supported, weapon stations. */
  fun deployVehicle(id:String,warId:String,organizationId:String,assetClass:TheaterAssetClass,position:Float3,crewIds:Set<String> = emptySet()):TheaterAsset {
@@ -74,9 +74,7 @@ class MilitaryTheaterSystem(private val scene:GameObjectScene,private val comman
   }
   val military=command.snapshot()
   military.soldiers.filter{!it.active&&it.characterId !in recordedSoldierLosses}.forEach{soldier->
-   recordedSoldierLosses+=soldier.characterId
-   val unit=military.units.firstOrNull{soldier.characterId in it.soldierIds}
-   if(unit!=null)wars.values.filter{it.status==TheaterWarStatus.ACTIVE}.forEach{war->if(unit.organizationId==war.aggressorOrganizationId)wars[war.id]=war.copy(aggressorLosses=war.aggressorLosses+1) else if(unit.organizationId==war.defenderOrganizationId)wars[war.id]=war.copy(defenderLosses=war.defenderLosses+1)}
+   recordSoldierLoss(soldier.characterId)
    events+="SOLDIER_LOST:"+soldier.characterId
   }
   territories.values.toList().forEach{t->
@@ -94,7 +92,22 @@ class MilitaryTheaterSystem(private val scene:GameObjectScene,private val comman
   resolveCompletedWars()
   return TheaterUpdate(snapshot(),events)
  }
- private fun recordAssetLoss(asset:TheaterAsset){wars[asset.warId]?.takeIf{it.status==TheaterWarStatus.ACTIVE}?.let{war->wars[war.id]=if(asset.organizationId==war.aggressorOrganizationId)war.copy(aggressorLosses=war.aggressorLosses+1) else if(asset.organizationId==war.defenderOrganizationId)war.copy(defenderLosses=war.defenderLosses+1) else war}}
+ private fun recordAssetLoss(asset:TheaterAsset){
+  val war=wars[asset.warId]?.takeIf{it.status==TheaterWarStatus.ACTIVE}?:return
+  wars[war.id]=if(asset.organizationId==war.aggressorOrganizationId)war.copy(aggressorLosses=war.aggressorLosses+1) else if(asset.organizationId==war.defenderOrganizationId)war.copy(defenderLosses=war.defenderLosses+1) else war
+  asset.crewIds.forEach{crewId->
+   if(command.soldier(crewId)?.active==true)scene.find(crewId)?.active=false
+   recordSoldierLoss(crewId,asset.warId)
+  }
+ }
+ private fun recordSoldierLoss(characterId:String,onlyWarId:String?=null){
+  if(!recordedSoldierLosses.add(characterId))return
+  val unit=command.snapshot().units.firstOrNull{characterId in it.soldierIds}?:return
+  wars.values.filter{it.status==TheaterWarStatus.ACTIVE&&(onlyWarId==null||it.id==onlyWarId)}.forEach{war->
+   if(unit.organizationId==war.aggressorOrganizationId)wars[war.id]=war.copy(aggressorLosses=war.aggressorLosses+1)
+   else if(unit.organizationId==war.defenderOrganizationId)wars[war.id]=war.copy(defenderLosses=war.defenderLosses+1)
+  }
+ }
  private fun updateObjectives(dt:Float,events:MutableList<String>){
   objectives.values.filter{it.status==TheaterObjectiveStatus.ACTIVE}.toList().forEach{o->
    val territory=territories[o.territoryId]?:return@forEach

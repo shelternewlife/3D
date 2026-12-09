@@ -129,7 +129,7 @@ class WeatherSurvivalSystem(initial:WeatherSurvivalSnapshot=WeatherSurvivalSnaps
                 WeatherKind.BLIZZARD->WeatherProfile(precipitationPerHour=8f,ambientTemperatureOffsetC=-22f,windSpeed=35f,visibility=0.12f,humidity=0.95f,wetnessPerHour=45f,movementMultiplier=0.48f)
                 WeatherKind.HEATWAVE->WeatherProfile(ambientTemperatureOffsetC=14f,windSpeed=2f,visibility=0.9f,humidity=0.25f,movementMultiplier=0.9f)
             }
-            return base.copy(precipitationPerHour=base.precipitationPerHour*intensity,wetnessPerHour=base.wetnessPerHour*intensity)
+            return base
         }
     }
 }

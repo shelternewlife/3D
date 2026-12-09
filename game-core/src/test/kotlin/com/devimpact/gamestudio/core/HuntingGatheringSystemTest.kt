@@ -63,6 +63,31 @@ class HuntingGatheringSystemTest {
         assertEquals(1,inventory.items["berries"])
         assertTrue(scene.find(animal.sceneObjectId)!!.transform.position.z>2f)
     }
+    @Test fun wildlifeLeavesQueryableSceneTracks() {
+        val (scene,character,system)=fixture()
+        system.spawnWildlife(scene,"tracked-deer",WildlifeKind.DEER,Float3(0f,0f,2f))
+        system.advance(scene,1f)
+        val tracks=system.tracksNear(Float3(0f,0f,2f),20f)
+        assertTrue(tracks.isNotEmpty())
+        assertTrue(tracks.all { scene.find(it.sceneObjectId)!=null })
+    }
+    @Test fun speciesFishingConsumesBiomassFromTheSelectedHabitat() {
+        val (scene,character,system)=fixture()
+        val fish=MarineFishSystem()
+        fish.registerSpecies(MarineFishSpeciesProfile("sardine",MarineFishGuild.PLANKTIVORE,100f,0f,0f,
+            temperatureMinC=5f,temperatureOptimalC=18f,temperatureMaxC=28f,
+            salinityMinPsu=25f,salinityOptimalPsu=35f,salinityMaxPsu=42f))
+        fish.addHabitat(MarineFishHabitat("coast",10f,18f,35f,7f,carryingCapacityKg=100f,fishBiomassKg=mapOf("sardine" to 20f)))
+        system.bindMarineFishSimulation(fish)
+        val spot=system.createSpeciesFishingSpot(scene,"sardine-spot",Float3(),"coast","sardine",biomassPerCatchKg=2f,biteSeconds=1f)
+        system.startFishing(scene,character.id,spot.id)
+        system.advance(scene,1f)
+        val before=fish.snapshot().habitats.single().fishBiomassKg.getValue("sardine")
+        val caught=system.catchFish(scene,character.id)
+        val after=fish.snapshot().habitats.single().fishBiomassKg.getValue("sardine")
+        assertEquals(1,caught.collected)
+        assertTrue(after<before)
+    }
     @Test fun snapshotRestoresWildlifeForageFishingAndInventory() {
         val (scene,character,system)=fixture()
         system.spawnWildlife(scene,"fox-1",WildlifeKind.FOX,Float3(0f,0f,10f))

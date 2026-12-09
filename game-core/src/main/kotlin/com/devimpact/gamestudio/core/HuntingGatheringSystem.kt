@@ -71,7 +71,7 @@ data class HuntGatherSnapshot(
     val wildlifeDefinitions: List<WildlifeDefinition> = emptyList(), val wildlife: List<WildlifeRecord> = emptyList(),
     val forageDefinitions: List<ForageDefinition> = emptyList(), val forageNodes: List<ForageNode> = emptyList(),
     val fishingSpots: List<FishingSpot> = emptyList(), val fishingSessions: List<FishingSession> = emptyList(),
-    val inventories: List<HuntFoodInventory> = emptyList(), val tracks: List<WildlifeTrack> = emptyList(), val marineFish: MarineFishSnapshot = MarineFishSnapshot()
+    val inventories: List<HuntFoodInventory> = emptyList(), val tracks: List<WildlifeTrack> = emptyList(), val marineFish: MarineFishSnapshot = MarineFishSnapshot(), val marineFishElapsedSeconds: Float = 0f
 ) {
     init {
         require(wildlifeDefinitions.map { it.kind }.distinct().size == wildlifeDefinitions.size)
@@ -82,6 +82,7 @@ data class HuntGatherSnapshot(
         require(fishingSessions.map { it.characterId }.distinct().size == fishingSessions.size)
         require(inventories.map { it.characterId }.distinct().size == inventories.size)
         require(tracks.map { it.id }.distinct().size == tracks.size)
+        require(marineFishElapsedSeconds.isFinite() && marineFishElapsedSeconds in 0f..86400f)
         require(wildlife.all { a -> wildlifeDefinitions.any { it.kind == a.kind } })
         require(forageNodes.all { n -> forageDefinitions.any { it.kind == n.kind } })
     }
@@ -104,6 +105,7 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     private val inventories = linkedMapOf<String, HuntFoodInventory>().apply { initial.inventories.forEach { put(it.characterId,it) } }
     private val tracks = linkedMapOf<String,WildlifeTrack>().apply { initial.tracks.forEach { put(it.id,it) } }
     private var marineFishRuntime: MarineFishSystem? = initial.marineFish.takeIf { it.species.isNotEmpty() || it.habitats.isNotEmpty() }?.let(::MarineFishSystem)
+    private var marineFishElapsedSeconds:Float = initial.marineFishElapsedSeconds
 
     fun bindMarineFishSimulation(system:MarineFishSystem) { marineFishRuntime=system }
     fun marineFishSimulation():MarineFishSystem? = marineFishRuntime
@@ -310,7 +312,11 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
             val age=track.ageSeconds+deltaSeconds
             if(age>180f) { tracks.remove(track.id);scene.remove(track.sceneObjectId) } else tracks[track.id]=track.copy(ageSeconds=age)
         }
-        marineFishRuntime?.advance(deltaSeconds/86400f)
+        marineFishElapsedSeconds+=deltaSeconds
+        if(marineFishElapsedSeconds>=1f) {
+            marineFishRuntime?.advance(marineFishElapsedSeconds/86400f)
+            marineFishElapsedSeconds=0f
+        }
         fishingSessions.values.toList().forEach { session ->
             if(scene.find(session.characterId)!=null) fishingSessions[session.characterId]=session.copy(elapsedSeconds=session.elapsedSeconds+deltaSeconds)
         }
@@ -335,7 +341,7 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     }
 
     fun snapshot():HuntGatherSnapshot=HuntGatherSnapshot(wildlifeDefinitions.values.toList(),wildlife.values.toList(),
-        forageDefinitions.values.toList(),forageNodes.values.toList(),fishingSpots.values.toList(),fishingSessions.values.toList(),inventories.values.toList(),tracks.values.toList(),marineFishRuntime?.snapshot() ?: MarineFishSnapshot())
+        forageDefinitions.values.toList(),forageNodes.values.toList(),fishingSpots.values.toList(),fishingSessions.values.toList(),inventories.values.toList(),tracks.values.toList(),marineFishRuntime?.snapshot() ?: MarineFishSnapshot(),marineFishElapsedSeconds)
 
     private fun characterPosition(scene:GameObjectScene,id:String):Float3 {
         val character=scene.find(id) ?: error("Character does not exist.")

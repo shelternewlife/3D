@@ -108,6 +108,18 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
 
     fun defineCrop(definition: CropDefinition) { require(definition.kind !in cropDefinitions); cropDefinitions[definition.kind]=definition }
     fun defineAnimal(definition: FarmAnimalDefinition) { require(definition.kind !in animalDefinitions); animalDefinitions[definition.kind]=definition }
+    /** Registers starter feed and product cycles without overwriting project-defined balances. */
+    fun registerStandardLivestock() {
+        val defaults=listOf(
+            FarmAnimalDefinition(FarmAnimalKind.CHICKEN,"grain","egg",45f,productQuantity=1),
+            FarmAnimalDefinition(FarmAnimalKind.DUCK,"grain","duck_egg",60f,productQuantity=1),
+            FarmAnimalDefinition(FarmAnimalKind.TURKEY,"grain","turkey_egg",90f,productQuantity=1),
+            FarmAnimalDefinition(FarmAnimalKind.COW,"hay","milk",30f,productQuantity=2),
+            FarmAnimalDefinition(FarmAnimalKind.SHEEP,"hay","wool",75f,productQuantity=1),
+            FarmAnimalDefinition(FarmAnimalKind.GOAT,"hay","goat_milk",35f,productQuantity=1)
+        )
+        defaults.forEach { if(it.kind !in animalDefinitions) animalDefinitions[it.kind]=it }
+    }
     fun plots(): List<FarmPlot> = plots.values.toList()
     fun animals(): List<FarmAnimal> = livestock.values.toList()
     fun storages(): List<FarmStorage> = storages.values.toList()
@@ -392,7 +404,7 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
             scene.find(animal.sceneObjectId)?.let { obj ->
                 obj.active=next.alive
                 obj.material=MaterialComponent(if(!next.alive) Float3(0.2f,0.2f,0.2f) else if(next.health<30f) Float3(0.65f,0.25f,0.18f) else when(next.kind) {
-                    FarmAnimalKind.CHICKEN -> Float3(0.88f,0.78f,0.58f)
+                    FarmAnimalKind.CHICKEN,FarmAnimalKind.DUCK,FarmAnimalKind.TURKEY -> Float3(0.88f,0.78f,0.58f)
                     FarmAnimalKind.COW -> Float3(0.82f,0.82f,0.78f)
                     FarmAnimalKind.SHEEP -> Float3(0.9f,0.88f,0.82f)
                     FarmAnimalKind.GOAT -> Float3(0.55f,0.38f,0.24f)
@@ -403,7 +415,7 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
             val birthId=mother.id+"-offspring-"+(mother.offspringCount+1)
             if(birthId !in livestock) {
                 val obj=scene.find(mother.sceneObjectId) ?: return@forEach
-                spawnAnimal(scene,birthId,mother.ownerCharacterId,mother.kind,Float3(obj.transform.position.x+0.8f,obj.transform.position.y,obj.transform.position.z+0.6f),sex=FarmAnimalSex.FEMALE)
+                spawnAnimal(scene,birthId,mother.ownerCharacterId,mother.kind,Float3(obj.transform.position.x+0.8f,obj.transform.position.y,obj.transform.position.z+0.6f),sex=if(mother.offspringCount%2==0) FarmAnimalSex.MALE else FarmAnimalSex.FEMALE)
                 livestock[mother.id]=mother.copy(offspringCount=mother.offspringCount+1)
             }
         }

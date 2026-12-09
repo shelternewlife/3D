@@ -13,6 +13,10 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
     private var audioSources: [String: SCNAudioSource] = [:]
     private var animationActions: [String: SCNAction] = [:]
     private var lastFrameTime: TimeInterval = 0
+    private var engineSnapshotProvider: ((Float) -> String)?
+    private var engineFramePending = false
+    private var runnerEntityNodeNames = Set<String>()
+    public var onEngineHUDUpdate: ((Int, Int, Float, Bool) -> Void)?
 
     public init(frame: CGRect = .zero) {
         view = SCNView(frame: frame)
@@ -123,6 +127,125 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
     public func performAction(_ action: String) { onAction?(action) }
     public func pause() { view.isPlaying = false }
     public func resume() { view.isPlaying = true }
+
+    /// Starts driving the shared Kotlin engine from SceneKit's real render loop.
+    /// The provider must advance the engine and return IosSceneBridge.updateRunnerSnapshotJson(...).
+    public func startEngineLoop(snapshotProvider: @escaping (Float) -> String) {
+        engineSnapshotProvider = snapshotProvider
+        lastFrameTime = 0
+        view.rendersContinuously = true
+        view.isPlaying = true
+    }
+
+    public func stopEngineLoop() {
+        engineSnapshotProvider = nil
+        lastFrameTime = 0
+    }
+
+    /// SceneKit invokes this on every rendered frame; snapshot application is serialized on main.
+    public func renderer(_ renderer: SCNSceneRenderer, updateAtTime time: TimeInterval) {
+        guard engineSnapshotProvider != nil, !engineFramePending else { return }
+        let delta = lastFrameTime == 0 ? (1.0 / 60.0) : min(0.05, max(0, time - lastFrameTime))
+        lastFrameTime = time
+        engineFramePending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            defer { self.engineFramePending = false }
+            guard let provider = self.engineSnapshotProvider else { return }
+            do {
+                try self.applyEngineSnapshot(json: provider(Float(delta)))
+            } catch {
+                self.onRuntimeError?("Engine snapshot update failed: \\(error)")
+                self.stopEngineLoop()
+            }
+        }
+    }
+
+    /// Applies one immutable shared-engine frame to live SceneKit nodes and camera.
+    public func applyEngineSnapshot(json: String) throws {
+        guard let root = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
+              let player = root["player"] as? [String: Any],
+              let playerPosition = player["position"] as? [NSNumber], playerPosition.count == 3,
+              let camera = root["camera"] as? [String: Any],
+              let cameraPosition = camera["position"] as? [NSNumber], cameraPosition.count == 3,
+              let cameraTarget = camera["target"] as? [NSNumber], cameraTarget.count == 3,
+              let entities = root["entities"] as? [[String: Any]] else {
+            throw DevImpactRuntimeError.invalidEngineSnapshot
+        }
+
+        let playerId = "DevImpact.Runner.Player"
+        let playerNode = nodes[playerId] ?? {
+            let node = SCNNode(geometry: SCNCapsule(capRadius: 0.32, height: 1.65))
+            node.name = playerId
+            let material = SCNMaterial()
+            material.diffuse.contents = UIColor(red: 0.08, green: 0.78, blue: 0.96, alpha: 1)
+            node.geometry?.materials = [material]
+            scene.rootNode.addChildNode(node)
+            nodes[playerId] = node
+            return node
+        }()
+        playerNode.position = SCNVector3(playerPosition[0].floatValue,
+                                         playerPosition[1].floatValue + 0.85,
+                                         playerPosition[2].floatValue)
+        playerNode.scale.y = (player["sliding"] as? Bool == true) ? 0.62 : 1
+        playerNode.eulerAngles.x = (player["jumping"] as? Bool == true) ? -0.08 : 0
+
+        var currentNames = Set<String>()
+        for entity in entities {
+            guard let id = entity["id"] as? NSNumber,
+                  let type = entity["type"] as? String,
+                  let x = entity["laneX"] as? NSNumber,
+                  let z = entity["z"] as? NSNumber,
+                  let width = entity["width"] as? NSNumber,
+                  let height = entity["height"] as? NSNumber,
+                  let depth = entity["depth"] as? NSNumber else { continue }
+            let name = "DevImpact.Runner.Entity.\\(id.stringValue)"
+            currentNames.insert(name)
+            let node = nodes[name] ?? {
+                let geometry: SCNGeometry = type == "coin"
+                    ? SCNSphere(radius: CGFloat(max(0.05, width.doubleValue * 0.5)))
+                    : SCNBox(width: CGFloat(max(0.05, width.doubleValue)),
+                             height: CGFloat(max(0.05, height.doubleValue)),
+                             length: CGFloat(max(0.05, depth.doubleValue)), chamferRadius: 0.04)
+                let created = SCNNode(geometry: geometry)
+                created.name = name
+                let material = SCNMaterial()
+                material.diffuse.contents = type == "coin"
+                    ? UIColor(red: 1, green: 0.78, blue: 0.12, alpha: 1)
+                    : UIColor(red: 0.94, green: 0.24, blue: 0.18, alpha: 1)
+                created.geometry?.materials = [material]
+                scene.rootNode.addChildNode(created)
+                nodes[name] = created
+                return created
+            }()
+            node.position = SCNVector3(x.floatValue,
+                                       type == "coin" ? 0.65 : height.floatValue * 0.5,
+                                       z.floatValue)
+        }
+        for staleName in runnerEntityNodeNames.subtracting(currentNames) {
+            nodes[staleName]?.removeFromParentNode()
+            nodes.removeValue(forKey: staleName)
+        }
+        runnerEntityNodeNames = currentNames
+
+        if let cameraNode = scene.rootNode.childNodes.first(where: { $0.camera != nil }) {
+            cameraNode.position = SCNVector3(cameraPosition[0].floatValue,
+                                             cameraPosition[1].floatValue,
+                                             cameraPosition[2].floatValue)
+            cameraNode.look(at: SCNVector3(cameraTarget[0].floatValue,
+                                           cameraTarget[1].floatValue,
+                                           cameraTarget[2].floatValue))
+            if let fov = camera["fieldOfView"] as? NSNumber {
+                cameraNode.camera?.fieldOfView = CGFloat(fov.doubleValue)
+            }
+        }
+        let score = (root["score"] as? NSNumber)?.intValue ?? 0
+        let coins = (root["coins"] as? NSNumber)?.intValue ?? 0
+        let speed = (root["speed"] as? NSNumber)?.floatValue ?? 0
+        let gameOver = root["gameOver"] as? Bool ?? false
+        onEngineHUDUpdate?(score, coins, speed, gameOver)
+        view.setNeedsDisplay()
+    }
 
     public func physicsWorld(_ world: SCNPhysicsWorld, didBegin contact: SCNPhysicsContact) {
         let a = contact.nodeA.name ?? contact.nodeA.uuid.uuidString
@@ -273,7 +396,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
 }
 
 public enum DevImpactRuntimeError: Error {
-    case invalidAssetPath(String), missingAsset(String), unknownAsset(String), unknownParent(String), duplicateNode(String), invalidManifestEncoding
+    case invalidAssetPath(String), missingAsset(String), unknownAsset(String), unknownParent(String), duplicateNode(String), invalidManifestEncoding, invalidEngineSnapshot
 }
 
 private struct DevImpactSceneManifest: Decodable {

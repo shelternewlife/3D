@@ -76,4 +76,16 @@ All paths are relative to the manifest. Imported native scene formats: SCN, DAE,
 
 ## Boundaries
 
-This package does not decode glTF/GLB directly. The existing desktop glTF importer is JVM/LWJGL-specific and is not linked here. Direct glTF/GLB import still needs a shared decoder and native Metal material/skin/morph integration. The JSON manifest is exported directly from the actual shared Kotlin Scene3D graph using Scene3D.exportNativeManifestJson(). Add a relative asset path to MeshAsset.sourceFile to load a native model file instead of its procedural primitive; register audio with Scene3D.registerAudioCue(AudioCue3D(...)). The exporter carries mesh primitives or referenced native model files, materials, hierarchy, transforms, per-node physics settings, keyframe animation, and registered audio cues into this native runtime. Swift can load the resulting string with loadManifest(json:assetRoot:). The Xcode host still needs to forward action/collision callbacks to the appropriate shared gameplay controller, and this is not yet a complete App Store export pipeline.
+This package does not decode glTF/GLB directly. The existing desktop glTF importer is JVM/LWJGL-specific and is not linked here. Direct glTF/GLB import still needs a shared decoder and native Metal material/skin/morph integration. The JSON manifest is exported directly from the actual shared Kotlin Scene3D graph using Scene3D.exportNativeManifestJson(). Add a relative asset path to MeshAsset.sourceFile to load a native model file instead of its procedural primitive; register audio with Scene3D.registerAudioCue(AudioCue3D(...)). The exporter carries mesh primitives or referenced native model files, materials, hierarchy, transforms, per-node physics settings, keyframe animation, and registered audio cues into this native runtime. Swift can load the resulting string with loadManifest(json:assetRoot:). The Xcode host connects the real shared runner to SceneKit's render loop with:
+
+```swift
+runtime.startEngineLoop { deltaSeconds in
+    bridge.updateRunnerSnapshotJson(engine: engine, deltaSeconds: deltaSeconds)
+}
+runtime.onEngineHUDUpdate = { score, coins, speed, gameOver in
+    // Update the host HUD from the same authoritative EngineSnapshot.
+}
+runtime.stopEngineLoop() // when leaving gameplay
+```
+
+Each SceneKit frame advances the Kotlin `EndlessRunnerEngine`, serializes its immutable `EngineSnapshot`, and applies player/entity transforms, entity creation/removal, and camera pose to live SceneKit nodes. The host still forwards gesture actions through `onAction` to `IosSceneBridge.applyRunnerAction`; collision callbacks from SceneKit remain separate from the runner's own collision rules. This is not yet a complete App Store export pipeline.

@@ -572,7 +572,7 @@ class MedicalEmergencySystem(
                 active.filter { it.id != source.id && distance(it.transform.position, source.transform.position) <= 3f }.forEach { target ->
                     val targetHealth = survival.state(target.id)?.health ?: return@forEach
                     if (!targetHealth.alive || targetHealth.diseases.any { it.type == disease.type && it.stage != DiseaseStage.RECOVERING }) return@forEach
-                    val protection = maxOf((targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f), advancedCare.protection(target.id, disease.type.name) * 0.01f)
+                    val protection = (targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f)
                     val key = target.id to disease.type
                     val load = (exposureHours[key] ?: 0f) + deltaSeconds / 3600f * infectiousness * (1f - protection)
                     exposureHours[key] = load

@@ -113,20 +113,32 @@ class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSn
     fun applyVisualCamouflage(scene: GameObjectScene, objectId: String, profile: FieldStealthComponent): FieldStealthComponent {
         val actor = scene.find(objectId) ?: error("Camouflage target not found.")
         require(actor.mesh != null || actor.meshRenderer != null || actor.editableMesh != null) { "Camouflage requires a renderable object." }
+        val p = actor.transform.position
+        val nearestTerrain = scene.all().filter { it.active && it.type == GameObjectType.TERRAIN && it.material != null }
+            .minByOrNull { terrain ->
+                val dx = terrain.transform.position.x - p.x
+                val dy = terrain.transform.position.y - p.y
+                val dz = terrain.transform.position.z - p.z
+                dx * dx + dy * dy + dz * dz
+            }
+        val environmentColor = nearestTerrain?.material?.color ?: profile.camouflageColor
+        val effectiveProfile = profile.copy(camouflageColor = environmentColor)
         val base = actor.material ?: MaterialComponent(Float3(0.5f, 0.5f, 0.5f))
-        val amount = profile.camouflageCoverage
+        val amount = effectiveProfile.camouflageCoverage
         actor.material = base.copy(color = Float3(
-            base.color.x * (1f - amount) + profile.camouflageColor.x * amount,
-            base.color.y * (1f - amount) + profile.camouflageColor.y * amount,
-            base.color.z * (1f - amount) + profile.camouflageColor.z * amount
+            base.color.x * (1f - amount) + environmentColor.x * amount,
+            base.color.y * (1f - amount) + environmentColor.y * amount,
+            base.color.z * (1f - amount) + environmentColor.z * amount
         ), roughness = maxOf(base.roughness, 0.92f))
-        actor.fieldStealth = profile.copy(visualSignature = (profile.visualSignature * (1f - amount * 0.58f)).coerceIn(0f, 2f))
+        actor.fieldStealth = effectiveProfile.copy(
+            visualSignature = (effectiveProfile.visualSignature * (1f - amount * 0.58f)).coerceIn(0f, 2f)
+        )
         scene.all().filter { it.parentId == objectId && (it.mesh != null || it.meshRenderer != null || it.editableMesh != null) }.forEach { child ->
             val material = child.material ?: return@forEach
             child.material = material.copy(color = Float3(
-                material.color.x * (1f - amount) + profile.camouflageColor.x * amount,
-                material.color.y * (1f - amount) + profile.camouflageColor.y * amount,
-                material.color.z * (1f - amount) + profile.camouflageColor.z * amount
+                material.color.x * (1f - amount) + environmentColor.x * amount,
+                material.color.y * (1f - amount) + environmentColor.y * amount,
+                material.color.z * (1f - amount) + environmentColor.z * amount
             ), roughness = maxOf(material.roughness, 0.92f))
         }
         return actor.fieldStealth!!

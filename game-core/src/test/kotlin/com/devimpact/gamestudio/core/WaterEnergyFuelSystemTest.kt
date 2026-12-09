@@ -46,6 +46,15 @@ class WaterEnergyFuelSystemTest {
         assertTrue(s.fuelState(vehicle.rootId)!!.remaining<before)
         assertNotNull(runCatching{s.addFuel(c.id,VehicleFuelKind.DIESEL,1f)}.getOrNull())
     }
+    @Test fun generatorCanBeRefueledFromNearbyCharacterFuelStock() {
+        val scene=GameObjectScene();val c=scene.create(GameObjectType.CHARACTER,"Technician");val s=WaterEnergyFuelSystem()
+        val generator=s.createEnergyDevice(scene,"gen",EnergyDeviceKind.GENERATOR,Float3(1f,0f,0f),
+            generationWatts=500f,fuelKind=VehicleFuelKind.DIESEL)
+        s.addFuel(c.id,VehicleFuelKind.DIESEL,4f)
+        val updated=s.refuelGenerator(scene,c.id,"gen",2f)
+        assertEquals(2f,updated.fuelLiters,0.001f)
+        assertEquals(2f,s.fuelInventory(c.id).liters[VehicleFuelKind.DIESEL]!!,0.001f)
+    }
     @Test fun snapshotRestoresAllUtilityStates() {
         val scene=GameObjectScene();val c=scene.create(GameObjectType.CHARACTER,"Player");val s=WaterEnergyFuelSystem()
         s.createWaterSource(scene,"well",WaterSourceKind.WELL,Float3(),5f,10f);s.collectWater(scene,c.id,"well",2f)

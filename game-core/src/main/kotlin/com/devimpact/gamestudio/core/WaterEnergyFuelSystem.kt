@@ -15,7 +15,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class EnergyDevice(val id:String,val sceneObjectId:String,val kind:EnergyDeviceKind,
     val connectedTo:List<String> = emptyList(),val active:Boolean=true,val generationWatts:Float=0f,val demandWatts:Float=0f,
     val batteryCapacityWh:Float=0f,val chargeWh:Float=0f,val fuelLiters:Float=0f,val fuelLitersPerHour:Float=0f,
-    val powered:Boolean=false,val generatedWh:Float=0f,val consumedWh:Float=0f) {
+    val fuelKind:VehicleFuelKind=VehicleFuelKind.GASOLINE,val powered:Boolean=false,val generatedWh:Float=0f,val consumedWh:Float=0f) {
     init {
         require(id.isNotBlank()&&sceneObjectId.isNotBlank()&&connectedTo.distinct().size==connectedTo.size&&connectedTo.none{it==id||it.isBlank()})
         require(listOf(generationWatts,demandWatts,batteryCapacityWh,chargeWh,fuelLiters,fuelLitersPerHour,generatedWh,consumedWh).all{it.isFinite()&&it>=0f})
@@ -92,14 +92,14 @@ class WaterEnergyFuelSystem(initial:WaterEnergyFuelSnapshot=WaterEnergyFuelSnaps
         return next to update
     }
     fun createEnergyDevice(scene:GameObjectScene,id:String,kind:EnergyDeviceKind,position:Float3,generationWatts:Float=0f,
-        demandWatts:Float=0f,batteryCapacityWh:Float=0f,initialChargeWh:Float=0f,fuelLiters:Float=0f,fuelLitersPerHour:Float=0f):EnergyDevice {
+        demandWatts:Float=0f,batteryCapacityWh:Float=0f,initialChargeWh:Float=0f,fuelLiters:Float=0f,fuelLitersPerHour:Float=0f,fuelKind:VehicleFuelKind=VehicleFuelKind.GASOLINE):EnergyDevice {
         require(id.isNotBlank()&&id !in energyDevices)
         val obj=scene.create(GameObjectType.CUBE,"Power: $id");obj.transform=ObjectTransform(position=position,scale=Float3(0.7f,0.8f,0.7f))
         obj.material=MaterialComponent(when(kind){EnergyDeviceKind.GENERATOR->Float3(0.28f,0.3f,0.32f);EnergyDeviceKind.BATTERY->Float3(0.12f,0.42f,0.2f);EnergyDeviceKind.CONSUMER->Float3(0.75f,0.65f,0.18f)})
         obj.collider=ColliderComponent(ColliderShape.BOX)
         if(kind==EnergyDeviceKind.CONSUMER)obj.light=LightComponent(kind="POINT",intensity=0f,enabled=false)
         return EnergyDevice(id,obj.id,kind,generationWatts=generationWatts,demandWatts=demandWatts,batteryCapacityWh=batteryCapacityWh,
-            chargeWh=initialChargeWh,fuelLiters=fuelLiters,fuelLitersPerHour=fuelLitersPerHour).also{energyDevices[id]=it}
+            chargeWh=initialChargeWh,fuelLiters=fuelLiters,fuelLitersPerHour=fuelLitersPerHour,fuelKind=fuelKind).also{energyDevices[id]=it}
     }
     /** Connect a generator/battery to a consumer, or a generator to a battery for charging. */
     fun connectEnergy(sourceId:String,targetId:String) {
@@ -130,6 +130,19 @@ class WaterEnergyFuelSystem(initial:WaterEnergyFuelSnapshot=WaterEnergyFuelSnaps
         require(amount>0.0001f){"No compatible fuel or tank is full."}
         consumeFuel(characterId,f.kind,amount)
         return f.copy(remaining=f.remaining+amount).also{vehicleFuel[vehicleId]=it}
+    }
+    fun refuelGenerator(scene:GameObjectScene,characterId:String,deviceId:String,liters:Float,radius:Float=3f):EnergyDevice {
+        require(liters.isFinite()&&liters>0f&&radius.isFinite()&&radius>0f)
+        val character=scene.find(characterId)?:error("Character does not exist.")
+        val device=energyDevices[deviceId]?:error("Generator does not exist.")
+        val obj=scene.find(device.sceneObjectId)?:error("Generator scene object is missing.")
+        require(device.kind==EnergyDeviceKind.GENERATOR&&character.type==GameObjectType.CHARACTER&&character.active&&obj.active)
+        require(distanceSquared(character.transform.position,obj.transform.position)<=radius*radius){"Move closer to the generator."}
+        val available=fuelInventory(characterId).liters[device.fuelKind]?:0f
+        val amount=minOf(liters,available)
+        require(amount>0.0001f){"No compatible generator fuel."}
+        consumeFuel(characterId,device.fuelKind,amount)
+        return device.copy(fuelLiters=device.fuelLiters+amount).also{energyDevices[deviceId]=it}
     }
     fun advanceVehicle(scene:GameObjectScene,vehicleId:String,input:VehicleInput,deltaSeconds:Float):FueledVehicleUpdate {
         require(deltaSeconds.isFinite()&&deltaSeconds in 0f..0.25f)

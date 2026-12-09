@@ -58,12 +58,13 @@ data class EconomyMarket(
     val stock: List<EconomyMarketStock>,
     val treasuryMinor: Long,
     val buybackMultiplier: Double = 0.65,
-    val taxRate: Double = 0.0
+    val taxRate: Double = 0.0,
+    val unsettledRevenueMinor: Long = 0L
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank() && sceneObjectId.isNotBlank())
         require(stock.map { it.goodId }.distinct().size == stock.size)
-        require(treasuryMinor >= 0L && buybackMultiplier.isFinite() && buybackMultiplier in 0.05..1.5)
+        require(treasuryMinor >= 0L && unsettledRevenueMinor in 0L..treasuryMinor && buybackMultiplier.isFinite() && buybackMultiplier in 0.05..1.5)
         require(taxRate.isFinite() && taxRate in 0.0..0.3)
     }
 }
@@ -190,7 +191,8 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val nextMarket=market.copy(stock=market.stock.map {
             if(it.goodId==goodId) it.copy(quantity=it.quantity-quantity,
                 demandUnits=Math.addExact(it.demandUnits,quantity.toLong())) else it
-        }, treasuryMinor=Math.addExact(market.treasuryMinor,subtotal))
+        }, treasuryMinor=Math.addExact(market.treasuryMinor,subtotal),
+            unsettledRevenueMinor=Math.addExact(market.unsettledRevenueMinor,subtotal))
         val trade=EconomyTrade(nextTradeId++,ownerId,marketId,goodId,quantity,unit,tax,total,"BUY",timeIndex)
         inventories[ownerId]=nextInventory;wallets[ownerId]=nextWallet;markets[marketId]=nextMarket;trades+=trade
         return EconomyTradeResult(nextWallet,nextInventory,nextMarket,trade)
@@ -249,7 +251,8 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
             stock = market.stock.map { if (it.goodId == goodId) it.copy(
                 quantity = it.quantity - quantity, demandUnits = Math.addExact(it.demandUnits, quantity.toLong())
             ) else it },
-            treasuryMinor = Math.addExact(market.treasuryMinor, subtotal)
+            treasuryMinor = Math.addExact(market.treasuryMinor, subtotal),
+            unsettledRevenueMinor = Math.addExact(market.unsettledRevenueMinor, subtotal)
         )
         val trade = EconomyTrade(nextTradeId++, ownerId, marketId, goodId, quantity, unit, tax, total, "BUY", timeIndex)
         wallets[ownerId] = nextWallet
@@ -295,6 +298,25 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         inventories[ownerId] = nextInventory
         trades += trade
         return EconomyTradeResult(nextWallet, nextInventory, nextMarket, trade)
+    }
+
+    /** Settle customer sales from a market till into the owning company's wallet. */
+    fun collectMarketRevenue(marketId: String, recipientId: String, amountMinor: Long): Pair<EconomyMarket, EconomyWallet> {
+        require(recipientId.isNotBlank() && amountMinor > 0L)
+        val market = markets[marketId] ?: error("Market does not exist.")
+        require(market.unsettledRevenueMinor >= amountMinor) { "Not enough unsettled store revenue." }
+        val oldWallet = wallet(recipientId)
+        val nextWallet = oldWallet.copy(
+            balanceMinor = Math.addExact(oldWallet.balanceMinor, amountMinor),
+            lifetimeEarnedMinor = Math.addExact(oldWallet.lifetimeEarnedMinor, amountMinor)
+        )
+        val nextMarket = market.copy(
+            treasuryMinor = market.treasuryMinor - amountMinor,
+            unsettledRevenueMinor = market.unsettledRevenueMinor - amountMinor
+        )
+        wallets[recipientId] = nextWallet
+        markets[marketId] = nextMarket
+        return nextMarket to nextWallet
     }
 
     /** Pay wages, pensions or contracts from a funded payer account to a recipient. */

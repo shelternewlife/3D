@@ -98,7 +98,6 @@ data class PlantWiltPatchReport(
     val leafLossFraction: Float,
     val livingPlantCount: Float,
     val deadPlantCount: Float,
-    val waterConsumedLitres: Float,
     val plants: List<WiltPlantCohort>
 )
 
@@ -324,7 +323,6 @@ class PlantWiltingSystem(initial: PlantWiltingSnapshot = PlantWiltingSnapshot())
             weighted { it.leafLossFraction },
             patch.plants.sumOf { (it.count * (1f - it.deadFraction)).toDouble() }.toFloat(),
             patch.plants.sumOf { (it.count * it.deadFraction).toDouble() }.toFloat(),
-            0f,
             patch.plants
         )
     }

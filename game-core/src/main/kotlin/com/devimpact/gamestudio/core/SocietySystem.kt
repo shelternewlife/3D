@@ -1,6 +1,7 @@
 package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
+import kotlin.math.floor
 
 @Serializable enum class SocialClass { UNDERCLASS, WORKING, MIDDLE, UPPER_MIDDLE, ELITE }
 @Serializable enum class Lifestyle { SUBSISTENCE, RURAL, URBAN, COMMERCIAL, ACADEMIC, ARTISAN, MILITARY, GOVERNANCE }
@@ -40,8 +41,8 @@ import kotlinx.serialization.Serializable
  init { require(id.isNotBlank()&&communityId.isNotBlank()&&courtObjectId.isNotBlank()&&judges.isNotEmpty()&&capacity>0) }
 }
 @Serializable data class CourtCase(val id:String,val reportId:String,val courtId:String,val status:CourtCaseStatus=CourtCaseStatus.FILED,val verdict:Verdict?=null,val judgeId:String?=null,val reasoning:String="",val decidedAtDay:Long?=null)
-@Serializable data class Sentence(val id:String,val caseId:String,val characterId:String,val type:SentenceType,val amount:Float=0f,val remainingDays:Int=0,val remainingServiceHours:Float=0f,val served:Boolean=false) {
- init { require(id.isNotBlank()&&caseId.isNotBlank()&&characterId.isNotBlank()&&amount.isFinite()&&amount>=0f&&remainingDays>=0&&remainingServiceHours.isFinite()&&remainingServiceHours>=0f) }
+@Serializable data class Sentence(val id:String,val caseId:String,val characterId:String,val type:SentenceType,val amount:Float=0f,val remainingDays:Int=0,val remainingServiceHours:Float=0f,val served:Boolean=false,val paidAmountMinor:Long=0L,val elapsedSeconds:Float=0f) {
+ init { require(id.isNotBlank()&&caseId.isNotBlank()&&characterId.isNotBlank()&&amount.isFinite()&&amount>=0f&&remainingDays>=0&&remainingServiceHours.isFinite()&&remainingServiceHours>=0f&&paidAmountMinor>=0L&&elapsedSeconds.isFinite()&&elapsedSeconds>=0f) }
 }
 @Serializable data class SocietySnapshot(
  val communities:List<Community> = emptyList(),val laws:List<CommunityLaw> = emptyList(),
@@ -67,6 +68,9 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
  private val sentences=linkedMapOf<String,Sentence>().apply{initial.sentences.forEach{put(it.id,it)}}
  fun snapshot()=SocietySnapshot(communities.values.toList(),laws.values.toList(),reports.values.toList(),courts.values.toList(),cases.values.toList(),sentences.values.toList())
  fun community(id:String)=communities[id]
+ fun court(id:String)=courts[id]
+ fun courtCase(id:String)=cases[id]
+ fun crimeReport(id:String)=reports[id]
  fun memberOf(characterId:String)=communities.values.firstOrNull{c->c.members.any{it.characterId==characterId}}
  fun lawsFor(communityId:String)=laws.values.filter{it.enabled&&communityId in communities}
  fun openCases(characterId:String)=cases.values.filter{it.status!=CourtCaseStatus.CLOSED&&reports[it.reportId]?.accusedId==characterId}
@@ -120,6 +124,31 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   val old=reports[reportId]?:error("Crime report missing."); require(old.evidence.none{it.id==evidence.id}&&note.isNotBlank())
   return old.copy(evidence=old.evidence+evidence,investigationNotes=old.investigationNotes+note).also{reports[reportId]=it}
  }
+ fun createCourtroom(scene:GameObjectScene,id:String,communityId:String,name:String,position:Float3,judges:Set<String>,capacity:Int):CourtRecord {
+  require(id !in courts && communityId in communities && name.isNotBlank() && capacity>0)
+  require(listOf(position.x,position.y,position.z).all{it.isFinite()})
+  val root=scene.create(GameObjectType.EMPTY_PARENT,"$name - Courtroom")
+  root.transform=ObjectTransform(position)
+  fun part(label:String,at:Float3,size:Float3,color:Float3):GameObject {
+   val obj=scene.create(GameObjectType.CUBE,label,root.id)
+   obj.transform=ObjectTransform(at,scale=size)
+   obj.material=MaterialComponent(color=color,roughness=0.86f)
+   obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX)
+   return obj
+  }
+  val wood=Float3(0.34f,0.19f,0.10f); val stone=Float3(0.58f,0.59f,0.61f); val wall=Float3(0.72f,0.69f,0.61f)
+  part("Court floor",Float3(0f,0f,0f),Float3(18f,0.35f,14f),stone)
+  part("Rear courtroom wall",Float3(0f,2.2f,-7f),Float3(18f,4.4f,0.3f),wall)
+  part("Left courtroom wall",Float3(-9f,2.2f,0f),Float3(0.3f,4.4f,14f),wall)
+  part("Right courtroom wall",Float3(9f,2.2f,0f),Float3(0.3f,4.4f,14f),wall)
+  part("Judge dais",Float3(0f,0.55f,-4.6f),Float3(7f,0.8f,1.8f),wood)
+  part("Judge bench",Float3(0f,1.55f,-5.4f),Float3(5.5f,1.2f,0.65f),wood)
+  part("Prosecution table",Float3(-3.2f,0.65f,-1.5f),Float3(2.8f,0.8f,1.1f),wood)
+  part("Defense table",Float3(3.2f,0.65f,-1.5f),Float3(2.8f,0.8f,1.1f),wood)
+  part("Accused dock",Float3(0f,0.55f,1.1f),Float3(2.4f,1.1f,1.2f),wood)
+  for(row in 0..2) for(side in 0..3) part("Public gallery seat",Float3(-6f+side*4f,0.48f,3f+row*1.1f),Float3(2.4f,0.55f,0.55f),wood)
+  return registerCourt(scene,id,communityId,root.id,judges,capacity)
+ }
  fun registerCourt(scene:GameObjectScene,id:String,communityId:String,courtObjectId:String,judges:Set<String>,capacity:Int):CourtRecord {
   require(id !in courts&&communities.containsKey(communityId)&&capacity>0&&judges.isNotEmpty())
   val building=scene.find(courtObjectId)?:error("Court building object missing."); require(building.active)
@@ -141,23 +170,37 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   cases[caseId]=decided
   val events=mutableListOf(SocietyEvent("COURT_VERDICT",report.communityId,caseId,"Verdict: "+verdict))
   if(verdict==Verdict.GUILTY) {
-   val law=laws.getValue(report.lawId); val type=when {law.custodyDays>0->SentenceType.CUSTODY;law.fine>0f->SentenceType.FINE;law.communityServiceHours>0f->SentenceType.COMMUNITY_SERVICE;else->SentenceType.WARNING}
-   val sentence=Sentence("sentence:"+caseId,caseId,report.accusedId,type,law.fine,law.custodyDays,law.communityServiceHours)
-   sentences[sentence.id]=sentence; events+=SocietyEvent("SENTENCE_ISSUED",report.communityId,sentence.id,"Applied "+type+" under "+law.title)
+   val law=laws.getValue(report.lawId)
+   val sanctions=mutableListOf<Sentence>()
+   if(law.fine>0f) sanctions+=Sentence("sentence:"+caseId+":fine",caseId,report.accusedId,SentenceType.FINE,law.fine)
+   if(law.custodyDays>0) sanctions+=Sentence("sentence:"+caseId+":custody",caseId,report.accusedId,SentenceType.CUSTODY,remainingDays=law.custodyDays)
+   if(law.communityServiceHours>0f) sanctions+=Sentence("sentence:"+caseId+":service",caseId,report.accusedId,SentenceType.COMMUNITY_SERVICE,remainingServiceHours=law.communityServiceHours)
+   if(sanctions.isEmpty()) sanctions+=Sentence("sentence:"+caseId+":warning",caseId,report.accusedId,SentenceType.WARNING)
+   sanctions.forEach { sentence->sentences[sentence.id]=sentence;events+=SocietyEvent("SENTENCE_ISSUED",report.communityId,sentence.id,"Applied "+sentence.type+" under "+law.title) }
    val community=communities.getValue(report.communityId)
    communities[report.communityId]=community.copy(publicOrder=(community.publicOrder-when(law.severity){CrimeSeverity.MINOR->0.2f;CrimeSeverity.MODERATE->0.8f;CrimeSeverity.SERIOUS->1.8f;CrimeSeverity.SEVERE->3f}).coerceAtLeast(0f))
   }
   return SocietyUpdate(snapshot(),events)
  }
  /** Advances custody and service sentences in simulation time. Fines remain recorded obligations until a finance adapter settles them. */
- fun advance(gameDay:Long,deltaSeconds:Float):SocietyUpdate {
+ fun advance(gameDay:Long,deltaSeconds:Float,economy:EconomyMarketSystem?=null,treasuryWallets:Map<String,String> = emptyMap()):SocietyUpdate {
   require(gameDay>=0L&&deltaSeconds.isFinite()&&deltaSeconds in 0f..86400f)
   val events=mutableListOf<SocietyEvent>()
   sentences.values.filter{!it.served}.toList().forEach{s->
-   val next=when(s.type){
-    SentenceType.CUSTODY->{val days=(deltaSeconds/86400f).toInt();s.copy(remainingDays=(s.remainingDays-days).coerceAtLeast(0),served=s.remainingDays-days<=0)}
-    SentenceType.COMMUNITY_SERVICE->{val hours=(deltaSeconds/3600f);s.copy(remainingServiceHours=(s.remainingServiceHours-hours).coerceAtLeast(0f),served=s.remainingServiceHours-hours<=0f)}
+   var next=when(s.type){
+    SentenceType.CUSTODY->{val accumulated=s.elapsedSeconds+deltaSeconds;val days=(accumulated/86400f).toInt();val remaining=(s.remainingDays-days).coerceAtLeast(0);s.copy(remainingDays=remaining,elapsedSeconds=if(remaining==0)0f else accumulated-days*86400f,served=remaining==0)}
+    SentenceType.COMMUNITY_SERVICE->{val left=(s.remainingServiceHours-deltaSeconds/3600f).coerceAtLeast(0f);s.copy(remainingServiceHours=left,served=left<=0f)}
     SentenceType.FINE,SentenceType.WARNING->s
+   }
+   if(next.type==SentenceType.FINE && !next.served && economy!=null) {
+    val report=reports.getValue(cases.getValue(next.caseId).reportId)
+    val treasury=treasuryWallets[report.communityId]
+    if(treasury!=null) {
+     val total=next.amount.toLong().coerceAtLeast(0L);val owed=(total-next.paidAmountMinor).coerceAtLeast(0L)
+     val available=economy.wallet(next.characterId).balanceMinor;val payment=minOf(owed,available)
+     if(payment>0L){economy.transfer(next.characterId,treasury,payment);next=next.copy(paidAmountMinor=Math.addExact(next.paidAmountMinor,payment),served=next.paidAmountMinor+payment>=total)
+      events+=SocietyEvent("FINE_PAID",report.communityId,next.id,"Collected "+payment+" minor currency units from the convicted resident.")}
+    }
    }
    sentences[s.id]=next
    if(next.served)events+=SocietyEvent("SENTENCE_COMPLETED",reports.getValue(cases.getValue(s.caseId).reportId).communityId,s.id,"Sentence completed.")

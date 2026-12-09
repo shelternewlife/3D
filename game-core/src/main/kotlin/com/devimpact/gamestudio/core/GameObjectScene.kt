@@ -430,6 +430,12 @@ data class GameObjectSceneDocument(
 /** Mutable scene graph with referential integrity and cycle-safe parenting. */
 class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument()) {
     private val entries = linkedMapOf<String, GameObject>()
+    private var societySimulationRuntime: SocietySimulationRuntime? = null
+
+    /** Binds society, police, fines, population and civilization growth to fixed world-physics ticks. */
+    fun bindSocietySimulation(runtime: SocietySimulationRuntime) { societySimulationRuntime = runtime }
+    fun societySimulationRuntime(): SocietySimulationRuntime? = societySimulationRuntime
+    fun unbindSocietySimulation() { societySimulationRuntime = null }
     /** Runtime-only cloth state; never serialized as a replacement for the garment bind mesh. */
     private val clothRuntimes = mutableMapOf<String, ClothSimulationRuntime>()
     /** Transient spring velocities; only settings and the last inspectable state are serialized. */
@@ -785,6 +791,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val steps = ceil(total / physics.fixedDelta).toInt().coerceAtLeast(1)
         val dt = total / steps
         repeat(steps) {
+            societySimulationRuntime?.advance(dt)
             waterSimulation.advance(dt)
             fluidSimulation?.advance(dt)
             multiphaseMaterialSimulation?.let { materials ->

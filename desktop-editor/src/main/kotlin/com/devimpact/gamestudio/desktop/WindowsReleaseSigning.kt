@@ -120,8 +120,433 @@ object WindowsReleaseSigning {
             ${'$'}ErrorActionPreference = 'Stop'
             ${'$'}secure = ConvertTo-SecureString ${'$'}env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
             ${'$'}certs = Import-PfxCertificate -FilePath ${'$'}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${'$'}secure
-            if (-not ${'$'}certs) { throw 'PFX import failed' }
-            ${'$'}thumb = ${'$'}certs[0].Thumbprint
+            ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}codeSigningCert = ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}certs | Where-Object { ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}_.HasPrivateKey -and ( ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}_.EnhancedKeyUsageList | Where-Object { ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}_.ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' } ) } | Select-Object -First 1
+            if (-not ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}codeSigningCert) { throw 'PFX contains no private-key Code Signing certificate' }
+            ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}thumb = ${'
+            try {
+                foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
+                    if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL sign /sha1 ${'$'}thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool sign failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    & ${'$'}env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'$'}file
+                    if (${'$'}LASTEXITCODE -ne 0) { throw "SignTool verify failed: ${'$'}file (exit ${'$'}LASTEXITCODE)" }
+                    Write-Output ("SIGNED AND VERIFIED: " + ${'$'}file)
+                }
+            } finally {
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${'$'}thumb) -Force -ErrorAction SilentlyContinue
+            }
+        """.trimIndent()
+        val result = runPowerShell(script, mapOf(
+            "DEVIMPACT_PFX_PASSWORD" to credentials.password,
+            "DEVIMPACT_PFX_PATH" to File(credentials.profile.pfxFile).canonicalPath,
+            "DEVIMPACT_SIGNTOOL" to signTool.absolutePath,
+            "DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()) { it.canonicalPath }
+        ))
+        result.second.lineSequence().forEach(onOutput)
+        require(result.first == 0) { "Windows signing/verification failed (exit ${result.first}): ${result.second}" }
+    }
+
+    private fun locateSignTool(): File? {
+        System.getenv("PATH").orEmpty().split(File.pathSeparator)
+            .map { File(it, "signtool.exe") }.firstOrNull { it.isFile }?.let { return it }
+        val roots = listOf(
+            System.getenv("ProgramFiles(x86)")?.let { File(it, "Windows Kits/10/bin") },
+            System.getenv("ProgramFiles")?.let { File(it, "Windows Kits/10/bin") }
+        ).filterNotNull()
+        return roots.flatMap { root -> root.listFiles().orEmpty().filter { it.isDirectory }.sortedDescending() }
+            .mapNotNull { version -> listOf(File(version, "x64/signtool.exe"), File(version, "x86/signtool.exe")).firstOrNull { it.isFile } }
+            .firstOrNull()
+    }
+
+    private fun runPowerShell(script: String, environment: Map<String, String>): Pair<Int, String> {
+        val temp = File.createTempFile("devimpact-sign-", ".ps1")
+        return try {
+            temp.writeText(script, Charsets.UTF_8)
+            val builder = ProcessBuilder(
+                "powershell.exe", "-NoLogo", "-NoProfile", "-NonInteractive",
+                "-ExecutionPolicy", "Bypass", "-File", temp.absolutePath
+            ).redirectErrorStream(true)
+            builder.environment().putAll(environment)
+            val process = builder.start()
+            val output = process.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            process.waitFor() to output
+        } finally {
+            temp.delete()
+        }
+    }
+}
+}codeSigningCert.Thumbprint
             try {
                 foreach (${'$'}file in (${'$'}env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)) {
                     if ([string]::IsNullOrWhiteSpace(${'$'}file)) { continue }

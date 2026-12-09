@@ -363,6 +363,17 @@ internal fun BuildManagerDialog(
                         chooser.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("PKCS#12 certificates (*.pfx, *.p12)", "pfx", "p12")
                         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) windowsSigningProfile = windowsSigningProfile.copy(pfxFile = chooser.selectedFile.absolutePath)
                     }, enabled = !running && !creatingWindowsCertificate) { Text("Import PFX / P12") }
+                    OutlinedButton(onClick = {
+                        val chooser = JFileChooser(projectDirectory)
+                        chooser.dialogTitle = "Choose destination for new Windows certificate"
+                        chooser.dialogType = JFileChooser.SAVE_DIALOG
+                        chooser.selectedFile = File(projectDirectory, ".devimpact/keys/${projectDirectory.name}-windows-code-signing.pfx")
+                        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                            val selected = chooser.selectedFile
+                            val path = if (selected.name.endsWith(".pfx", true) || selected.name.endsWith(".p12", true)) selected.absolutePath else selected.absolutePath + ".pfx"
+                            windowsSigningProfile = windowsSigningProfile.copy(pfxFile = path)
+                        }
+                    }, enabled = !running && !creatingWindowsCertificate) { Text("Choose new PFX path") }
                     OutlinedButton(onClick = { verifyWindowsCertificate() }, enabled = !running && !creatingWindowsCertificate && windowsSigningProfile.pfxFile.isNotBlank()) { Text("Verify certificate") }
                 }
                 OutlinedTextField(value = windowsSigningPassword, onValueChange = { windowsSigningPassword = it }, label = { Text("PFX / P12 password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.fillMaxWidth())

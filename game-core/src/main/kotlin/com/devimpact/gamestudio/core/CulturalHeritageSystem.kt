@@ -30,8 +30,8 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
  private val arts=linkedMapOf<String,FolkArtRecord>().apply{initial.folkArts.forEach{put(it.id,it)}}
  private val monuments=linkedMapOf<String,HeritageMonument>().apply{initial.monuments.forEach{put(it.id,it)}}
  private val performerOrigins=linkedMapOf<String,Float3>()
- fun attachMovement(value:PopulationMovementSystem){movementRef=value}
  private var movementRef:PopulationMovementSystem?=movement
+ fun attachMovement(value:PopulationMovementSystem){movementRef=value}
  private var day=initial.currentDay
  private var elapsed=initial.elapsedSeconds
  fun snapshot()=CulturalHeritageSnapshot(customs.values.toList(),events.values.toList(),arts.values.toList(),monuments.values.toList(),day,elapsed)
@@ -82,7 +82,7 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
   val old=arts[id]?:error("Folk art record missing.");val community=society.community(old.communityId)?:error("Community missing.")
   require(performerId in old.practitioners&&audience.isNotEmpty()&&audience.all{a->community.members.any{it.characterId==a}})
   val performer=scene.find(performerId)?:error("Performer scene object missing.");require(performer.active&&performer.character!=null)
-  if(movement!=null){if(movement.agents().none{it.objectId==performerId})movement.registerResident(performerId,1.4f);audience.forEachIndexed{index,a->val actor=scene.find(a);if(actor?.active==true){if(movement.agents().none{it.objectId==a})movement.registerResident(a,1.2f);movement.setDestination(a,Float3(performer.transform.position.x+(index%4-2)*1.2f,performer.transform.position.y,performer.transform.position.z+3f+(index/4)*1.2f))}}}
+  if(movementRef!=null){if(movementRef!!.agents().none{it.objectId==performerId})movementRef!!.registerResident(performerId,1.4f);audience.forEachIndexed{index,a->val actor=scene.find(a);if(actor?.active==true){if(movementRef!!.agents().none{it.objectId==a})movementRef!!.registerResident(a,1.2f);movementRef!!.setDestination(a,Float3(performer.transform.position.x+(index%4-2)*1.2f,performer.transform.position.y,performer.transform.position.z+3f+(index/4)*1.2f))}}}
   performerOrigins.putIfAbsent(performerId,performer.transform.position)
   return old.copy(audienceCount=Math.addExact(old.audienceCount,audience.size),performanceRemainingSeconds=old.performanceRemainingSeconds+12f).also{arts[id]=it}
  }
@@ -141,11 +141,11 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
   events.values.toList().forEach{e->
    var current=e
    val status=when{e.status==CulturalEventStatus.CANCELLED||e.status==CulturalEventStatus.COMPLETED->e.status;day>=e.startDay+e.durationDays->CulturalEventStatus.COMPLETED;day>=e.startDay->CulturalEventStatus.ACTIVE;else->CulturalEventStatus.SCHEDULED}
-   if(status!=e.status){current=e.copy(status=status);if(status==CulturalEventStatus.ACTIVE){current=current.copy(sceneObjectIds=buildCelebrationStage(e));val community=society.community(e.communityId);community?.members?.forEach{member->if(scene.find(member.characterId)?.active==true)runCatching{attendCelebration(e.id,member.characterId)}};current=events[e.id]?:current};if(status==CulturalEventStatus.COMPLETED){e.sceneObjectIds.forEach{scene.find(it)?.active=false};e.participants.forEach{p->movement?.agents()?.firstOrNull{it.objectId==p}?.let{movement.clearDestination(p)}}};emitted+="${e.id}:${status.name}"}
+   if(status!=e.status){current=e.copy(status=status);if(status==CulturalEventStatus.ACTIVE){current=current.copy(sceneObjectIds=buildCelebrationStage(e));val community=society.community(e.communityId);community?.members?.forEach{member->if(scene.find(member.characterId)?.active==true)runCatching{attendCelebration(e.id,member.characterId)}};current=events[e.id]?:current};if(status==CulturalEventStatus.COMPLETED){e.sceneObjectIds.forEach{scene.find(it)?.active=false};e.participants.forEach{p->movementRef?.agents()?.firstOrNull{it.objectId==p}?.let{movementRef?.clearDestination(p)}}};emitted+="${e.id}:${status.name}"}
    if(current!=e)events[e.id]=current
   }
-  arts.values.toList().forEach{art->
-   if(art.performanceRemainingSeconds>0f){val remaining=(art.performanceRemainingSeconds-deltaSeconds).coerceAtLeast(0f);art.practitioners.forEach{id->val actor=scene.find(id)?:return@forEach;val base=performerOrigins[id]?:actor.transform.position.also{performerOrigins[id]=it};val phase=(art.performanceElapsedSeconds*PI.toFloat()*2.4f)% (PI.toFloat()*2f);actor.transform=actor.transform.copy(position=base.copy(y=base.y+sin(phase)*0.22f),rotationDegrees=actor.transform.rotationDegrees.copy(y=actor.transform.rotationDegrees.y+deltaSeconds*90f))};arts[art.id]=art.copy(performanceRemainingSeconds=remaining,performanceElapsedSeconds=art.performanceElapsedSeconds+deltaSeconds);if(remaining==0f)art.practitioners.forEach{id->performerOrigins[id]?.let{base->scene.find(id)?.transform=scene.find(id)?.transform?.copy(position=base)}}}
+  arts.values.toList().forEach artLoop@{art->
+   if(art.performanceRemainingSeconds>0f){val remaining=(art.performanceRemainingSeconds-deltaSeconds).coerceAtLeast(0f);art.practitioners.forEach performerLoop@{id->val actor=scene.find(id)?:return@performerLoop;val base=performerOrigins[id]?:actor.transform.position.also{performerOrigins[id]=it};val phase=(art.performanceElapsedSeconds*PI.toFloat()*2.4f)% (PI.toFloat()*2f);actor.transform=actor.transform.copy(position=base.copy(y=base.y+sin(phase)*0.22f),rotationDegrees=actor.transform.rotationDegrees.copy(y=actor.transform.rotationDegrees.y+deltaSeconds*90f))};arts[art.id]=art.copy(performanceRemainingSeconds=remaining,performanceElapsedSeconds=art.performanceElapsedSeconds+deltaSeconds);if(remaining==0f)art.practitioners.forEach{id->performerOrigins[id]?.let{base->scene.find(id)?.transform=scene.find(id)?.transform?.copy(position=base)}}}
   }
   customs.values.forEach{c->if(day-c.lastPracticedDay>=c.practiceIntervalDays)emitted+="CUSTOM_DUE:${c.id}"}
   return CulturalHeritageUpdate(snapshot(),emitted)

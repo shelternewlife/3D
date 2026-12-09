@@ -312,7 +312,11 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                         InsectLifeStage.PUPA -> if (developmentAge >= profile.eggDays + profile.larvaDays + profile.pupaDays) InsectLifeStage.ADULT else next.stage
                         else -> next.stage
                     }
-                    if (target != next.stage) {\n                        next = next.copy(stage = target, colonyRole = if (target == InsectLifeStage.ADULT && next.colonyRole == InsectColonyRole.BROOD) {\n                            if (next.sex == InsectSex.FEMALE) InsectColonyRole.WORKER else InsectColonyRole.DRONE\n                        } else next.colonyRole); transitions++\n                    }
+                    if (target != next.stage) {
+                        next = next.copy(stage = target, colonyRole = if (target == InsectLifeStage.ADULT && next.colonyRole == InsectColonyRole.BROOD) {
+                            if (next.sex == InsectSex.FEMALE) InsectColonyRole.WORKER else InsectColonyRole.DRONE
+                        } else next.colonyRole); transitions++
+                    }
                     if (next.stage == InsectLifeStage.ADULT && next.ageDays > profile.eggDays + profile.larvaDays + profile.pupaDays + profile.adultLifeDays *
                         next.genome.trait(GeneticTrait.LONGEVITY).coerceIn(0.25f, 2f)) {
                         next = next.copy(stage = InsectLifeStage.DEAD, pregnancy = null)
@@ -358,7 +362,9 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
         initialStage: InsectLifeStage): List<InsectIndividual> {
         val profile = species.getValue(mother.speciesId)
         val current = individuals.values.count { it.speciesId == mother.speciesId && it.stage != InsectLifeStage.DEAD }
-        val colony = mother.colonyId?.let { colonies[it] }\n        val colonyRoom = colony?.let { (it.nestCapacity - it.memberIds.size).coerceAtLeast(0) } ?: count\n        val actual = min(count, min((profile.maximumPopulation - current).coerceAtLeast(0), colonyRoom))
+        val colony = mother.colonyId?.let { colonies[it] }
+        val colonyRoom = colony?.let { (it.nestCapacity - it.memberIds.size).coerceAtLeast(0) } ?: count
+        val actual = min(count, min((profile.maximumPopulation - current).coerceAtLeast(0), colonyRoom))
         val result = mutableListOf<InsectIndividual>()
         repeat(actual) {
             val id = "insect-${nextId++}"
@@ -370,8 +376,12 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
             val genome = InsectGenome(id, mother.speciesId, max(mother.genome.generation, father.genome.generation) + 1,
                 mother.id, father.id, loci)
             val sex = if (nextUnit() < 0.5f) InsectSex.FEMALE else InsectSex.MALE
-            val child = InsectIndividual(id, mother.speciesId, sex, genome, stage = initialStage)
+            val childRole = if (colony != null) InsectColonyRole.BROOD else null
+            val child = InsectIndividual(id, mother.speciesId, sex, genome, stage = initialStage,
+                colonyId = colony?.colonyId, colonyRole = childRole)
             individuals[id] = child
+            if (colony != null) colonies[colony.colonyId] =
+                colonies.getValue(colony.colonyId).copy(memberIds = colonies.getValue(colony.colonyId).memberIds + id)
             result += child
         }
         return result

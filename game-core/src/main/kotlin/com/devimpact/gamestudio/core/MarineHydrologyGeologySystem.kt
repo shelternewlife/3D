@@ -101,7 +101,7 @@ class MarineHydrologyGeologySystem {
   val count=ceil(deltaSeconds/0.02f).toInt().coerceAtLeast(1);val dt=deltaSeconds/count
   var transferred=0f;var infiltrated=0f;val events=mutableListOf<String>()
   repeat(count){
-   val dh=cells.keys.associateWith{0f}.toMutableMap();val dm=cells.keys.associateWith{Float3()}.toMutableMap()
+   val dh=cells.keys.associateWith{0f}.toMutableMap();val dg=cells.keys.associateWith{0f}.toMutableMap();val dm=cells.keys.associateWith{Float3()}.toMutableMap()
    links.forEach{l->
     val a=cells.getValue(l.from);val b=cells.getValue(l.to)
     val ha=a.bedElevationMeters+a.waterDepthMeters;val hb=b.bedElevationMeters+b.waterDepthMeters
@@ -136,7 +136,7 @@ class MarineHydrologyGeologySystem {
     val area=l.widthMeters*max(min(a.groundwaterHeadMeters,b.groundwaterHeadMeters),0.05f)
     val q=conductivity*area*(headA-headB)/l.lengthMeters;val v=q*dt
     groundwaterFlow[l.from+"->"+l.to]=q;groundwaterFlow[l.to+"->"+l.from]=-q
-    dh[a.id]=(dh[a.id]?:0f)-v/a.areaSquareMeters;dh[b.id]=(dh[b.id]?:0f)+v/b.areaSquareMeters
+    dg[a.id]=(dg[a.id]?:0f)-v/a.areaSquareMeters;dg[b.id]=(dg[b.id]?:0f)+v/b.areaSquareMeters
    }
    cells.values.toList().forEach{c->
     val infiltration=min(c.waterDepthMeters,c.permeability*dt*c.waterDepthMeters)
@@ -144,7 +144,7 @@ class MarineHydrologyGeologySystem {
     val depth=(c.waterDepthMeters+(dh[c.id]?:0f)-infiltration).coerceAtLeast(0f)
     val old=velocities[c.id]?:Float3();val impulse=dm[c.id]?:Float3()
     val damping=(1f-9.81f*c.permeability*dt).coerceIn(0f,1f)
-    val aquifer=groundwaterFlow.filterKeys{it.startsWith(c.id+"->")}.values.sum()*dt/(c.areaSquareMeters*max(c.porosity,0.01f))
+    val aquifer=dg[c.id]?:0f
     cells[c.id]=c.copy(waterDepthMeters=depth,groundwaterHeadMeters=(c.groundwaterHeadMeters+infiltration/max(c.porosity,0.01f)+aquifer).coerceAtLeast(0f))
     velocities[c.id]=Float3((old.x+impulse.x+currentAt(c.center).x)*damping,old.y,(old.z+impulse.z+currentAt(c.center).z)*damping)
    }
@@ -172,7 +172,25 @@ class MarineHydrologyGeologySystem {
    }
    if(o.type==GameObjectType.CHARACTER)o.rigidBody?.let{b->
     val swim=swimInputs[o.id];val direction=swim?.first?:Float3();val stroke=swim?.second?:0f
-    if(stroke>0f)advanceSwimAnimation(o.id,dt)
+    if(stroke>0f) {
+     val pose=advanceSwimAnimation(o.id,dt)
+     o.autoRig?.let { rig ->
+      var animated=rig
+      rig.bones.forEachIndexed { index,bone ->
+       val n=bone.name.lowercase()
+       val delta=when {
+        n.contains("left")&&(n.contains("arm")||n.contains("shoulder")) -> pose.leftArmRadians
+        n.contains("right")&&(n.contains("arm")||n.contains("shoulder")) -> pose.rightArmRadians
+        n.contains("left")&&(n.contains("leg")||n.contains("thigh")) -> pose.leftLegRadians
+        n.contains("right")&&(n.contains("leg")||n.contains("thigh")) -> pose.rightLegRadians
+        else -> 0f
+       }
+       if(delta!=0f) animated=AutoRigging.setBoneRotation(animated,index,Float3(
+        bone.rotationDegrees.x+delta*57.29578f,bone.rotationDegrees.y,bone.rotationDegrees.z))
+      }
+      o.autoRig=animated
+     }
+    }
     o.rigidBody=b.copy(linearVelocity=Float3(
      b.linearVelocity.x+state.velocity.x*0.65f*dt+direction.x*stroke*2.2f*dt,
      b.linearVelocity.y+0.8f*dt+direction.y*stroke*2.2f*dt,

@@ -232,7 +232,16 @@ class SurvivalGameplayRuntime(
             val old = registerCharacter(scene, character.id)
             val baseSpeed = baseSpeeds.getOrPut(character.id) { character.character!!.moveSpeed }
             val shelter = findNearestShelter(character.transform.position)
-            val hazardPressure = hazards?.let { assessHazardExposure(character.transform.position, it) }
+            val respirator = character.infantryEquipment?.items?.firstOrNull { it.kind == InfantryEquipmentKind.RESPIRATOR }
+            val respiratorProtection = if (respirator != null && !respirator.broken)
+                (0.75f * respirator.condition).coerceIn(0f, 0.75f) else 0f
+            val airPollution = hazards?.let { system ->
+                (system.pollutionAt(character.transform.position, PollutionKind.AIR) +
+                    system.pollutionAt(character.transform.position, PollutionKind.SMOKE) +
+                    system.pollutionAt(character.transform.position, PollutionKind.TOXIC_GAS) +
+                    system.pollutionAt(character.transform.position, PollutionKind.CHEMICAL)).coerceIn(0f, 100f)
+            } ?: 0f
+            val hazardPressure = hazards?.let { assessHazardExposure(character.transform.position, it, respiratorProtection) }
                 ?: HazardExposure(0f, emptyList(), null)
             var healthAfterHazards = old.health
             if (healthAfterHazards.alive && hazardPressure.damagePerSecond > 0f) {
@@ -242,7 +251,7 @@ class SurvivalGameplayRuntime(
                 )
             }
             if (healthAfterHazards.alive && hazards != null) {
-                val toxic = hazards.pollutionAt(character.transform.position, PollutionKind.TOXIC_GAS) + hazards.pollutionAt(character.transform.position, PollutionKind.SMOKE)
+                val toxic = (hazards.pollutionAt(character.transform.position, PollutionKind.TOXIC_GAS) + hazards.pollutionAt(character.transform.position, PollutionKind.SMOKE)) * (1f - respiratorProtection)
                 if (toxic >= 45f && healthAfterHazards.diseases.none { it.type == DiseaseType.RESPIRATORY && it.stage != DiseaseStage.RECOVERING }) {
                     healthAfterHazards = HealthInjuryDiseaseSystem.inflictDisease(healthAfterHazards, DiseaseType.RESPIRATORY, (toxic * 0.45f).coerceIn(10f, 70f)).state
                 }
@@ -290,6 +299,14 @@ class SurvivalGameplayRuntime(
                 autonomousStatus = responseState.autonomousStatus)
             val emergency = assessEmergency(next, shelter?.id, hazardPressure.events)
             val completed = next.copy(emergency = emergency.level)
+            if (respirator != null && !respirator.broken && airPollution >= 1f && deltaSeconds > 0f) {
+                val wear = deltaSeconds * (airPollution / 100f) * 0.0015f
+                val equipment = character.infantryEquipment!!
+                character.infantryEquipment = equipment.copy(items = equipment.items.map { item ->
+                    if (item.kind == InfantryEquipmentKind.RESPIRATOR)
+                        item.copy(durability = (item.durability - wear).coerceAtLeast(0f)) else item
+                })
+            }
             states[character.id] = completed
             val needsSpeed = SurvivalNeedsSystem.effects(needs).movementSpeedMultiplier
             val hygieneSpeed = HygieneDailyNeedsSystem.movementSpeedMultiplier(nextBaseDaily)
@@ -338,7 +355,7 @@ class SurvivalGameplayRuntime(
 
     private data class HazardExposure(val damagePerSecond: Float, val events: List<String>, val nearestThreat: Float3?)
 
-    private fun assessHazardExposure(position: Float3, hazards: PollutionFireDisasterSystem): HazardExposure {
+    private fun assessHazardExposure(position: Float3, hazards: PollutionFireDisasterSystem, airProtection: Float = 0f): HazardExposure {
         var damage = 0f
         val events = mutableListOf<String>()
         var threat: Float3? = null
@@ -370,9 +387,15 @@ class SurvivalGameplayRuntime(
                 events += "DISASTER_EXPOSURE:${disaster.kind.name}:${disaster.id}"
             }
         }
-        val pollution = hazards.pollutionAt(position)
-        damage += (pollution / 100f) * 0.12f
-        if (pollution >= 40f) events += "POLLUTION_EXPOSURE"
+        require(airProtection.isFinite() && airProtection in 0f..0.75f)
+        val air = (hazards.pollutionAt(position, PollutionKind.AIR) +
+            hazards.pollutionAt(position, PollutionKind.SMOKE) +
+            hazards.pollutionAt(position, PollutionKind.TOXIC_GAS) +
+            hazards.pollutionAt(position, PollutionKind.CHEMICAL)).coerceIn(0f, 100f)
+        val nonAir = (hazards.pollutionAt(position) - air).coerceAtLeast(0f)
+        val effectivePollution = (nonAir + air * (1f - airProtection)).coerceIn(0f, 100f)
+        damage += (effectivePollution / 100f) * 0.12f
+        if (effectivePollution >= 40f) events += "POLLUTION_EXPOSURE"
         return HazardExposure(damage.coerceIn(0f, 3f), events.distinct(), threat)
     }
 

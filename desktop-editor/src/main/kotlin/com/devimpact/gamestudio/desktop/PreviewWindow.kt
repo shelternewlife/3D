@@ -3106,12 +3106,12 @@ private class EmbeddedGameCanvas(
     private var framedCamera: Camera3D? = null
     private val characterControllers = mutableMapOf<String, CharacterController3D>()
     private val characterControllerSettings = mutableMapOf<String, CharacterComponent>()
-    private fun characterController(id: String, settings: CharacterComponent): CharacterController3D {
+    private fun characterController(id: String, settings: CharacterComponent, movementMultiplier: Float = 1f): CharacterController3D {
         if (characterControllerSettings[id] != settings) {
             characterControllers[id] = CharacterController3D(settings)
             characterControllerSettings[id] = settings
         }
-        return characterControllers.getValue(id)
+        return characterControllers.getValue(id).also { it.movementMultiplier = movementMultiplier.coerceIn(0.1f, 3f) }
     }
     private val sceneRuntime = GameObjectRuntime3D()
     private val audioClips = mutableMapOf<String, Clip>()
@@ -3478,6 +3478,7 @@ private class EmbeddedGameCanvas(
         var objectScene = latestGameObjectScene.get()
         val hasWorldPhysics = simulationDt > 0f && objectScene.objects.any {
             it.characterControllerState?.enabled == true ||
+                it.infantryEquipment?.items?.any { gear -> gear.kind == InfantryEquipmentKind.HEADLAMP } == true ||
                 (it.rigidBody?.isKinematic == false && it.collider?.enabled == true)
         }
         val hasAnimationRuntime = objectScene.objects.any {
@@ -3972,7 +3973,8 @@ private class EmbeddedGameCanvas(
         if (command != null && command.third != lastCharacterCommandSequence) {
             val target = runtimeDocument.objects.firstOrNull { it.id == command.first && it.type == GameObjectType.CHARACTER }
             if (target != null) {
-                val controller = characterController(target.id, target.character!!)
+                val bootCondition = target.infantryEquipment?.items?.firstOrNull { it.kind == InfantryEquipmentKind.BOOTS && !it.broken }?.condition ?: 0f
+                val controller = characterController(target.id, target.character!!, 1f + 0.12f * bootCondition)
                 when (command.second) {
                     "LEFT" -> controller.move(-1f, 0f)
                     "RIGHT" -> controller.move(1f, 0f)
@@ -4103,7 +4105,8 @@ private class EmbeddedGameCanvas(
                     if (obj.meshFilter?.visible != false) {
                         val m = obj.mesh!!
                         val settings = obj.character!!
-                        val controller = characterController(obj.id, settings)
+                        val bootCondition = obj.infantryEquipment?.items?.firstOrNull { it.kind == InfantryEquipmentKind.BOOTS && !it.broken }?.condition ?: 0f
+                        val controller = characterController(obj.id, settings, 1f + 0.12f * bootCondition)
                         val motion = controller.update(deltaSeconds)
                         glTranslatef(motion.position.x, motion.position.y, motion.position.z)
                         setMaterial(Material3D(obj.name, Vec3(obj.material?.color?.x ?: m.color.x,obj.material?.color?.y ?: m.color.y,obj.material?.color?.z ?: m.color.z), metallic=obj.material?.metallic ?: 0f, roughness=obj.material?.roughness ?: .65f))
@@ -4125,7 +4128,7 @@ private class EmbeddedGameCanvas(
                     }
                 }
                 GameObjectType.CAMERA -> drawCameraGizmo(obj.camera!!)
-                GameObjectType.LIGHT -> drawLightGizmo(obj.light!!)
+                GameObjectType.LIGHT -> if (!obj.name.startsWith("runtime-headlamp-")) drawLightGizmo(obj.light!!)
                 GameObjectType.PARTICLE_SYSTEM -> {
                     val settings = obj.particleSystem!!
                     val emitter = particleEmitter(obj.id, settings)
@@ -4145,7 +4148,7 @@ private class EmbeddedGameCanvas(
                 }
                 GameObjectType.EMPTY,GameObjectType.EMPTY_PARENT -> Unit
             }
-                if (obj.light != null && obj.type != GameObjectType.LIGHT) drawLightGizmo(obj.light!!)
+                if (obj.light != null && obj.type != GameObjectType.LIGHT && !obj.name.startsWith("runtime-headlamp-")) drawLightGizmo(obj.light!!)
             }
             if (obj.type == GameObjectType.CHARACTER && obj.hairGroom?.visible == true) {
                 val groom = obj.hairGroom!!

@@ -122,15 +122,21 @@ data class CharacterComponent(
 data class CharacterMotionSnapshot(val position: Float3, val verticalVelocity: Float, val grounded: Boolean)
 
 /** Reusable local-space character movement and jump controller for scene characters. */
-class CharacterController3D(private val settings: CharacterComponent) {
+class CharacterController3D(private val settings: CharacterComponent, movementMultiplier: Float = 1f) {
+    var movementMultiplier: Float = movementMultiplier
+        set(value) {
+            require(value.isFinite() && value in 0.1f..3f)
+            field = value
+        }
     private var localPosition = Float3()
     private var verticalVelocity = 0f
+    init { require(movementMultiplier.isFinite() && movementMultiplier in 0.1f..3f) }
 
     fun move(directionX: Float, directionZ: Float, durationSeconds: Float = 0.25f): Float3 {
         require(directionX.isFinite() && directionZ.isFinite() && durationSeconds.isFinite())
         val length = sqrt(directionX * directionX + directionZ * directionZ)
         if (length > 0.0001f && durationSeconds > 0f) {
-            val distance = settings.moveSpeed * durationSeconds.coerceAtMost(2f)
+            val distance = settings.moveSpeed * movementMultiplier * durationSeconds.coerceAtMost(2f)
             localPosition = localPosition.copy(
                 x = localPosition.x + directionX / length * distance,
                 z = localPosition.z + directionZ / length * distance
@@ -644,6 +650,47 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun createVehicle(kind: VehicleKind, name: String = kind.name.replace('_', ' '), position: Float3 = Float3()): VehicleBuildResult =
         VehicleSystem.create(this, kind, name, position)
 
+    /** Synchronizes equipped headlamps to real scene spot lights consumed by the OpenGL renderer. */
+    private fun syncInfantryEquipmentLighting() {
+        val characters = entries.values.filter { it.type == GameObjectType.CHARACTER }.toList()
+        val validLightNames = characters.map { "runtime-headlamp-" + it.id }.toSet()
+        entries.values.filter { it.name.startsWith("runtime-headlamp-") && it.name !in validLightNames }
+            .toList().forEach { remove(it.id) }
+        characters.forEach { character ->
+            val item = character.infantryEquipment?.items?.firstOrNull { it.kind == InfantryEquipmentKind.HEADLAMP }
+            val lightName = "runtime-headlamp-" + character.id
+            val existing = entries.values.firstOrNull { it.name == lightName }
+            if (item == null) {
+                existing?.let { remove(it.id) }
+                return@forEach
+            }
+            val lamp = existing ?: create(GameObjectType.LIGHT, lightName)
+            val rotation = character.transform.rotationDegrees
+            val yaw = Math.toRadians(rotation.y.toDouble())
+            val pitch = Math.toRadians(rotation.x.toDouble())
+            val forwardX = (kotlin.math.sin(yaw) * kotlin.math.cos(pitch)).toFloat()
+            val forwardY = (-kotlin.math.sin(pitch)).toFloat()
+            val forwardZ = (-kotlin.math.cos(yaw) * kotlin.math.cos(pitch)).toFloat()
+            val origin = character.transform.position
+            val height = character.character?.height ?: 1.8f
+            lamp.transform = ObjectTransform(
+                position = Float3(origin.x + forwardX * 0.38f, origin.y + height * 0.78f + forwardY * 0.38f, origin.z + forwardZ * 0.38f),
+                rotationDegrees = rotation
+            )
+            val working = character.active && !item.broken
+            val condition = item.condition
+            lamp.active = working
+            lamp.light = LightComponent(
+                kind = "SPOT",
+                color = Float3(1f, 0.91f, 0.72f),
+                intensity = if (working) 5f * condition else 0f,
+                range = (18f * condition).coerceAtLeast(0.1f),
+                spotAngleDegrees = 38f,
+                enabled = working
+            )
+        }
+    }
+
     /** Advances vehicle controls and synchronizes its wheel and rotor parts. */
     fun advanceVehicle(rootId: String, input: VehicleInput, deltaSeconds: Float): VehicleMotionState =
         VehicleSystem.advance(this, rootId, input, deltaSeconds)
@@ -901,6 +948,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     bodyObject.rigidBody = body.copy(linearVelocity=velocity)
                 }
             advanceCharacterControllers(dt)
+            syncInfantryEquipmentLighting()
             hazardSimulation?.let { hazards ->
                 lastHazardAdvance=hazards.advance(this,dt,hazardDestruction,hazardCharacterHealth)
                 hazardCharacterHealth=lastHazardAdvance!!.updatedHealth
@@ -2311,6 +2359,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             val state = obj.characterControllerState ?: return@forEach
             val settings = obj.character ?: return@forEach
             if (!state.enabled) return@forEach
+            val equipmentItems = obj.infantryEquipment?.items.orEmpty()
+            val boots = equipmentItems.firstOrNull { it.kind == InfantryEquipmentKind.BOOTS && !it.broken }
+            val harness = equipmentItems.firstOrNull { it.kind == InfantryEquipmentKind.CLIMBING_HARNESS && !it.broken }
+            val rope = equipmentItems.firstOrNull { it.kind == InfantryEquipmentKind.ROPE && !it.broken }
+            val climbingCondition = if (harness != null && rope != null) minOf(harness.condition, rope.condition) else 0f
+            val effectiveSlopeDegrees = (settings.maximumSlopeDegrees + 18f * climbingCondition).coerceAtMost(75f)
             val inputLength = sqrt(state.moveInput.x*state.moveInput.x + state.moveInput.z*state.moveInput.z)
             val inputScale = if (inputLength > 1f) 1f/inputLength else 1f
             val initialPosition=obj.transform.position
@@ -2321,7 +2375,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             )
             val initialSurface=initialGround?.first?.let { surfacePhysicsFor(it) }
                 ?: SurfacePhysicsComponent()
-            val desiredSpeed=settings.moveSpeed*initialSurface.movementSpeedMultiplier
+            val desiredSpeed=settings.moveSpeed*initialSurface.movementSpeedMultiplier*(1f+0.12f*(boots?.condition ?: 0f))
             val desiredX = state.moveInput.x*inputScale*desiredSpeed
             val desiredZ = state.moveInput.z*inputScale*desiredSpeed
             val horizontalAcceleration = (settings.moveSpeed*12f*(0.15f+0.85f*initialSurface.traction)).coerceAtLeast(0.1f)
@@ -2424,7 +2478,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                         else -> centerSupport
                     }
                     if (support != null) {
-                        val slopeLimit = kotlin.math.cos(Math.toRadians(settings.maximumSlopeDegrees.toDouble())).toFloat()
+                        val slopeLimit = kotlin.math.cos(Math.toRadians(effectiveSlopeDegrees.toDouble())).toFloat()
                         // A steep triangle is a real obstruction to walking, not a missing floor
                         // that the capsule may silently cross.
                         if (support.third.y < slopeLimit) return false
@@ -2484,7 +2538,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 // This produces a real downhill slide instead of allowing the character to fall
                 // through the terrain or climb it as if it were horizontal ground.
                 val normal = groundHit.third
-                val slopeSlip=(1f-contactSurface.slopeGrip)
+                val slopeSlip=(1f-contactSurface.slopeGrip)*(1f-0.65f*climbingCondition)
                 val slideDamping=kotlin.math.exp(-contactSurface.friction*dt)
                 val slideAccelerationX = settings.gravity*normal.x*normal.y*slopeSlip
                 val slideAccelerationZ = settings.gravity*normal.z*normal.y*slopeSlip
@@ -2520,6 +2574,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 (obj.transform.position.x-current.x)*(obj.transform.position.x-current.x) +
                     (obj.transform.position.z-current.z)*(obj.transform.position.z-current.z)
             )
+            if (travelledDistance > 0.001f && obj.infantryEquipment != null) {
+                val slopeAngle = groundHit?.third?.y?.let { Math.toDegrees(kotlin.math.acos(it.coerceIn(-1f,1f)).toDouble()).toFloat() } ?: 0f
+                val climbingOnSteepGround = climbingCondition > 0f && slopeAngle > settings.maximumSlopeDegrees + 1f
+                val currentItems = obj.infantryEquipment!!.items
+                obj.infantryEquipment = InfantryEquipmentComponent(currentItems.map { item ->
+                    val wear = when {
+                        item.kind == InfantryEquipmentKind.BOOTS && !item.broken -> travelledDistance * 0.025f
+                        climbingOnSteepGround && (item.kind == InfantryEquipmentKind.CLIMBING_HARNESS || item.kind == InfantryEquipmentKind.ROPE) && !item.broken -> travelledDistance * 0.06f
+                        else -> 0f
+                    }
+                    if (wear > 0f) item.copy(durability = (item.durability - wear).coerceAtLeast(0f)) else item
+                })
+            }
             val gaitPhase = if (grounded && actualSpeed > 0.08f)
                 (state.gaitPhase+travelledDistance/settings.strideLength)%1f else state.gaitPhase
             val landingThisFrame=!state.grounded && groundHit!=null && walkableGround && preContactVerticalSpeed<0f

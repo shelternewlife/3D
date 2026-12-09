@@ -450,7 +450,32 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         physicsEvents.forEach{event->events+=HazardEvent(event.type,event.sourceId,event.targetId,event.amount,"disaster-physics")}
         val updatedHealth=characterHealth.toMutableMap()
         characterHealth.forEach{(characterId,state)->
-            if(state.alive)updatedHealth[characterId]=applyHazardEvents(state,events.filter{it.targetId==characterId}).first
+            if(state.alive) {
+                var nextHealth=applyHazardEvents(state,events.filter{it.targetId==characterId}).first
+                val character=scene.find(characterId)
+                if(character!=null&&nextHealth.alive) {
+                    val position=character.transform.position
+                    val air=(pollutionAt(position,PollutionKind.AIR)+pollutionAt(position,PollutionKind.SMOKE)+
+                        pollutionAt(position,PollutionKind.TOXIC_GAS)+pollutionAt(position,PollutionKind.CHEMICAL)).coerceIn(0f,100f)
+                    val respirator=character.infantryEquipment?.items?.firstOrNull{it.kind==InfantryEquipmentKind.RESPIRATOR}
+                    val protection=if(respirator!=null&&!respirator.broken) (0.75f*respirator.condition).coerceIn(0f,0.75f) else 0f
+                    val exposure=updateCharacterExposure(position,nextHealth,deltaSeconds,protection)
+                    nextHealth=exposure.first
+                    events+=exposure.second
+                    if(respirator!=null&&!respirator.broken&&air>=1f&&deltaSeconds>0f) {
+                        val wear=deltaSeconds*(air/100f)*0.0015f
+                        if(wear>0f) {
+                            val component=character.infantryEquipment!!
+                            character.infantryEquipment=component.copy(items=component.items.map{item->
+                                if(item.kind==InfantryEquipmentKind.RESPIRATOR) item.copy(durability=(item.durability-wear).coerceAtLeast(0f)) else item
+                            })
+                            if(respirator.durability>0f&&respirator.durability-wear<=0f)
+                                events+=HazardEvent("RESPIRATOR_FILTER_EXHAUSTED",characterId,characterId,air)
+                        }
+                    }
+                }
+                updatedHealth[characterId]=nextHealth
+            }
         }
         // Unstable, steep terrain fails into a downhill debris flow and damages nearby structures.
         terrain.values.filter{it.soilStability<0.18f&&it.slopeDegrees>=18f}.forEach{cell->

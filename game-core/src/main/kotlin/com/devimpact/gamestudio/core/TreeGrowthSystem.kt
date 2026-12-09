@@ -235,6 +235,7 @@ class TreeGrowthSystem(initial: TreeGrowthSnapshot = TreeGrowthSnapshot()) {
             for ((patchId, p) in patches.toMap()) {
                 var water = p.soilWaterLitres
                 var nutrients = p.soilNutrientsKg
+                val producedSeedCounts = linkedMapOf<String, Float>()
                 val liveDensity = p.trees.filter { it.stage != TreeLifeStage.DEAD }.sumOf { it.count.toDouble() }.toFloat() / p.areaSquareMetres
                 val next = mutableListOf<TreeCohort>()
                 for (tree in p.trees) {
@@ -252,7 +253,7 @@ class TreeGrowthSystem(initial: TreeGrowthSnapshot = TreeGrowthSnapshot()) {
                         val germDays = tree.daysInGermination + dt * suitability
                         val fraction = if (sp.germinationDays <= EPS) 1f else (germDays / sp.germinationDays).coerceIn(0f, 1f)
                         val emerged = tree.count * fraction
-                        germinated += max(0f, emerged - if (tree.stage == TreeLifeStage.GERMINATING) tree.count else 0f)
+                        if (fraction >= 1f) germinated += tree.count
                         if (fraction >= 1f) next += tree.copy(count = tree.count, stage = TreeLifeStage.SEEDLING, ageYears = 0f,
                             heightMetres = 0.05f, diameterCm = 0.1f, crownRadiusMetres = 0.03f, biomassKgPerTree = 0.02f, daysInGermination = germDays)
                         else next += tree.copy(stage = TreeLifeStage.GERMINATING, daysInGermination = germDays)
@@ -308,19 +309,13 @@ class TreeGrowthSystem(initial: TreeGrowthSnapshot = TreeGrowthSnapshot()) {
                 }
                 patches[patchId] = p.copy(soilWaterLitres = water.coerceAtLeast(0f),
                     soilNutrientsKg = nutrients.coerceAtLeast(0f), trees = next)
-                if (seeds > EPS) {
-                    val seedId = "seed-${patchId}-${(elapsedDays + dt).toLong()}-${species.keys.sorted().joinToString("-")}"
-                    val seedSpecies = p.trees.filter { it.stage == TreeLifeStage.MATURE || it.stage == TreeLifeStage.VETERAN }
-                        .groupBy { it.speciesId }
-                    for ((speciesId, cohorts) in seedSpecies) {
-                        val amount = cohorts.sumOf { it.count.toDouble() }.toFloat() *
-                            species.getValue(speciesId).seedProductionPerMatureTreePerYear * dt / 365f
-                        if (amount > EPS) {
-                            val current = patches.getValue(patchId)
-                            patches[patchId] = current.copy(trees = current.trees + TreeCohort(
-                                "${seedId}-${speciesId}", speciesId, amount, 0f, 0f, 0f, 0f, 0f, stage = TreeLifeStage.SEED))
-                        }
+                if (producedSeedCounts.isNotEmpty()) {
+                    val current = patches.getValue(patchId)
+                    val seedCohorts = producedSeedCounts.map { (speciesId, amount) ->
+                        TreeCohort("seed-${patchId}-${(elapsedDays + dt).toLong()}-${speciesId}",
+                            speciesId, amount, 0f, 0f, 0f, 0f, 0f, stage = TreeLifeStage.SEED)
                     }
+                    patches[patchId] = current.copy(trees = current.trees + seedCohorts)
                 }
             }
             elapsedDays += dt.toDouble()

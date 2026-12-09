@@ -6,7 +6,9 @@ import kotlin.math.sqrt
 @Serializable
 enum class FarmCropKind { WHEAT, CORN, POTATO, TOMATO, CARROT, COTTON }
 @Serializable
-enum class FarmAnimalKind { CHICKEN, COW, SHEEP, GOAT }
+enum class FarmAnimalKind { CHICKEN, DUCK, TURKEY, COW, SHEEP, GOAT }
+@Serializable
+enum class FarmAnimalSex { FEMALE, MALE }
 @Serializable
 enum class FarmAction { TILL, PLANT, WATER, FERTILIZE, HARVEST }
 @Serializable
@@ -53,12 +55,16 @@ data class FarmAnimalDefinition(
 data class FarmAnimal(
     val id: String, val ownerCharacterId: String, val kind: FarmAnimalKind, val sceneObjectId: String,
     val hunger: Float = 100f, val thirst: Float = 100f, val health: Float = 100f,
-    val productProgressSeconds: Float = 0f, val alive: Boolean = true
+    val productProgressSeconds: Float = 0f, val alive: Boolean = true,
+    val sex: FarmAnimalSex = FarmAnimalSex.FEMALE, val ageSeconds: Float = 0f,
+    val pregnancyRemainingSeconds: Float = 0f, val offspringCount: Int = 0
 ) {
     init {
         require(id.isNotBlank() && ownerCharacterId.isNotBlank() && sceneObjectId.isNotBlank())
         require(listOf(hunger,thirst,health).all { it.isFinite() && it in 0f..100f })
         require(productProgressSeconds.isFinite() && productProgressSeconds >= 0f)
+        require(ageSeconds.isFinite() && ageSeconds >= 0f && pregnancyRemainingSeconds.isFinite() && pregnancyRemainingSeconds >= 0f && offspringCount >= 0)
+        require(sex == FarmAnimalSex.FEMALE || pregnancyRemainingSeconds == 0f)
     }
 }
 @Serializable
@@ -88,6 +94,7 @@ data class FarmingSnapshot(
         require(livestock.all { a -> animals.any { it.kind == a.kind } })
     }
 }
+data class FarmAnimalTracking(val animalId:String,val kind:FarmAnimalKind,val position:Float3,val health:Float,val hunger:Float,val thirst:Float,val alive:Boolean,val pregnancyRemainingSeconds:Float)
 data class FarmOperationResult(val plot: FarmPlot? = null, val animal: FarmAnimal? = null,
     val inventory: FarmInventory? = null, val produced: Int = 0, val message: String)
 
@@ -245,25 +252,69 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         return FarmOperationResult(plot=next,inventory=inv,produced=yield,message="Crop harvested.")
     }
 
-    fun spawnAnimal(scene: GameObjectScene, id: String, ownerCharacterId: String, kind: FarmAnimalKind, position: Float3, radius: Float = 3f): FarmAnimal {
+    fun spawnAnimal(scene: GameObjectScene, id: String, ownerCharacterId: String, kind: FarmAnimalKind,
+                    position: Float3, radius: Float = 3f, sex: FarmAnimalSex = FarmAnimalSex.FEMALE): FarmAnimal {
         require(id.isNotBlank() && id !in livestock && listOf(position.x,position.y,position.z).all { it.isFinite() })
         requireCharacter(scene,ownerCharacterId)
-        val definition=animalDefinitions[kind] ?: error("Animal definition is missing.")
-        val animal=scene.create(GameObjectType.SPHERE,"Livestock: \${kind.name}")
-        animal.transform=ObjectTransform(position=position,scale=when(kind) {
-            FarmAnimalKind.CHICKEN -> Float3(0.35f,0.3f,0.45f)
-            FarmAnimalKind.COW -> Float3(0.9f,0.7f,1.25f)
-            FarmAnimalKind.SHEEP -> Float3(0.65f,0.55f,0.8f)
-            FarmAnimalKind.GOAT -> Float3(0.55f,0.65f,0.7f)
-        })
-        animal.material=MaterialComponent(when(kind) {
-            FarmAnimalKind.CHICKEN -> Float3(0.88f,0.78f,0.58f)
+        require(animalDefinitions.containsKey(kind)) { "Animal definition is missing." }
+        val root=scene.create(GameObjectType.EMPTY_PARENT,"Livestock: "+kind.name)
+        root.transform=ObjectTransform(position=position)
+        root.collider=ColliderComponent(shape=ColliderShape.SPHERE,radius=when(kind) { FarmAnimalKind.COW -> 0.72f; FarmAnimalKind.SHEEP,FarmAnimalKind.GOAT -> 0.48f; else -> 0.28f },
+            height=when(kind) { FarmAnimalKind.COW -> 1.45f; FarmAnimalKind.SHEEP,FarmAnimalKind.GOAT -> 0.95f; else -> 0.55f })
+        val coat=when(kind) {
+            FarmAnimalKind.CHICKEN,FarmAnimalKind.DUCK,FarmAnimalKind.TURKEY -> Float3(0.88f,0.78f,0.58f)
             FarmAnimalKind.COW -> Float3(0.82f,0.82f,0.78f)
             FarmAnimalKind.SHEEP -> Float3(0.9f,0.88f,0.82f)
             FarmAnimalKind.GOAT -> Float3(0.55f,0.38f,0.24f)
-        })
-        animal.collider=ColliderComponent(shape=ColliderShape.SPHERE,radius=0.5f,height=1f)
-        return FarmAnimal(id,ownerCharacterId,kind,animal.id).also { livestock[id]=it }
+        }
+        fun part(type:GameObjectType,name:String,offset:Float3,scale:Float3,color:Float3) {
+            val obj=scene.create(type,name,root.id);obj.transform=ObjectTransform(position=offset,scale=scale)
+            obj.material=MaterialComponent(color,roughness=0.9f);obj.collider=null
+        }
+        val body=when(kind) {
+            FarmAnimalKind.COW -> Float3(0.78f,0.52f,1.12f)
+            FarmAnimalKind.SHEEP -> Float3(0.62f,0.58f,0.78f)
+            FarmAnimalKind.GOAT -> Float3(0.52f,0.48f,0.72f)
+            FarmAnimalKind.TURKEY -> Float3(0.38f,0.42f,0.48f)
+            FarmAnimalKind.DUCK -> Float3(0.32f,0.28f,0.42f)
+            FarmAnimalKind.CHICKEN -> Float3(0.28f,0.28f,0.38f)
+        }
+        part(GameObjectType.SPHERE,"Livestock body",Float3(0f,0.58f,0f),body,coat)
+        part(GameObjectType.SPHERE,"Livestock head",Float3(0f,0.86f,0.55f),Float3(body.x*0.48f,body.y*0.72f,body.z*0.34f),coat)
+        repeat(4) { leg ->
+            val x=if(leg%2==0) -body.x*0.62f else body.x*0.62f
+            val z=if(leg<2) -body.z*0.55f else body.z*0.55f
+            part(GameObjectType.CYLINDER,"Livestock leg "+leg,Float3(x,0.24f,z),Float3(0.075f,0.28f,0.075f),Float3(0.22f,0.17f,0.12f))
+        }
+        if(kind==FarmAnimalKind.COW) part(GameObjectType.SPHERE,"Udder",Float3(0f,0.28f,-0.12f),Float3(0.22f,0.16f,0.24f),Float3(0.82f,0.58f,0.56f))
+        if(kind==FarmAnimalKind.SHEEP) repeat(5) { i -> part(GameObjectType.SPHERE,"Wool fleece "+i,Float3((i-2)*0.16f,0.76f,-0.08f),Float3(0.2f,0.2f,0.24f),Float3(0.94f,0.92f,0.86f)) }
+        if(kind==FarmAnimalKind.GOAT || kind==FarmAnimalKind.COW) repeat(2) { i -> part(GameObjectType.CYLINDER,"Horn "+i,Float3((if(i==0)-0.14f else 0.14f),1.04f,0.58f),Float3(0.055f,0.2f,0.055f),Float3(0.78f,0.72f,0.55f)) }
+        if(kind==FarmAnimalKind.CHICKEN || kind==FarmAnimalKind.DUCK || kind==FarmAnimalKind.TURKEY) {
+            part(GameObjectType.SPHERE,"Beak",Float3(0f,0.84f,0.76f),Float3(0.09f,0.055f,0.12f),Float3(0.92f,0.48f,0.08f))
+            part(GameObjectType.SPHERE,"Comb",Float3(0f,1.02f,0.52f),Float3(0.08f,0.1f,0.06f),Float3(0.78f,0.08f,0.08f))
+            part(GameObjectType.SPHERE,"Left wing",Float3(-0.22f,0.62f,0f),Float3(0.12f,0.2f,0.27f),coat)
+            part(GameObjectType.SPHERE,"Right wing",Float3(0.22f,0.62f,0f),Float3(0.12f,0.2f,0.27f),coat)
+        }
+        return FarmAnimal(id,ownerCharacterId,kind,root.id,sex=sex).also { livestock[id]=it }
+    }
+
+    /** Breeding requires a healthy mature pair; gestation and birth are advanced by the world tick. */
+    fun breed(scene:GameObjectScene,femaleId:String,maleId:String,characterId:String,gestationSeconds:Float=120f,radius:Float=4f):FarmAnimal {
+        require(femaleId!=maleId && gestationSeconds.isFinite() && gestationSeconds>0f)
+        val female=ownedAnimal(scene,femaleId,characterId,radius);val male=ownedAnimal(scene,maleId,characterId,radius)
+        require(female.kind==male.kind && female.sex==FarmAnimalSex.FEMALE && male.sex==FarmAnimalSex.MALE)
+        require(female.health>=60f && male.health>=60f && female.hunger>=45f && female.thirst>=45f && male.hunger>=45f && male.thirst>=45f)
+        require(female.ageSeconds>=60f && male.ageSeconds>=60f && female.pregnancyRemainingSeconds<=0f)
+        return female.copy(pregnancyRemainingSeconds=gestationSeconds).also { livestock[femaleId]=it }
+    }
+
+    fun trackAnimal(scene:GameObjectScene,animalId:String,characterId:String,radius:Float=25f):FarmAnimalTracking {
+        val animal=livestock[animalId] ?: error("Animal does not exist.")
+        require(animal.ownerCharacterId==characterId) { "Only the owner can track this animal." }
+        requireCharacter(scene,characterId)
+        val obj=scene.find(animal.sceneObjectId) ?: error("Animal scene object is missing.")
+        require(radius.isFinite() && radius>0f && distanceSquared(scene.find(characterId)!!.transform.position,obj.transform.position)<=radius*radius)
+        return FarmAnimalTracking(animal.id,animal.kind,obj.transform.position,animal.health,animal.hunger,animal.thirst,animal.alive,animal.pregnancyRemainingSeconds)
     }
 
     fun feed(scene: GameObjectScene, animalId: String, characterId: String, quantity: Int = 1, radius: Float = 3f): FarmOperationResult {
@@ -325,6 +376,7 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
                 }
             }
         }
+        val births=mutableListOf<FarmAnimal>()
         livestock.values.toList().forEach { animal ->
             if(!animal.alive) return@forEach
             val definition=animalDefinitions.getValue(animal.kind)
@@ -334,8 +386,9 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
             val health=(animal.health-definition.healthLossWhenNeglectedPerSecond*neglect).coerceAtLeast(0f)
             val canProduce=hunger>=25f && thirst>=25f && health>0f
             val progress=if(canProduce) animal.productProgressSeconds+deltaSeconds else animal.productProgressSeconds
-            val next=animal.copy(hunger=hunger,thirst=thirst,health=health,productProgressSeconds=progress,alive=health>0f)
+            val next=animal.copy(hunger=hunger,thirst=thirst,health=health,productProgressSeconds=progress,alive=health>0f,ageSeconds=animal.ageSeconds+deltaSeconds,pregnancyRemainingSeconds=(animal.pregnancyRemainingSeconds-deltaSeconds).coerceAtLeast(0f))
             livestock[animal.id]=next;changed+=next
+            if(animal.pregnancyRemainingSeconds>0f && next.pregnancyRemainingSeconds==0f && next.alive) births+=next
             scene.find(animal.sceneObjectId)?.let { obj ->
                 obj.active=next.alive
                 obj.material=MaterialComponent(if(!next.alive) Float3(0.2f,0.2f,0.2f) else if(next.health<30f) Float3(0.65f,0.25f,0.18f) else when(next.kind) {
@@ -344,6 +397,14 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
                     FarmAnimalKind.SHEEP -> Float3(0.9f,0.88f,0.82f)
                     FarmAnimalKind.GOAT -> Float3(0.55f,0.38f,0.24f)
                 })
+            }
+        }
+        births.forEach { mother ->
+            val birthId=mother.id+"-offspring-"+(mother.offspringCount+1)
+            if(birthId !in livestock) {
+                val obj=scene.find(mother.sceneObjectId) ?: return@forEach
+                spawnAnimal(scene,birthId,mother.ownerCharacterId,mother.kind,Float3(obj.transform.position.x+0.8f,obj.transform.position.y,obj.transform.position.z+0.6f),sex=FarmAnimalSex.FEMALE)
+                livestock[mother.id]=mother.copy(offspringCount=mother.offspringCount+1)
             }
         }
         return changed

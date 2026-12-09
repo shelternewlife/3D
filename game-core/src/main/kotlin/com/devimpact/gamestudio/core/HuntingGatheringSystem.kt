@@ -20,9 +20,10 @@ data class WildlifeDefinition(
 @Serializable
 data class WildlifeRecord(
     val id: String, val kind: WildlifeKind, val sceneObjectId: String,
-    val alive: Boolean = true, val fleeing: Boolean = false, val respawnSeconds: Float = 0f, val carcassHarvested: Boolean = false
+    val alive: Boolean = true, val fleeing: Boolean = false, val respawnSeconds: Float = 0f, val carcassHarvested: Boolean = false,
+    val trackProgressSeconds: Float = 0f
 ) {
-    init { require(id.isNotBlank() && sceneObjectId.isNotBlank() && respawnSeconds.isFinite() && respawnSeconds >= 0f) }
+    init { require(id.isNotBlank() && sceneObjectId.isNotBlank() && respawnSeconds.isFinite() && respawnSeconds >= 0f && trackProgressSeconds.isFinite() && trackProgressSeconds>=0f) }
 }
 @Serializable
 data class ForageDefinition(
@@ -42,13 +43,15 @@ data class ForageNode(
 data class FishingSpot(
     val id: String, val sceneObjectId: String, val position: Float3,
     val fishItemId: String, val fishStock: Int, val maximumStock: Int,
-    val biteSeconds: Float, val respawnSeconds: Float, val depletedSeconds: Float = 0f
+    val biteSeconds: Float, val respawnSeconds: Float, val depletedSeconds: Float = 0f,
+    val fishSpeciesId: String? = null, val habitatId: String? = null, val biomassPerCatchKg: Float = 0.5f
 ) {
     init {
         require(id.isNotBlank() && sceneObjectId.isNotBlank() && fishItemId.isNotBlank())
         require(fishStock >= 0 && maximumStock > 0 && fishStock <= maximumStock)
         require(biteSeconds.isFinite() && biteSeconds > 0f && respawnSeconds.isFinite() && respawnSeconds >= 0f)
         require(depletedSeconds.isFinite() && depletedSeconds >= 0f)
+        require((fishSpeciesId == null) == (habitatId == null) && biomassPerCatchKg.isFinite() && biomassPerCatchKg>0f)
     }
 }
 @Serializable
@@ -60,11 +63,15 @@ data class HuntFoodInventory(val characterId: String, val items: Map<String, Int
     init { require(characterId.isNotBlank() && items.all { it.key.isNotBlank() && it.value > 0 }) }
 }
 @Serializable
+data class WildlifeTrack(val id:String,val wildlifeId:String,val sceneObjectId:String,val position:Float3,val ageSeconds:Float=0f,val heading:Float3=Float3()) {
+    init { require(id.isNotBlank() && wildlifeId.isNotBlank() && sceneObjectId.isNotBlank() && ageSeconds.isFinite() && ageSeconds>=0f) }
+}
+@Serializable
 data class HuntGatherSnapshot(
     val wildlifeDefinitions: List<WildlifeDefinition> = emptyList(), val wildlife: List<WildlifeRecord> = emptyList(),
     val forageDefinitions: List<ForageDefinition> = emptyList(), val forageNodes: List<ForageNode> = emptyList(),
     val fishingSpots: List<FishingSpot> = emptyList(), val fishingSessions: List<FishingSession> = emptyList(),
-    val inventories: List<HuntFoodInventory> = emptyList()
+    val inventories: List<HuntFoodInventory> = emptyList(), val tracks: List<WildlifeTrack> = emptyList(), val marineFish: MarineFishSnapshot = MarineFishSnapshot()
 ) {
     init {
         require(wildlifeDefinitions.map { it.kind }.distinct().size == wildlifeDefinitions.size)
@@ -74,6 +81,7 @@ data class HuntGatherSnapshot(
         require(fishingSpots.map { it.id }.distinct().size == fishingSpots.size)
         require(fishingSessions.map { it.characterId }.distinct().size == fishingSessions.size)
         require(inventories.map { it.characterId }.distinct().size == inventories.size)
+        require(tracks.map { it.id }.distinct().size == tracks.size)
         require(wildlife.all { a -> wildlifeDefinitions.any { it.kind == a.kind } })
         require(forageNodes.all { n -> forageDefinitions.any { it.kind == n.kind } })
     }
@@ -94,7 +102,20 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     private val fishingSpots = linkedMapOf<String, FishingSpot>().apply { initial.fishingSpots.forEach { put(it.id,it) } }
     private val fishingSessions = linkedMapOf<String, FishingSession>().apply { initial.fishingSessions.forEach { put(it.characterId,it) } }
     private val inventories = linkedMapOf<String, HuntFoodInventory>().apply { initial.inventories.forEach { put(it.characterId,it) } }
+    private val tracks = linkedMapOf<String,WildlifeTrack>().apply { initial.tracks.forEach { put(it.id,it) } }
+    private var marineFishRuntime: MarineFishSystem? = initial.marineFish.takeIf { it.species.isNotEmpty() || it.habitats.isNotEmpty() }?.let(::MarineFishSystem)
 
+    fun bindMarineFishSimulation(system:MarineFishSystem) { marineFishRuntime=system }
+    fun marineFishSimulation():MarineFishSystem? = marineFishRuntime
+    fun tracksNear(position:Float3,radius:Float,maxAgeSeconds:Float=180f):List<WildlifeTrack> {
+        require(radius.isFinite() && radius>0f && maxAgeSeconds.isFinite() && maxAgeSeconds>=0f)
+        return tracks.values.filter { it.ageSeconds<=maxAgeSeconds && distanceSquared(it.position,position)<=radius*radius }.sortedBy { it.ageSeconds }
+    }
+    fun availableHuntingWeapons():List<WeaponDefinition> = WeaponCatalog.all().filter { it.weaponClass in setOf(WeaponClass.SIDEARM,WeaponClass.RIFLE,WeaponClass.SHOTGUN,WeaponClass.MARKSMAN,WeaponClass.SNIPER,WeaponClass.MELEE) }
+    fun equipHuntingWeapon(state:WeaponBattleState,weaponId:String,ownerCharacterId:String,definition:WeaponDefinition=WeaponCatalog.find("rifle") ?: error("Hunting weapon catalog is unavailable.")):WeaponBattleState {
+        require(definition.weaponClass in setOf(WeaponClass.SIDEARM,WeaponClass.RIFLE,WeaponClass.SHOTGUN,WeaponClass.MARKSMAN,WeaponClass.SNIPER,WeaponClass.MELEE)) { "This weapon is not configured as a hunting tool." }
+        return WeaponSystem.equip(state,weaponId,ownerCharacterId,definition)
+    }
     fun defineWildlife(definition: WildlifeDefinition) { require(definition.kind !in wildlifeDefinitions); wildlifeDefinitions[definition.kind]=definition }
     fun defineForage(definition: ForageDefinition) { require(definition.kind !in forageDefinitions); forageDefinitions[definition.kind]=definition }
     fun wildlife(): List<WildlifeRecord> = wildlife.values.toList()
@@ -193,6 +214,14 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
         return HuntGatherResult(inventory=inv,forage=next,collected=collected,message="Wild food gathered.")
     }
 
+    fun createSpeciesFishingSpot(scene:GameObjectScene,id:String,position:Float3,habitatId:String,speciesId:String,fishItemId:String="fish_"+speciesId,biomassPerCatchKg:Float=0.5f,biteSeconds:Float=8f):FishingSpot {
+        require(habitatId.isNotBlank() && speciesId.isNotBlank() && biomassPerCatchKg.isFinite() && biomassPerCatchKg>0f)
+        val system=marineFishRuntime ?: error("Bind a marine fish population system before creating a species fishing spot.")
+        require(system.snapshot().species.any { it.speciesId==speciesId } && system.snapshot().habitats.any { it.habitatId==habitatId })
+        val base=createFishingSpot(scene,id,position,fishItemId,Int.MAX_VALUE,biteSeconds,0f)
+        return base.copy(fishSpeciesId=speciesId,habitatId=habitatId,biomassPerCatchKg=biomassPerCatchKg).also { fishingSpots[id]=it }
+    }
+
     fun createFishingSpot(scene:GameObjectScene,id:String,position:Float3,fishItemId:String="fish",
         stock:Int=12,biteSeconds:Float=8f,respawnSeconds:Float=30f):FishingSpot {
         require(id.isNotBlank() && id !in fishingSpots && fishItemId.isNotBlank() && stock>0)
@@ -225,7 +254,12 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
         require(session.elapsedSeconds>=spot.biteSeconds) { "No bite yet; keep fishing." }
         require(spot.fishStock>0)
         require(distanceSquared(characterPosition(scene,characterId),spot.position)<=radius*radius) { "You moved too far from the fishing spot." }
-        val nextSpot=spot.copy(fishStock=spot.fishStock-1)
+        if(spot.fishSpeciesId!=null) {
+            val population=marineFishRuntime ?: error("Marine fish population system is not bound.")
+            val report=population.harvest(spot.habitatId!!,spot.fishSpeciesId,spot.biomassPerCatchKg)
+            require(report.caughtKg>0f) { "This species is depleted in the selected habitat." }
+        }
+        val nextSpot=spot.copy(fishStock=if(spot.fishSpeciesId==null) spot.fishStock-1 else spot.fishStock)
         fishingSpots[spot.id]=nextSpot
         fishingSessions[characterId]=session.copy(elapsedSeconds=session.elapsedSeconds-spot.biteSeconds)
         val inv=addItems(characterId,spot.fishItemId,1)
@@ -259,11 +293,24 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
                 val distance=definition.fleeSpeed*deltaSeconds
                 obj.transform=obj.transform.copy(position=obj.transform.position.copy(
                     x=obj.transform.position.x+dx/length*distance,z=obj.transform.position.z+dz/length*distance))
-                val next=animal.copy(fleeing=true);wildlife[animal.id]=next;changed+=next
+                val next=animal.copy(fleeing=true,trackProgressSeconds=animal.trackProgressSeconds+deltaSeconds);wildlife[animal.id]=next;changed+=next
+                if(next.trackProgressSeconds>=0.8f) {
+                    val trackPosition=Float3(obj.transform.position.x,obj.transform.position.y-0.35f,obj.transform.position.z)
+                    val mark=scene.create(GameObjectType.CUBE,"Wildlife track: "+animal.id)
+                    mark.transform=ObjectTransform(position=trackPosition,scale=Float3(0.12f,0.012f,0.18f))
+                    mark.material=MaterialComponent(Float3(0.22f,0.16f,0.1f),roughness=1f);mark.collider=null
+                    val track=WildlifeTrack(animal.id+"-track-"+mark.id,animal.id,mark.id,trackPosition,heading=Float3(dx/length,0f,dz/length))
+                    tracks[track.id]=track;wildlife[animal.id]=next.copy(trackProgressSeconds=next.trackProgressSeconds%0.8f)
+                }
             } else if(animal.fleeing) {
                 val next=animal.copy(fleeing=false);wildlife[animal.id]=next;changed+=next
             }
         }
+        tracks.values.toList().forEach { track ->
+            val age=track.ageSeconds+deltaSeconds
+            if(age>180f) { tracks.remove(track.id);scene.remove(track.sceneObjectId) } else tracks[track.id]=track.copy(ageSeconds=age)
+        }
+        marineFishRuntime?.advance(deltaSeconds/86400f)
         fishingSessions.values.toList().forEach { session ->
             if(scene.find(session.characterId)!=null) fishingSessions[session.characterId]=session.copy(elapsedSeconds=session.elapsedSeconds+deltaSeconds)
         }
@@ -288,7 +335,7 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     }
 
     fun snapshot():HuntGatherSnapshot=HuntGatherSnapshot(wildlifeDefinitions.values.toList(),wildlife.values.toList(),
-        forageDefinitions.values.toList(),forageNodes.values.toList(),fishingSpots.values.toList(),fishingSessions.values.toList(),inventories.values.toList())
+        forageDefinitions.values.toList(),forageNodes.values.toList(),fishingSpots.values.toList(),fishingSessions.values.toList(),inventories.values.toList(),tracks.values.toList(),marineFishRuntime?.snapshot() ?: MarineFishSnapshot())
 
     private fun characterPosition(scene:GameObjectScene,id:String):Float3 {
         val character=scene.find(id) ?: error("Character does not exist.")

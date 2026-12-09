@@ -27,10 +27,13 @@ data class GeologicalLayer(val id:String,val topMeters:Float,val bottomMeters:Fl
 data class WaterColumnState(val cellId:String,val surfaceElevationMeters:Float,val velocity:Float3,val waveHeightMeters:Float,val groundwaterStorageCubicMeters:Float)
 data class MarineAdvanceReport(val elapsedSeconds:Double,val transferredWaterCubicMeters:Float,val infiltratedWaterCubicMeters:Float,val events:List<String>,val columns:List<WaterColumnState>)
 data class CleanupReport(val removedPollution:Float,val removedWasteKg:Float,val affectedSources:Int)
+data class WaterfallSprayParticle(val position:Float3,val velocity:Float3,val ageSeconds:Float,val lifetimeSeconds:Float)
+data class MiningReport(val depositId:String,val extractedOreKg:Float,val excavatedVolumeCubicMeters:Float,val terrainVerticesChanged:Int,val remainingOreKg:Float)
+data class SwimLimbPose(val leftArmRadians:Float,val rightArmRadians:Float,val leftLegRadians:Float,val rightLegRadians:Float,val strokePhaseRadians:Float)
 private data class WaveSource(val id:String,val x:Float,val z:Float,val amplitude:Float,val wavelength:Float,val speed:Float,val heading:Float)
 private data class CurrentSource(val center:Float3,val radius:Float,val velocity:Float3)
 private data class RiverSource(val link:WaterLink,val inflow:Float)
-private data class WaterfallSource(val link:WaterLink,val drop:Float,val discharge:Float)
+private data class WaterfallSource(val link:WaterLink,val drop:Float,val discharge:Float,val sprayRate:Float=24f)
 
 /** Game-scale coupled surface water, tide, wave, river, groundwater and geology simulation. */
 class MarineHydrologyGeologySystem {
@@ -38,7 +41,10 @@ class MarineHydrologyGeologySystem {
  private val waves=linkedMapOf<String,WaveSource>(); private val currents=mutableListOf<CurrentSource>()
  private val rivers=mutableListOf<RiverSource>(); private val waterfalls=mutableListOf<WaterfallSource>()
  private val rocks=linkedMapOf<String,RockDeposit>(); private val minerals=linkedMapOf<String,MineralDeposit>()
- private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>(); private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>()
+ private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>()
+ private val linkDischarge=mutableMapOf<String,Float>(); private val groundwaterFlow=mutableMapOf<String,Float>()
+ private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>(); private val swimPhases=mutableMapOf<String,Float>()
+ private val sprayParticles=mutableListOf<WaterfallSprayParticle>(); private var sprayAccumulator=0f
  private var tideAmplitude=0f; private var tidePeriod=44714f; private var tidePhase=0f
  var elapsedSeconds:Double=0.0; private set
  fun registerCell(cell:HydroCell){require(cells.putIfAbsent(cell.id,cell)==null)}
@@ -56,7 +62,10 @@ class MarineHydrologyGeologySystem {
  fun tideHeightMeters()=(tideAmplitude*sin(2.0*PI*elapsedSeconds/tidePeriod+tidePhase)).toFloat()
  fun registerCurrent(center:Float3,radius:Float,velocity:Float3){require(radius>0f);currents+=CurrentSource(center,radius,velocity)}
  fun registerRiver(link:WaterLink,inflowCubicMetersPerSecond:Float){require(links.contains(link)&&inflowCubicMetersPerSecond>=0f);rivers+=RiverSource(link,inflowCubicMetersPerSecond)}
- fun registerWaterfall(link:WaterLink,dropMeters:Float,discharge:Float){require(links.contains(link)&&dropMeters>0f&&discharge>=0f);waterfalls+=WaterfallSource(link,dropMeters,discharge)}
+ fun registerWaterfall(link:WaterLink,dropMeters:Float,discharge:Float,sprayParticlesPerSecond:Float=24f){
+  require(links.contains(link)&&dropMeters>0f&&discharge>=0f&&sprayParticlesPerSecond in 0f..2000f)
+  waterfalls+=WaterfallSource(link,dropMeters,discharge,sprayParticlesPerSecond)
+ }
  fun registerRock(deposit:RockDeposit){require(rocks.putIfAbsent(deposit.id,deposit)==null)}
  fun registerMineral(deposit:MineralDeposit){require(minerals.putIfAbsent(deposit.id,deposit)==null)}
  fun addLayer(columnId:String,layer:GeologicalLayer){
@@ -67,7 +76,9 @@ class MarineHydrologyGeologySystem {
  fun rocks()=rocks.values.toList(); fun minerals()=minerals.values.toList(); fun strata(columnId:String)=layers[columnId]?.toList().orEmpty()
  fun waveHeight(x:Float,z:Float)=waves.values.sumOf{w->
   val k=2f*PI.toFloat()/w.wavelength
-  (w.amplitude*sin(k*((x-w.x)*cos(w.heading)+(z-w.z)*sin(w.heading))-k*w.speed*elapsedSeconds)).toDouble()
+  val depth=cells.values.minByOrNull{(it.center.x-x).pow(2)+(it.center.z-z).pow(2)}?.waterDepthMeters?.coerceAtLeast(0.05f)?:10f
+  val omega=sqrt(9.81f*k*tanh(k*depth))
+  (w.amplitude*sin(k*((x-w.x)*cos(w.heading)+(z-w.z)*sin(w.heading))-omega*elapsedSeconds)).toDouble()
  }.toFloat()
  fun currentAt(p:Float3):Float3 {
   var v=Float3()
@@ -82,46 +93,71 @@ class MarineHydrologyGeologySystem {
    Float3(flow.x+current.x,flow.y+current.y,flow.z+current.z),waveHeight(c.center.x,c.center.z),
    c.groundwaterHeadMeters*c.areaSquareMeters*c.porosity)
  }
- /** Finite-volume link fluxes, Manning channel flow, waterfall discharge and Darcy infiltration. */
+ /** Graph-based shallow-water Saint-Venant solver with momentum, conservative fluxes,
+  * Darcy exchange between aquifers, Manning friction and Lagrangian waterfall spray. */
  fun advance(deltaSeconds:Float):MarineAdvanceReport {
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..10f)
   if(deltaSeconds<=0f)return MarineAdvanceReport(elapsedSeconds,0f,0f,emptyList(),cells.keys.map(::sample))
-  val count=ceil(deltaSeconds/0.05f).toInt().coerceAtLeast(1);val dt=deltaSeconds/count
+  val count=ceil(deltaSeconds/0.02f).toInt().coerceAtLeast(1);val dt=deltaSeconds/count
   var transferred=0f;var infiltrated=0f;val events=mutableListOf<String>()
   repeat(count){
-   val changes=cells.keys.associateWith{0f}.toMutableMap()
+   val dh=cells.keys.associateWith{0f}.toMutableMap();val dm=cells.keys.associateWith{Float3()}.toMutableMap()
    links.forEach{l->
     val a=cells.getValue(l.from);val b=cells.getValue(l.to)
-    val head=(a.bedElevationMeters+a.waterDepthMeters)-(b.bedElevationMeters+b.waterDepthMeters)
-    if(abs(head)>1e-6f){
-     val src=if(head>0f)a else b;val dst=if(head>0f)b else a
-     val depth=src.waterDepthMeters.coerceAtLeast(0.001f);val slope=abs(head)/l.lengthMeters
-     val rh=depth*l.widthMeters/(l.widthMeters+2f*depth)
-     val speed=(1f/l.roughness)*rh.pow(2f/3f)*sqrt(slope)
-     val volume=min(src.waterDepthMeters*src.areaSquareMeters,speed*l.widthMeters*depth*dt).coerceAtLeast(0f)
-     changes[src.id]=(changes[src.id]?:0f)-volume/src.areaSquareMeters
-     changes[dst.id]=(changes[dst.id]?:0f)+volume/dst.areaSquareMeters;transferred+=volume
-    }
+    val ha=a.bedElevationMeters+a.waterDepthMeters;val hb=b.bedElevationMeters+b.waterDepthMeters
+    val h=((a.waterDepthMeters+b.waterDepthMeters)*0.5f).coerceAtLeast(0.001f)
+    val q0=linkDischarge[l.from+"->"+l.to]?:0f;val slope=(ha-hb)/l.lengthMeters
+    val rh=h*l.widthMeters/(l.widthMeters+2f*h)
+    val friction=9.81f*l.roughness*l.roughness*q0*abs(q0)/(l.widthMeters*l.widthMeters*rh.pow(4f/3f).coerceAtLeast(1e-6f))
+    val q=q0+9.81f*h*(slope-friction)*dt*l.widthMeters
+    val qmax=(sqrt(9.81f*h)*h*l.widthMeters*0.8f).coerceAtLeast(0.001f)
+    val limited=q.coerceIn(-qmax,qmax);val donor=if(limited>=0f)a else b
+    val volume=min(abs(limited)*dt,donor.waterDepthMeters*donor.areaSquareMeters).coerceAtLeast(0f)
+    val signed=if(limited>=0f)volume else -volume
+    dh[a.id]=(dh[a.id]?:0f)-signed/a.areaSquareMeters;dh[b.id]=(dh[b.id]?:0f)+signed/b.areaSquareMeters
+    val velocity=limited/(l.widthMeters*h);val va=dm[a.id]?:Float3();val vb=dm[b.id]?:Float3()
+    dm[a.id]=Float3(va.x+velocity*0.5f,va.y,va.z);dm[b.id]=Float3(vb.x+velocity*0.5f,vb.y,vb.z)
+    linkDischarge[l.from+"->"+l.to]=limited;transferred+=volume
    }
-   rivers.forEach{r->val dst=cells.getValue(r.link.to);changes[dst.id]=(changes[dst.id]?:0f)+r.inflow*dt/dst.areaSquareMeters;events+="RIVER_FLOW:"+r.link.from+":"+r.inflow}
-   waterfalls.forEach{w->val dst=cells.getValue(w.link.to);changes[dst.id]=(changes[dst.id]?:0f)+w.discharge*dt/dst.areaSquareMeters;events+="WATERFALL:"+w.drop}
+   rivers.forEach{r->val c=cells.getValue(r.link.to);dh[c.id]=(dh[c.id]?:0f)+r.inflow*dt/c.areaSquareMeters}
+   waterfalls.forEach{w->
+    val c=cells.getValue(w.link.to);dh[c.id]=(dh[c.id]?:0f)+w.discharge*dt/c.areaSquareMeters
+    sprayAccumulator+=w.sprayRate*dt;val emit=floor(sprayAccumulator).toInt().coerceAtMost(256);sprayAccumulator-=emit
+    repeat(emit){i->val angle=i*2.3999632f+elapsedSeconds.toFloat()*1.7f
+     sprayParticles+=WaterfallSprayParticle(Float3(c.center.x,c.bedElevationMeters+w.drop,c.center.z),
+      Float3(cos(angle)*0.7f,1.5f+(i%5)*0.25f,sin(angle)*0.7f),0f,2.5f+(i%4)*0.5f)}
+    events+="WATERFALL_SPRAY:"+emit
+   }
+   // Saturated lateral groundwater flow follows Darcy's law across connected porous cells.
+   links.forEach{l->
+    val a=cells.getValue(l.from);val b=cells.getValue(l.to)
+    val headA=a.bedElevationMeters+a.groundwaterHeadMeters;val headB=b.bedElevationMeters+b.groundwaterHeadMeters
+    val conductivity=(a.permeability+b.permeability)*0.5f
+    val area=l.widthMeters*max(min(a.groundwaterHeadMeters,b.groundwaterHeadMeters),0.05f)
+    val q=conductivity*area*(headA-headB)/l.lengthMeters;val v=q*dt
+    groundwaterFlow[l.from+"->"+l.to]=q;groundwaterFlow[l.to+"->"+l.from]=-q
+    dh[a.id]=(dh[a.id]?:0f)-v/a.areaSquareMeters;dh[b.id]=(dh[b.id]?:0f)+v/b.areaSquareMeters
+   }
    cells.values.toList().forEach{c->
-    val infiltration=min(c.waterDepthMeters,c.permeability*c.waterDepthMeters*dt)
+    val infiltration=min(c.waterDepthMeters,c.permeability*dt*c.waterDepthMeters)
     infiltrated+=infiltration*c.areaSquareMeters
-    val depth=(c.waterDepthMeters+(changes[c.id]?:0f)-infiltration).coerceAtLeast(0f)
-    val adjacent=links.filter{it.from==c.id||it.to==c.id}
-    val flow=if(adjacent.isEmpty())Float3() else {
-     val net=adjacent.sumOf{l->val other=cells.getValue(if(l.from==c.id)l.to else l.from)
-      ((c.bedElevationMeters+c.waterDepthMeters-other.bedElevationMeters-other.waterDepthMeters)/l.lengthMeters).toDouble()}.toFloat()
-     Float3(net,0f,0f)
-    }
-    cells[c.id]=c.copy(waterDepthMeters=depth,groundwaterHeadMeters=c.groundwaterHeadMeters+infiltration/max(c.porosity,0.01f))
-    velocities[c.id]=flow
+    val depth=(c.waterDepthMeters+(dh[c.id]?:0f)-infiltration).coerceAtLeast(0f)
+    val old=velocities[c.id]?:Float3();val impulse=dm[c.id]?:Float3()
+    val damping=(1f-9.81f*c.permeability*dt).coerceIn(0f,1f)
+    val aquifer=groundwaterFlow.filterKeys{it.startsWith(c.id+"->")}.values.sum()*dt/(c.areaSquareMeters*max(c.porosity,0.01f))
+    cells[c.id]=c.copy(waterDepthMeters=depth,groundwaterHeadMeters=(c.groundwaterHeadMeters+infiltration/max(c.porosity,0.01f)+aquifer).coerceAtLeast(0f))
+    velocities[c.id]=Float3((old.x+impulse.x+currentAt(c.center).x)*damping,old.y,(old.z+impulse.z+currentAt(c.center).z)*damping)
+   }
+   for(i in sprayParticles.indices.reversed()){
+    val p=sprayParticles[i];val drag=exp(-0.35f*dt);val v=Float3(p.velocity.x*drag,p.velocity.y-9.81f*dt,p.velocity.z*drag)
+    val pos=Float3(p.position.x+v.x*dt,p.position.y+v.y*dt,p.position.z+v.z*dt);val age=p.ageSeconds+dt
+    if(age>=p.lifetimeSeconds||pos.y<=0f)sprayParticles.removeAt(i) else sprayParticles[i]=p.copy(position=pos,velocity=v,ageSeconds=age)
    }
    elapsedSeconds+=dt
   }
   return MarineAdvanceReport(elapsedSeconds,transferred,infiltrated,events,cells.keys.map(::sample))
  }
+ fun waterfallSpraySnapshot()=sprayParticles.toList()
  /** Buoyancy and hydrodynamic drag act on rigid bodies; characters receive upward swim support and current drift. */
  fun applyToScene(scene:GameObjectScene,dt:Float){
   scene.all().filter{it.active}.forEach{o->
@@ -136,6 +172,7 @@ class MarineHydrologyGeologySystem {
    }
    if(o.type==GameObjectType.CHARACTER)o.rigidBody?.let{b->
     val swim=swimInputs[o.id];val direction=swim?.first?:Float3();val stroke=swim?.second?:0f
+    if(stroke>0f)advanceSwimAnimation(o.id,dt)
     o.rigidBody=b.copy(linearVelocity=Float3(
      b.linearVelocity.x+state.velocity.x*0.65f*dt+direction.x*stroke*2.2f*dt,
      b.linearVelocity.y+0.8f*dt+direction.y*stroke*2.2f*dt,
@@ -156,6 +193,37 @@ class MarineHydrologyGeologySystem {
    if(d>0f&&d<radius){val f=impulse*(1f-d/radius)/o.rigidBody!!.mass
     o.rigidBody=o.rigidBody!!.copy(linearVelocity=Float3(o.rigidBody!!.linearVelocity.x+dx/d*f,o.rigidBody!!.linearVelocity.y+dy/d*f,o.rigidBody!!.linearVelocity.z+dz/d*f))}
   }
+ }
+ fun swimPose(id:String):SwimLimbPose {
+  val strength=swimInputs[id]?.second?:0f;val phase=swimPhases[id]?:0f;val wave=if(strength>0f)sin(phase) else 0f
+  return SwimLimbPose(wave*0.9f*strength,-wave*0.9f*strength,-wave*0.65f*strength,wave*0.65f*strength,phase)
+ }
+ fun advanceSwimAnimation(id:String,deltaSeconds:Float,frequencyHz:Float=0.8f):SwimLimbPose {
+  require(deltaSeconds.isFinite()&&deltaSeconds>=0f&&frequencyHz.isFinite()&&frequencyHz in 0.1f..4f)
+  swimPhases[id]=((swimPhases[id]?:0f)+2f*PI.toFloat()*frequencyHz*deltaSeconds)%(2f*PI.toFloat())
+  return swimPose(id)
+ }
+ /** Mines an ore body, checks host-rock hardness, deforms the actual terrain mesh and consumes ore mass. */
+ fun mineDeposit(scene:GameObjectScene,id:String,toolMohs:Float,cutDepthMeters:Float):MiningReport {
+  require(toolMohs.isFinite()&&toolMohs in 0f..10f&&cutDepthMeters.isFinite()&&cutDepthMeters in 0.001f..5f)
+  val ore=minerals[id]?:error("Unknown mineral deposit: "+id)
+  val host=rocks.values.filter{it.rock==ore.hostRock&&distance(it.position,ore.position)<=it.radius+ore.radius}.minByOrNull{distance(it.position,ore.position)}
+  require(toolMohs>=(host?.hardnessMohs?:6f)*0.65f){"Tool hardness is insufficient for the host rock."}
+  val terrain=scene.all().filter{it.active&&it.type==GameObjectType.TERRAIN&&it.editableMesh!=null}.minByOrNull{distance(it.transform.position,ore.position)}
+   ?:error("No editable terrain mesh near the deposit.")
+  val mesh=terrain.editableMesh?:error("Terrain has no editable mesh.")
+  val center=Float3((ore.position.x-terrain.transform.position.x)/terrain.transform.scale.x,
+   (ore.position.y-terrain.transform.position.y)/terrain.transform.scale.y,(ore.position.z-terrain.transform.position.z)/terrain.transform.scale.z)
+  val radius=ore.radius/max(terrain.transform.scale.x,terrain.transform.scale.z)
+  val vertices=mesh.vertices.map{v->val d=sqrt((v.x-center.x).pow(2)+(v.z-center.z).pow(2))
+   if(d>=radius)v else Float3(v.x,v.y-cutDepthMeters*(1f-d/radius).pow(2)/terrain.transform.scale.y,v.z)}
+  val changed=vertices.indices.count{vertices[it]!=mesh.vertices[it]}
+  require(changed>0){"Deposit does not overlap editable terrain vertices."}
+  terrain.editableMesh=mesh.copy(vertices=vertices)
+  val volume=PI.toFloat()*ore.radius*ore.radius*cutDepthMeters
+  val extracted=min(ore.estimatedMassKg,volume*2700f*ore.gradeFraction)
+  minerals[id]=ore.copy(estimatedMassKg=ore.estimatedMassKg-extracted)
+  return MiningReport(id,extracted,volume,changed,minerals.getValue(id).estimatedMassKg)
  }
  fun cleanupEnvironment(hazards:PollutionFireDisasterSystem,center:Float3,radius:Float,pollutionRemoval:Float,wasteRemovalKg:Float):CleanupReport{
   require(radius>0f&&pollutionRemoval>=0f&&wasteRemovalKg>=0f)

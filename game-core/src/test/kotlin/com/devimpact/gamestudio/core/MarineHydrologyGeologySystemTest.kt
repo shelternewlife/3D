@@ -31,4 +31,23 @@ class MarineHydrologyGeologySystemTest {
   val r=s.cleanupEnvironment(h,Float3(),5f,5f,4f)
   assertEquals(5f,r.removedPollution);assertEquals(4f,r.removedWasteKg)
  }
-}
+ @Test fun waterfallEmitsSprayParticles() {
+  val s=MarineHydrologyGeologySystem()
+  s.registerCell(HydroCell("up",Float3(0f,4f,0f),100f,4f,1f));s.registerCell(HydroCell("down",Float3(0f,0f,2f),100f,0f))
+  val link=WaterLink("up","down",4f,1f);s.connect(link);s.registerWaterfall(link,4f,0.1f,40f)
+  s.advance(0.5f);assertTrue(s.waterfallSpraySnapshot().isNotEmpty())
+ }
+ @Test fun miningChangesTerrainMeshAndConsumesOre() {
+  val s=MarineHydrologyGeologySystem()
+  s.registerRock(RockDeposit("granite",Float3(),5f,RockKind.GRANITE,6f,2700f,0.02f))
+  s.registerMineral(MineralDeposit("ore",Float3(),3f,MineralKind.QUARTZ,0.5f,100000f,RockKind.GRANITE))
+  val scene=GameObjectScene();val terrain=scene.create(GameObjectType.TERRAIN,"mineable")
+  terrain.editableMesh=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,16)
+  val before=terrain.editableMesh!!.vertices;val report=s.mineDeposit(scene,"ore",8f,0.2f)
+  assertTrue(report.terrainVerticesChanged>0);assertTrue(report.extractedOreKg>0f);assertTrue(terrain.editableMesh!!.vertices!=before)
+ }
+ @Test fun swimmingProducesAlternatingLimbPose() {
+  val s=MarineHydrologyGeologySystem();s.setSwimInput("character",Float3(0f,0f,1f),1f)
+  val a=s.advanceSwimAnimation("character",0.2f);val b=s.advanceSwimAnimation("character",0.2f)
+  assertTrue(a.leftArmRadians!=b.leftArmRadians)
+ }

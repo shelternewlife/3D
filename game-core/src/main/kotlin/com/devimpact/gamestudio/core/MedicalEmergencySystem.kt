@@ -313,6 +313,7 @@ class MedicalEmergencySystem(
 
     fun applyFirstAid(characterId: String, health: CharacterHealthState, injuryId: String, itemId: String = "first_aid"): HealthUpdate {
         require(health.characterId == characterId && health.alive)
+        require(health.injuries.any { it.id == injuryId && !it.resolved }) { "Active injury not found." }
         inventory.remove(characterId, itemId, 1)
         val result = HealthInjuryDiseaseSystem.treatInjury(health, injuryId, 35f)
         records[characterId] = (records[characterId] ?: MedicalCharacterRecord(characterId))
@@ -327,9 +328,9 @@ class MedicalEmergencySystem(
 
     fun applyBandage(characterId: String, health: CharacterHealthState, injuryId: String): HealthUpdate {
         require(health.characterId == characterId && health.alive)
-        inventory.remove(characterId, "medical_bandage", 1)
-        val injury = health.injuries.firstOrNull { it.id == injuryId } ?: error("Injury not found.")
+        val injury = health.injuries.firstOrNull { it.id == injuryId && !it.resolved } ?: error("Active injury not found.")
         require(injury.type in setOf(InjuryType.WOUND, InjuryType.BURN)) { "Bandages are not suitable for this injury type." }
+        inventory.remove(characterId, "medical_bandage", 1)
         return HealthInjuryDiseaseSystem.treatInjury(health, injuryId, 24f)
     }
 
@@ -398,9 +399,16 @@ class MedicalEmergencySystem(
         type: SurgicalProcedureType, durationSeconds: Float = 60f
     ): SurgicalProcedure {
         val health = survival.state(patientId)?.health ?: error("Patient health state is not registered.")
-        require(health.alive && health.injuries.any { it.id == injuryId && !it.resolved }) {
-            "The selected patient does not have an active injury for this procedure."
+        require(health.alive) { "The patient must be alive for surgery." }
+        val injury = health.injuries.firstOrNull { it.id == injuryId && !it.resolved }
+            ?: error("The selected patient does not have an active injury for this procedure.")
+        val compatible = when (type) {
+            SurgicalProcedureType.WOUND_REPAIR -> injury.type == InjuryType.WOUND || injury.type == InjuryType.CONTUSION
+            SurgicalProcedureType.FRACTURE_FIXATION -> injury.type == InjuryType.FRACTURE
+            SurgicalProcedureType.BURN_DEBRIDEMENT -> injury.type == InjuryType.BURN
+            SurgicalProcedureType.TRAUMA_SURGERY -> injury.severity >= 60f
         }
+        require(compatible) { "The selected procedure is not appropriate for this injury type." }
         return startSurgery(patientId, hospitalId, injuryId, type, durationSeconds)
     }
 

@@ -310,7 +310,7 @@ object AudioSettingsRuntime {
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false, selectedObjectId: String? = null, onSceneChange: (GameObjectSceneDocument) -> Unit = {}, onSelectObject: (String?) -> Unit = {}) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false, selectedObjectId: String? = null, onSceneChange: (GameObjectSceneDocument) -> Unit = {}, onSelectObject: (String?) -> Unit = {}, touchControls: Set<String> = emptySet()) {
     val graphicsSettings = GraphicsSettingsRuntime.current
     val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {
         EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
@@ -415,6 +415,7 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
         canvas.updateAudioCommand(audioCommand)
         canvas.updateViewportCommand(viewportCommand)
         canvas.updateRunCommand(runCommand)
+        canvas.updateTouchControls(touchControls)
         canvas.updateMetricsListener(onRuntimeMetrics)
         canvas.updateGraphicsSettings(graphicsSettings)
     }
@@ -3053,6 +3054,8 @@ private class EmbeddedGameCanvas(
     private val latestAudioCommand = AtomicReference<Triple<String, String, Long>?>(null)
     private val latestViewportCommand = AtomicReference<Triple<String, String?, Long>?>(null)
     private val latestRunCommand = AtomicReference<Triple<String, String?, Long>?>(null)
+    private val latestTouchControls = AtomicReference<Set<String>>(emptySet())
+    private val activeTouchControls = mutableSetOf<String>()
     private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
     private var lastRunCommandSequence = -1L
     private val pressedGameKeys = mutableSetOf<Int>()
@@ -3177,6 +3180,7 @@ private class EmbeddedGameCanvas(
     fun updateAudioCommand(command: Triple<String, String, Long>?) { latestAudioCommand.set(command) }
     fun updateViewportCommand(command: Triple<String, String?, Long>?) { latestViewportCommand.set(command) }
     fun updateRunCommand(command: Triple<String, String?, Long>?) { latestRunCommand.set(command) }
+    fun updateTouchControls(controls: Set<String>) { latestTouchControls.set(controls.toSet()) }
     fun updateMetricsListener(listener: (RuntimeMetrics) -> Unit) { metricsListener.set(listener) }
     fun updateGraphicsSettings(settings: DesktopGraphicsSettings) {
         activeGraphicsSettings = settings
@@ -3205,6 +3209,24 @@ private class EmbeddedGameCanvas(
         simulationEnabled = true
     }
 
+    private var resumeAfterBackground = false
+    private var resumeAfterInterruption = false
+
+    private fun processTouchControls() {
+        val next = latestTouchControls.get()
+        if (paused || runtimeStopped || !simulationEnabled) {
+            activeTouchControls.clear()
+            return
+        }
+        val pressed = next - activeTouchControls
+        if ("LEFT" in pressed) engine.moveLeft()
+        if ("RIGHT" in pressed) engine.moveRight()
+        if ("JUMP" in pressed) engine.jump()
+        if ("SLIDE" in pressed) engine.slide()
+        activeTouchControls.clear()
+        activeTouchControls.addAll(next)
+    }
+
     private fun processRunCommand() {
         val command = latestRunCommand.get() ?: return
         if (command.third == lastRunCommandSequence) return
@@ -3219,8 +3241,37 @@ private class EmbeddedGameCanvas(
             }
             "PAUSE" -> {
                 paused = true
+                activeTouchControls.clear()
                 pressedGameKeys.clear()
                 audioClips.values.forEach { runCatching { it.stop() } }
+            }
+            "BACKGROUND" -> {
+                resumeAfterBackground = !paused && !runtimeStopped
+                paused = true
+                activeTouchControls.clear()
+                pressedGameKeys.clear()
+                audioClips.values.forEach { runCatching { it.stop() } }
+            }
+            "FOREGROUND" -> {
+                if (resumeAfterBackground && !runtimeStopped) {
+                    paused = false
+                    if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } }
+                }
+                resumeAfterBackground = false
+            }
+            "INTERRUPT_BEGIN" -> {
+                resumeAfterInterruption = !paused && !runtimeStopped
+                paused = true
+                activeTouchControls.clear()
+                pressedGameKeys.clear()
+                audioClips.values.forEach { runCatching { it.stop() } }
+            }
+            "INTERRUPT_END" -> {
+                if (resumeAfterInterruption && !runtimeStopped) {
+                    paused = false
+                    if (AudioSettingsRuntime.current.enabled) audioClips.values.forEach { runCatching { if (it.framePosition < it.frameLength) it.start() } }
+                }
+                resumeAfterInterruption = false
             }
             "STOP" -> {
                 runtimeStopped = true
@@ -3234,6 +3285,8 @@ private class EmbeddedGameCanvas(
             }
             "RESTART" -> {
                 runtimeStopped = false
+                resumeAfterBackground = false
+                resumeAfterInterruption = false
                 audioClips.values.forEach { runCatching { it.stop(); it.close() } }
                 audioClips.clear()
                 startedAudioSources.clear()
@@ -3341,6 +3394,7 @@ private class EmbeddedGameCanvas(
             lastFrameNanos = 0L
         }
         processRunCommand()
+        processTouchControls()
         pendingEnvironmentHdr.getAndSet(null)?.let { hdrFile ->
             runCatching { gltfRenderer.loadEnvironmentHdr(hdrFile) }
                 .onFailure { renderFailure.set("HDRI load failed: " + (it.message ?: it.javaClass.simpleName)) }

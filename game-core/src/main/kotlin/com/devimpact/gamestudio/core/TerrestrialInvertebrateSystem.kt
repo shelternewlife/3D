@@ -225,7 +225,7 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
                 habitats[id]=old.copy(nectarUnits=nectar,pollenUnits=pollen,detritusKg=detritus,
                     floweringPlantUnits=flowers,soilOrganicMatterKg=soilOrganic,preyBiomassKg=prey,soilNutrientsKg=nutrients,
                     soilAeration=soilAir,populations=groups)
-                perHabitat[id]=floatArrayOf(habitatPollination,habitatPrey,habitatDetritus,habitatSoil,habitatNutrients,habitatAeration)
+                val previous=perHabitat[id]?:FloatArray(6)\n                val current=floatArrayOf(habitatPollination,habitatPrey,habitatDetritus,habitatSoil,habitatNutrients,habitatAeration)\n                perHabitat[id]=FloatArray(6){previous[it]+current[it]}
             }
             elapsedDays+=dt;left-=dt
         }

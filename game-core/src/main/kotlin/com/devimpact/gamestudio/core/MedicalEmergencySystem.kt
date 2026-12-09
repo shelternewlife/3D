@@ -627,13 +627,13 @@ class MedicalEmergencySystem(
                     MedicalDiseaseCatalog.get(it.profileId)
                 }.filter { it.transmission in setOf(DiseaseTransmission.RESPIRATORY, DiseaseTransmission.CONTACT) }
                 else emptyList()
-                val routes = if (transmissionProfiles.isNotEmpty()) transmissionProfiles else emptyList()
                 val genericInfectiousness = when (disease.type) {
                     DiseaseType.INFECTION -> 0.32f
                     DiseaseType.RESPIRATORY, DiseaseType.FEVER -> 0.85f
                     DiseaseType.POISONING -> 0f
                 }
-                val exposureTargets = if (routes.isNotEmpty()) routes.map { it.id to it.infectiousness }
+                val exposureTargets = if (specificCases.isNotEmpty())
+                    transmissionProfiles.map { it.id to it.infectiousness }
                     else listOf("generic:${disease.type.name}" to genericInfectiousness)
                 exposureTargets.filter { it.second > 0f }.forEach { (pathogenId, infectiousness) ->
                     active.filter { it.id != source.id && distance(it.transform.position, source.transform.position) <= 3f }.forEach { target ->

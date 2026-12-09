@@ -3419,7 +3419,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.copy(editableMesh = clothRuntimes[obj.id]?.bindMesh ?: obj.editableMesh)
         },
         resourceGathering = resourceGatheringSnapshot,
-        farming = farmingSnapshot,
+        farming = farmingSimulationRuntime?.snapshot() ?: farmingSnapshot,
         fieldOperations = fieldOperationsSnapshot
     )
 

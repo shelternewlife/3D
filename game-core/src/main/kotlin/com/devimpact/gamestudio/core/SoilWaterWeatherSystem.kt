@@ -76,7 +76,12 @@ data class SoilClimatePatch(
     val vegetationCover: Float = 0.5f,
     val organicMatterFraction: Float = 0.04f,
     val salinity: Float = 0f,
-    val erosionIndex: Float = 0f
+    val erosionIndex: Float = 0f,
+    val cumulativeRunoffLitres: Float = 0f,
+    val cumulativeInfiltrationLitres: Float = 0f,
+    val cumulativeEvapotranspirationLitres: Float = 0f,
+    val cumulativeDrainageLitres: Float = 0f,
+    val cumulativeNutrientsLeachedKg: Float = 0f
 ) {
     init {
         require(id.isNotBlank())
@@ -85,7 +90,8 @@ data class SoilClimatePatch(
         require(areaSquareMetres > 0f && soilWaterLitres <= soilWaterCapacityLitres)
         require(soilNutrientsKg <= soilNutrientCapacityKg)
         require(listOf(compaction, slopeFraction, vegetationCover, organicMatterFraction,
-            salinity, erosionIndex).all { it.isFinite() })
+            salinity, erosionIndex, cumulativeRunoffLitres, cumulativeInfiltrationLitres,
+            cumulativeEvapotranspirationLitres, cumulativeDrainageLitres, cumulativeNutrientsLeachedKg).all { it.isFinite() && it >= 0f })
         require(compaction in 0f..1f && slopeFraction in 0f..1f && vegetationCover in 0f..1f)
         require(organicMatterFraction in 0f..1f && salinity in 0f..1f && erosionIndex in 0f..1f)
     }
@@ -218,7 +224,12 @@ class SoilWaterWeatherSystem(initial: SoilWeatherSnapshot = SoilWeatherSnapshot(
                 val saltConcentration = if (capacity <= EPS) p.salinity else
                     (p.salinity + (evap / max(EPS, capacity)) * 0.08f - rainLitres / max(EPS, capacity) * 0.015f).coerceIn(0f, 1f)
                 patches[id] = p.copy(soilWaterLitres = finalWater, soilNutrientsKg = nutrients,
-                    erosionIndex = erosion, salinity = saltConcentration)
+                    erosionIndex = erosion, salinity = saltConcentration,
+                    cumulativeRunoffLitres = p.cumulativeRunoffLitres + actualRunoff,
+                    cumulativeInfiltrationLitres = p.cumulativeInfiltrationLitres + infiltration,
+                    cumulativeEvapotranspirationLitres = p.cumulativeEvapotranspirationLitres + evap,
+                    cumulativeDrainageLitres = p.cumulativeDrainageLitres + drainage,
+                    cumulativeNutrientsLeachedKg = p.cumulativeNutrientsLeachedKg + leached)
                 rainTotal += rainLitres
                 runoffTotal += actualRunoff
                 infiltrationTotal += infiltration
@@ -288,8 +299,10 @@ class SoilWaterWeatherSystem(initial: SoilWeatherSnapshot = SoilWeatherSnapshot(
         val available = (p.soilWaterLitres - wilting).coerceAtLeast(0f)
         val fertility = if (p.soilNutrientCapacityKg <= EPS) 0f else
             (p.soilNutrientsKg / p.soilNutrientCapacityKg).coerceIn(0f, 1f)
-        return SoilClimatePatchReport(p.id, moisture, available, fertility, 0f, 0f, 0f,
-            0f, 0f, p.erosionIndex, p.salinity)
+        return SoilClimatePatchReport(p.id, moisture, available, fertility,
+            p.cumulativeRunoffLitres, p.cumulativeInfiltrationLitres,
+            p.cumulativeEvapotranspirationLitres, p.cumulativeDrainageLitres,
+            p.cumulativeNutrientsLeachedKg, p.erosionIndex, p.salinity)
     }
 
     private companion object { const val EPS = 0.000001f }

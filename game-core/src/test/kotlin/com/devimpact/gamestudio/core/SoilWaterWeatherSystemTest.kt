@@ -18,6 +18,7 @@ class SoilWaterWeatherSystemTest {
         assertTrue(system.patch("field").soilWaterLitres > before)
         assertTrue(report.rainfallLitres > 0f)
         assertTrue(report.infiltrationLitres > 0f)
+        assertTrue(report.patches.single().infiltrationLitres > 0f)
     }
 
     @Test fun compactedClayProducesMoreRunoffThanLooseSand() {

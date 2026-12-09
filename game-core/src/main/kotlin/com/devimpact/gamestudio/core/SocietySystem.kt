@@ -158,7 +158,7 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   judges.forEach{requireCharacter(scene,it)}
   return CourtRecord(id,communityId,courtObjectId,judges,capacity).also{courts[id]=it}
  }
- fun startHearing(scene:GameObjectScene,movement:PopulationMovementSystem,caseId:String,judgeId:String,day:Long):CourtSession {
+ fun startHearing(scene:GameObjectScene,movement:PopulationMovementSystem,caseId:String,judgeId:String,day:Long,police:PoliceSystem?=null):CourtSession {
   val courtCase=cases[caseId]?:error("Case missing.")
   require(courtCase.status!=CourtCaseStatus.CLOSED&&day>=0L)
   require(sessions.values.none{it.caseId==caseId&&it.status==CourtSessionStatus.IN_PROGRESS})

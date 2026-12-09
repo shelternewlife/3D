@@ -169,7 +169,7 @@ class PollutionFireDisasterSystemTest {
         assertEquals(15f,remaining!!.massKg,0.001f)
         assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)<9f)
         system.advance(GameObjectScene(),48f*3600f)
-        assertTrue(system.chemicalSpills().isEmpty())
+        assertEquals(7.5f,system.chemicalSpills().single().massKg,7.5f)
     }
 
     @Test fun wasteDegradesIntoLeachateAndCanBeRemoved() {

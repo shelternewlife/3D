@@ -203,9 +203,10 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         }
         return true
     }
-    fun startDisaster(id:String,kind:NaturalDisasterKind,center:Float3,radius:Float,intensity:Float,durationSeconds:Float):DisasterState {
-        require(disasters[id]==null&&durationSeconds>0f)
-        return DisasterState(id,kind,center,radius,intensity,durationSeconds).also{disasters[id]=it}
+    fun startDisaster(id:String,kind:NaturalDisasterKind,center:Float3,radius:Float,intensity:Float,durationSeconds:Float,
+        waveSpeedMetersPerSecond:Float=12f,direction:Float3=Float3(1f,0f,0f)):DisasterState {
+        require(disasters[id]==null&&durationSeconds>0f&&waveSpeedMetersPerSecond.isFinite()&&waveSpeedMetersPerSecond>0f)
+        return DisasterState(id,kind,center,radius,intensity,durationSeconds,waveSpeedMetersPerSecond=waveSpeedMetersPerSecond,direction=direction).also{disasters[id]=it}
     }
 
     /** Applies a radial blast to real scene rigid bodies, registered structures and supplied character health states. */
@@ -390,9 +391,9 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
                 }
                 if(amount>0f)events+=HazardEvent("DISASTER_EXPOSURE",disaster.id,character.id,amount,disaster.kind.name)
                 if(disaster.kind==NaturalDisasterKind.FLOOD)character.character=character.character!!.copy(moveSpeed=(character.character!!.moveSpeed*(1f-0.45f*disaster.intensity*falloff)).coerceAtLeast(0.5f))
-                if(disaster.kind==NaturalDisasterKind.TORNADO||disaster.kind==NaturalDisasterKind.EARTHQUAKE) {
+                if(disaster.kind==NaturalDisasterKind.TORNADO||disaster.kind==NaturalDisasterKind.EARTHQUAKE||disaster.kind==NaturalDisasterKind.TSUNAMI||disaster.kind==NaturalDisasterKind.HURRICANE||disaster.kind==NaturalDisasterKind.LANDSLIDE) {
                     val dx=character.transform.position.x-disaster.center.x;val dz=character.transform.position.z-disaster.center.z
-                    val push=if(disaster.kind==NaturalDisasterKind.TORNADO)5f else 1.2f
+                    val push=when(disaster.kind){NaturalDisasterKind.TORNADO->5f;NaturalDisasterKind.TSUNAMI->3f;NaturalDisasterKind.HURRICANE->4f;NaturalDisasterKind.LANDSLIDE->6f;else->1.2f}
                     character.transform=character.transform.copy(position=character.transform.position.copy(x=character.transform.position.x+dx*push*disaster.intensity*hours,z=character.transform.position.z+dz*push*disaster.intensity*hours))
                 }
             }

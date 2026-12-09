@@ -123,6 +123,8 @@ object DefenseSensorSystem {
 
         val root = scene.create(GameObjectType.EMPTY_PARENT, config.name)
         root.transform = ObjectTransform(position = config.position)
+        root.fieldSignal = FieldSignalComponent(FieldSignalKind.RADAR, frequencyMHz = 3500f,
+            transmitPower = 15f, effectiveRange = config.maximumRange, bandwidthMHz = 20f)
 
         val mast = scene.create(GameObjectType.CYLINDER, "${config.id}-mast", root.id)
         mast.transform = ObjectTransform(position = Float3(0f, 1.3f, 0f), scale = Float3(0.16f, 1.3f, 0.16f))

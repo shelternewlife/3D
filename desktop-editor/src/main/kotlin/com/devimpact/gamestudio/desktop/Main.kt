@@ -338,6 +338,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showVehicleEditorDialog by remember { mutableStateOf(false) }
     var showWeaponEditorDialog by remember { mutableStateOf(false) }
     var showMilitaryCommandDialog by remember { mutableStateOf(false) }
+    var showMilitaryFieldEquipmentDialog by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var showGPlatformEmulatorSystem by remember { mutableStateOf(false) }
@@ -2679,6 +2680,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 }
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
                 "Military Command Center" -> showMilitaryCommandDialog = true
+                "Military Field Equipment" -> showMilitaryFieldEquipmentDialog = true
                 "Weapon Workshop" -> {
                     if (projectDirectory == null) status = "Open or create a game project before editing weapon definitions."
                     else showWeaponEditorDialog = true
@@ -3250,6 +3252,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         } else {
             showWeaponEditorDialog = false
         }
+    }
+
+    if (showMilitaryFieldEquipmentDialog) {
+        MilitaryFieldEquipmentDialog(
+            scene = gameObjectScene,
+            onSceneChange = { updateGameObjectScene(it) },
+            onStatus = { status = it },
+            onDismiss = { showMilitaryFieldEquipmentDialog = false }
+        )
     }
 
     if (showMilitaryCommandDialog) {

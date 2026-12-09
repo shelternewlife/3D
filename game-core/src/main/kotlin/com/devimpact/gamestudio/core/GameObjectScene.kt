@@ -367,7 +367,8 @@ data class GameObject(
     var vehiclePart: VehiclePartComponent? = null,
     var vehicleWeaponMount: VehicleWeaponMountComponent? = null,
     var railTrack: RailTrackComponent? = null,
-    var railTrain: RailTrainComponent? = null
+    var railTrain: RailTrainComponent? = null,
+    var infantryEquipment: InfantryEquipmentComponent? = null
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank())

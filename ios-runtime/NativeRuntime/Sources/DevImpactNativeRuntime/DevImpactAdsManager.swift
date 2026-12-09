@@ -9,11 +9,13 @@ public final class DevImpactAdsManager: ObservableObject, FullScreenContentDeleg
     public static let shared = DevImpactAdsManager()
     @Published public private(set) var isReady = false
     @Published public private(set) var privacyOptionsRequired = false
+    @Published public private(set) var nativeAd: NativeAd?
     private let info = Bundle.main.infoDictionary ?? [:]
     private var interstitial: InterstitialAd?
     private var rewarded: RewardedAd?
     private var rewardedInterstitial: RewardedInterstitialAd?
     private var appOpen: AppOpenAd?
+    private var nativeAdLoader: AdLoader?
     private var appOpenLoadedAt: Date?
     private var lastInterstitialAt = Date.distantPast
     private var interstitialCount = 0
@@ -25,9 +27,11 @@ public final class DevImpactAdsManager: ObservableObject, FullScreenContentDeleg
     public var bannerEnabled: Bool { adsEnabled && (info["DevImpactAdMobBannerEnabled"] as? Bool) == true }
     public var rewardedEnabled: Bool { adsEnabled && (info["DevImpactAdMobRewardedEnabled"] as? Bool) == true }
     public var rewardedInterstitialEnabled: Bool { adsEnabled && (info["DevImpactAdMobRewardedInterstitialEnabled"] as? Bool) == true }
+    public var nativeEnabled: Bool { adsEnabled && (info["DevImpactAdMobNativeEnabled"] as? Bool) == true }
     private var interstitialEnabled: Bool { adsEnabled && (info["DevImpactAdMobInterstitialEnabled"] as? Bool) == true }
     private var appOpenEnabled: Bool { adsEnabled && (info["DevImpactAdMobAppOpenEnabled"] as? Bool) == true }
     public var bannerUnitID: String { unit("Banner", test: "ca-app-pub-3940256099942544/2435281174") }
+    private var nativeUnitID: String { unit("Native", test: "ca-app-pub-3940256099942544/3986624511") }
     private func unit(_ key: String, test: String) -> String {
         if (info["DevImpactAdMobTestMode"] as? Bool) == true { return test }
         return (info["DevImpactAdMob\(key)UnitId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -60,6 +64,7 @@ public final class DevImpactAdsManager: ObservableObject, FullScreenContentDeleg
         if rewardedEnabled { await loadRewarded() }
         if rewardedInterstitialEnabled { await loadRewardedInterstitial() }
         if appOpenEnabled { await loadAppOpen() }
+        if nativeEnabled { loadNative() }
     }
     private func loadInterstitial() async {
         guard isReady, interstitial == nil else { return }
@@ -90,6 +95,21 @@ public final class DevImpactAdsManager: ObservableObject, FullScreenContentDeleg
             appOpen?.fullScreenContentDelegate = self
         } catch { NSLog("DevImpact app-open load failed: %@", error.localizedDescription) }
     }
+    private func loadNative() {
+        guard isReady, nativeEnabled, nativeAd == nil, nativeAdLoader == nil else { return }
+        let loader = AdLoader(adUnitID: nativeUnitID, rootViewController: topViewController(), adTypes: [.native], options: nil)
+        loader.delegate = nativeDelegate
+        nativeAdLoader = loader
+        loader.load(Request())
+    }
+    private lazy var nativeDelegate = DevImpactNativeAdLoaderDelegate { [weak self] ad in
+        self?.nativeAd = ad
+        self?.nativeAdLoader = nil
+    } onFailure: { [weak self] error in
+        NSLog("DevImpact native ad load failed: %@", error.localizedDescription)
+        self?.nativeAdLoader = nil
+    }
+
     private func topViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         let root = scenes.flatMap { $0.windows }.first(where: { $0.isKeyWindow })?.rootViewController
@@ -136,6 +156,7 @@ public final class DevImpactAdsManager: ObservableObject, FullScreenContentDeleg
     }
     public func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
         isShowingFullScreenAd = false
+        nativeAd = nil
         Task { await loadConfiguredAds() }
     }
     public func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
@@ -158,3 +179,83 @@ public struct DevImpactBannerView: UIViewRepresentable {
     }
     public func updateUIView(_ uiView: BannerView, context: Context) {}
 }
+public struct DevImpactNativeAdCard: UIViewRepresentable {
+    public let nativeAd: NativeAd
+    public init(nativeAd: NativeAd) { self.nativeAd = nativeAd }
+    public func makeUIView(context: Context) -> NativeAdView {
+        let adView = NativeAdView()
+        adView.backgroundColor = .secondarySystemBackground
+        adView.layer.cornerRadius = 12
+        adView.clipsToBounds = true
+        let attribution = UILabel()
+        attribution.text = "Ad"
+        attribution.font = .boldSystemFont(ofSize: 10)
+        attribution.textColor = .secondaryLabel
+        let headline = UILabel()
+        headline.font = .boldSystemFont(ofSize: 16)
+        headline.numberOfLines = 2
+        adView.headlineView = headline
+        let icon = UIImageView()
+        icon.contentMode = .scaleAspectFit
+        icon.clipsToBounds = true
+        adView.iconView = icon
+        let headlineRow = UIStackView(arrangedSubviews: [icon, headline])
+        headlineRow.axis = .horizontal
+        headlineRow.alignment = .center
+        headlineRow.spacing = 10
+        NSLayoutConstraint.activate([icon.widthAnchor.constraint(equalToConstant: 48), icon.heightAnchor.constraint(equalToConstant: 48)])
+        let body = UILabel()
+        body.font = .systemFont(ofSize: 13)
+        body.numberOfLines = 3
+        adView.bodyView = body
+        let advertiser = UILabel()
+        advertiser.font = .systemFont(ofSize: 11)
+        advertiser.textColor = .secondaryLabel
+        adView.advertiserView = advertiser
+        let media = MediaView()
+        media.contentMode = .scaleAspectFit
+        adView.mediaView = media
+        let cta = UIButton(type: .system)
+        cta.titleLabel?.font = .boldSystemFont(ofSize: 14)
+        cta.backgroundColor = .systemBlue
+        cta.setTitleColor(.white, for: .normal)
+        cta.layer.cornerRadius = 8
+        cta.isUserInteractionEnabled = false
+        adView.callToActionView = cta
+        let stack = UIStackView(arrangedSubviews: [attribution, headlineRow, body, advertiser, media, cta])
+        stack.axis = .vertical
+        stack.spacing = 7
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        adView.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: adView.leadingAnchor, constant: 12),
+            stack.trailingAnchor.constraint(equalTo: adView.trailingAnchor, constant: -12),
+            stack.topAnchor.constraint(equalTo: adView.topAnchor, constant: 10),
+            stack.bottomAnchor.constraint(equalTo: adView.bottomAnchor, constant: -10),
+            media.heightAnchor.constraint(equalToConstant: 100),
+            cta.heightAnchor.constraint(equalToConstant: 36)
+        ])
+        return adView
+    }
+    public func updateUIView(_ adView: NativeAdView, context: Context) {
+        (adView.headlineView as? UILabel)?.text = nativeAd.headline
+        (adView.bodyView as? UILabel)?.text = nativeAd.body
+        (adView.advertiserView as? UILabel)?.text = nativeAd.advertiser
+        (adView.iconView as? UIImageView)?.image = nativeAd.icon?.image
+        (adView.mediaView as? MediaView)?.mediaContent = nativeAd.mediaContent
+        (adView.callToActionView as? UIButton)?.setTitle(nativeAd.callToAction, for: .normal)
+        adView.nativeAd = nativeAd
+    }
+}
+@MainActor
+private final class DevImpactNativeAdLoaderDelegate: NSObject, NativeAdLoaderDelegate {
+    private let onAd: (NativeAd) -> Void
+    private let onFailure: (Error) -> Void
+    init(onAd: @escaping (NativeAd) -> Void, onFailure: @escaping (Error) -> Void) {
+        self.onAd = onAd
+        self.onFailure = onFailure
+    }
+    func adLoader(_ adLoader: AdLoader, didReceive nativeAd: NativeAd) { onAd(nativeAd) }
+    func adLoader(_ adLoader: AdLoader, didFailToReceiveAdWithError error: Error) { onFailure(error) }
+}
+

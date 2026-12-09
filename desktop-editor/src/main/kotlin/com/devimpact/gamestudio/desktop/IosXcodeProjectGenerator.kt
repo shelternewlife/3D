@@ -318,6 +318,9 @@ struct GameRootView: View {
                 if ads.privacyOptionsRequired {
                     Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
                 }
+                if ads.nativeEnabled, let nativeAd = ads.nativeAd {
+                    DevImpactNativeAdCard(nativeAd: nativeAd).frame(maxWidth: 520).frame(height: 280)
+                }
                 if ads.bannerEnabled && ads.isReady {
                     DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
                 }
@@ -399,6 +402,8 @@ struct NativeGameView: UIViewRepresentable {
 <key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
 <key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
 <key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>DevImpactAdMobNativeEnabled</key><${if (enabled("native")) "true" else "false"}/>
+<key>DevImpactAdMobNativeUnitId</key><string>${xml(unit("native", "ca-app-pub-3940256099942544/3986624511"))}</string>
 <key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
 """.trimIndent()
         val phone = when(orientation) {

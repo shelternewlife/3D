@@ -23,7 +23,8 @@ private data class AdMobEditorSettings(
     val iosInterstitialEnabled: Boolean = false, val iosInterstitialId: String = "",
     val iosRewardedEnabled: Boolean = false, val iosRewardedId: String = "",
     val iosRewardedInterstitialEnabled: Boolean = false, val iosRewardedInterstitialId: String = "",
-    val iosAppOpenEnabled: Boolean = false, val iosAppOpenId: String = ""
+    val iosAppOpenEnabled: Boolean = false, val iosAppOpenId: String = "",
+    val iosNativeEnabled: Boolean = false, val iosNativeId: String = ""
 )
 
 private object AdMobEditorSettingsStore {
@@ -46,7 +47,8 @@ private object AdMobEditorSettingsStore {
             b("admob.ios.interstitial.enabled"), s("admob.ios.interstitial.unitId"),
             b("admob.ios.rewarded.enabled"), s("admob.ios.rewarded.unitId"),
             b("admob.ios.rewardedInterstitial.enabled"), s("admob.ios.rewardedInterstitial.unitId"),
-            b("admob.ios.appOpen.enabled"), s("admob.ios.appOpen.unitId")
+            b("admob.ios.appOpen.enabled"), s("admob.ios.appOpen.unitId"),
+            b("admob.ios.native.enabled"), s("admob.ios.native.unitId")
         )
     }
 
@@ -69,6 +71,7 @@ private object AdMobEditorSettingsStore {
         p.setProperty("admob.ios.rewarded.enabled", value.iosRewardedEnabled.toString()); p.setProperty("admob.ios.rewarded.unitId", value.iosRewardedId.trim())
         p.setProperty("admob.ios.rewardedInterstitial.enabled", value.iosRewardedInterstitialEnabled.toString()); p.setProperty("admob.ios.rewardedInterstitial.unitId", value.iosRewardedInterstitialId.trim())
         p.setProperty("admob.ios.appOpen.enabled", value.iosAppOpenEnabled.toString()); p.setProperty("admob.ios.appOpen.unitId", value.iosAppOpenId.trim())
+        p.setProperty("admob.ios.native.enabled", value.iosNativeEnabled.toString()); p.setProperty("admob.ios.native.unitId", value.iosNativeId.trim())
         require(file.parentFile.exists() || file.parentFile.mkdirs()) { "Could not create project settings folder." }
         p.store(file.outputStream(), "GPlatform AdMob configuration")
     }
@@ -116,7 +119,8 @@ internal fun AdMobSettingsDialog(projectDirectory: File?, onDismiss: () -> Unit,
                 adRow("iOS Rewarded", settings.iosRewardedEnabled, settings.iosRewardedId, { v -> update { it.copy(iosRewardedEnabled = v) } }, { v -> update { it.copy(iosRewardedId = v) } })
                 adRow("iOS Rewarded interstitial", settings.iosRewardedInterstitialEnabled, settings.iosRewardedInterstitialId, { v -> update { it.copy(iosRewardedInterstitialEnabled = v) } }, { v -> update { it.copy(iosRewardedInterstitialId = v) } })
                 adRow("iOS App open", settings.iosAppOpenEnabled, settings.iosAppOpenId, { v -> update { it.copy(iosAppOpenEnabled = v) } }, { v -> update { it.copy(iosAppOpenId = v) } })
-                Text("Both native runtimes use Google's UMP consent flow. iOS export adds Google Mobile Ads and UMP through Swift Package Manager; iOS supports banner, interstitial, rewarded, rewarded interstitial and app-open placements in this release.", style = MaterialTheme.typography.bodySmall)
+                adRow("iOS Native", settings.iosNativeEnabled, settings.iosNativeId, { v -> update { it.copy(iosNativeEnabled = v) } }, { v -> update { it.copy(iosNativeId = v) } })
+                Text("Both native runtimes use Google's UMP consent flow. iOS export adds Google Mobile Ads and UMP through Swift Package Manager; iOS supports banner, interstitial, rewarded, rewarded interstitial, app-open and native placements in this release.", style = MaterialTheme.typography.bodySmall)
                 Text("You must still configure audience/child-directed settings in AdMob and the relevant stores, publish a privacy policy, complete Data safety / App Privacy accurately, configure messages under AdMob Privacy & messaging, and verify country-specific requirements. This editor cannot certify legal compliance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 Text("You must still configure audience/child-directed settings in AdMob and Play Console, publish a privacy policy, complete Data safety accurately, and verify country-specific requirements. This editor cannot certify legal compliance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -133,7 +137,7 @@ internal fun AdMobSettingsDialog(projectDirectory: File?, onDismiss: () -> Unit,
                     require(!s.enabled || s.testMode || units.all { !it.first || it.second.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) }) { "Every enabled Android production format needs a valid AdMob ad unit ID." }
                     require(s.iosAppId.isBlank() || s.iosAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "iOS AdMob App ID format is invalid." }
                     require(!s.iosEnabled || s.testMode || s.iosAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "Enter a valid iOS AdMob App ID before enabling production iOS ads." }
-                    val iosUnits = listOf(s.iosBannerEnabled to s.iosBannerId, s.iosInterstitialEnabled to s.iosInterstitialId, s.iosRewardedEnabled to s.iosRewardedId, s.iosRewardedInterstitialEnabled to s.iosRewardedInterstitialId, s.iosAppOpenEnabled to s.iosAppOpenId)
+                    val iosUnits = listOf(s.iosBannerEnabled to s.iosBannerId, s.iosInterstitialEnabled to s.iosInterstitialId, s.iosRewardedEnabled to s.iosRewardedId, s.iosRewardedInterstitialEnabled to s.iosRewardedInterstitialId, s.iosAppOpenEnabled to s.iosAppOpenId, s.iosNativeEnabled to s.iosNativeId)
                     require(!s.iosEnabled || s.testMode || iosUnits.all { !it.first || it.second.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) }) { "Every enabled iOS production format needs a valid AdMob ad unit ID." }
                     AdMobEditorSettingsStore.save(requireNotNull(projectDirectory), s)
                     onSaved("AdMob settings saved. Android Build and iOS Xcode Export will apply their platform-specific configuration.")

@@ -26,4 +26,4 @@ This is a real native Xcode project generator and native SceneKit host, not a co
 
 ## Build and signing
 
-Project generation can run on Windows, Linux or macOS. Building, simulator execution, device signing, archive creation and IPA export require macOS with Xcode installed. Select an Apple Development Team and signing identity in Xcode's Signing & Capabilities. The generator never creates, stores or guesses Apple private keys, certificates or provisioning profiles.
+Project generation can run on Windows, Linux or macOS. Building, simulator execution, device signing, archive creation and IPA export require macOS with Xcode installed. Select an Apple Development Team and signing identity in Xcode's Signing & Capabilities. The generator never creates, stores or guesses Apple private keys, certificates or provisioning profiles. The Build Manager includes a separate Apple signing asset manager that verifies a PKCS#12 certificate and matching signed provisioning profile; see [APPLE-SIGNING.md](APPLE-SIGNING.md).

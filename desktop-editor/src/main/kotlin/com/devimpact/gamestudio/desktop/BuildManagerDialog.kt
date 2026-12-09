@@ -50,6 +50,10 @@ internal fun BuildManagerDialog(
     var iosOrientation by remember(projectDirectory) { mutableStateOf(iosSaved.getProperty("orientation", "all")) }
     var iosIconPath by remember(projectDirectory) { mutableStateOf(iosSaved.getProperty("iconSource", "")) }
     var iosExportStatus by remember(projectDirectory) { mutableStateOf("Creates a separate native Xcode project for this game. Xcode builds require macOS.") }
+    var appleSigning by remember(projectDirectory) { mutableStateOf(AppleSigningManager.load(projectDirectory)) }
+    var appleSigningPassword by remember { mutableStateOf("") }
+    var appleSigningBusy by remember { mutableStateOf(false) }
+    var appleSigningStatus by remember(projectDirectory) { mutableStateOf("Select your Apple Development/Distribution .p12 and matching provisioning profile. Passwords are memory-only.") }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
     fun targetEnabled(target: BuildTarget): Boolean = when (target) {
@@ -169,6 +173,32 @@ internal fun BuildManagerDialog(
         }
     }
 
+    fun verifyAppleSigning() {
+        if (appleSigningBusy || projectDirectory == null) return
+        if (appleSigningPassword.isBlank()) { appleSigningStatus = "Enter the .p12 password before verification."; return }
+        appleSigningBusy = true
+        appleSigningStatus = "Verifying PKCS#12 private key, certificate validity, Apple CMS profile signature, Team ID, App ID and certificate/profile match…"
+        val selected = appleSigning
+        val password = appleSigningPassword
+        thread(name = "devimpact-verify-apple-signing", isDaemon = true) {
+            val result = runCatching { AppleSigningManager.verify(selected, password) }
+            SwingUtilities.invokeLater {
+                appleSigningBusy = false
+                appleSigningStatus = result.fold(
+                    { report -> "VERIFIED: ${report.profileName} (${report.profileUuid})\nCertificate: ${report.certificateSubject}\nCertificate expires: ${report.certificateExpiry}\nSHA-1: ${report.certificateFingerprint}\nTeam: ${report.teamId}\nApp ID: ${report.applicationIdentifier}\nProfile expires: ${report.profileExpiry}\nType: ${report.distribution}\nRegistered devices: ${report.deviceCount}\nCMS signature and embedded certificate match: valid." },
+                    { "APPLE SIGNING VERIFICATION FAILED: ${it.message}" }
+                )
+            }
+        }
+    }
+
+    fun saveAppleSigning() {
+        val selected = appleSigning.copy(bundleId = iosBundleIdentifier.trim())
+        val result = runCatching { AppleSigningManager.save(projectDirectory, selected) }
+        appleSigningStatus = result.fold({ "Apple signing file paths, Team ID and Bundle ID saved in .devimpact/settings.properties. No passwords or private keys were saved." }, { "Could not save Apple signing settings: ${it.message}" })
+        if (result.isSuccess) appleSigning = selected
+    }
+
     fun createWindowsCertificate() {
         if (creatingWindowsCertificate || running || projectDirectory == null) return
         if (windowsSigningPassword.length < 8) { windowsSigningStatus = "PFX password must contain at least 8 characters."; return }
@@ -271,6 +301,31 @@ internal fun BuildManagerDialog(
                     Button(onClick = { generateIosProject() }, enabled = !running && projectDirectory != null) { Text("Generate Xcode Project") }
                 }
                 Text(iosExportStatus, style = MaterialTheme.typography.bodySmall)
+                Divider()
+                Text("Apple signing assets — certificates & provisioning", style = MaterialTheme.typography.titleSmall)
+                Text("The verifier checks the PKCS#12 private key and certificate dates/EKU, verifies the provisioning profile CMS signature with OpenSSL, checks profile expiry, Team ID, bundle App ID and that the exact certificate is embedded in the profile. This does not create Apple credentials or contact Apple Developer services.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = appleSigning.p12Path, onValueChange = { appleSigning = appleSigning.copy(p12Path = it) }, label = { Text("Apple signing certificate (.p12/.pfx)") }, singleLine = true, enabled = !appleSigningBusy, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = {
+                    val chooser = JFileChooser(projectDirectory)
+                    chooser.dialogTitle = "Select Apple PKCS#12 signing certificate"
+                    chooser.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("PKCS#12 certificate", "p12", "pfx")
+                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) appleSigning = appleSigning.copy(p12Path = chooser.selectedFile.absolutePath)
+                }, enabled = !appleSigningBusy && projectDirectory != null) { Text("Choose certificate…") }
+                OutlinedTextField(value = appleSigningPassword, onValueChange = { appleSigningPassword = it }, label = { Text("Certificate password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !appleSigningBusy, supportingText = { Text("Used only for in-memory verification; never written to disk.") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = appleSigning.provisioningPath, onValueChange = { appleSigning = appleSigning.copy(provisioningPath = it) }, label = { Text("Provisioning profile (.mobileprovision)") }, singleLine = true, enabled = !appleSigningBusy, modifier = Modifier.fillMaxWidth())
+                OutlinedButton(onClick = {
+                    val chooser = JFileChooser(projectDirectory)
+                    chooser.dialogTitle = "Select Apple provisioning profile"
+                    chooser.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("Apple provisioning profile", "mobileprovision")
+                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) appleSigning = appleSigning.copy(provisioningPath = chooser.selectedFile.absolutePath)
+                }, enabled = !appleSigningBusy && projectDirectory != null) { Text("Choose provisioning profile…") }
+                OutlinedTextField(value = appleSigning.teamId, onValueChange = { appleSigning = appleSigning.copy(teamId = it.trim().uppercase()) }, label = { Text("Apple Developer Team ID (10 characters)") }, singleLine = true, enabled = !appleSigningBusy, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = iosBundleIdentifier, onValueChange = { iosBundleIdentifier = it; appleSigning = appleSigning.copy(bundleId = it.trim()) }, label = { Text("Bundle ID to verify against") }, singleLine = true, enabled = !appleSigningBusy, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { verifyAppleSigning() }, enabled = !appleSigningBusy && projectDirectory != null) { Text(if (appleSigningBusy) "Verifying…" else "Verify Apple signing") }
+                    OutlinedButton(onClick = { saveAppleSigning() }, enabled = !appleSigningBusy && projectDirectory != null) { Text("Save signing settings") }
+                }
+                Text(appleSigningStatus, style = MaterialTheme.typography.bodySmall)
                 Text("Output: build/ios/<GameName>/<GameName>.xcodeproj. Each game gets its own bundle ID, Info.plist, shared Xcode scheme, runtime, copied assets and AppIcon.appiconset. Apple signing is configured later in Xcode.", style = MaterialTheme.typography.bodySmall)
                 Divider()
                 Text("Project build target", style = MaterialTheme.typography.titleSmall)

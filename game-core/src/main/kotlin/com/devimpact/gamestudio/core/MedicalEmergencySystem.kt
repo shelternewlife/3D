@@ -233,6 +233,17 @@ class MedicalEmergencySystem(
         return result
     }
 
+    fun exposeThroughRoute(
+        survival: SurvivalGameplayRuntime, characterId: String, profileId: String,
+        exposureRoute: DiseaseTransmission, severity: Float = 25f
+    ): HealthUpdate {
+        val profile = MedicalDiseaseCatalog.get(profileId) ?: error("Unknown disease profile.")
+        require(profile.transmission == exposureRoute) { "The exposure route does not match the disease profile." }
+        require(exposureRoute in setOf(DiseaseTransmission.FOODBORNE, DiseaseTransmission.WATERBORNE,
+            DiseaseTransmission.VECTOR, DiseaseTransmission.BLOODBORNE, DiseaseTransmission.ENVIRONMENTAL))
+        return contractSpecificDisease(survival, characterId, profileId, severity)
+    }
+
     fun treatSpecificDisease(survival: SurvivalGameplayRuntime, characterId: String, profileId: String, itemId: String): MedicalDiseaseCase? {
         val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
         require(health.alive)
@@ -614,7 +625,8 @@ class MedicalEmergencySystem(
                 }
                 val transmissionProfiles = if (specificCases.isNotEmpty()) specificCases.mapNotNull {
                     MedicalDiseaseCatalog.get(it.profileId)
-                } else emptyList()
+                }.filter { it.transmission in setOf(DiseaseTransmission.RESPIRATORY, DiseaseTransmission.CONTACT) }
+                else emptyList()
                 val routes = if (transmissionProfiles.isNotEmpty()) transmissionProfiles else emptyList()
                 val genericInfectiousness = when (disease.type) {
                     DiseaseType.INFECTION -> 0.32f

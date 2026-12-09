@@ -107,11 +107,15 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
         require(severity.isFinite() && severity in 1f..100f && health.alive)
         val key = health.characterId to profile.id
         require(diseaseCases[key] == null) { "This character already has this disease profile." }
+        val protection = protection(health.characterId, profile.id)
+        if (protection >= 95f) return HealthUpdate(health, listOf(
+            HealthEvent("PATHOGEN_NEUTRALIZED", health.characterId, protection, profile.id)))
+        val effectiveSeverity = (severity * (1f - protection / 100f)).coerceAtLeast(1f)
         val existingBaseDisease = health.diseases.any { it.type == profile.engineType && it.stage != DiseaseStage.RECOVERING }
         val infection = if (existingBaseDisease) {
-            HealthUpdate(health, listOf(HealthEvent("SPECIFIC_DISEASE_PROFILE_ATTACHED", health.characterId, severity, profile.id)))
-        } else infect(health, profile.id, profile.engineType, severity, profile.incubationHours)
-        diseaseCases[key] = MedicalDiseaseCase(health.characterId, profile.id, severity)
+            HealthUpdate(health, listOf(HealthEvent("SPECIFIC_DISEASE_PROFILE_ATTACHED", health.characterId, effectiveSeverity, profile.id)))
+        } else HealthInjuryDiseaseSystem.inflictDisease(health, profile.engineType, effectiveSeverity, profile.incubationHours)
+        diseaseCases[key] = MedicalDiseaseCase(health.characterId, profile.id, effectiveSeverity)
         return infection
     }
 

@@ -36,6 +36,10 @@ internal fun BuildManagerDialog(
     var signingKeyPassword by remember(projectDirectory) { mutableStateOf("") }
     var creatingKeystore by remember { mutableStateOf(false) }
     var signingStatus by remember { mutableStateOf("Passwords remain in memory only; they are not saved in project settings.") }
+    var windowsSigningProfile by remember(projectDirectory) { mutableStateOf(WindowsReleaseSigning.loadProfile(projectDirectory)) }
+    var windowsSigningPassword by remember(projectDirectory) { mutableStateOf("") }
+    var creatingWindowsCertificate by remember { mutableStateOf(false) }
+    var windowsSigningStatus by remember { mutableStateOf("PFX/P12 passwords remain in memory only; they are never saved.") }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
     fun targetEnabled(target: BuildTarget): Boolean = when (target) {
@@ -90,6 +94,12 @@ internal fun BuildManagerDialog(
         }
         if (action == "Build for Web") configuration = configuration.copy(webEnabled = true)
         val effectiveTarget = requestedTarget ?: configuration.target
+        val windowsReleaseBuild = effectiveTarget == BuildTarget.WINDOWS && action !in setOf("Clean Build", "Build Report")
+        if (windowsReleaseBuild) {
+            if (windowsSigningPassword.isBlank()) { onStatus("Enter the Windows PFX/P12 password before building Windows Release packages."); return }
+            try { WindowsReleaseSigning.saveProfile(projectDirectory, windowsSigningProfile) }
+            catch (e: Exception) { onStatus("Windows Signing settings are invalid: ${e.message}"); return }
+        }
         val releaseBuild = effectiveTarget == BuildTarget.ANDROID &&
             (action == "Export APK" || action == "Export AAB" || configuration.variant == "release")
         if (releaseBuild) {
@@ -103,12 +113,13 @@ internal fun BuildManagerDialog(
         if (action !in setOf("Clean Build", "Build Report") && !saveConfiguration(requestedTarget)) return
         val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
         val signingCredentials = if (releaseBuild) AndroidSigningCredentials(signingProfile, signingStorePassword, signingKeyPassword) else null
+        val windowsSigningCredentials = if (windowsReleaseBuild) WindowsSigningCredentials(windowsSigningProfile, windowsSigningPassword) else null
         running = true
         log = "Starting $action…\n"
         thread(name = "devimpact-build-$action", isDaemon = true) {
             val result = BuildManager.execute(projectDirectory, selectedConfiguration, action, { line ->
                 SwingUtilities.invokeLater { log += line + "\n" }
-            }, signingCredentials)
+            }, signingCredentials, windowsSigningCredentials)
             SwingUtilities.invokeLater {
                 log += "\n${if (result.success) "SUCCESS" else "FAILED"}: ${result.message}\n"
                 resultFile = result.reportFile
@@ -119,6 +130,29 @@ internal fun BuildManagerDialog(
                 } else result.message + reportLocation)
             }
         }
+    }
+
+    fun createWindowsCertificate() {
+        if (creatingWindowsCertificate || running || projectDirectory == null) return
+        if (windowsSigningPassword.length < 8) { windowsSigningStatus = "PFX password must contain at least 8 characters."; return }
+        try { WindowsReleaseSigning.saveProfile(projectDirectory, windowsSigningProfile) }
+        catch (e: Exception) { windowsSigningStatus = "Windows profile invalid: ${e.message}"; return }
+        creatingWindowsCertificate = true
+        windowsSigningStatus = "Creating Windows Code Signing certificate…"
+        val profile = windowsSigningProfile; val password = windowsSigningPassword
+        thread(name = "devimpact-create-windows-certificate", isDaemon = true) {
+            val result = runCatching { WindowsReleaseSigning.createSelfSigned(profile, password) }
+            SwingUtilities.invokeLater {
+                creatingWindowsCertificate = false
+                windowsSigningStatus = result.fold({ "Self-signed PFX created and verified: $it. It is not publicly trusted by default." }, { "Certificate creation failed: ${it.message}" })
+            }
+        }
+    }
+
+    fun verifyWindowsCertificate() {
+        if (windowsSigningPassword.isBlank()) { windowsSigningStatus = "Enter the certificate password first."; return }
+        val result = runCatching { WindowsReleaseSigning.verifyPfx(WindowsSigningCredentials(windowsSigningProfile, windowsSigningPassword)) }
+        windowsSigningStatus = result.fold({ "Verified Code Signing certificate: ${it.subjectX500Principal.name}; expires ${it.notAfter}." }, { "Certificate verification failed: ${it.message}" })
     }
 
     fun createKeystore() {
@@ -318,6 +352,39 @@ internal fun BuildManagerDialog(
                 }
                 Text(signingStatus, style = MaterialTheme.typography.bodySmall)
                 Divider()
+                Divider()
+                Text("Windows Release Signing (.pfx / .p12)", style = MaterialTheme.typography.titleSmall)
+                Text("Import an existing Authenticode Code Signing certificate or create a self-signed certificate. EXE/MSI packages are signed after packaging and verified with signtool verify. Self-signed certificates are not trusted on other PCs by default; public distribution normally needs a CA-issued certificate.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = windowsSigningProfile.pfxFile, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(pfxFile = it) }, label = { Text("Certificate file (.pfx / .p12)") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = {
+                        val chooser = JFileChooser(projectDirectory)
+                        chooser.dialogTitle = "Import Windows Code Signing certificate"
+                        chooser.fileFilter = javax.swing.filechooser.FileNameExtensionFilter("PKCS#12 certificates (*.pfx, *.p12)", "pfx", "p12")
+                        if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) windowsSigningProfile = windowsSigningProfile.copy(pfxFile = chooser.selectedFile.absolutePath)
+                    }, enabled = !running && !creatingWindowsCertificate) { Text("Import PFX / P12") }
+                    OutlinedButton(onClick = { verifyWindowsCertificate() }, enabled = !running && !creatingWindowsCertificate && windowsSigningProfile.pfxFile.isNotBlank()) { Text("Verify certificate") }
+                }
+                OutlinedTextField(value = windowsSigningPassword, onValueChange = { windowsSigningPassword = it }, label = { Text("PFX / P12 password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = windowsSigningProfile.publisherName, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(publisherName = it) }, label = { Text("Publisher / Subject CN") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = windowsSigningProfile.organizationalUnit, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(organizationalUnit = it) }, label = { Text("Department / OU") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = windowsSigningProfile.organization, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(organization = it) }, label = { Text("Organization / O") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = windowsSigningProfile.city, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(city = it) }, label = { Text("City") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = windowsSigningProfile.state, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(state = it) }, label = { Text("State / Province") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = windowsSigningProfile.countryCode, onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(countryCode = it.uppercase().take(2)) }, label = { Text("Country code") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = windowsSigningProfile.validityYears.toString(), onValueChange = { windowsSigningProfile = windowsSigningProfile.copy(validityYears = it.toIntOrNull() ?: 0) }, label = { Text("Certificate validity (1–10 years)") }, singleLine = true, enabled = !running && !creatingWindowsCertificate, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { createWindowsCertificate() }, enabled = !running && !creatingWindowsCertificate && projectDirectory != null) { Text(if (creatingWindowsCertificate) "Creating…" else "Create self-signed PFX") }
+                    OutlinedButton(onClick = {
+                        try { WindowsReleaseSigning.saveProfile(projectDirectory, windowsSigningProfile); windowsSigningStatus = "Windows profile saved. Password was not saved." }
+                        catch (e: Exception) { windowsSigningStatus = "Could not save Windows profile: ${e.message}" }
+                    }, enabled = !running && !creatingWindowsCertificate && projectDirectory != null) { Text("Save Windows profile") }
+                }
+                Text(windowsSigningStatus, style = MaterialTheme.typography.bodySmall)
                 Text("Enabled build platforms", style = MaterialTheme.typography.titleSmall)
                 listOf(
                     BuildTarget.ANDROID to configuration.androidEnabled,

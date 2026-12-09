@@ -215,7 +215,8 @@ object BuildManager {
         configuration: BuildConfiguration,
         action: String,
         onOutput: (String) -> Unit = {},
-        signingCredentials: AndroidSigningCredentials? = null
+        signingCredentials: AndroidSigningCredentials? = null,
+        windowsSigningCredentials: WindowsSigningCredentials? = null
     ): BuildResult {
         if (action == "Build Report") {
             val baseDirectory = projectDirectory ?: File(System.getProperty("user.dir"))
@@ -316,6 +317,13 @@ object BuildManager {
                 report(project, action, false, "Web export failed: ${e.message}", e.stackTraceToString())
             }
         }
+        val requiresWindowsSigning = target == BuildTarget.WINDOWS && action !in setOf("Clean Build", "Build Report")
+        if (requiresWindowsSigning) {
+            val credentials = windowsSigningCredentials ?: return report(projectDirectory, action, false, "Windows Release signing is required. Configure a Code Signing .pfx/.p12 certificate and password.")
+            try { WindowsReleaseSigning.verifyPfx(credentials) } catch (e: Exception) {
+                return report(projectDirectory, action, false, "Windows signing certificate validation failed: ${e.message}")
+            }
+        }
         val androidVariant = if (action == "Export APK" || action == "Export AAB") "release" else configuration.variant
         val requiresReleaseSigning = target == BuildTarget.ANDROID && androidVariant == "release"
         if (requiresReleaseSigning) {
@@ -369,6 +377,9 @@ object BuildManager {
                 val exit = process.waitFor()
                 if (exit != 0) return report(projectDirectory, action, false,
                     "Gradle task '$task' failed with exit code $exit.", log.toString())
+            }
+            if (requiresWindowsSigning && windowsSigningCredentials != null) {
+                WindowsReleaseSigning.signAndVerify(collectArtifacts(root, target, androidVariant), windowsSigningCredentials, onOutput)
             }
             val artifacts = collectArtifacts(root, target, androidVariant)
             val staged = if (action == "Clean Build" || artifacts.isEmpty()) emptyList() else stageArtifacts(root, projectDirectory, configuration, artifacts)

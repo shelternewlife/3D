@@ -22,7 +22,7 @@ class SocietyGrowthAndPoliceTest {
 
   val movement=PopulationMovementSystem(scene)
   val police=PoliceSystem(scene,movement)
-  police.registerOfficer(officer.id);police.registerOfficer(investigator.id)
+  police.registerOfficer(officer.id)
   val holding=police.createHoldingFacility("holding","Town Detention",Float3(80f,0f,80f))
   assertTrue(scene.children(holding.rootObjectId).size>=35)
   assertEquals(4,holding.cellSlots.size)

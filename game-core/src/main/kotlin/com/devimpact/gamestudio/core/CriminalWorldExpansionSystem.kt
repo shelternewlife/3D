@@ -55,7 +55,7 @@ import kotlin.math.sqrt
 class CriminalWorldExpansionSystem(
  private val scene:GameObjectScene,private val society:SocietySystem,private val economy:EconomyMarketSystem,
  private val police:PoliceSystem,private val movement:PopulationMovementSystem,initial:CriminalWorldSnapshot=CriminalWorldSnapshot(),
- private val populationCapPerCommunity:Int=24
+ private val populationCapPerCommunity:Int=24,private val transport:VehicleTransportLogisticsSystem=VehicleTransportLogisticsSystem()
 ) {
  private val identities=linkedMapOf<String,CriminalIdentityProfile>().apply{initial.identities.forEach{put(it.characterId,it)}}
  private val documents=linkedMapOf<String,CriminalDocument>().apply{initial.documents.forEach{put(it.id,it)}}
@@ -67,6 +67,7 @@ class CriminalWorldExpansionSystem(
  private val pursuits=linkedMapOf<String,CriminalVehiclePursuit>().apply{initial.vehiclePursuits.forEach{put(it.id,it)}}
  private val samples=linkedMapOf<String,CriminalForensicSample>().apply{initial.forensicSamples.forEach{put(it.id,it)}}
  private val health=linkedMapOf<String,CharacterHealthState>().apply{initial.health.forEach{put(it.characterId,it)}}
+ private val criminalActivities=CriminalActivitySystem(scene,economy,society,police,movement)
  private var elapsed=initial.elapsedSeconds
  private var autonomousAccumulator=initial.autonomousAccumulator
  init { require(populationCapPerCommunity in 1..500) }
@@ -91,6 +92,7 @@ class CriminalWorldExpansionSystem(
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
   elapsed+=deltaSeconds;autonomousAccumulator+=deltaSeconds
   if(autoPopulation&&autonomousAccumulator>=20f){autonomousAccumulator%=20f;spawnAndSocialize()}
+  criminalActivities.advance(deltaSeconds)
   advanceConflicts(deltaSeconds)
   advanceExtortions()
   advanceVehiclePursuits()
@@ -103,7 +105,7 @@ class CriminalWorldExpansionSystem(
    if(members.size<populationCapPerCommunity){
     val ordinal=members.size
     val angle=ordinal*2.3999632f
-    val radius=4f+ordinal%5*1.8f
+    val radius=1.2f+ordinal%3*0.3f
     val position=Float3(anchor.x+cos(angle)*radius,anchor.y,anchor.z+sin(angle)*radius)
     val resident=scene.create(GameObjectType.CHARACTER,"Resident "+community.id+" "+ordinal)
     resident.transform=ObjectTransform(position)
@@ -117,35 +119,27 @@ class CriminalWorldExpansionSystem(
    val current=society.community(community.id)!!.members
    current.forEach{member->
     val obj=scene.find(member.characterId)?:return@forEach
+    if(economy.snapshot().wallets.none{it.ownerId==member.characterId})economy.openWallet(member.characterId,2_000L)
     val risk=(0.12f+(35f-member.wealthIndex).coerceAtLeast(0f)/70f).coerceIn(0.05f,0.8f)
     profileFor(member.characterId,risk)
    }
    val candidates=current.filter{m->profileFor(m.characterId).propensity>=0.58f&&scene.find(m.characterId)?.active==true}
    val gangId="auto-gang:"+community.id
-   if(candidates.size>=3){
-    val existing=societyGangs(community.id).firstOrNull()
-    if(existing==null){
-     val leader=candidates.first()
-     val center=scene.find(leader.characterId)!!.transform.position
-     autoGangCreate(gangId,community.id,"Local Crew",leader.characterId,candidates.take(3).map{it.characterId}.toSet(),center)
-    }
+   if(candidates.size>=3&&criminalActivities.gangsInCommunity(community.id).isEmpty()){
+    val leader=candidates.first()
+    val center=scene.find(leader.characterId)!!.transform.position
+    runCatching{criminalActivities.createGang(gangId,community.id,"Local Crew",leader.characterId,candidates.take(3).map{it.characterId}.toSet(),center)}
    }
-   val gang=societyGangs(community.id).firstOrNull()
-   val actor=candidates.firstOrNull{a->economy.wallet(a.characterId).balanceMinor>=0L&&current.any{v->v.characterId!=a.characterId&&economy.wallet(v.characterId).balanceMinor>0L&&scene.find(v.characterId)?.let{distance(scene.find(a.characterId)!!.transform.position,it.transform.position)<=2.5f}==true}}
+   val gang=criminalActivities.gangsInCommunity(community.id).firstOrNull()
+   val actor=candidates.firstOrNull{a->current.any{v->v.characterId!=a.characterId&&economy.wallet(v.characterId).balanceMinor>=100L&&scene.find(v.characterId)?.let{distance(scene.find(a.characterId)!!.transform.position,it.transform.position)<=6f}==true}}
    if(actor!=null){
-    val victim=current.firstOrNull{v->v.characterId!=actor.characterId&&economy.wallet(v.characterId).balanceMinor>=100L&&scene.find(v.characterId)?.let{distance(scene.find(actor.characterId)!!.transform.position,it.transform.position)<=2.5f}==true}
-    if(victim!=null&&societyGangs(community.id).any{actor.characterId in it.memberIds}){
-     val id="autonomous-theft:"+community.id+":"+elapsed.toLong()
-     runCatching{val crime=CriminalActivitySystem(scene,economy,society,police,movement);crime.beginTheft(id,community.id,actor.characterId,victim.characterId,100L,gang?.id,0.5f,0.25f)}
+    val victim=current.firstOrNull{v->v.characterId!=actor.characterId&&economy.wallet(v.characterId).balanceMinor>=100L&&scene.find(v.characterId)?.let{distance(scene.find(actor.characterId)!!.transform.position,it.transform.position)<=6f}==true}
+    if(victim!=null&&gang?.memberIds?.contains(actor.characterId)==true){
+     val id="autonomous-fraud:"+community.id+":"+elapsed.toLong()
+     runCatching{criminalActivities.beginFraud(id,community.id,actor.characterId,victim.characterId,100L,gang.id,0.5f,0.25f)}
     }
    }
   }
- }
- private fun societyGangs(communityId:String)=gangViews[communityId]?:emptyList()
- private val gangViews=linkedMapOf<String,List<CriminalGang>>()
- private fun autoGangCreate(id:String,communityId:String,name:String,leader:String,members:Set<String>,center:Float3) {
-  // Gang state is mirrored in this expansion snapshot; primary criminal system remains authoritative for existing gangs.
-  gangViews[communityId]=listOf(CriminalGang(id,communityId,name,leader,members,center))
  }
  fun issueForgedDocument(id:String,kind:CriminalDocumentKind,bearerId:String,issuer:String,forgerId:String):CriminalDocument {
   require(id.isNotBlank()&&id !in documents&&scene.find(bearerId)?.active==true&&scene.find(forgerId)?.active==true&&issuer.isNotBlank())
@@ -168,29 +162,31 @@ class CriminalWorldExpansionSystem(
  }
  fun beginExtortion(id:String,gangId:String,victimId:String,payerId:String,amountMinor:Long,dueSeconds:Float):CriminalExtortion {
   require(id.isNotBlank()&&id !in extortions&&amountMinor>0L&&scene.find(victimId)?.active==true&&economy.wallet(payerId).balanceMinor>=amountMinor)
-  val gang=gangViews.values.flatten().firstOrNull{it.id==gangId}?:error("Gang not found in expansion system.")
+  val gang=criminalActivities.gangsInCommunity(society.memberOf(victimId)?.id?:"").firstOrNull{it.id==gangId}?:error("Gang not found.")
   require(gang.memberIds.any{scene.find(it)?.active==true})
   return CriminalExtortion(id,gangId,victimId,payerId,amountMinor,dueSeconds).also{extortions[id]=it}
  }
  private fun advanceExtortions(){
   extortions.values.filter{!it.paid&&it.dueSeconds<=elapsed}.toList().forEach{e->
-   val gang=gangViews.values.flatten().firstOrNull{it.id==e.gangId}
+   val gang=criminalActivities.gangsInCommunity(society.memberOf(e.victimId)?.id?:"").firstOrNull{it.id==e.gangId}
    val recipient=gang?.leaderId?:return@forEach
    if(economy.wallet(e.payerId).balanceMinor>=e.amountMinor){economy.transfer(e.payerId,recipient,e.amountMinor);extortions[e.id]=e.copy(paid=true)}
   }
  }
  fun startTerritoryConflict(id:String,attackerGangId:String,defenderGangId:String,center:Float3,durationSeconds:Float=45f):CriminalGangConflict {
   require(id.isNotBlank()&&id !in conflicts)
-  val gangs=gangViews.values.flatten().associateBy{it.id}
-  require(gangs.containsKey(attackerGangId)&&gangs.containsKey(defenderGangId))
+  val allGangs=society.snapshot().communities.flatMap{criminalActivities.gangsInCommunity(it.id)}.associateBy{it.id}
+  require(allGangs.containsKey(attackerGangId)&&allGangs.containsKey(defenderGangId))
   return CriminalGangConflict(id,attackerGangId,defenderGangId,center,elapsed,durationSeconds).also{conflicts[id]=it}
  }
  private fun advanceConflicts(delta:Float){
   conflicts.values.filter{it.status==CriminalConflictStatus.ACTIVE}.toList().forEach{c->
-   val a=gangViews.values.flatten().firstOrNull{it.id==c.attackerGangId};val d=gangViews.values.flatten().firstOrNull{it.id==c.defenderGangId}
+   val allGangs=society.snapshot().communities.flatMap{criminalActivities.gangsInCommunity(it.id)}
+   val a=allGangs.firstOrNull{it.id==c.attackerGangId};val d=allGangs.firstOrNull{it.id==c.defenderGangId}
    if(a==null||d==null){conflicts[c.id]=c.copy(status=CriminalConflictStatus.CEASEFIRE);return@forEach}
    val progress=(c.progress+delta/c.durationSeconds*100f).coerceAtMost(100f)
    val status=if(progress>=100f)CriminalConflictStatus.WON else CriminalConflictStatus.ACTIVE
+   if(status==CriminalConflictStatus.WON)criminalActivities.applyGangPressure(c.attackerGangId,8f,10f)
    conflicts[c.id]=c.copy(progress=progress,status=status)
   }
  }
@@ -200,14 +196,12 @@ class CriminalWorldExpansionSystem(
   val barrier=scene.create(GameObjectType.CUBE,"Customs inspection barrier",root.id)
   barrier.transform=ObjectTransform(Float3(0f,1.2f,0f),scale=Float3(12f,2.4f,0.6f));barrier.collider=ColliderComponent(ColliderShape.BOX)
   val depotId="customs-depot:"+id
-  val transport=VehicleTransportLogisticsSystem()
   transport.createDepot(scene,depotId,position)
   return CriminalBorderCheckpoint(id,root.id,depotId,radius,controlledGoodIds).also{checkpoints[id]=it}
  }
  private fun inspectNearbyVehicles(checkpoint:CriminalBorderCheckpoint){
-  val transport=VehicleTransportLogisticsSystem()
-  // Cargo is read from the active police logistics snapshot so the inspection is tied to physical vehicle cargo.
-  val cargo=police.snapshot().transport.cargo
+  // Read live physical cargo from the same logistics instance used by the vehicle fleet.
+  val cargo=transport.snapshot().cargo
   scene.all().filter{it.active&&it.vehicle!=null&&distance(it.transform.position,scene.find(checkpoint.sceneObjectId)!!.transform.position)<=checkpoint.radius}.forEach{vehicle->
    if(inspections.values.any{it.checkpointId==checkpoint.id&&it.vehicleId==vehicle.id})return@forEach
    val contraband=cargo[vehicle.id].orEmpty().filter{it.itemId in checkpoint.controlledGoodIds}.associate{it.itemId to it.quantity}

@@ -28,6 +28,11 @@ class CriminalActivitySystem(private val scene:GameObjectScene,private val econo
  private val pursuits=linkedMapOf<String,CriminalPursuit>().apply{initial.pursuits.forEach{put(it.id,it)}}
  fun snapshot()=CriminalActivitySnapshot(gangs.values.toList(),markets.values.toList(),activities.values.toList(),pursuits.values.toList())
  fun gang(id:String)=gangs[id]
+ fun applyGangPressure(id:String,influenceDelta:Float,policeHeatDelta:Float):CriminalGang {
+  require(influenceDelta.isFinite()&&influenceDelta>=0f&&policeHeatDelta.isFinite()&&policeHeatDelta>=0f)
+  val old=gangs[id]?:error("Gang missing.")
+  return old.copy(influence=old.influence+influenceDelta,policeHeat=(old.policeHeat+policeHeatDelta).coerceAtMost(100f)).also{gangs[id]=it}
+ }
  fun activity(id:String)=activities[id]
  fun gangsInCommunity(id:String)=gangs.values.filter{it.communityId==id}
 

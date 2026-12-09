@@ -7,7 +7,7 @@ import kotlin.math.min
 @Serializable enum class InsectSex { FEMALE, MALE }
 @Serializable enum class InsectLifeStage { EGG, LARVA, PUPA, ADULT, DEAD }
 @Serializable enum class InsectReproductionMode { OVIPAROUS, VIVIPAROUS }
-@Serializable enum class InsectColonyRole { QUEEN, WORKER, SOLDIER, DRONE, NURSE, FORAGER }
+@Serializable enum class InsectColonyRole { QUEEN, WORKER, SOLDIER, DRONE, NURSE, FORAGER, BROOD }
 @Serializable enum class GeneticTrait { BODY_SIZE, LONGEVITY, FECUNDITY, DEVELOPMENT_RATE, DISEASE_RESISTANCE, FORAGING_EFFICIENCY, COLD_TOLERANCE, HEAT_TOLERANCE }
 
 @Serializable data class InsectAlleles(val maternal: Float, val paternal: Float) {
@@ -135,7 +135,7 @@ import kotlin.math.min
 }
 data class InsectAdvanceReport(
     val daysAdvanced: Float,
-    val eggsLaid: Int,
+    val eggsPresent: Int,
     val liveBirths: Int,
     val deaths: Int,
     val stageTransitions: Int,
@@ -299,7 +299,7 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                             val newborns = createOffspring(next.copy(pregnancy = null), father, pregnancy.offspringCount, InsectLifeStage.LARVA)
                             births += newborns.size
                             pregnancies++
-                            next = individuals.getValue(id).copy(ageDays = old.ageDays + dt, pregnancy = null)
+                            next = next.copy(pregnancy = null)
                         } else next = next.copy(pregnancy = null, health = (next.health - 0.1f).coerceAtLeast(0f))
                     } else next = next.copy(pregnancy = pregnancy.copy(daysRemaining = left))
                 }
@@ -312,7 +312,7 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                         InsectLifeStage.PUPA -> if (developmentAge >= profile.eggDays + profile.larvaDays + profile.pupaDays) InsectLifeStage.ADULT else next.stage
                         else -> next.stage
                     }
-                    if (target != next.stage) { next = next.copy(stage = target); transitions++ }
+                    if (target != next.stage) {\n                        next = next.copy(stage = target, colonyRole = if (target == InsectLifeStage.ADULT && next.colonyRole == InsectColonyRole.BROOD) {\n                            if (next.sex == InsectSex.FEMALE) InsectColonyRole.WORKER else InsectColonyRole.DRONE\n                        } else next.colonyRole); transitions++\n                    }
                     if (next.stage == InsectLifeStage.ADULT && next.ageDays > profile.eggDays + profile.larvaDays + profile.pupaDays + profile.adultLifeDays *
                         next.genome.trait(GeneticTrait.LONGEVITY).coerceIn(0.25f, 2f)) {
                         next = next.copy(stage = InsectLifeStage.DEAD, pregnancy = null)
@@ -358,7 +358,7 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
         initialStage: InsectLifeStage): List<InsectIndividual> {
         val profile = species.getValue(mother.speciesId)
         val current = individuals.values.count { it.speciesId == mother.speciesId && it.stage != InsectLifeStage.DEAD }
-        val actual = min(count, (profile.maximumPopulation - current).coerceAtLeast(0))
+        val colony = mother.colonyId?.let { colonies[it] }\n        val colonyRoom = colony?.let { (it.nestCapacity - it.memberIds.size).coerceAtLeast(0) } ?: count\n        val actual = min(count, min((profile.maximumPopulation - current).coerceAtLeast(0), colonyRoom))
         val result = mutableListOf<InsectIndividual>()
         repeat(actual) {
             val id = "insect-${nextId++}"

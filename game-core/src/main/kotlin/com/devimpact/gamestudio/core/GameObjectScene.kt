@@ -448,6 +448,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     )
     private var marineHydrology: MarineHydrologyGeologySystem? = null
     private var fluidSimulation: IncompressibleFluid3D? = null
+    private var multiphaseMaterialSimulation: MultiphaseMaterialSimulation? = null
+    var lastMultiphaseAdvance: MultiphaseAdvanceReport? = null
+        private set
     private var hazardSimulation: PollutionFireDisasterSystem? = null
     private var combustionSimulation: ThermalCombustionSystem? = null
     private val combustionFieldSolver = CombustionFieldSolver()
@@ -511,6 +514,20 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun bindFluidSimulation(system:IncompressibleFluid3D) { fluidSimulation=system }
     fun fluidSimulationRuntime():IncompressibleFluid3D? = fluidSimulation
     fun unbindFluidSimulation() { fluidSimulation=null }
+
+    /** Binds liquid, gas and solid phase simulation to every fixed world-physics step. */
+    fun bindMultiphaseMaterialSimulation(system: MultiphaseMaterialSimulation = MultiphaseMaterialSimulation()) {
+        if (system.materialIds().isEmpty()) {
+            listOf(PhaseMaterial.water(), PhaseMaterial.air(), PhaseMaterial.iron(), PhaseMaterial.rock()).forEach(system::registerMaterial)
+        }
+        multiphaseMaterialSimulation = system
+        system.syncSceneObstacles(this)
+    }
+    fun multiphaseMaterialRuntime(): MultiphaseMaterialSimulation? = multiphaseMaterialSimulation
+    fun unbindMultiphaseMaterialSimulation() {
+        multiphaseMaterialSimulation = null
+        lastMultiphaseAdvance = null
+    }
 
     fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
 
@@ -704,6 +721,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         repeat(steps) {
             waterSimulation.advance(dt)
             fluidSimulation?.advance(dt)
+            multiphaseMaterialSimulation?.let { materials ->
+                materials.syncSceneObstacles(this)
+                lastMultiphaseAdvance = materials.advance(dt)
+                materials.applyForcesToScene(this, dt)
+            }
             marineHydrology?.let { hydro -> hydro.advance(dt); hydro.applyToScene(this,dt); hydro.syncWaterfallSprayToScene(this) }
             advanceVehicleSimulations(dt)
             entries.values.filter { it.active && it.vehicle == null && it.rigidBody?.let { body -> !body.isKinematic } == true }

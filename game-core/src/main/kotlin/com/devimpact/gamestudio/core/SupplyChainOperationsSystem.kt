@@ -77,8 +77,9 @@ class SupplyChainOperationsSystem(initial:SupplyChainSnapshot=SupplyChainSnapsho
         return SupplyChainDispatchResult(shipment,delivery,businesses.inventory(sourceCompanyId))
     }
 
-    fun advanceTransport(scene:GameObjectScene,transport:VehicleTransportLogisticsSystem,deltaSeconds:Float):VehicleTransportUpdate =
-        transport.advanceAutonomous(scene,deltaSeconds)
+    fun advanceTransport(scene:GameObjectScene,transport:VehicleTransportLogisticsSystem,deltaSeconds:Float,
+        fuelSystem:WaterEnergyFuelSystem?=null):VehicleTransportUpdate =
+        transport.advanceAutonomous(scene,deltaSeconds,fuelSystem)
 
     /** Credits destination-company stock exactly once, and only after physical vehicle delivery. */
     fun receiveDeliveredGoods(businesses:BusinessOperationsSystem,transport:VehicleTransportLogisticsSystem,shipmentId:String):BusinessInventory {

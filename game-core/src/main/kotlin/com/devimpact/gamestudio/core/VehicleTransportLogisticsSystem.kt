@@ -97,6 +97,9 @@ class VehicleTransportLogisticsSystem(initial:VehicleTransportSnapshot=VehicleTr
         require(sourceDepotId!=destinationDepotId && depots.containsKey(sourceDepotId) && depots.containsKey(destinationDepotId))
         val vehicle=scene.find(vehicleId)?:error("Vehicle does not exist.")
         require(vehicle.active && vehicle.vehicle!=null)
+        require(deliveries.values.none{it.vehicleId==vehicleId && it.status==VehicleDeliveryStatus.IN_TRANSIT}) {
+            "Vehicle already has an active delivery."
+        }
         val source=depots.getValue(sourceDepotId)
         val destination=depots.getValue(destinationDepotId)
         require(scene.find(source.sceneObjectId)?.active==true && scene.find(destination.sceneObjectId)?.active==true)
@@ -114,8 +117,9 @@ class VehicleTransportLogisticsSystem(initial:VehicleTransportSnapshot=VehicleTr
         }
     }
 
-    fun advanceAutonomous(scene:GameObjectScene,deltaSeconds:Float):VehicleTransportUpdate {
+    fun advanceAutonomous(scene:GameObjectScene,deltaSeconds:Float,fuelSystem:WaterEnergyFuelSystem?=null):VehicleTransportUpdate {
         require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
+        val previouslyDelivered=deliveries.values.filter{it.status==VehicleDeliveryStatus.DELIVERED}.map{it.id}.toSet()
         val activeVehicles=deliveries.values.filter{it.status==VehicleDeliveryStatus.IN_TRANSIT}.map{it.vehicleId}.distinct()
         activeVehicles.forEach { vehicleId ->
             val vehicle=scene.find(vehicleId)?:return@forEach
@@ -124,12 +128,17 @@ class VehicleTransportLogisticsSystem(initial:VehicleTransportSnapshot=VehicleTr
             val alreadyAtDepot=destination!=null && distance(vehicle.transform.position,destination.position)<=10f
             if(!alreadyAtDepot && vehicle.active && vehicle.vehicle!=null && vehicle.vehicle!!.navigation?.enabled==true) {
                 val input=VehicleNavigationSystem.advance(scene,vehicleId,deltaSeconds)
-                VehicleSystem.advance(scene,vehicleId,input,deltaSeconds)
+                if(fuelSystem!=null && fuelSystem.fuelState(vehicleId)!=null) {
+                    fuelSystem.advanceVehicle(scene,vehicleId,input,deltaSeconds)
+                } else {
+                    VehicleSystem.advance(scene,vehicleId,input,deltaSeconds)
+                }
             }
         }
         val update=advance(scene,deltaSeconds)
         deliveries.values.filter{it.status==VehicleDeliveryStatus.ARRIVED}.toList().forEach{completeDelivery(scene,it.id)}
-        return VehicleTransportUpdate(snapshot(),update.events+deliveries.values.filter{it.status==VehicleDeliveryStatus.DELIVERED}.map{"DELIVERY_COMPLETED:"+it.id})
+        val completed=deliveries.values.filter{it.status==VehicleDeliveryStatus.DELIVERED && it.id !in previouslyDelivered}
+        return VehicleTransportUpdate(snapshot(),update.events+completed.map{"DELIVERY_COMPLETED:"+it.id})
     }
 
     fun board(scene:GameObjectScene,vehicleId:String,characterId:String,radius:Float=5f):VehiclePassenger {

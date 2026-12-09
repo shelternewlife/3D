@@ -187,6 +187,9 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                             next=next.copy(goal=CharacterGoal.IDLE,targetObjectId=null,actionCooldown=30f,decisionCooldown=0f)
                             events+=CharacterDecisionEvent(next.characterId,"SOCIAL_INTERACTION",CharacterGoal.SOCIALIZE,otherId,
                                 "Friendship=${interaction.bond.friendship}, trust=${interaction.bond.trust}")
+                            interaction.events.forEach { socialEvent ->
+                                events+=CharacterDecisionEvent(next.characterId,socialEvent.type,CharacterGoal.SOCIALIZE,otherId,socialEvent.detail)
+                            }
                         }
                     }
                     else -> Unit
@@ -215,7 +218,12 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
             val home=housing.homeOf(id)
             val bed=home?.furniture?.firstOrNull{it.kind==HomeFurnitureKind.BED}
             if(home!=null && bed!=null)return Triple(CharacterGoal.SLEEP,bed.sceneObjectId,null)
-            if(state.survival.fatigue>65f)return Triple(CharacterGoal.REST,null,null)
+            if(state.survival.fatigue>65f) {
+                val home=housing.homeOf(id)
+                val chair=home?.furniture?.firstOrNull{it.kind==HomeFurnitureKind.CHAIR}
+                if(chair!=null)return Triple(CharacterGoal.REST,chair.sceneObjectId,null)
+                return Triple(CharacterGoal.REST,null,null)
+            }
         }
         val employee=employment.employee(id)
         val job=employee?.let{employment.job(it.jobId)}
@@ -258,7 +266,9 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                 (food.inventory(state.characterId).items[state.targetProductId]?:0)>0
             else food.shop(state.targetObjectId)!=null
         CharacterGoal.SLEEP -> housing.homeOf(state.characterId)?.furniture?.any{it.kind==HomeFurnitureKind.BED}==true
-        CharacterGoal.WORK -> employment.employee(state.characterId)?.let{it.status==EmploymentStatus.ACTIVE && it.schedule.isWorkingTime(day,hour)}==true
+        CharacterGoal.WORK -> employment.employee(state.characterId)?.let{it.status==EmploymentStatus.ACTIVE && it.schedule.isWorkingTime(day,hour)}==true ||
+            (employment.employee(state.characterId)==null && state.targetProductId!=null &&
+                employment.availableJobs().any{it.id==state.targetProductId})
         CharacterGoal.SOCIALIZE -> state.targetObjectId?.let{scene.find(it)?.active==true}==true
         else -> state.goal==CharacterGoal.WANDER || state.goal==CharacterGoal.REST || state.goal==CharacterGoal.IDLE
     }

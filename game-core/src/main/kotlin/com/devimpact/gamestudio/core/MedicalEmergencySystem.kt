@@ -26,7 +26,8 @@ data class MedicalDiagnosis(
     val candidates: List<DiagnosisCandidate>,
     val primary: DiseaseType?,
     val assessedAtHours: Float,
-    val requiresEmergencyCare: Boolean
+    val requiresEmergencyCare: Boolean,
+    val diseaseProfileIds: List<String> = emptyList()
 )
 @Serializable
 enum class MedicationKind { ANTIBIOTIC, ANTIVIRAL, ANTIPYRETIC, ANTIDOTE, ANALGESIC, ANTISEPTIC, BANDAGE, BROAD_SPECTRUM, VACCINE }
@@ -216,6 +217,32 @@ class MedicalEmergencySystem(
     fun procedures(): List<SurgicalProcedure> = procedures.values.toList()
     fun ambulanceMissions(): List<AmbulanceMission> = missions.values.toList()
     fun advancedCareSnapshot(): MedicalAdvancedCareSnapshot = advancedCare.snapshot()
+    fun diseaseCatalog(): List<DiseaseProfile> = advancedCare.diseaseCatalog()
+    fun diseaseCases(characterId: String? = null): List<MedicalDiseaseCase> = advancedCare.diseaseCaseRecords(characterId)
+
+    fun contractSpecificDisease(survival: SurvivalGameplayRuntime, characterId: String, profileId: String, severity: Float = 35f): HealthUpdate {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        val result = advancedCare.contractDisease(health, profileId, severity)
+        survival.updateMedicalHealth(characterId, result.state)
+        return result
+    }
+
+    fun treatSpecificDisease(survival: SurvivalGameplayRuntime, characterId: String, profileId: String, itemId: String): MedicalDiseaseCase? {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        require(health.alive)
+        val profile = MedicalDiseaseCatalog.get(profileId) ?: error("Unknown disease profile.")
+        require(itemId in profile.treatmentItemIds) { "This item is not listed as a treatment for this disease." }
+        inventory.remove(characterId, itemId, 1)
+        val treated = advancedCare.treatDiseaseProfile(characterId, profileId, itemId, 22f)
+        if (treated != null) {
+            val base = health.diseases.firstOrNull { it.type == profile.engineType }
+            if (base != null) {
+                val result = HealthInjuryDiseaseSystem.treatDisease(health, profile.engineType, 22f)
+                survival.updateMedicalHealth(characterId, result.state)
+            }
+        }
+        return treated
+    }
 
     fun vaccinateAgainstPathogen(survival: SurvivalGameplayRuntime, characterId: String, pathogenId: String, boost: Float = 35f): Float {
         val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
@@ -361,7 +388,9 @@ class MedicalEmergencySystem(
         }.sortedByDescending { it.confidence }
         val emergency = health.health <= 20f || health.bleeding ||
             observed.any { it in setOf(MedicalSymptom.SHORTNESS_OF_BREATH, MedicalSymptom.CHEST_PAIN, MedicalSymptom.LOSS_OF_CONSCIOUSNESS) }
-        val diagnosis = MedicalDiagnosis(characterId, candidates, candidates.firstOrNull()?.disease, elapsedHours, emergency)
+        val profileCases = advancedCare.diseaseCaseRecords(characterId)
+        val diagnosis = MedicalDiagnosis(characterId, candidates, candidates.firstOrNull()?.disease, elapsedHours, emergency,
+            profileCases.map { it.profileId })
         records[characterId] = record.copy(lastDiagnosis = diagnosis)
         return diagnosis
     }
@@ -676,6 +705,12 @@ class MedicalEmergencySystem(
 
     private fun deriveSymptoms(health: CharacterHealthState, previous: List<CharacterSymptom>): List<CharacterSymptom> {
         val derived = linkedMapOf<MedicalSymptom, Float>()
+        advancedCare.diseaseCaseRecords(health.characterId).forEach { case ->
+            val profile = MedicalDiseaseCatalog.get(case.profileId) ?: return@forEach
+            profile.symptoms.forEach { (symptom, weight) ->
+                derived[symptom] = maxOf(derived[symptom] ?: 0f, weight * case.severity / 100f)
+            }
+        }
         health.diseases.forEach { disease ->
             when (disease.type) {
                 DiseaseType.INFECTION -> { derived[MedicalSymptom.FEVER] = disease.severity * 0.55f; derived[MedicalSymptom.FATIGUE] = disease.severity * 0.65f }

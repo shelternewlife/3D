@@ -98,9 +98,9 @@ object WindowsReleaseSigning {
         val script = """
             ${ps}ErrorActionPreference = 'Stop'
             ${ps}secure = ConvertTo-SecureString ${ps}env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-            ${ps}cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ps}env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\\CurrentUser\\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ps}env:DEVIMPACT_CERT_YEARS)
+            ${ps}cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ps}env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ps}env:DEVIMPACT_CERT_YEARS)
             try { Export-PfxCertificate -Cert ${ps}cert -FilePath ${ps}env:DEVIMPACT_PFX_PATH -Password ${ps}secure | Out-Null }
-            finally { Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${ps}cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+            finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${ps}cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
         """.trimIndent()
         val result = runPowerShell(script, mapOf(
             "DEVIMPACT_PFX_PASSWORD" to password,
@@ -126,7 +126,7 @@ object WindowsReleaseSigning {
         val script = """
             ${ps}ErrorActionPreference = 'Stop'
             ${ps}secure = ConvertTo-SecureString ${ps}env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-            ${ps}certs = Import-PfxCertificate -FilePath ${ps}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\\CurrentUser\\My' -Password ${ps}secure
+            ${ps}certs = Import-PfxCertificate -FilePath ${ps}env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ps}secure
             ${ps}codeSigningCert = ${ps}certs | Where-Object { ${ps}_.HasPrivateKey -and (${ps}_.EnhancedKeyUsageList | Where-Object { ${ps}_.ObjectId.Value -eq '1.3.6.1.5.5.7.3.3' }) } | Select-Object -First 1
             if (-not ${ps}codeSigningCert) { throw 'PFX contains no private-key Code Signing certificate' }
             ${ps}thumb = ${ps}codeSigningCert.Thumbprint
@@ -140,7 +140,7 @@ object WindowsReleaseSigning {
                     Write-Output ("SIGNED AND VERIFIED: " + ${ps}file)
                 }
             } finally {
-                Remove-Item -LiteralPath ("Cert:\\CurrentUser\\My\\" + ${ps}thumb) -Force -ErrorAction SilentlyContinue
+                Remove-Item -LiteralPath ("Cert:\CurrentUser\My\" + ${ps}thumb) -Force -ErrorAction SilentlyContinue
             }
         """.trimIndent()
         val result = runPowerShell(script, mapOf(

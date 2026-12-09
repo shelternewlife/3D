@@ -361,7 +361,8 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
                 val falloff=(1f-distance(hazard.center,cell.center)/(hazard.radius+cell.radius)).coerceIn(0f,1f)
                 when(hazard.kind){
                     NaturalDisasterKind.DROUGHT->{moisture=(moisture-0.015f*hazard.intensity*falloff*hours).coerceAtLeast(0f);fuel=(fuel-0.003f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
-                    NaturalDisasterKind.FLOOD->{moisture=(moisture+0.08f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.18f*hazard.intensity*falloff*hours;stability=(stability-0.012f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}\n                    NaturalDisasterKind.TSUNAMI->{moisture=(moisture+0.12f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.35f*hazard.intensity*falloff*hours;stability=(stability-0.02f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
+                    NaturalDisasterKind.FLOOD->{moisture=(moisture+0.08f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.18f*hazard.intensity*falloff*hours;stability=(stability-0.012f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
+                    NaturalDisasterKind.TSUNAMI->{moisture=(moisture+0.12f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.35f*hazard.intensity*falloff*hours;stability=(stability-0.02f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
                     NaturalDisasterKind.HURRICANE->{moisture=(moisture+0.025f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.06f*hazard.intensity*falloff*hours;stability=(stability-0.006f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
                     NaturalDisasterKind.EARTHQUAKE->{stability=(stability-0.12f*hazard.intensity*falloff).coerceAtLeast(0f)}
                     NaturalDisasterKind.LANDSLIDE->{stability=(stability-0.1f*hazard.intensity*falloff).coerceAtLeast(0f)}

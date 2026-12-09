@@ -11,8 +11,8 @@ data class BankTransaction(val id:Long,val fromAccountId:String?,val toAccountId
  init { require(id>0L && amountMinor>0L && kind.isNotBlank() && timeSeconds.isFinite() && timeSeconds>=0.0) }
 }
 @Serializable
-data class BankLoan(val id:String,val borrowerId:String,val accountId:String,val principalMinor:Long,val outstandingMinor:Long,val annualRate:Double,val accruedInterestMinor:Long=0L,val active:Boolean=true) {
- init { require(id.isNotBlank() && borrowerId.isNotBlank() && accountId.isNotBlank() && principalMinor>0L && outstandingMinor>=0L && annualRate.isFinite() && annualRate in 0.0..1.0 && accruedInterestMinor>=0L) }
+data class BankLoan(val id:String,val borrowerId:String,val accountId:String,val principalMinor:Long,val outstandingMinor:Long,val annualRate:Double,val accruedInterestMinor:Long=0L,val fractionalInterestMinor:Double=0.0,val active:Boolean=true) {
+ init { require(id.isNotBlank() && borrowerId.isNotBlank() && accountId.isNotBlank() && principalMinor>0L && outstandingMinor>=0L && annualRate.isFinite() && annualRate in 0.0..1.0 && accruedInterestMinor>=0L && fractionalInterestMinor.isFinite() && fractionalInterestMinor in 0.0..<1.0) }
 }
 @Serializable
 data class FinancialInvestment(val id:String,val ownerId:String,val accountId:String,val marketId:String,val goodId:String,val units:Int,val costBasisMinor:Long) {
@@ -162,8 +162,9 @@ class FinancePropertySystem(initial:FinancePropertySnapshot=FinancePropertySnaps
   require(deltaSeconds.isFinite()&&deltaSeconds in 0.0..60.0);if(deltaSeconds==0.0)return
   elapsed+=deltaSeconds
   loans.values.filter{it.active&&it.outstandingMinor>0L}.toList().forEach{loan->
-   val interest=(loan.outstandingMinor.toDouble()*loan.annualRate*deltaSeconds/(365.0*24.0*3600.0)).toLong()
-   if(interest>0L)loans[loan.id]=loan.copy(accruedInterestMinor=Math.addExact(loan.accruedInterestMinor,interest))
+   val exactInterest=loan.outstandingMinor.toDouble()*loan.annualRate*deltaSeconds/(365.0*24.0*3600.0)+loan.fractionalInterestMinor
+   val interest=kotlin.math.floor(exactInterest).toLong()
+   loans[loan.id]=loan.copy(accruedInterestMinor=Math.addExact(loan.accruedInterestMinor,interest),fractionalInterestMinor=exactInterest-interest.toDouble())
   }
   leases.values.filter{it.active}.toList().forEach{lease->
    val elapsedPeriod=lease.elapsedSeconds+deltaSeconds

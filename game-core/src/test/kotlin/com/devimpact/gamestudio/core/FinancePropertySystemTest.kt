@@ -8,7 +8,7 @@ class FinancePropertySystemTest {
   val economy=EconomyMarketSystem();economy.openWallet("player",50000L)
   val finance=FinancePropertySystem();finance.openAccount("checking","player",1000L)
   finance.deposit(economy,"player","checking",5000L)
-  assertEquals(46000L,economy.wallet("player").balanceMinor)
+  assertEquals(45000L,economy.wallet("player").balanceMinor)
   finance.openAccount("savings","other",0L)
   finance.transfer("checking","savings",2000L)
   finance.issueLoan(economy,"loan1","player","checking",10000L,0.12)

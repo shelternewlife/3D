@@ -11,8 +11,8 @@ import kotlin.math.sqrt
  init { require(characterId.isNotBlank()&&patrolWaypoints.isNotEmpty()&&nextWaypoint>=0) }
 }
 @Serializable data class PoliceCustody(val characterId:String,val warrantId:String,val holdingFacilityId:String,val status:PoliceCustodyStatus,val releasedAt:Float3?=null)
-@Serializable data class PoliceSnapshot(val officers:List<PoliceOfficer> = emptyList(),val warrants:List<PoliceWarrant> = emptyList(),val custody:List<PoliceCustody> = emptyList()) {
- init { require(officers.map{it.characterId}.distinct().size==officers.size&&warrants.map{it.id}.distinct().size==warrants.size&&custody.map{it.characterId}.distinct().size==custody.size) }
+@Serializable data class PoliceSnapshot(val officers:List<PoliceOfficer> = emptyList(),val warrants:List<PoliceWarrant> = emptyList(),val custody:List<PoliceCustody> = emptyList(),val facilities:List<PoliceHoldingFacility> = emptyList()) {
+ init { require(officers.map{it.characterId}.distinct().size==officers.size&&warrants.map{it.id}.distinct().size==warrants.size&&custody.map{it.characterId}.distinct().size==custody.size&&facilities.map{it.id}.distinct().size==facilities.size) }
 }
 @Serializable data class PoliceHoldingFacility(val id:String,val rootObjectId:String,val cellPosition:Float3,val releasePosition:Float3) {
  init { require(id.isNotBlank()&&rootObjectId.isNotBlank()) }
@@ -23,8 +23,8 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  private val officers=linkedMapOf<String,PoliceOfficer>().apply{initial.officers.forEach{put(it.characterId,it)}}
  private val warrants=linkedMapOf<String,PoliceWarrant>().apply{initial.warrants.forEach{put(it.id,it)}}
  private val custody=linkedMapOf<String,PoliceCustody>().apply{initial.custody.forEach{put(it.characterId,it)}}
- private val facilities=linkedMapOf<String,PoliceHoldingFacility>()
- fun snapshot()=PoliceSnapshot(officers.values.toList(),warrants.values.toList(),custody.values.toList())
+ private val facilities=linkedMapOf<String,PoliceHoldingFacility>().apply{initial.facilities.forEach{put(it.id,it)}}
+ fun snapshot()=PoliceSnapshot(officers.values.toList(),warrants.values.toList(),custody.values.toList(),facilities.values.toList())
  fun custodyOf(characterId:String)=custody[characterId]
  fun warrant(id:String)=warrants[id]
 
@@ -93,10 +93,18 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
    if(record.status==PoliceCustodyStatus.MOVING_TO_CELL) {
     val target=Float3(root.transform.position.x+facility.cellPosition.x,root.transform.position.y+facility.cellPosition.y,root.transform.position.z+facility.cellPosition.z)
     if(distance(obj.transform.position,target)<=1.5f) custody[record.characterId]=record.copy(status=PoliceCustodyStatus.DETAINED)
-   } else if(record.status==PoliceCustodyStatus.DETAINED&&society.activeSentence(record.characterId)==null) {
-    val release=Float3(root.transform.position.x+facility.releasePosition.x,root.transform.position.y+facility.releasePosition.y,root.transform.position.z+facility.releasePosition.z)
-    movement.setDestination(record.characterId,release,speed=1.2f)
-    custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED,releasedAt=release)
+   } else if(record.status==PoliceCustodyStatus.DETAINED) {
+    val warrant=warrants[record.warrantId]?:return@forEach
+    val courtCase=society.courtCase(warrant.caseId)
+    val related=society.snapshot().sentences.filter{it.caseId==warrant.caseId}
+    val custodySentences=related.filter{it.type==SentenceType.CUSTODY}
+    val authorized=courtCase?.status==CourtCaseStatus.CLOSED &&
+      (courtCase.verdict!=Verdict.GUILTY || custodySentences.isEmpty() || custodySentences.all{it.served})
+    if(authorized) {
+     val release=Float3(root.transform.position.x+facility.releasePosition.x,root.transform.position.y+facility.releasePosition.y,root.transform.position.z+facility.releasePosition.z)
+     movement.setDestination(record.characterId,release,speed=1.2f)
+     custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED,releasedAt=release)
+    }
    }
   }
  }
@@ -111,21 +119,25 @@ class SocietySimulationRuntime(
  private val movement:PopulationMovementSystem,
  private val police:PoliceSystem,
  private val settlements:CitySettlementSystem,
- private val production:CraftingProductionSystem?=null
+ private val production:CraftingProductionSystem?=null,
+ private val advancePopulation:Boolean=true
 ) {
  private val communitySettlements=linkedMapOf<String,String>()
  private val treasuryWallets=linkedMapOf<String,String>()
  private var elapsedSeconds=0.0
  private var metricsAccumulator=0f
- fun bindCommunityToSettlement(communityId:String,settlementId:String,treasuryWalletId:String="community:$communityId:treasury") {
-  require(society.community(communityId)!=null&&settlements.settlement(settlementId)!=null&&treasuryWalletId.isNotBlank())
-  runCatching{economy.openWallet(treasuryWalletId,0L)}
-  communitySettlements[communityId]=settlementId;treasuryWallets[communityId]=treasuryWalletId
+ fun bindCommunityToSettlement(communityId:String,settlementId:String,treasuryWalletId:String?=null) {
+  val settlement=settlements.settlement(settlementId)?:error("Settlement does not exist.")
+  require(society.community(communityId)!=null)
+  val walletId=treasuryWalletId?:settlement.treasuryOwnerId
+  require(walletId.isNotBlank())
+  if(economy.snapshot().wallets.none{it.ownerId==walletId}) economy.openWallet(walletId,0L)
+  communitySettlements[communityId]=settlementId;treasuryWallets[communityId]=walletId
  }
  fun advance(deltaSeconds:Float):SocietyUpdate {
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..0.25f)
   if(deltaSeconds==0f)return SocietyUpdate(society.snapshot(),emptyList())
-  movement.advance(deltaSeconds)
+  if(advancePopulation) movement.advance(deltaSeconds)
   production?.advance(scene,deltaSeconds)
   police.advance(society)
   elapsedSeconds+=deltaSeconds.toDouble()

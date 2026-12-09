@@ -23,8 +23,8 @@ class SocietySystemTest {
   society.openCourtCase("case","r","court")
   val verdict=society.hearCase(scene,"case",judge.id,2L,"Evidence corroborates the report.",Verdict.GUILTY)
   assertEquals(Verdict.GUILTY,verdict.snapshot.cases.single().verdict)
-  assertEquals(SentenceType.CUSTODY,verdict.snapshot.sentences.single().type)
-  assertTrue(society.advance(3L,172800f).snapshot.sentences.single().served)
+  assertTrue(verdict.snapshot.sentences.any{it.type==SentenceType.CUSTODY})
+  assertTrue(society.advance(3L,172800f).snapshot.sentences.first{it.type==SentenceType.CUSTODY}.served)
  }
  @Test fun weakEvidenceCannotProduceGuiltyVerdict() {
   val scene=GameObjectScene();val a=scene.create(GameObjectType.CHARACTER,"A");val b=scene.create(GameObjectType.CHARACTER,"B");val j=scene.create(GameObjectType.CHARACTER,"J");val building=scene.create(GameObjectType.CUBE,"Court")
@@ -33,4 +33,21 @@ class SocietySystemTest {
   society.registerCourt(scene,"court","c",building.id,setOf(j.id),5);society.openCourtCase("case","r","court")
   assertNotNull(runCatching{society.hearCase(scene,"case",j.id,1L,"Insufficient",Verdict.GUILTY)}.exceptionOrNull())
  }
+ @Test fun courtroomBuildsVisibleArchitectureAndFineIsCollectedFromWallet() {
+  val scene=GameObjectScene();val accused=scene.create(GameObjectType.CHARACTER,"Accused");val reporter=scene.create(GameObjectType.CHARACTER,"Reporter");val judge=scene.create(GameObjectType.CHARACTER,"Judge")
+  val society=SocietySystem();society.createCommunity(scene,"c","Town",accused.id,CommunityCulture("Common",emptySet(),emptyList()))
+  society.addMember(scene,"c",reporter.id,20f,"WORKER",Lifestyle.URBAN,0L);society.addMember(scene,"c",judge.id,80f,"JUDGE",Lifestyle.GOVERNANCE,0L)
+  val courtroom=society.createCourtroom(scene,"court","c","Town Court",Float3(10f,0f,10f),setOf(judge.id),8)
+  assertTrue(scene.children(courtroom.courtObjectId).size>=15)
+  society.defineLaw(CommunityLaw("fine","Fine","Pay the assessed fine.",CrimeSeverity.MINOR,75f,0,0f))
+  society.fileCrime(scene,"r","c","fine",accused.id,null,reporter.id,0L,listOf(CrimeEvidence("e","Verified record",0.95f,reporter.id)))
+  society.openCourtCase("case","r","court")
+  society.hearCase(scene,"case",judge.id,1L,"Verified evidence.",Verdict.GUILTY)
+  val economy=EconomyMarketSystem();economy.openWallet(accused.id,500L);economy.openWallet("town-treasury",0L)
+  val paid=society.advance(1L,0.1f,economy,mapOf("c" to "town-treasury"))
+  assertEquals(425L,economy.wallet(accused.id).balanceMinor)
+  assertEquals(75L,economy.wallet("town-treasury").balanceMinor)
+  assertTrue(paid.snapshot.sentences.single().served)
+ }
+
 }

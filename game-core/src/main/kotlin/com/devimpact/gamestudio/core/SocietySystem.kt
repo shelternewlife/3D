@@ -184,7 +184,7 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
  }
  /** Advances custody and service sentences in simulation time. Fines remain recorded obligations until a finance adapter settles them. */
  fun advance(gameDay:Long,deltaSeconds:Float,economy:EconomyMarketSystem?=null,treasuryWallets:Map<String,String> = emptyMap()):SocietyUpdate {
-  require(gameDay>=0L&&deltaSeconds.isFinite()&&deltaSeconds in 0f..86400f)
+  require(gameDay>=0L&&deltaSeconds.isFinite()&&deltaSeconds in 0f..604800f)
   val events=mutableListOf<SocietyEvent>()
   sentences.values.filter{!it.served}.toList().forEach{s->
    var next=when(s.type){
@@ -198,8 +198,12 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
     if(treasury!=null) {
      val total=next.amount.toLong().coerceAtLeast(0L);val owed=(total-next.paidAmountMinor).coerceAtLeast(0L)
      val available=economy.wallet(next.characterId).balanceMinor;val payment=minOf(owed,available)
-     if(payment>0L){economy.transfer(next.characterId,treasury,payment);next=next.copy(paidAmountMinor=Math.addExact(next.paidAmountMinor,payment),served=next.paidAmountMinor+payment>=total)
-      events+=SocietyEvent("FINE_PAID",report.communityId,next.id,"Collected "+payment+" minor currency units from the convicted resident.")}
+     if(payment>0L){
+      economy.transfer(next.characterId,treasury,payment)
+      val paid=Math.addExact(next.paidAmountMinor,payment)
+      next=next.copy(paidAmountMinor=paid,served=paid>=total)
+      events+=SocietyEvent("FINE_PAID",report.communityId,next.id,"Collected "+payment+" minor currency units from the convicted resident.")
+     } else if(owed==0L) next=next.copy(served=true)
     }
    }
    sentences[s.id]=next

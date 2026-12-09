@@ -253,18 +253,20 @@ class PlantDispersalSystem(initial: PlantSpreadSnapshot = PlantSpreadSnapshot())
             if (target == null) { failed += seed.seedCount; continue }
             val viability = seed.viability * exp(-seed.ageDays / max(1f, profile.maturityDays * 4f))
             val suitability = (profile.preferredBiomes[target.biome] ?: 0f) *
-                (0.25f + 0.75f * target.soilMoisture) * (1f - target.disturbance * 0.85f) *
-                (1f - target.barrierResistance * 0.9f)
+                (0.25f + 0.75f * target.soilMoisture) * (1f - target.disturbance) *
+                (1f - target.barrierResistance)
             val viableSeeds = seed.seedCount * viability
-            val germinating = viableSeeds * profile.germinationProbability * suitability *
-                (1f - exp(-deltaDays / max(0.25f, profile.maturityDays.coerceAtMost(30f))))
+            val germinationFraction = (profile.germinationProbability * suitability *
+                (1f - exp(-deltaDays / max(0.25f, profile.maturityDays.coerceAtMost(30f))))).coerceIn(0f, 1f)
+            val germinating = viableSeeds * germinationFraction
             val capacity = profile.maxDensityPerHectare * target.areaSquareMetres / 10000f
             val existing = target.populations.filter { it.speciesId == seed.speciesId }.sumOf { it.count.toDouble() }.toFloat()
             val room = (capacity - existing).coerceAtLeast(0f)
-            val recruits = min(room, germinating * profile.establishmentProbability)
-            val rejected = (germinating * profile.establishmentProbability - recruits).coerceAtLeast(0f)
-            val failures = (seed.seedCount - recruits).coerceAtLeast(0f)
-            failed += failures
+            val potentialRecruits = germinating * profile.establishmentProbability
+            val recruits = min(room, potentialRecruits)
+            failed += (potentialRecruits - recruits).coerceAtLeast(0f)
+            failed += (seed.seedCount - viableSeeds).coerceAtLeast(0f)
+            val remainingSeeds = (seed.seedCount - germinating - (seed.seedCount - viableSeeds)).coerceAtLeast(0f)
             if (recruits > EPS) {
                 val cohortId = "recruit-${seed.id}"
                 val current = patches.getValue(target.id)
@@ -279,9 +281,11 @@ class PlantDispersalSystem(initial: PlantSpreadSnapshot = PlantSpreadSnapshot())
                 established += recruits
                 if (existing <= EPS) newlyColonized += target.id
                 dispersed += seed.seedCount
-            } else if (deltaDays == 0f || seed.ageDays < profile.maturityDays * 4f) {
-                retained += seed.copy(ageDays = seed.ageDays + deltaDays)
-            } else failed += seed.seedCount
+            }
+            if (remainingSeeds > EPS && seed.ageDays + deltaDays < profile.maturityDays * 4f) {
+                retained += seed.copy(seedCount = remainingSeeds, ageDays = seed.ageDays + deltaDays,
+                    viability = viability.coerceIn(0f, 1f))
+            } else if (remainingSeeds > EPS) failed += remainingSeeds
         }
         seedRain.clear()
         retained.forEach { seedRain[it.id] = it }

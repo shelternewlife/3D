@@ -36,11 +36,12 @@ import kotlin.math.sqrt
 @Serializable data class HazardTerrainCell(
     val id:String,val center:Float3,val radius:Float,val elevationMeters:Float,
     val soilMoisture:Float=0.5f,val soilStability:Float=0.8f,val vegetationFuel:Float=0.5f,
-    val slopeDegrees:Float=0f,val downhillDirection:Float3=Float3(0f,0f,1f)
+    val slopeDegrees:Float=0f,val downhillDirection:Float3=Float3(0f,0f,1f),
+    val surfaceWaterDepthMeters:Float=0f
 ) {
     init { require(id.isNotBlank()&&radius.isFinite()&&radius>0f&&elevationMeters.isFinite()&&
         soilMoisture.isFinite()&&soilMoisture in 0f..1f&&soilStability.isFinite()&&soilStability in 0f..1f&&
-        vegetationFuel.isFinite()&&vegetationFuel in 0f..1f&&slopeDegrees.isFinite()&&slopeDegrees in 0f..90f) }
+        vegetationFuel.isFinite()&&vegetationFuel in 0f..1f&&slopeDegrees.isFinite()&&slopeDegrees in 0f..90f&&surfaceWaterDepthMeters.isFinite()&&surfaceWaterDepthMeters>=0f) }
 }
 @Serializable enum class WasteMaterial { ORGANIC, PLASTIC, METAL, GLASS, PAPER, MIXED, HAZARDOUS }
 @Serializable data class WasteDeposit(
@@ -355,19 +356,20 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
             var moisture=cell.soilMoisture
             var stability=cell.soilStability
             var fuel=cell.vegetationFuel
+            var waterDepth=cell.surfaceWaterDepthMeters
             disasters.values.filter{distance(it.center,cell.center)<it.radius+cell.radius}.forEach{hazard->
                 val falloff=(1f-distance(hazard.center,cell.center)/(hazard.radius+cell.radius)).coerceIn(0f,1f)
                 when(hazard.kind){
                     NaturalDisasterKind.DROUGHT->{moisture=(moisture-0.015f*hazard.intensity*falloff*hours).coerceAtLeast(0f);fuel=(fuel-0.003f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
-                    NaturalDisasterKind.FLOOD,NaturalDisasterKind.TSUNAMI->{moisture=(moisture+0.08f*hazard.intensity*falloff*hours).coerceAtMost(1f);stability=(stability-0.012f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
-                    NaturalDisasterKind.HURRICANE->{moisture=(moisture+0.025f*hazard.intensity*falloff*hours).coerceAtMost(1f);stability=(stability-0.006f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
+                    NaturalDisasterKind.FLOOD->{moisture=(moisture+0.08f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.18f*hazard.intensity*falloff*hours;stability=(stability-0.012f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}\n                    NaturalDisasterKind.TSUNAMI->{moisture=(moisture+0.12f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.35f*hazard.intensity*falloff*hours;stability=(stability-0.02f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
+                    NaturalDisasterKind.HURRICANE->{moisture=(moisture+0.025f*hazard.intensity*falloff*hours).coerceAtMost(1f);waterDepth+=0.06f*hazard.intensity*falloff*hours;stability=(stability-0.006f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
                     NaturalDisasterKind.EARTHQUAKE->{stability=(stability-0.12f*hazard.intensity*falloff).coerceAtLeast(0f)}
                     NaturalDisasterKind.LANDSLIDE->{stability=(stability-0.1f*hazard.intensity*falloff).coerceAtLeast(0f)}
                     NaturalDisasterKind.WILDFIRE,NaturalDisasterKind.VOLCANO->{fuel=(fuel-0.06f*hazard.intensity*falloff*hours).coerceAtLeast(0f)}
                     else->{}
                 }
             }
-            terrain[cell.id]=cell.copy(soilMoisture=moisture,soilStability=stability,vegetationFuel=fuel)
+            terrain[cell.id]=cell.copy(soilMoisture=moisture,soilStability=stability,vegetationFuel=fuel,surfaceWaterDepthMeters=waterDepth)
         }
         disasters.values.toList().forEach{disaster->
             val remaining=(disaster.remainingSeconds-deltaSeconds).coerceAtLeast(0f)
@@ -390,7 +392,9 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
                     NaturalDisasterKind.LANDSLIDE->disaster.intensity*falloff*20f*hours
                 }
                 if(amount>0f)events+=HazardEvent("DISASTER_EXPOSURE",disaster.id,character.id,amount,disaster.kind.name)
-                if(disaster.kind==NaturalDisasterKind.FLOOD)character.character=character.character!!.copy(moveSpeed=(character.character!!.moveSpeed*(1f-0.45f*disaster.intensity*falloff)).coerceAtLeast(0.5f))
+                val localDepth=terrain.values.filter{distance(it.center,character.transform.position)<=it.radius}.maxOfOrNull{it.surfaceWaterDepthMeters}?:0f
+                if(disaster.kind==NaturalDisasterKind.FLOOD||disaster.kind==NaturalDisasterKind.TSUNAMI||disaster.kind==NaturalDisasterKind.HURRICANE||localDepth>0.1f)
+                    character.character=character.character!!.copy(moveSpeed=(character.character!!.moveSpeed*(1f-0.45f*disaster.intensity*falloff-0.2f*localDepth).coerceAtLeast(0.15f)).coerceAtLeast(0.5f))
                 if(disaster.kind==NaturalDisasterKind.TORNADO||disaster.kind==NaturalDisasterKind.EARTHQUAKE||disaster.kind==NaturalDisasterKind.TSUNAMI||disaster.kind==NaturalDisasterKind.HURRICANE||disaster.kind==NaturalDisasterKind.LANDSLIDE) {
                     val dx=character.transform.position.x-disaster.center.x;val dz=character.transform.position.z-disaster.center.z
                     val push=when(disaster.kind){NaturalDisasterKind.TORNADO->5f;NaturalDisasterKind.TSUNAMI->3f;NaturalDisasterKind.HURRICANE->4f;NaturalDisasterKind.LANDSLIDE->6f;else->1.2f}

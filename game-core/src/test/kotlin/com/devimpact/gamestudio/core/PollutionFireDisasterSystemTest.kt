@@ -169,7 +169,7 @@ class PollutionFireDisasterSystemTest {
         assertEquals(15f,remaining!!.massKg,0.001f)
         assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)<9f)
         system.advance(GameObjectScene(),48f*3600f)
-        assertEquals(7.5f,system.chemicalSpills().single().massKg,7.5f)
+        assertEquals(7.5f,system.chemicalSpills().single().massKg,0.001f)
     }
 
     @Test fun wasteDegradesIntoLeachateAndCanBeRemoved() {
@@ -190,6 +190,15 @@ class PollutionFireDisasterSystemTest {
         assertTrue(result.events.any{it.type=="VOLCANIC_HEAT_FRONT"})
         assertTrue(system.pollutionAt(Float3(),PollutionKind.AIR)>0f)
         assertTrue(system.pollutionAt(Float3(),PollutionKind.SOIL)>0f)
+    }
+
+    @Test fun floodAndTsunamiAccumulateSurfaceWaterOnTerrain() {
+        val scene=GameObjectScene()
+        val system=PollutionFireDisasterSystem()
+        system.registerTerrainCell(HazardTerrainCell("coast",Float3(),30f,1f))
+        system.startDisaster("surge",NaturalDisasterKind.TSUNAMI,Float3(),40f,1f,120f,waveSpeedMetersPerSecond=5f)
+        system.advance(scene,60f)
+        assertTrue(system.terrainCells().single().surfaceWaterDepthMeters>0f)
     }
 
 }

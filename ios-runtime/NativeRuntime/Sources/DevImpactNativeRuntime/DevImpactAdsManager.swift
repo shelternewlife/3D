@@ -48,13 +48,11 @@ public final class DevImpactAdsManager: ObservableObject, FullScreenContentDeleg
     }
     private func startAdsIfAllowed() {
         guard !isReady, ConsentInformation.shared.canRequestAds else { isStarting = false; return }
-        MobileAds.shared.start { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                self.isReady = true
-                self.isStarting = false
-                await self.loadConfiguredAds()
-            }
+        Task { @MainActor in
+            _ = await MobileAds.shared.start()
+            isReady = true
+            isStarting = false
+            await loadConfiguredAds()
         }
     }
     private func loadConfiguredAds() async {

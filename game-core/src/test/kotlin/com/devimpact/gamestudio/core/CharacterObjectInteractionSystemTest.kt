@@ -14,8 +14,9 @@ class CharacterObjectInteractionSystemTest {
         inventory: InventoryCapacitySystem = InventoryCapacitySystem(),
         doors: DoorWindowToolSystem = DoorWindowToolSystem(),
         resources: ResourceGatheringSystem = ResourceGatheringSystem(),
-        destruction: EnvironmentDestructionSystem = EnvironmentDestructionSystem()
-    ) = CharacterObjectInteractionSystem(inventory, doors, resources, destruction)
+        destruction: EnvironmentDestructionSystem = EnvironmentDestructionSystem(),
+        initial: CharacterObjectInteractionSnapshot = CharacterObjectInteractionSnapshot()
+    ) = CharacterObjectInteractionSystem(inventory, doors, resources, destruction, initial)
 
     @Test fun nearbyFindsWorldDropsAndPickupMovesThemIntoCharacterInventory() {
         val scene = GameObjectScene()
@@ -96,9 +97,10 @@ class CharacterObjectInteractionSystemTest {
     @Test fun lightInteractionChangesTheActualSceneLightState() {
         val scene = GameObjectScene()
         val actor = character(scene, "Player")
-        val lamp = scene.create(GameObjectType.LIGHT, "Lamp")
+        val lamp = scene.create(GameObjectType.CUBE, "Lamp")
         lamp.transform = ObjectTransform(position = Float3(1f, 0f, 0f))
         lamp.collider = ColliderComponent()
+        lamp.light = LightComponent(enabled = true)
         val interactions = system()
 
         val result = interactions.interact(scene, actor, CharacterInteractionAction.TOGGLE_LIGHT, lamp.id)
@@ -114,7 +116,7 @@ class CharacterObjectInteractionSystemTest {
         val result = interactions.interact(scene, actor, CharacterInteractionAction.PICK_UP, "missing-drop")
         assertFalse(result.success)
         val snapshot = interactions.snapshot()
-        val restored = system()
+        val restored = system(initial = snapshot)
         assertEquals(snapshot, restored.snapshot())
         assertEquals(1, snapshot.events.size)
         assertFalse(snapshot.events.single().success)

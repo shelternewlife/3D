@@ -43,3 +43,37 @@ class DailyLifeScheduleSystem {
   return CharacterDailySchedule(life.characterId,entries.sortedBy{it.startHour})
  }
 }
+
+
+/** Concrete handlers for routine events. Returned states must be written back to the owning character runtime. */
+object DailyActivityExecutor {
+    fun wakeUp(survival: SurvivalNeedsState): SurvivalNeedsUpdate =
+        SurvivalNeedsSystem.setSleeping(survival, false)
+
+    fun sleep(survival: SurvivalNeedsState): SurvivalNeedsUpdate =
+        SurvivalNeedsSystem.setSleeping(survival, true)
+
+    fun eat(food: FoodCommerceSystem, characterId: String, productId: String,
+            quantity: Int, survival: SurvivalNeedsState): FoodActionResult =
+        food.consume(characterId, productId, quantity, survival)
+
+    fun shop(scene: GameObjectScene, food: FoodCommerceSystem, characterId: String,
+             shopId: String, productId: String, quantity: Int): FoodActionResult =
+        food.buy(scene, characterId, shopId, productId, quantity)
+
+    fun clockIn(scene: GameObjectScene, employment: EmploymentSystem, characterId: String,
+                day: WorkDay, hour: Float): EmploymentUpdate =
+        employment.clockIn(scene, characterId, day, hour)
+
+    fun clockOut(employment: EmploymentSystem, characterId: String): EmploymentUpdate =
+        employment.clockOut(characterId)
+
+    fun attendLessons(education: EducationSystem, scene: GameObjectScene, day: WorkDay,
+                      hour: Float, deltaSeconds: Float): EducationUpdate =
+        education.advance(scene, day, hour, deltaSeconds)
+
+    fun entertainment(psychology: PsychologicalState): PsychologicalUpdate =
+        PsychologicalStateSystem.applyStimulus(psychology,
+            PsychologicalStimulus("LEISURE_ACTIVITY", happinessDelta = 7f, stressDelta = -5f,
+                anxietyDelta = -3f, moraleDelta = 3f))
+}

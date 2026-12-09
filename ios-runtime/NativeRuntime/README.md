@@ -33,6 +33,10 @@ runtime.onCollision = { first, second, trigger in
 }
 runtime.playAnimation(nodeId: "player")
 runtime.playAudio(cue: "jump", on: "player")
+runtime.setInputEnabled(true)
+runtime.setAudioEnabled(true)
+// SwiftUI host forwards scenePhase changes to runtime.setApplicationActive(...).
+// Call runtime.dispose() when permanently tearing down the native view.
 ```
 
 ## Scene manifest
@@ -71,7 +75,10 @@ All paths are relative to the manifest. Imported native scene formats: SCN, DAE,
 - Keyframed transform animation, looping and one-shot playback.
 - Rigid-body physics, gravity, collision masks and trigger/contact callbacks.
 - Spatial/non-spatial audio cues, gain and looping.
-- Gesture mapping to move-left, move-right, jump and slide callbacks.
+- Gesture mapping to move-left, move-right, jump and slide callbacks, with minimum swipe distance and runtime input enable/disable.
+- UIApplication active/inactive notifications and SwiftUI scenePhase integration; simulation pauses while inactive and resumes only when not manually paused.
+- AVAudioSession ambient/mix-with-others setup, interruption and route-change handling, configurable audio enable/disable, and safe deactivation on background.
+- Explicit runtime teardown removes observers, detaches renderer/physics delegates and stops the engine loop.
 - Runtime transform/visibility changes, pause/resume and explicit errors.
 
 ## Boundaries
@@ -89,3 +96,8 @@ runtime.stopEngineLoop() // when leaving gameplay
 ```
 
 Each SceneKit frame advances the Kotlin `EndlessRunnerEngine`, serializes its immutable `EngineSnapshot`, and applies player/entity transforms, entity creation/removal, and camera pose to live SceneKit nodes. The host still forwards gesture actions through `onAction` to `IosSceneBridge.applyRunnerAction`; collision callbacks from SceneKit remain separate from the runner's own collision rules. This is not yet a complete App Store export pipeline.
+
+
+## iOS lifecycle, input and audio
+
+The runtime observes `UIApplication.willResignActive` and `didBecomeActive`, and the generated SwiftUI host forwards `scenePhase` changes as an additional lifecycle signal. Inactive/background transitions stop SceneKit playback and deactivate the audio session; activation restores playback only if the game was not manually paused. The audio session uses the ambient category with `mixWithOthers`, reacts to interruptions and route changes, and can be disabled independently. Gesture input is thresholded to avoid accidental actions and can be disabled while menus or modal UI are active. Call `dispose()` when the host permanently removes the runtime; it stops the engine loop and unregisters notification observers.

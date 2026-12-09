@@ -276,20 +276,35 @@ import SwiftUI
     private fun contentSwift() = """
 import SwiftUI
 import SceneKit
-struct GameRootView: View { var body: some View { NativeGameView().ignoresSafeArea() } }
+struct GameRootView: View {
+    @Environment(\\.scenePhase) private var scenePhase
+    @State private var runtime: DevImpactSceneRuntime?
+    var body: some View {
+        NativeGameView(runtime: $runtime).ignoresSafeArea()
+            .onChange(of: scenePhase) { phase in
+                runtime?.setApplicationActive(phase == .active)
+            }
+    }
+}
 struct NativeGameView: UIViewRepresentable {
+    @Binding var runtime: DevImpactSceneRuntime?
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> SCNView {
-        let runtime = context.coordinator.runtime
-        let view = runtime.view
+        let nativeRuntime = context.coordinator.runtime
+        runtime = nativeRuntime
+        let view = nativeRuntime.view
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
-            do { try runtime.loadManifest(at: manifest) }
+            do { try nativeRuntime.loadManifest(at: manifest) }
             catch { context.coordinator.error = error.localizedDescription }
         }
+        nativeRuntime.setApplicationActive(true)
         return view
     }
     func updateUIView(_ uiView: SCNView, context: Context) {}
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.dispose()
+    }
     final class Coordinator { let runtime = DevImpactSceneRuntime(); var error: String? }
 }
 """.trimIndent()

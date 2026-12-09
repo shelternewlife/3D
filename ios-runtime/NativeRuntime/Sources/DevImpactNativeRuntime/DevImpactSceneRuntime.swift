@@ -16,6 +16,13 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
     private var engineSnapshotProvider: ((Float) -> String)?
     private var engineFramePending = false
     private var runnerEntityNodeNames = Set<String>()
+    private var notificationObservers: [NSObjectProtocol] = []
+    private var applicationIsActive = true
+    private var manuallyPaused = false
+    private var audioEnabled = true
+    private var audioInterrupted = false
+    private var inputEnabled = true
+    private var audioSessionConfigured = false
     public var onEngineHUDUpdate: ((Int, Int, Float, Bool) -> Void)?
 
     public init(frame: CGRect = .zero) {
@@ -30,7 +37,13 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
         scene.physicsWorld.gravity = SCNVector3(0, -9.81, 0)
         scene.physicsWorld.contactDelegate = self
         installDefaultCameraAndLighting()
-        view.addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:))))
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 1
+        pan.cancelsTouchesInView = false
+        view.addGestureRecognizer(pan)
+        installLifecycleObservers()
+        configureAudioSession()
     }
 
     /// Loads a JSON scene manifest; asset paths are relative to the manifest.
@@ -124,9 +137,114 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
         else { scene.rootNode.addAudioPlayer(player) }
     }
 
-    public func performAction(_ action: String) { onAction?(action) }
-    public func pause() { view.isPlaying = false }
-    public func resume() { view.isPlaying = true }
+    /// Dispatches only supported gameplay actions on the main thread.
+    public func performAction(_ action: String) {
+        guard inputEnabled, ["moveLeft", "moveRight", "jump", "slide"].contains(action) else { return }
+        if Thread.isMainThread { onAction?(action) }
+        else { DispatchQueue.main.async { [weak self] in self?.onAction?(action) } }
+    }
+
+    public func setInputEnabled(_ enabled: Bool) { inputEnabled = enabled }
+
+    /// Called by the SwiftUI/UIKit host for active/inactive/background transitions.
+    public func setApplicationActive(_ active: Bool) {
+        applicationIsActive = active
+        if active {
+            configureAudioSession()
+            updatePlaybackState()
+        } else {
+            view.isPlaying = false
+            deactivateAudioSession()
+        }
+    }
+
+    public func setAudioEnabled(_ enabled: Bool) {
+        audioEnabled = enabled
+        if enabled && applicationIsActive && !audioInterrupted { configureAudioSession() }
+        else { deactivateAudioSession() }
+    }
+
+    public func pause() {
+        manuallyPaused = true
+        updatePlaybackState()
+    }
+
+    public func resume() {
+        manuallyPaused = false
+        updatePlaybackState()
+    }
+
+    /// Explicit teardown for hosts that permanently remove the runtime.
+    public func dispose() {
+        stopEngineLoop()
+        view.isPlaying = false
+        view.delegate = nil
+        scene.physicsWorld.contactDelegate = nil
+        notificationObservers.forEach(NotificationCenter.default.removeObserver)
+        notificationObservers.removeAll()
+        deactivateAudioSession()
+        onAction = nil
+        onCollision = nil
+        onEngineHUDUpdate = nil
+    }
+
+    deinit {
+        notificationObservers.forEach(NotificationCenter.default.removeObserver)
+    }
+
+    private func updatePlaybackState() {
+        let shouldPlay = applicationIsActive && !manuallyPaused
+        view.isPlaying = shouldPlay
+        if shouldPlay && audioEnabled && !audioInterrupted { configureAudioSession() }
+        else { deactivateAudioSession() }
+    }
+
+    private func configureAudioSession() {
+        guard audioEnabled, applicationIsActive, !audioInterrupted else { return }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            try session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
+            try session.setActive(true)
+            audioSessionConfigured = true
+        } catch {
+            onRuntimeError?("Unable to activate iOS audio session: \\(error)")
+        }
+    }
+
+    private func deactivateAudioSession() {
+        guard audioSessionConfigured else { return }
+        do {
+            try AVAudioSession.sharedInstance().setActive(false, options: [.notifyOthersOnDeactivation])
+        } catch {
+            onRuntimeError?("Unable to deactivate iOS audio session: \\(error)")
+        }
+        audioSessionConfigured = false
+    }
+
+    private func installLifecycleObservers() {
+        let center = NotificationCenter.default
+        notificationObservers.append(center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.setApplicationActive(false)
+        })
+        notificationObservers.append(center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.setApplicationActive(true)
+        })
+        notificationObservers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(), queue: .main) { [weak self] notification in
+            guard let self,
+                  let raw = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+            self.audioInterrupted = type == .began
+            if type == .ended && self.applicationIsActive && self.audioEnabled {
+                self.configureAudioSession()
+            } else if type == .began {
+                self.deactivateAudioSession()
+            }
+        })
+        notificationObservers.append(center.addObserver(forName: AVAudioSession.routeChangeNotification, object: AVAudioSession.sharedInstance(), queue: .main) { [weak self] _ in
+            guard let self, self.applicationIsActive, self.audioEnabled, !self.audioInterrupted else { return }
+            self.configureAudioSession()
+        })
+    }
 
     /// Starts driving the shared Kotlin engine from SceneKit's real render loop.
     /// The provider must advance the engine and return IosSceneBridge.updateRunnerSnapshotJson(...).
@@ -256,8 +374,9 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
     }
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
-        guard gesture.state == .ended else { return }
+        guard inputEnabled, gesture.state == .ended else { return }
         let delta = gesture.translation(in: view)
+        guard max(abs(delta.x), abs(delta.y)) >= 24 else { return }
         if abs(delta.x) > abs(delta.y) { performAction(delta.x < 0 ? "moveLeft" : "moveRight") }
         else { performAction(delta.y < 0 ? "jump" : "slide") }
     }
@@ -354,7 +473,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
             guard url.path.hasPrefix(root.path + "/"), FileManager.default.fileExists(atPath: url.path) else {
                 throw DevImpactRuntimeError.missingAsset(definition.file)
             }
-            let source = SCNAudioSource(url: url)!
+            guard let source = SCNAudioSource(url: url) else { throw DevImpactRuntimeError.invalidAudioSource(definition.file) }
             source.load()
             source.volume = definition.gain
             source.isPositional = definition.positional
@@ -397,7 +516,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
 }
 
 public enum DevImpactRuntimeError: Error {
-    case invalidAssetPath(String), missingAsset(String), unknownAsset(String), unknownParent(String), duplicateNode(String), invalidManifestEncoding, invalidEngineSnapshot
+    case invalidAssetPath(String), missingAsset(String), unknownAsset(String), unknownParent(String), duplicateNode(String), invalidManifestEncoding, invalidEngineSnapshot, invalidAudioSource(String)
 }
 
 private struct DevImpactSceneManifest: Decodable {

@@ -205,8 +205,8 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  }
  /** Call after movement.advance(): completes arrivals, schedules patrols and releases served detainees. */
  fun advance(society:SocietySystem,deltaSeconds:Float=0f) {
-  require(deltaSeconds.isFinite()&&deltaSeconds in 0f..0.25f)
-  transport.advance(scene,deltaSeconds)
+  require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
+  transport.advance(scene,deltaSeconds.coerceAtMost(0.25f))
   society.snapshot().cases.filter{it.status!=CourtCaseStatus.CLOSED}.forEach{case->
    val report=society.crimeReport(case.reportId)?:return@forEach
    if(patrolVehicles.values.none{it.activeCaseId==report.id})dispatchVehicleToReport(society,report.id)

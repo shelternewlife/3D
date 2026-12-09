@@ -65,6 +65,38 @@ class PsychologicalStateSystemTest {
         assertTrue(weights.values.all { it in 0f..1f })
     }
 
+    @Test fun angerSadnessAndAnxietyHaveIndependentEnvironmentalDynamics() {
+        val (scene, character) = character()
+        val initial = PsychologicalStateSystem.create(scene, character.id)
+        val result = PsychologicalStateSystem.update(scene, initial, 12f,
+            environment = PsychologicalEnvironment(provocation = 1f, frustration = 0.8f, loss = 1f, uncertainty = 1f))
+        assertTrue(result.state.anger > 0f)
+        assertTrue(result.state.sadness > 0f)
+        assertTrue(result.state.anxiety > 0f)
+        assertTrue(result.events.any { it.type == "ANGER_HIGH" })
+        assertTrue(result.events.any { it.type == "SADNESS_HIGH" })
+        assertTrue(result.events.any { it.type == "ANXIETY_HIGH" })
+    }
+
+    @Test fun betrayalDamagesTrustAndReassuranceReducesFearAndAnxiety() {
+        val initial = PsychologicalState("npc")
+        val betrayed = PsychologicalStateSystem.applyStimulus(initial, PsychologicalStimulus.betrayal()).state
+        assertTrue(betrayed.anger > initial.anger)
+        assertTrue(betrayed.trust < initial.trust)
+        val reassured = PsychologicalStateSystem.applyStimulus(
+            betrayed.copy(fear = 50f, anxiety = 60f), PsychologicalStimulus.reassurance()).state
+        assertTrue(reassured.fear < 50f)
+        assertTrue(reassured.anxiety < 60f)
+    }
+
+    @Test fun lowMoraleAndEmotionalOverloadAffectGameplay() {
+        val state = PsychologicalState("npc", anger = 85f, sadness = 90f, anxiety = 88f, morale = 15f)
+        assertTrue(state.emotionallyOverloaded)
+        val effects = PsychologicalStateSystem.effects(state)
+        assertTrue(effects.decisionDelayMultiplier > 1f)
+        assertTrue(effects.socialEngagementMultiplier < 1f)
+    }
+
     @Test fun stateIsSerializableAndInvalidInputsAreRejected() {
         val (scene, character) = character()
         val state = PsychologicalStateSystem.create(scene, character.id)

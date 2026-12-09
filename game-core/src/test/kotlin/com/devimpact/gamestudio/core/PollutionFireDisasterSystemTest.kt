@@ -125,4 +125,71 @@ class PollutionFireDisasterSystemTest {
         assertFalse(restored.flammableObjects().any{it.objectId==target.id})
     }
 
+    @Test fun tsunamiExpandsWavefrontAndDamagesCoastalObjects() {
+        val scene=GameObjectScene()
+        val near=scene.create(GameObjectType.CUBE,"Coastal crate")
+        near.transform=ObjectTransform(position=Float3(3f,0f,0f))
+        near.rigidBody=RigidBodyComponent(mass=2f)
+        val system=PollutionFireDisasterSystem()
+        system.startDisaster("wave",NaturalDisasterKind.TSUNAMI,Float3(),100f,1f,30f)
+        val first=system.advance(scene,1f)
+        assertTrue(first.events.any{it.type=="DISASTER_EXPOSURE"&&it.targetId==near.id})
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)>0f)
+        assertTrue(near.rigidBody!!.linearVelocity.x>0f)
+    }
+
+    @Test fun hurricaneAndDroughtChangeTerrainAndCreatePollution() {
+        val scene=GameObjectScene()
+        val system=PollutionFireDisasterSystem()
+        system.registerTerrainCell(HazardTerrainCell("soil",Float3(),20f,10f,soilMoisture=0.8f,soilStability=0.8f))
+        system.startDisaster("dry",NaturalDisasterKind.DROUGHT,Float3(),30f,1f,3600f)
+        system.startDisaster("cyclone",NaturalDisasterKind.HURRICANE,Float3(100f,0f,0f),30f,1f,3600f,direction=Float3(1f,0f,0f))
+        system.advance(scene,3600f)
+        assertTrue(system.terrainCells().single().soilMoisture<0.8f)
+        assertTrue(system.pollutionAt(Float3(100f,0f,0f),PollutionKind.WATER)>0f)
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.AIR)>0f)
+    }
+
+    @Test fun earthquakeAndLandslideReduceTerrainStabilityAndTriggerSlopeFailure() {
+        val scene=GameObjectScene()
+        val system=PollutionFireDisasterSystem()
+        system.registerTerrainCell(HazardTerrainCell("slope",Float3(),15f,80f,soilStability=0.2f,slopeDegrees=35f))
+        system.startDisaster("quake",NaturalDisasterKind.EARTHQUAKE,Float3(),30f,1f,600f)
+        val result=system.advance(scene,60f)
+        assertTrue(system.terrainCells().single().soilStability<0.2f)
+        assertTrue(result.events.any{it.type=="LANDSLIDE_TRIGGERED"})
+        assertTrue(system.disasters().any{it.kind==NaturalDisasterKind.LANDSLIDE})
+    }
+
+    @Test fun chemicalSpillsDecayAndCanBeRemediated() {
+        val system=PollutionFireDisasterSystem()
+        system.addChemicalSpill(ChemicalSpill("spill-1","solvent",PollutionKind.WATER,Float3(),10f,20f,0.9f,48f))
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)>0f)
+        val remaining=system.remediateChemicalSpill("spill-1",5f)
+        assertEquals(15f,remaining!!.massKg,0.001f)
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.WATER)<9f)
+        system.advance(GameObjectScene(),48f*3600f)
+        assertTrue(system.chemicalSpills().isEmpty())
+    }
+
+    @Test fun wasteDegradesIntoLeachateAndCanBeRemoved() {
+        val system=PollutionFireDisasterSystem()
+        system.addWasteDeposit(WasteDeposit("dump",Float3(),8f,100f,WasteMaterial.HAZARDOUS,0.8f,0.1f))
+        system.advance(GameObjectScene(),86400f)
+        assertTrue(system.wasteDeposits().single().massKg<100f)
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.WASTE_LEACHATE)>0f)
+        system.cleanupWaste("dump",100f)
+        assertTrue(system.wasteDeposits().isEmpty())
+    }
+
+    @Test fun volcanicEruptionCreatesAshAndHeatFront() {
+        val scene=GameObjectScene()
+        val system=PollutionFireDisasterSystem()
+        system.startDisaster("eruption",NaturalDisasterKind.VOLCANO,Float3(),50f,1f,600f)
+        val result=system.advance(scene,60f)
+        assertTrue(result.events.any{it.type=="VOLCANIC_HEAT_FRONT"})
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.AIR)>0f)
+        assertTrue(system.pollutionAt(Float3(),PollutionKind.SOIL)>0f)
+    }
+
 }

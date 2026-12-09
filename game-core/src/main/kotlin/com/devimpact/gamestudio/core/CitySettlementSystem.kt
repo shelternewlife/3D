@@ -70,6 +70,71 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
   val record=SettlementRoad(id,road.id,start,end,width);settlements[settlementId]=city.copy(roads=city.roads+record);return record
  }
 
+ fun ensureDistrict(settlementId:String,id:String,name:String,zone:CityZoneKind,center:Float3,width:Float=24f,depth:Float=24f):CityDistrict {
+  val city=requireSettlement(settlementId)
+  return city.districts.firstOrNull{it.id==id}?:addDistrict(settlementId,id,name,zone,center,width,depth)
+ }
+
+ fun constructPublicFacility(settlementId:String,id:String,districtId:String,name:String,service:CityServiceKind,center:Float3,capacity:Int,coverageRadius:Float):CityFacility {
+  val city=requireSettlement(settlementId)
+  require(city.facilities.none{it.id==id}&&city.districts.any{it.id==districtId})
+  val root=scene.create(GameObjectType.EMPTY_PARENT,name,city.rootObjectId)
+  root.transform=ObjectTransform(center)
+  fun part(label:String,at:Float3,size:Float3,color:Float3,collidable:Boolean=true):GameObject {
+   val obj=scene.create(GameObjectType.CUBE,label,root.id)
+   obj.transform=ObjectTransform(at,scale=size)
+   obj.material=MaterialComponent(color=color,roughness=0.82f)
+   if(collidable)obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX)
+   return obj
+  }
+  val wall=Float3(0.72f,0.72f,0.68f);val trim=Float3(0.28f,0.32f,0.38f);val roof=Float3(0.24f,0.28f,0.34f)
+  part(name+" foundation",Float3(0f,0.15f,0f),Float3(15f,0.3f,13f),trim)
+  part(name+" ground floor",Float3(0f,1.8f,-6.2f),Float3(15f,3.6f,0.35f),wall)
+  part(name+" rear wall",Float3(0f,1.8f,6.2f),Float3(15f,3.6f,0.35f),wall)
+  part(name+" left wall",Float3(-7.3f,1.8f,0f),Float3(0.35f,3.6f,12.5f),wall)
+  part(name+" right wall",Float3(7.3f,1.8f,0f),Float3(0.35f,3.6f,12.5f),wall)
+  part(name+" roof slab",Float3(0f,3.75f,0f),Float3(15.8f,0.45f,13.8f),roof)
+  part(name+" entrance steps",Float3(0f,0.18f,7.2f),Float3(4.2f,0.36f,2.0f),trim)
+  part(name+" entrance canopy",Float3(0f,4.0f,7.0f),Float3(5.2f,0.28f,2.0f),roof)
+  part(name+" entrance door",Float3(0f,1.25f,-6.0f),Float3(1.5f,2.5f,0.16f),trim,false)
+  for(level in 0..1) for(side in -2..2) {
+   val x=side*2.65f
+   part(name+" front window",Float3(x,1.65f+level*1.45f,-6.0f),Float3(1.45f,0.95f,0.10f),Float3(0.28f,0.48f,0.62f),false)
+   part(name+" rear window",Float3(x,1.65f+level*1.45f,6.0f),Float3(1.45f,0.95f,0.10f),Float3(0.28f,0.48f,0.62f),false)
+  }
+  for(x in listOf(-6.8f,6.8f)) part(name+" facade column",Float3(x,1.9f,-7.0f),Float3(0.42f,3.8f,0.42f),trim)
+  val lamp=scene.create(GameObjectType.LIGHT,name+" exterior lighting",root.id)
+  lamp.transform=ObjectTransform(Float3(0f,3.0f,-7.3f))
+  lamp.light=LightComponent(kind="POINT",color=Float3(1f,0.86f,0.62f),intensity=1.8f,range=18f,enabled=true)
+  return registerFacility(settlementId,id,districtId,name,service,root.id,capacity,coverageRadius)
+ }
+
+ fun constructResidentialBlock(settlementId:String,id:String,districtId:String,name:String,center:Float3):String {
+  val city=requireSettlement(settlementId);val district=city.districts.firstOrNull{it.id==districtId}?:error("Residential district missing.")
+  require(district.zone==CityZoneKind.RESIDENTIAL&&id.isNotBlank()&&city.districts.none{it.buildingIds.any{building->scene.find(building)?.name==name}})
+  val root=scene.create(GameObjectType.EMPTY_PARENT,name,city.rootObjectId);root.transform=ObjectTransform(center)
+  fun part(label:String,at:Float3,size:Float3,color:Float3,solid:Boolean=true) {
+   val obj=scene.create(GameObjectType.CUBE,label,root.id);obj.transform=ObjectTransform(at,scale=size);obj.material=MaterialComponent(color=color,roughness=0.88f)
+   if(solid)obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX)
+  }
+  val facade=Float3(0.76f,0.68f,0.55f);val trim=Float3(0.32f,0.25f,0.19f)
+  part(name+" foundation",Float3(0f,0.15f,0f),Float3(16f,0.3f,13f),trim)
+  part(name+" rear wall",Float3(0f,4.0f,-6f),Float3(16f,8f,0.3f),facade)
+  part(name+" front wall",Float3(0f,4.0f,6f),Float3(16f,8f,0.3f),facade)
+  part(name+" side wall",Float3(-8f,4.0f,0f),Float3(0.3f,8f,12f),facade)
+  part(name+" side wall",Float3(8f,4.0f,0f),Float3(0.3f,8f,12f),facade)
+  part(name+" roof",Float3(0f,8.15f,0f),Float3(16.5f,0.35f,13f),trim)
+  for(level in 0..2) for(side in -2..2) {
+   val x=side*2.7f
+   part(name+" balcony",Float3(x,1.1f+level*2.45f,6.75f),Float3(2.0f,0.14f,1.1f),trim)
+   part(name+" window",Float3(x,1.9f+level*2.45f,5.88f),Float3(1.4f,1.2f,0.1f),Float3(0.25f,0.46f,0.6f),false)
+  }
+  part(name+" main entrance",Float3(0f,1.1f,6.05f),Float3(1.4f,2.2f,0.12f),trim,false)
+  val next=city.copy(districts=city.districts.map{if(it.id==districtId)it.copy(buildingIds=it.buildingIds+root.id)else it})
+  settlements[settlementId]=next
+  return root.id
+ }
+
  fun registerFacility(settlementId:String,id:String,districtId:String,name:String,service:CityServiceKind,sceneObjectId:String,capacity:Int,coverageRadius:Float):CityFacility {
   val city=requireSettlement(settlementId);require(city.districts.any{it.id==districtId}){"District does not exist."}
   require(id.isNotBlank() && city.facilities.none{it.id==id})

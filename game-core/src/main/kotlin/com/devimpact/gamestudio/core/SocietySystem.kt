@@ -150,6 +150,28 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   part("Defense table",Float3(3.2f,0.65f,-1.5f),Float3(2.8f,0.8f,1.1f),wood)
   part("Accused dock",Float3(0f,0.55f,1.1f),Float3(2.4f,1.1f,1.2f),wood)
   for(row in 0..2) for(side in 0..3) part("Public gallery seat",Float3(-6f+side*4f,0.48f,3f+row*1.1f),Float3(2.4f,0.55f,0.55f),wood)
+  // Jury enclosure, witness stand, clerk station and secure accused dock.
+  part("Jury platform",Float3(-6.2f,0.32f,-3.6f),Float3(4.6f,0.55f,2.4f),stone)
+  for(i in 0..5) part("Jury chair",Float3(-7.8f+(i%3)*1.5f,0.62f,-4.2f+(i/3)*1.1f),Float3(0.72f,0.9f,0.72f),wood)
+  part("Witness platform",Float3(6.1f,0.32f,-3.6f),Float3(3.8f,0.55f,2.2f),stone)
+  part("Witness stand",Float3(6.1f,0.9f,-3.6f),Float3(1.8f,1.1f,1.0f),wood)
+  part("Clerk desk",Float3(0f,0.58f,-2.9f),Float3(2.4f,0.85f,0.9f),wood)
+  part("Court seal backing",Float3(0f,3.25f,-6.78f),Float3(2.2f,1.4f,0.12f),wood)
+  part("Court seal",Float3(0f,3.25f,-6.68f),Float3(0.75f,0.75f,0.08f),Float3(0.78f,0.68f,0.32f))
+  part("Front entrance portico roof",Float3(0f,4.7f,8.4f),Float3(12f,0.45f,4.2f),stone)
+  for(x in listOf(-5f,5f)) {
+   part("Entrance portico column",Float3(x,2.2f,8.8f),Float3(0.65f,4.4f,0.65f),stone)
+   part("Column capital",Float3(x,4.45f,8.8f),Float3(1.0f,0.3f,1.0f),stone)
+  }
+  part("Entrance steps",Float3(0f,-0.2f,9.3f),Float3(8f,0.35f,2.4f),stone)
+  part("Security screening desk",Float3(-6.5f,0.62f,5.5f),Float3(2.4f,1.0f,0.9f),wood)
+  part("Court security scanner",Float3(-6.5f,1.2f,6.7f),Float3(1.1f,2.4f,0.16f),Float3(0.22f,0.28f,0.34f))
+  for(x in listOf(-6.4f,6.4f)) for(z in listOf(-5.2f,5.2f))
+   part("Courtroom window",Float3(x,2.6f,z),Float3(0.12f,1.5f,2.0f),Float3(0.26f,0.48f,0.62f))
+  part("Courtroom roof",Float3(0f,4.65f,0f),Float3(18.2f,0.35f,14.2f),stone)
+  val ceiling=scene.create(GameObjectType.LIGHT,"Courtroom ceiling lights",root.id)
+  ceiling.transform=ObjectTransform(Float3(0f,4.1f,0f))
+  ceiling.light=LightComponent(kind="AREA",color=Float3(1f,0.91f,0.76f),intensity=2.4f,range=22f,enabled=true)
   return registerCourt(scene,id,communityId,root.id,judges,capacity)
  }
  fun registerCourt(scene:GameObjectScene,id:String,communityId:String,courtObjectId:String,judges:Set<String>,capacity:Int):CourtRecord {

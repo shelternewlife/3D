@@ -80,6 +80,13 @@ class SurvivalGameplayRuntime(
     }
 
     fun state(characterId: String): SurvivalCharacterRuntimeState? = states[characterId]
+    fun updateMedicalHealth(characterId: String, health: CharacterHealthState): SurvivalCharacterRuntimeState {
+        require(health.characterId == characterId)
+        val current = states[characterId] ?: error("Character survival state is not registered.")
+        val next = current.copy(health = health, needs = current.needs.copy(health = health.health))
+        states[characterId] = next
+        return next
+    }
     fun states(): List<SurvivalCharacterRuntimeState> = states.values.toList()
     fun weatherSystem(): WeatherSurvivalSystem = weather
     fun worldClockAdvance(deltaSeconds: Float) { world.advance(deltaSeconds) }

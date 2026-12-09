@@ -453,6 +453,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     var lastMultiphaseAdvance: MultiphaseAdvanceReport? = null
         private set
     private var survivalGameplayRuntime: SurvivalGameplayRuntime? = null
+    private var medicalEmergencyRuntime: MedicalEmergencySystem? = null
+    var lastMedicalEmergencyUpdate: MedicalEmergencyUpdate? = null
+        private set
     var lastSurvivalGameplayUpdates: List<SurvivalGameplayUpdate> = emptyList()
         private set
     private var hazardSimulation: PollutionFireDisasterSystem? = null
@@ -542,6 +545,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             .forEach { runtime.registerCharacter(this, it.id) }
     }
     fun survivalGameplayRuntime(): SurvivalGameplayRuntime? = survivalGameplayRuntime
+    fun bindMedicalEmergency(system: MedicalEmergencySystem) {
+        require(survivalGameplayRuntime != null) { "Bind survival gameplay before medical emergency simulation." }
+        medicalEmergencyRuntime = system
+    }
+    fun medicalEmergencySystem(): MedicalEmergencySystem? = medicalEmergencyRuntime
+    fun unbindMedicalEmergency() { medicalEmergencyRuntime = null; lastMedicalEmergencyUpdate = null }
     fun unbindSurvivalGameplay() {
         survivalGameplayRuntime = null
         lastSurvivalGameplayUpdates = emptyList()
@@ -849,6 +858,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             survivalGameplayRuntime?.let { runtime ->
                 runtime.worldClockAdvance(dt)
                 lastSurvivalGameplayUpdates = runtime.advance(this,dt)
+                medicalEmergencyRuntime?.let { medical ->
+                    lastMedicalEmergencyUpdate = medical.advance(this, runtime, dt)
+                }
             }
         }
     }

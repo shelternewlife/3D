@@ -1,0 +1,508 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.sqrt
+
+@Serializable
+enum class MedicalSymptom {
+    FEVER, CHILLS, FATIGUE, PAIN, BLEEDING, SWELLING, WOUND_REDNESS,
+    COUGH, SHORTNESS_OF_BREATH, NAUSEA, VOMITING, DIARRHEA, DIZZINESS,
+    CONFUSION, DEHYDRATION, CHEST_PAIN, BURNING_SKIN, LOSS_OF_CONSCIOUSNESS
+}
+@Serializable
+data class CharacterSymptom(
+    val type: MedicalSymptom,
+    val severity: Float,
+    val onsetHours: Float,
+    val source: String = "OBSERVED"
+) {
+    init { require(severity.isFinite() && severity in 0f..100f && onsetHours.isFinite() && onsetHours >= 0f) }
+}
+@Serializable
+data class DiagnosisCandidate(val disease: DiseaseType, val confidence: Float, val supportingSymptoms: List<MedicalSymptom>)
+@Serializable
+data class MedicalDiagnosis(
+    val characterId: String,
+    val candidates: List<DiagnosisCandidate>,
+    val primary: DiseaseType?,
+    val assessedAtHours: Float,
+    val requiresEmergencyCare: Boolean
+)
+@Serializable
+enum class MedicationKind { ANTIBIOTIC, ANTIVIRAL, ANTIPYRETIC, ANTIDOTE, ANALGESIC, ANTISEPTIC, BANDAGE, BROAD_SPECTRUM }
+@Serializable
+data class MedicationDefinition(
+    val itemId: String,
+    val kind: MedicationKind,
+    val diseaseTargets: Set<DiseaseType> = emptySet(),
+    val injuryTargets: Set<InjuryType> = emptySet(),
+    val effectiveness: Float = 20f,
+    val healthRestoration: Float = 0f
+) {
+    init {
+        require(itemId.isNotBlank() && effectiveness.isFinite() && effectiveness in 0.1f..100f)
+        require(healthRestoration.isFinite() && healthRestoration in 0f..100f)
+    }
+}
+@Serializable
+enum class HospitalDepartment { EMERGENCY, SURGERY, GENERAL_WARD, PHARMACY, DIAGNOSTICS }
+@Serializable
+data class HospitalFacility(
+    val id: String,
+    val sceneObjectId: String,
+    val name: String,
+    val position: Float3,
+    val beds: Int,
+    val staffedBeds: Int,
+    val surgeons: Int,
+    val stock: Map<String, Int> = emptyMap(),
+    val occupiedPatientIds: List<String> = emptyList(),
+    val departments: Set<HospitalDepartment> = HospitalDepartment.values().toSet()
+) {
+    init {
+        require(id.isNotBlank() && sceneObjectId.isNotBlank() && name.isNotBlank())
+        require(beds > 0 && staffedBeds in 0..beds && surgeons >= 0)
+        require(stock.values.all { it >= 0 } && occupiedPatientIds.distinct().size == occupiedPatientIds.size)
+    }
+}
+@Serializable
+enum class SurgicalProcedureType { WOUND_REPAIR, FRACTURE_FIXATION, BURN_DEBRIDEMENT, TRAUMA_SURGERY }
+@Serializable
+enum class ProcedureStatus { SCHEDULED, IN_PROGRESS, COMPLETED, CANCELLED, FAILED }
+@Serializable
+data class SurgicalProcedure(
+    val id: String,
+    val patientId: String,
+    val hospitalId: String,
+    val injuryId: String,
+    val type: SurgicalProcedureType,
+    val durationSeconds: Float,
+    val elapsedSeconds: Float = 0f,
+    val status: ProcedureStatus = ProcedureStatus.SCHEDULED
+) {
+    init {
+        require(id.isNotBlank() && patientId.isNotBlank() && hospitalId.isNotBlank() && injuryId.isNotBlank())
+        require(durationSeconds.isFinite() && durationSeconds >= 1f && elapsedSeconds.isFinite() && elapsedSeconds >= 0f)
+    }
+}
+@Serializable
+enum class MedicalTriageLevel { ROUTINE, URGENT, EMERGENCY, IMMEDIATE, DECEASED }
+@Serializable
+enum class AmbulanceMissionStatus { TO_PATIENT, PICKUP, TO_HOSPITAL, ARRIVED, FAILED, CANCELLED }
+@Serializable
+data class AmbulanceMission(
+    val id: String,
+    val ambulanceId: String,
+    val patientId: String,
+    val hospitalId: String,
+    val status: AmbulanceMissionStatus,
+    val createdAtHours: Float,
+    val failureReason: String? = null
+) {
+    init { require(id.isNotBlank() && ambulanceId.isNotBlank() && patientId.isNotBlank() && hospitalId.isNotBlank()) }
+}
+@Serializable
+data class MedicalCharacterRecord(
+    val characterId: String,
+    val symptoms: List<CharacterSymptom> = emptyList(),
+    val lastDiagnosis: MedicalDiagnosis? = null,
+    val triage: MedicalTriageLevel = MedicalTriageLevel.ROUTINE,
+    val admittedHospitalId: String? = null
+)
+@Serializable
+data class MedicalEmergencySnapshot(
+    val characters: List<MedicalCharacterRecord> = emptyList(),
+    val hospitals: List<HospitalFacility> = emptyList(),
+    val procedures: List<SurgicalProcedure> = emptyList(),
+    val ambulances: List<AmbulanceMission> = emptyList(),
+    val elapsedHours: Float = 0f
+) {
+    init {
+        require(characters.map { it.characterId }.distinct().size == characters.size)
+        require(hospitals.map { it.id }.distinct().size == hospitals.size)
+        require(procedures.map { it.id }.distinct().size == procedures.size)
+        require(ambulances.map { it.id }.distinct().size == ambulances.size)
+        require(elapsedHours.isFinite() && elapsedHours >= 0f)
+    }
+}
+data class MedicalEmergencyUpdate(
+    val snapshot: MedicalEmergencySnapshot,
+    val events: List<String>
+)
+
+/**
+ * Functional medical gameplay runtime: symptom observation and differential diagnosis,
+ * contact-based disease transmission, medicine and dressing consumption, hospital beds,
+ * staffed surgical procedures, triage and autonomously driven ambulance missions.
+ * It is intentionally a game simulation, not a clinical model.
+ */
+class MedicalEmergencySystem(
+    private val inventory: InventoryCapacitySystem,
+    initial: MedicalEmergencySnapshot = MedicalEmergencySnapshot()
+) {
+    private val records = linkedMapOf<String, MedicalCharacterRecord>().apply { initial.characters.forEach { put(it.characterId, it) } }
+    private val hospitals = linkedMapOf<String, HospitalFacility>().apply { initial.hospitals.forEach { put(it.id, it) } }
+    private val procedures = linkedMapOf<String, SurgicalProcedure>().apply { initial.procedures.forEach { put(it.id, it) } }
+    private val missions = linkedMapOf<String, AmbulanceMission>().apply { initial.ambulances.forEach { put(it.id, it) } }
+    private val exposureHours = linkedMapOf<Pair<String, DiseaseType>, Float>()
+    private val transport = VehicleTransportLogisticsSystem()
+    private val medications = linkedMapOf<String, MedicationDefinition>()
+    private var elapsedHours = initial.elapsedHours
+    private var nextId = 1L
+
+    init {
+        val catalog = listOf(
+            MedicationDefinition("antibiotic", MedicationKind.ANTIBIOTIC, setOf(DiseaseType.INFECTION), effectiveness = 24f),
+            MedicationDefinition("antiviral", MedicationKind.ANTIVIRAL, setOf(DiseaseType.RESPIRATORY), effectiveness = 18f),
+            MedicationDefinition("antipyretic", MedicationKind.ANTIPYRETIC, setOf(DiseaseType.FEVER), effectiveness = 22f),
+            MedicationDefinition("antidote", MedicationKind.ANTIDOTE, setOf(DiseaseType.POISONING), effectiveness = 40f),
+            MedicationDefinition("analgesic", MedicationKind.ANALGESIC, effectiveness = 10f, healthRestoration = 4f),
+            MedicationDefinition("antiseptic", MedicationKind.ANTISEPTIC, injuryTargets = setOf(InjuryType.WOUND, InjuryType.BURN), effectiveness = 16f),
+            MedicationDefinition("medical_bandage", MedicationKind.BANDAGE, injuryTargets = setOf(InjuryType.WOUND, InjuryType.BURN), effectiveness = 28f),
+            MedicationDefinition("broad_spectrum_medicine", MedicationKind.BROAD_SPECTRUM,
+                diseaseTargets = setOf(DiseaseType.INFECTION, DiseaseType.FEVER, DiseaseType.RESPIRATORY, DiseaseType.POISONING),
+                injuryTargets = setOf(InjuryType.WOUND, InjuryType.BURN, InjuryType.CONTUSION), effectiveness = 14f)
+        )
+        catalog.forEach { medications[it.itemId] = it }
+        catalog.forEach { if (inventory.definitions().none { d -> d.id == it.itemId }) inventory.defineItem(CarryItemDefinition(it.itemId, it.itemId.replace('_', ' '), 0.08f, 20)) }
+    }
+
+    fun registerMedication(definition: MedicationDefinition) {
+        medications[definition.itemId] = definition
+        if (inventory.definitions().none { it.id == definition.itemId }) inventory.defineItem(
+            CarryItemDefinition(definition.itemId, definition.itemId.replace('_', ' '), 0.08f, 20))
+    }
+    fun medicationCatalog(): List<MedicationDefinition> = medications.values.toList()
+    fun characterRecord(id: String): MedicalCharacterRecord? = records[id]
+    fun hospitals(): List<HospitalFacility> = hospitals.values.toList()
+    fun procedures(): List<SurgicalProcedure> = procedures.values.toList()
+    fun ambulanceMissions(): List<AmbulanceMission> = missions.values.toList()
+
+    fun createHospital(
+        scene: GameObjectScene, id: String, name: String, position: Float3,
+        beds: Int = 12, staffedBeds: Int = beds, surgeons: Int = 2,
+        initialStock: Map<String, Int> = mapOf("antibiotic" to 30, "antiviral" to 20, "antipyretic" to 30,
+            "antidote" to 10, "analgesic" to 40, "antiseptic" to 30, "medical_bandage" to 60,
+            "broad_spectrum_medicine" to 15)
+    ): HospitalFacility {
+        require(id.isNotBlank() && id !in hospitals && name.isNotBlank())
+        require(beds > 0 && staffedBeds in 0..beds && surgeons >= 0 && initialStock.values.all { it >= 0 })
+        val building = scene.create(GameObjectType.CUBE, name)
+        building.transform = ObjectTransform(position = position, scale = Float3(12f, 5f, 10f))
+        building.material = MaterialComponent(Float3(0.88f, 0.9f, 0.92f), 0.18f, 0.55f)
+        building.collider = ColliderComponent(ColliderShape.BOX, radius = 6f, height = 5f)
+        val next = HospitalFacility(id, building.id, name, position, beds, staffedBeds, surgeons, initialStock.toMap())
+        hospitals[id] = next
+        return next
+    }
+
+    fun admit(scene: GameObjectScene, hospitalId: String, patientId: String, radius: Float = 16f): HospitalFacility {
+        require(radius.isFinite() && radius > 0f)
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        val patient = scene.find(patientId) ?: error("Patient does not exist.")
+        require(patient.active && patient.type == GameObjectType.CHARACTER)
+        require(distance(patient.transform.position, hospital.position) <= radius) { "Patient is not at the hospital." }
+        require(hospital.staffedBeds > hospital.occupiedPatientIds.size) { "No staffed hospital bed is available." }
+        val updated = hospital.copy(occupiedPatientIds = hospital.occupiedPatientIds + patientId)
+        hospitals[hospitalId] = updated
+        records[patientId] = (records[patientId] ?: MedicalCharacterRecord(patientId)).copy(admittedHospitalId = hospitalId)
+        return updated
+    }
+
+    fun discharge(hospitalId: String, patientId: String): HospitalFacility {
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        require(patientId in hospital.occupiedPatientIds)
+        val updated = hospital.copy(occupiedPatientIds = hospital.occupiedPatientIds - patientId)
+        hospitals[hospitalId] = updated
+        records[patientId]?.let { records[patientId] = it.copy(admittedHospitalId = null) }
+        return updated
+    }
+
+    fun dispenseFromHospital(hospitalId: String, patientId: String, itemId: String, quantity: Int = 1) {
+        require(quantity > 0)
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        require(patientId in hospital.occupiedPatientIds) { "Patient must be admitted before receiving hospital medicine." }
+        val available = hospital.stock[itemId] ?: 0
+        require(available >= quantity) { "Hospital pharmacy stock is insufficient." }
+        inventory.add(patientId, itemId, quantity)
+        hospitals[hospitalId] = hospital.copy(stock = hospital.stock + (itemId to available - quantity))
+    }
+
+    fun reportSymptom(characterId: String, symptom: MedicalSymptom, severity: Float, source: String = "OBSERVED"): MedicalCharacterRecord {
+        require(severity.isFinite() && severity in 0f..100f)
+        val record = records[characterId] ?: MedicalCharacterRecord(characterId)
+        val existing = record.symptoms.firstOrNull { it.type == symptom }
+        val nextSymptoms = if (existing == null) record.symptoms + CharacterSymptom(symptom, severity, elapsedHours, source)
+            else record.symptoms.map { if (it.type == symptom) it.copy(severity = severity, source = source) else it }
+        return record.copy(symptoms = nextSymptoms).also { records[characterId] = it }
+    }
+
+    fun diagnose(characterId: String, health: CharacterHealthState): MedicalDiagnosis {
+        require(health.characterId == characterId)
+        val record = records[characterId] ?: MedicalCharacterRecord(characterId)
+        val observed = (record.symptoms.map { it.type } + symptomsFromHealth(health)).toSet()
+        val signatures = mapOf(
+            DiseaseType.INFECTION to setOf(MedicalSymptom.FEVER, MedicalSymptom.FATIGUE, MedicalSymptom.WOUND_REDNESS, MedicalSymptom.PAIN),
+            DiseaseType.FEVER to setOf(MedicalSymptom.FEVER, MedicalSymptom.CHILLS, MedicalSymptom.PAIN, MedicalSymptom.FATIGUE),
+            DiseaseType.POISONING to setOf(MedicalSymptom.NAUSEA, MedicalSymptom.VOMITING, MedicalSymptom.DIARRHEA, MedicalSymptom.DIZZINESS),
+            DiseaseType.RESPIRATORY to setOf(MedicalSymptom.COUGH, MedicalSymptom.SHORTNESS_OF_BREATH, MedicalSymptom.FEVER, MedicalSymptom.FATIGUE)
+        )
+        val candidates = signatures.map { (disease, signature) ->
+            val matched = signature.intersect(observed).toList()
+            val confidence = if (matched.isEmpty()) 0f else (matched.size.toFloat() / signature.size * 100f).coerceAtMost(98f)
+            DiagnosisCandidate(disease, confidence, matched)
+        }.filter { it.confidence >= 20f }.sortedByDescending { it.confidence }
+        val emergency = health.health <= 20f || health.bleeding ||
+            observed.any { it in setOf(MedicalSymptom.SHORTNESS_OF_BREATH, MedicalSymptom.CHEST_PAIN, MedicalSymptom.LOSS_OF_CONSCIOUSNESS) }
+        val diagnosis = MedicalDiagnosis(characterId, candidates, candidates.firstOrNull()?.disease, elapsedHours, emergency)
+        records[characterId] = record.copy(lastDiagnosis = diagnosis)
+        return diagnosis
+    }
+
+    fun triage(health: CharacterHealthState, symptoms: List<CharacterSymptom> = emptyList()): MedicalTriageLevel {
+        if (!health.alive) return MedicalTriageLevel.DECEASED
+        val types = symptoms.map { it.type }.toSet()
+        return when {
+            health.health <= 15f || MedicalSymptom.LOSS_OF_CONSCIOUSNESS in types ||
+                MedicalSymptom.CHEST_PAIN in types || MedicalSymptom.SHORTNESS_OF_BREATH in types -> MedicalTriageLevel.IMMEDIATE
+            health.bleeding || health.health <= 40f || health.criticalInjuries.isNotEmpty() -> MedicalTriageLevel.EMERGENCY
+            health.diseases.any { it.severity >= 65f } -> MedicalTriageLevel.URGENT
+            health.diseases.isNotEmpty() || health.injuries.any { !it.resolved } -> MedicalTriageLevel.URGENT
+            else -> MedicalTriageLevel.ROUTINE
+        }
+    }
+
+    fun applyFirstAid(characterId: String, health: CharacterHealthState, injuryId: String, itemId: String = "first_aid"): HealthUpdate {
+        require(health.characterId == characterId && health.alive)
+        inventory.remove(characterId, itemId, 1)
+        val result = HealthInjuryDiseaseSystem.treatInjury(health, injuryId, 35f)
+        records[characterId] = (records[characterId] ?: MedicalCharacterRecord(characterId))
+            .copy(triage = triage(result.state))
+        return result
+    }
+
+    fun applyBandage(characterId: String, health: CharacterHealthState, injuryId: String): HealthUpdate {
+        require(health.characterId == characterId && health.alive)
+        inventory.remove(characterId, "medical_bandage", 1)
+        val injury = health.injuries.firstOrNull { it.id == injuryId } ?: error("Injury not found.")
+        require(injury.type in setOf(InjuryType.WOUND, InjuryType.BURN)) { "Bandages are not suitable for this injury type." }
+        return HealthInjuryDiseaseSystem.treatInjury(health, injuryId, 24f)
+    }
+
+    fun administerMedication(characterId: String, health: CharacterHealthState, itemId: String): HealthUpdate {
+        require(health.characterId == characterId && health.alive)
+        val medicine = medications[itemId] ?: error("Medication is not registered.")
+        val disease = health.diseases.firstOrNull { it.type in medicine.diseaseTargets && it.stage != DiseaseStage.RECOVERING }
+        val injury = health.injuries.firstOrNull { !it.resolved && it.type in medicine.injuryTargets }
+        require(disease != null || injury != null || medicine.healthRestoration > 0f) {
+            "No current condition matches this medication."
+        }
+        inventory.remove(characterId, itemId, 1)
+        var state = health
+        val events = mutableListOf<HealthEvent>()
+        if (disease != null) {
+            val treated = HealthInjuryDiseaseSystem.treatDisease(state, disease.type, medicine.effectiveness)
+            state = treated.state; events += treated.events
+        }
+        if (injury != null) {
+            val treated = HealthInjuryDiseaseSystem.treatInjury(state, injury.id, medicine.effectiveness)
+            state = treated.state; events += treated.events
+        }
+        if (medicine.healthRestoration > 0f) {
+            val restored = HealthInjuryDiseaseSystem.restoreHealth(state, medicine.healthRestoration)
+            state = restored.state; events += restored.events
+        }
+        return HealthUpdate(state, events)
+    }
+
+    fun createAmbulance(scene: GameObjectScene, name: String = "Emergency ambulance", position: Float3 = Float3()): String {
+        val vehicle = scene.createVehicle(VehicleKind.AMBULANCE, name, position)
+        scene.setVehicleLighting(vehicle.rootId, headlights = true, emergency = true)
+        scene.setVehicleSiren(vehicle.rootId, true)
+        return vehicle.rootId
+    }
+
+    fun dispatchAmbulance(scene: GameObjectScene, ambulanceId: String, patientId: String, hospitalId: String? = null): AmbulanceMission {
+        require(missions.values.none { it.ambulanceId == ambulanceId && it.status in setOf(AmbulanceMissionStatus.TO_PATIENT, AmbulanceMissionStatus.PICKUP, AmbulanceMissionStatus.TO_HOSPITAL) }) {
+            "Ambulance already has an active mission."
+        }
+        val ambulance = scene.find(ambulanceId) ?: error("Ambulance does not exist.")
+        val patient = scene.find(patientId) ?: error("Patient does not exist.")
+        require(ambulance.vehicle?.kind == VehicleKind.AMBULANCE && patient.type == GameObjectType.CHARACTER && patient.active)
+        val hospital = if (hospitalId != null) hospitals[hospitalId] ?: error("Hospital does not exist.")
+            else hospitals.values.minByOrNull { distance(it.position, patient.transform.position) } ?: error("No hospital is registered.")
+        val dx = ambulance.transform.position.x - patient.transform.position.x
+        val dz = ambulance.transform.position.z - patient.transform.position.z
+        val length = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001f)
+        val approach = Float3(patient.transform.position.x + dx / length * 3f, patient.transform.position.y,
+            patient.transform.position.z + dz / length * 3f)
+        val id = "ambulance-mission-$nextId"
+        nextId++
+        VehicleNavigationSystem.start(scene, ambulanceId, listOf(approach), targetSpeed = 13f, waypointRadius = 3f)
+        val mission = AmbulanceMission(id, ambulanceId, patientId, hospital.id, AmbulanceMissionStatus.TO_PATIENT, elapsedHours)
+        missions[id] = mission
+        return mission
+    }
+
+    fun startSurgery(
+        patientId: String, hospitalId: String, injuryId: String,
+        type: SurgicalProcedureType, durationSeconds: Float = 60f
+    ): SurgicalProcedure {
+        require(durationSeconds.isFinite() && durationSeconds in 1f..7200f)
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        require(patientId in hospital.occupiedPatientIds && hospital.surgeons > 0)
+        require(HospitalDepartment.SURGERY in hospital.departments)
+        val procedureId = "procedure-$nextId"; nextId++
+        val procedure = SurgicalProcedure(procedureId, patientId, hospitalId, injuryId, type, durationSeconds,
+            status = ProcedureStatus.IN_PROGRESS)
+        procedures[procedureId] = procedure
+        return procedure
+    }
+
+    fun advance(scene: GameObjectScene, survival: SurvivalGameplayRuntime, deltaSeconds: Float): MedicalEmergencyUpdate {
+        require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
+        if (deltaSeconds == 0f) return MedicalEmergencyUpdate(snapshot(), emptyList())
+        val events = mutableListOf<String>()
+        elapsedHours += deltaSeconds / 3600f
+        val active = scene.all().filter { it.active && it.type == GameObjectType.CHARACTER && it.character != null }
+        active.forEach { character ->
+            val health = survival.state(character.id)?.health ?: return@forEach
+            val current = records[character.id] ?: MedicalCharacterRecord(character.id)
+            records[character.id] = current.copy(symptoms = deriveSymptoms(health, current.symptoms))
+            val triageLevel = triage(health, records.getValue(character.id).symptoms)
+            records[character.id] = records.getValue(character.id).copy(triage = triageLevel)
+            if (health.diseases.isNotEmpty() || health.injuries.any { !it.resolved }) {
+                val diagnosis = diagnose(character.id, health)
+                if (diagnosis.primary != null) events += "DIAGNOSIS_UPDATED:${character.id}:${diagnosis.primary}"
+            }
+        }
+        // Close-contact transmission is based on distance, active disease stage and host immunity.
+        active.forEach { source ->
+            val sourceHealth = survival.state(source.id)?.health ?: return@forEach
+            sourceHealth.diseases.filter { it.stage == DiseaseStage.ACTIVE }.forEach { disease ->
+                val infectiousness = when (disease.type) {
+                    DiseaseType.INFECTION -> 0.32f
+                    DiseaseType.RESPIRATORY, DiseaseType.FEVER -> 0.85f
+                    DiseaseType.POISONING -> 0f
+                }
+                if (infectiousness <= 0f) return@forEach
+                active.filter { it.id != source.id && distance(it.transform.position, source.transform.position) <= 3f }.forEach { target ->
+                    val targetHealth = survival.state(target.id)?.health ?: return@forEach
+                    if (!targetHealth.alive || targetHealth.diseases.any { it.type == disease.type && it.stage != DiseaseStage.RECOVERING }) return@forEach
+                    val protection = (targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f)
+                    val key = target.id to disease.type
+                    val load = (exposureHours[key] ?: 0f) + deltaSeconds / 3600f * infectiousness * (1f - protection)
+                    exposureHours[key] = load
+                    if (load >= 0.025f) {
+                        val contracted = HealthInjuryDiseaseSystem.inflictDisease(targetHealth, disease.type,
+                            severity = (disease.severity * 0.55f).coerceIn(8f, 55f),
+                            incubationHours = if (disease.type == DiseaseType.INFECTION) 10f else 4f)
+                        survival.updateMedicalHealth(target.id, contracted.state)
+                        exposureHours.remove(key)
+                        events += "INFECTION_TRANSMITTED:${source.id}:${target.id}:${disease.type}"
+                    }
+                }
+            }
+        }
+        procedures.values.filter { it.status == ProcedureStatus.IN_PROGRESS }.toList().forEach { procedure ->
+            val patientHealth = survival.state(procedure.patientId)?.health
+            if (patientHealth == null || !patientHealth.alive) {
+                procedures[procedure.id] = procedure.copy(status = ProcedureStatus.FAILED)
+                events += "SURGERY_FAILED:${procedure.id}"
+            } else {
+                val elapsed = procedure.elapsedSeconds + deltaSeconds
+                if (elapsed >= procedure.durationSeconds) {
+                    val treated = HealthInjuryDiseaseSystem.treatInjury(patientHealth, procedure.injuryId, 85f)
+                    val recovered = if (treated.state.health < treated.state.maximumHealth * 0.65f)
+                        HealthInjuryDiseaseSystem.restoreHealth(treated.state, 18f).state else treated.state
+                    survival.updateMedicalHealth(procedure.patientId, recovered)
+                    procedures[procedure.id] = procedure.copy(elapsedSeconds = procedure.durationSeconds, status = ProcedureStatus.COMPLETED)
+                    events += "SURGERY_COMPLETED:${procedure.id}"
+                } else procedures[procedure.id] = procedure.copy(elapsedSeconds = elapsed)
+            }
+        }
+        advanceAmbulances(scene, survival, deltaSeconds, events)
+        return MedicalEmergencyUpdate(snapshot(), events)
+    }
+
+    private fun advanceAmbulances(scene: GameObjectScene, survival: SurvivalGameplayRuntime, dt: Float, events: MutableList<String>) {
+        missions.values.filter { it.status in setOf(AmbulanceMissionStatus.TO_PATIENT, AmbulanceMissionStatus.PICKUP, AmbulanceMissionStatus.TO_HOSPITAL) }
+            .toList().forEach { mission ->
+                val ambulance = scene.find(mission.ambulanceId)
+                val patient = scene.find(mission.patientId)
+                val hospital = hospitals[mission.hospitalId]
+                if (ambulance?.active != true || ambulance.vehicle == null || patient?.active != true || hospital == null) {
+                    missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.FAILED, failureReason = "Vehicle, patient or hospital unavailable.")
+                    events += "AMBULANCE_MISSION_FAILED:${mission.id}"
+                    return@forEach
+                }
+                val input = VehicleNavigationSystem.advance(scene, mission.ambulanceId, dt)
+                VehicleSystem.advance(scene, mission.ambulanceId, input, dt)
+                val navStatus = scene.find(mission.ambulanceId)?.vehicle?.navigation?.status
+                when (mission.status) {
+                    AmbulanceMissionStatus.TO_PATIENT -> {
+                        if (navStatus == "BLOCKED" && ambulance.vehicle?.navigation?.replanCooldown ?: 0f > 8f) {
+                            missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.FAILED, failureReason = "Patient cannot be reached.")
+                        } else if (distance(ambulance.transform.position, patient.transform.position) <= 7f) {
+                            try {
+                                transport.board(scene, mission.ambulanceId, mission.patientId, radius = 7.5f)
+                                VehicleNavigationSystem.start(scene, mission.ambulanceId, listOf(hospital.position), 12f, 4f)
+                                missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.TO_HOSPITAL)
+                                events += "AMBULANCE_PATIENT_PICKED_UP:${mission.patientId}"
+                            } catch (_: IllegalArgumentException) {
+                                missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.FAILED, failureReason = "Patient pickup failed.")
+                            }
+                        }
+                    }
+                    AmbulanceMissionStatus.TO_HOSPITAL -> {
+                        transport.advance(scene, dt)
+                        if (navStatus == "ARRIVED" || distance(ambulance.transform.position, hospital.position) <= 12f) {
+                            try {
+                                transport.exit(scene, mission.ambulanceId, mission.patientId)
+                                admit(scene, hospital.id, mission.patientId, radius = 18f)
+                                missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.ARRIVED)
+                                scene.setVehicleSiren(mission.ambulanceId, false)
+                                scene.setVehicleLighting(mission.ambulanceId, true, false)
+                                events += "AMBULANCE_PATIENT_ADMITTED:${mission.patientId}:${hospital.id}"
+                            } catch (_: IllegalArgumentException) {
+                                missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.FAILED, failureReason = "Hospital admission failed.")
+                            }
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+        transport.advance(scene, dt)
+    }
+
+    private fun deriveSymptoms(health: CharacterHealthState, previous: List<CharacterSymptom>): List<CharacterSymptom> {
+        val derived = linkedMapOf<MedicalSymptom, Float>()
+        health.diseases.forEach { disease ->
+            when (disease.type) {
+                DiseaseType.INFECTION -> { derived[MedicalSymptom.FEVER] = disease.severity * 0.55f; derived[MedicalSymptom.FATIGUE] = disease.severity * 0.65f }
+                DiseaseType.FEVER -> { derived[MedicalSymptom.FEVER] = disease.severity; derived[MedicalSymptom.CHILLS] = disease.severity * 0.7f; derived[MedicalSymptom.PAIN] = disease.severity * 0.35f }
+                DiseaseType.POISONING -> { derived[MedicalSymptom.NAUSEA] = disease.severity * 0.8f; derived[MedicalSymptom.VOMITING] = disease.severity * 0.55f; derived[MedicalSymptom.DIZZINESS] = disease.severity * 0.4f }
+                DiseaseType.RESPIRATORY -> { derived[MedicalSymptom.COUGH] = disease.severity * 0.75f; derived[MedicalSymptom.SHORTNESS_OF_BREATH] = disease.severity * 0.45f; derived[MedicalSymptom.FEVER] = disease.severity * 0.35f }
+            }
+        }
+        health.injuries.filterNot { it.resolved }.forEach { injury ->
+            derived[MedicalSymptom.PAIN] = maxOf(derived[MedicalSymptom.PAIN] ?: 0f, injury.severity * 0.7f)
+            if (injury.bleedingPerHour > 0f) derived[MedicalSymptom.BLEEDING] = (injury.bleedingPerHour * 120f).coerceAtMost(100f)
+            if (injury.infected) derived[MedicalSymptom.WOUND_REDNESS] = injury.severity * 0.6f
+            if (injury.type == InjuryType.BURN) derived[MedicalSymptom.BURNING_SKIN] = injury.severity
+            if (injury.type == InjuryType.CONTUSION || injury.type == InjuryType.FRACTURE) derived[MedicalSymptom.SWELLING] = injury.severity * 0.5f
+        }
+        val manual = previous.filter { it.source != "DERIVED" }
+        val auto = derived.map { (type, severity) -> CharacterSymptom(type, severity.coerceIn(0f, 100f), elapsedHours, "DERIVED") }
+        return (manual + auto).distinctBy { it.type }.take(32)
+    }
+
+    private fun symptomsFromHealth(health: CharacterHealthState): Set<MedicalSymptom> = deriveSymptoms(health, emptyList()).map { it.type }.toSet()
+
+    fun snapshot() = MedicalEmergencySnapshot(records.values.toList(), hospitals.values.toList(), procedures.values.toList(), missions.values.toList(), elapsedHours)
+
+    private fun distance(a: Float3, b: Float3): Float {
+        val x = a.x - b.x; val y = a.y - b.y; val z = a.z - b.z
+        return sqrt(x * x + y * y + z * z)
+    }
+}

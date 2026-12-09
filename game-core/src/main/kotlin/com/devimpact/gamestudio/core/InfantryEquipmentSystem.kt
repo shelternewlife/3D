@@ -24,7 +24,7 @@ class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmen
   val items=loadouts[characterId]?.items.orEmpty()
   val helmet=items.firstOrNull{it.kind==InfantryEquipmentKind.HELMET}?.protection?:0f
   val vest=items.firstOrNull{it.kind==InfantryEquipmentKind.BODY_ARMOR}?.protection?:0f
-  return ((vest*0.7f+helmet*0.3f)*100f).coerceIn(0f,80f)
+  return (vest*0.7f+helmet*0.3f).coerceIn(0f,0.8f)
  }
  fun equip(scene:GameObjectScene,characterId:String,item:InfantryEquipmentItem):InfantryEquipmentLoadout {
   val actor=scene.find(characterId)?:error("Character not found.");require(actor.active&&actor.character!=null&&actor.type==GameObjectType.CHARACTER)

@@ -29,7 +29,7 @@ data class SocialCombatUpdate(val snapshot:SocialConflictCombatSnapshot,val weap
  * fire real WeaponSystem weapons, consume ammunition, reload, receive anatomical injuries,
  * and can be killed. Conflict score is derived from actual hit damage, never manual effort.
  */
-class SocialConflictCombatSystem(initial:SocialConflictCombatSnapshot=SocialConflictCombatSnapshot(), private val equipment:InfantryEquipmentSystem?=null) {
+class SocialConflictCombatSystem(initial:SocialConflictCombatSnapshot=SocialConflictCombatSnapshot(), private val equipment:InfantryEquipmentSystem=InfantryEquipmentSystem()) {
     private var weapons=initial.weaponState
     private val combatants=linkedMapOf<String,SocialCombatant>().apply{initial.combatants.forEach{put(it.characterId,it)}}
     private val resolved=initial.resolvedConflictIds.toMutableSet()
@@ -47,7 +47,7 @@ class SocialConflictCombatSystem(initial:SocialConflictCombatSnapshot=SocialConf
         require(characterId !in combatants)
         val definition=WeaponCatalog.find(weaponDefinitionId)?:error("Weapon definition does not exist.")
         val weaponId="social-conflict:$conflictId:$characterId"
-        weapons=WeaponSystem.registerHealth(weapons,characterId,100f,(armor+(equipment?.armorRating(characterId)?:0f)).coerceAtMost(0.8f))
+        weapons=WeaponSystem.registerHealth(weapons,characterId,100f,(armor+equipment.armorRating(characterId)).coerceAtMost(0.8f))
         weapons=WeaponSystem.equip(weapons,weaponId,characterId,definition)
         val participant=SocialCombatant(conflictId,organizationId,characterId,weaponId,HealthInjuryDiseaseSystem.create(characterId))
         combatants[characterId]=participant
@@ -61,6 +61,7 @@ class SocialConflictCombatSystem(initial:SocialConflictCombatSnapshot=SocialConf
     }
 
     fun advance(scene:GameObjectScene,movement:PopulationMovementSystem,organizations:SocialOrganizationSystem,deltaSeconds:Float):SocialCombatUpdate {
+        equipment.hydrate(scene)
         require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
         val weaponEvents=mutableListOf<WeaponEvent>()
         val healthEvents=mutableListOf<HealthEvent>()
@@ -78,7 +79,7 @@ class SocialConflictCombatSystem(initial:SocialConflictCombatSnapshot=SocialConf
                 val targetPosition=target.second.transform.position
                 val range=weapons.weapons[fighter.weaponInstanceId]?.definition?.maximumRange?:2.8f
                 val distance=distance(actor.transform.position,targetPosition)
-                val canSeeTarget=equipment?.perceive(scene,fighter.characterId,target.second.id)?.visible?:true
+                val canSeeTarget=equipment.perceive(scene,fighter.characterId,target.second.id).visible
                 if(distance>range*0.82f||!canSeeTarget) {
                     if(movement.agents().none{it.objectId==fighter.characterId})movement.registerResident(fighter.characterId)
                     movement.setDestination(fighter.characterId,targetPosition,speed=2.6f)

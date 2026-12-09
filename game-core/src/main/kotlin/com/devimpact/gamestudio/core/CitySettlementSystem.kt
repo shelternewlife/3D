@@ -189,6 +189,8 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
   population.setDestination(characterId,destination);return destination
  }
 
+ fun advanceClock(deltaSeconds:Float) { require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f);simulationTime+=deltaSeconds.toDouble() }
+
  fun advance(deltaSeconds:Float):SettlementReport? {
   require(deltaSeconds.isFinite() && deltaSeconds in 0f..2f);if(deltaSeconds==0f)return null
   population.advance(deltaSeconds);simulationTime+=deltaSeconds.toDouble()

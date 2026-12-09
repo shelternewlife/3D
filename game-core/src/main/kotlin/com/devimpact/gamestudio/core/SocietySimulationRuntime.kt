@@ -272,12 +272,14 @@ class SocietySimulationRuntime(
  private val police:PoliceSystem,
  private val settlements:CitySettlementSystem,
  private val production:CraftingProductionSystem?=null,
- private val advancePopulation:Boolean=true
+ private val advancePopulation:Boolean=true,
+ private val autoConstruction:Boolean=true
 ) {
  private val communitySettlements=linkedMapOf<String,String>()
  private val treasuryWallets=linkedMapOf<String,String>()
  private var elapsedSeconds=0.0
  private var metricsAccumulator=0f
+ private var constructionAccumulator=0f
  fun bindCommunityToSettlement(communityId:String,settlementId:String,treasuryWalletId:String?=null) {
   val settlement=settlements.settlement(settlementId)?:error("Settlement does not exist.")
   require(society.community(communityId)!=null)
@@ -290,14 +292,82 @@ class SocietySimulationRuntime(
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
   if(deltaSeconds==0f)return SocietyUpdate(society.snapshot(),emptyList())
   if(advancePopulation) movement.advance(deltaSeconds)
+  settlements.advanceClock(deltaSeconds)
   production?.advance(scene,deltaSeconds)
   police.advance(society)
   elapsedSeconds+=deltaSeconds.toDouble()
   val update=society.advance((elapsedSeconds/86400.0).toLong(),deltaSeconds,economy,treasuryWallets)
   metricsAccumulator+=deltaSeconds
   if(metricsAccumulator>=5f){metricsAccumulator%=5f;updateCivilizations()}
+  if(autoConstruction) {
+   constructionAccumulator+=deltaSeconds
+   if(constructionAccumulator>=30f){constructionAccumulator%=30f;advanceConstruction()}
+  }
   return update
  }
+ private fun advanceConstruction() {
+  settlements.settlements().filter{it.active}.forEach{initial->
+   val city=settlements.settlement(initial.id)?:return@forEach
+   val treasury=economy.wallet(city.treasuryOwnerId).balanceMinor
+   fun spend(cost:Long,build:()->Unit):Boolean {
+    if(treasury<cost)return false
+    build()
+    economy.transfer(city.treasuryOwnerId,"world:construction",cost)
+    return true
+   }
+   val districts=listOf(
+    Triple("residential",CityZoneKind.RESIDENTIAL,Float3(-30f,0f,-24f)),
+    Triple("civic",CityZoneKind.CIVIC,Float3(0f,0f,-8f)),
+    Triple("commercial",CityZoneKind.COMMERCIAL,Float3(30f,0f,-24f)),
+    Triple("industrial",CityZoneKind.INDUSTRIAL,Float3(30f,0f,24f)),
+    Triple("logistics",CityZoneKind.LOGISTICS,Float3(-30f,0f,24f))
+   )
+   val missingDistrict=districts.firstOrNull{entry->city.districts.none{it.id=="auto-"+entry.first}}
+   if(missingDistrict!=null) {
+    spend(2500L){settlements.ensureDistrict(city.id,"auto-"+missingDistrict.first,missingDistrict.first.replaceFirstChar{it.uppercase()}+" District",missingDistrict.second,missingDistrict.third,24f,24f)}
+    return@forEach
+   }
+   val current=settlements.settlement(city.id)?:return@forEach
+   val requiredRoads=(current.districts.size-1).coerceAtLeast(1)
+   if(current.roads.size<requiredRoads) {
+    val first=current.districts.firstOrNull()?:return@forEach
+    val second=current.districts.getOrNull((current.roads.size+1).coerceAtMost(current.districts.lastIndex))?:return@forEach
+    val start=if(current.roads.isEmpty())Float3(0f,0f,0f) else first.center
+    val end=second.center
+    spend(6000L){settlements.buildRoad(city.id,"auto-road-"+current.roads.size,start,end,6f)}
+    return@forEach
+   }
+   val servicePlan=listOf(
+    Triple(CityServiceKind.SECURITY,"civic",18000L),
+    Triple(CityServiceKind.MARKET,"commercial",22000L),
+    Triple(CityServiceKind.HEALTH,"civic",26000L),
+    Triple(CityServiceKind.EDUCATION,"civic",24000L),
+    Triple(CityServiceKind.FIRE,"civic",20000L),
+    Triple(CityServiceKind.WATER,"industrial",18000L),
+    Triple(CityServiceKind.POWER,"industrial",22000L),
+    Triple(CityServiceKind.FOOD,"commercial",16000L),
+    Triple(CityServiceKind.STORAGE,"logistics",18000L),
+    Triple(CityServiceKind.GOVERNMENT,"civic",30000L)
+   )
+   val missingService=servicePlan.firstOrNull{entry->current.facilities.none{it.service==entry.first&&it.active}}
+   if(current.residents.isNotEmpty()&&missingService!=null) {
+    val zone=when(missingService.second){"commercial"->CityZoneKind.COMMERCIAL;"industrial"->CityZoneKind.INDUSTRIAL;"logistics"->CityZoneKind.LOGISTICS;else->CityZoneKind.CIVIC}
+    val district=current.districts.firstOrNull{it.zone==zone}?:return@forEach
+    val id="auto-facility-"+missingService.first.name.lowercase()
+    val offset=(current.facilities.size%3)*2.5f
+    val position=Float3(district.center.x+offset,0f,district.center.z)
+    spend(missingService.third){
+     settlements.constructPublicFacility(city.id,id,district.id,missingService.first.name.lowercase().replaceFirstChar{it.uppercase()}+" Centre",missingService.first,position,when(missingService.first){CityServiceKind.HEALTH->80;CityServiceKind.EDUCATION->120;CityServiceKind.MARKET->60;else->100},120f)
+    }
+    return@forEach
+   }
+   val residential=current.districts.firstOrNull{it.zone==CityZoneKind.RESIDENTIAL}
+   if(current.residents.size>=4&&residential!=null&&residential.buildingIds.none{scene.find(it)?.name?.startsWith("Automatic Residential Block")==true}) {
+    spend(30000L){settlements.constructResidentialBlock(city.id,"auto-residential-1",residential.id,"Automatic Residential Block 1",residential.center)}
+   }
+  }
+ }
+
  private fun updateCivilizations() {
   communitySettlements.forEach{(communityId,settlementId)->
    var community=society.community(communityId)?:return@forEach

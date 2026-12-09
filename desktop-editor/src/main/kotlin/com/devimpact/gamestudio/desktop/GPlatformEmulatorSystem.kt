@@ -171,13 +171,14 @@ internal object GPlatformEmulatorSystem {
 }
 
 @Composable
-internal fun GPlatformEmulatorSystemDialog(projectDirectory: File?, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
+internal fun GPlatformEmulatorSystemDialog(projectDirectory: File?, spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, onDismiss: () -> Unit, onStatus: (String) -> Unit) {
     var target by remember { mutableStateOf(GPlatformRuntimeTarget.ANDROID) }
     var artifact by remember { mutableStateOf<File?>(null) }
     var packageId by remember(projectDirectory) { mutableStateOf(BuildManager.loadConfiguration(projectDirectory).applicationId) }
     var avdName by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    var log by remember { mutableStateOf("Select an exported artifact. The selected build is installed/launched on the platform runtime; no preview fallback is used.") }
+    var showWindowsIosSimulator by remember { mutableStateOf(false) }
+    var log by remember { mutableStateOf("Select an exported artifact. Android and Windows run exported binaries; iOS also offers a Windows device-profile simulation that is not Apple iOS.") }
 
     fun chooseArtifact() {
         val chooser = JFileChooser(projectDirectory).apply {
@@ -238,7 +239,7 @@ internal fun GPlatformEmulatorSystemDialog(projectDirectory: File?, onDismiss: (
                 }
                 Text(when (target) {
                     GPlatformRuntimeTarget.ANDROID -> "Android: adb installs the APK on an official Android Emulator AVD. Create an AVD in Android Studio first."
-                    GPlatformRuntimeTarget.IOS -> "iOS: xcrun simctl boots an iPhone in Xcode Simulator, installs the .app and launches its bundle ID. Requires macOS + Xcode."
+                    GPlatformRuntimeTarget.IOS -> "iOS: on Windows, launch the built-in iPhone/iPad device simulation using the project runtime. This is not Apple iOS and does not execute IPA files. Native Apple Simulator still requires macOS + Xcode."
                     GPlatformRuntimeTarget.WINDOWS -> "Windows: starts the exported .exe as a separate native process on Windows."
                 }, style = MaterialTheme.typography.bodySmall)
                 if (target == GPlatformRuntimeTarget.ANDROID) {
@@ -251,6 +252,17 @@ internal fun GPlatformEmulatorSystemDialog(projectDirectory: File?, onDismiss: (
                         GPlatformRuntimeTarget.IOS -> "Choose iOS Simulator .app"
                         GPlatformRuntimeTarget.WINDOWS -> "Choose Windows EXE"
                     })
+                }
+                if (target == GPlatformRuntimeTarget.IOS) {
+                    OutlinedButton(
+                        onClick = { showWindowsIosSimulator = true },
+                        enabled = !busy && projectDirectory?.isDirectory == true,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Open Windows iOS Device Simulation") }
+                    Text(
+                        "Runs the current GPlatform scene in its desktop engine runtime inside an iPhone/iPad viewport profile. It tests scene execution and responsive layout, not native iOS APIs, signing, IPA installation or Apple compatibility.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 artifact?.let { Text(it.absolutePath, style = MaterialTheme.typography.labelSmall) }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -266,4 +278,127 @@ internal fun GPlatformEmulatorSystemDialog(projectDirectory: File?, onDismiss: (
         },
         confirmButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Close") } }
     )
+    if (showWindowsIosSimulator) {
+        GPlatformIosWindowsSimulatorDialog(spec, gameObjectScene) { showWindowsIosSimulator = false }
+    }
+}
+
+private data class GPlatformIosDeviceProfile(
+    val name: String,
+    val widthPoints: Int,
+    val heightPoints: Int,
+    val safeTop: Int,
+    val safeBottom: Int
+)
+
+@Composable
+internal fun GPlatformIosWindowsSimulatorDialog(
+    spec: GameSpec?,
+    gameObjectScene: GameObjectSceneDocument,
+    onDismiss: () -> Unit
+) {
+    val profiles = listOf(
+        GPlatformIosDeviceProfile("iPhone SE", 375, 667, 20, 0),
+        GPlatformIosDeviceProfile("iPhone 16", 393, 852, 59, 34),
+        GPlatformIosDeviceProfile("iPhone 16 Pro Max", 440, 956, 62, 34),
+        GPlatformIosDeviceProfile("iPad 11-inch", 820, 1180, 24, 20)
+    )
+    var selectedProfile by remember { mutableStateOf(profiles[1]) }
+    var landscape by remember { mutableStateOf(false) }
+    var commandSequence by remember { mutableStateOf(1L) }
+    var runCommand by remember { mutableStateOf(Triple("PLAY", null as String?, 1L)) }
+    var metrics by remember { mutableStateOf(RuntimeMetrics()) }
+    val ratio = if (landscape) selectedProfile.heightPoints.toFloat() / selectedProfile.widthPoints else selectedProfile.widthPoints.toFloat() / selectedProfile.heightPoints
+
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.widthIn(max = 760.dp).heightIn(max = 900.dp),
+            shape = MaterialTheme.shapes.extraLarge,
+            tonalElevation = 8.dp
+        ) {
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("GPlatform iOS Device Simulation — Windows", style = MaterialTheme.typography.titleLarge)
+                Text(
+                    "SIMULATION ONLY — This runs the current scene with GPlatform's desktop engine in an Apple-device viewport profile. It is not iOS, does not run IPA files, and cannot validate native iOS APIs or Apple-only behavior.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    profiles.forEach { profile ->
+                        FilterChip(selected = selectedProfile.name == profile.name, onClick = { selectedProfile = profile }, label = { Text(profile.name) })
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !landscape, onClick = { landscape = false }, label = { Text("Portrait") })
+                    FilterChip(selected = landscape, onClick = { landscape = true }, label = { Text("Landscape") })
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        if (landscape) "\${selectedProfile.heightPoints} × \${selectedProfile.widthPoints} pt"
+                        else "\${selectedProfile.widthPoints} × \${selectedProfile.heightPoints} pt",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                Box(Modifier.fillMaxWidth().height(570.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    Surface(
+                        modifier = Modifier.width(if (landscape) 540.dp else 540.dp * ratio)
+                            .height(if (landscape) 540.dp / ratio else 540.dp),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(34.dp),
+                        color = androidx.compose.ui.graphics.Color(0xFF090B10),
+                        tonalElevation = 6.dp
+                    ) {
+                        Box(Modifier.fillMaxSize().padding(10.dp).background(
+                            androidx.compose.ui.graphics.Color(0xFF111722),
+                            androidx.compose.foundation.shape.RoundedCornerShape(26.dp)
+                        )) {
+                            EmbeddedPreview(
+                                spec = spec,
+                                gameObjectScene = gameObjectScene,
+                                characterCommand = null,
+                                audioCommand = null,
+                                viewportCommand = null,
+                                runCommand = runCommand,
+                                onRuntimeMetrics = { metrics = it },
+                                showDebugOverlay = false,
+                                sceneOnly = false,
+                                editorCameraControls = false
+                            )
+                            Surface(
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
+                                    .width(if (landscape) 92.dp else 108.dp).height(20.dp),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 14.dp, bottomEnd = 14.dp),
+                                color = androidx.compose.ui.graphics.Color.Black
+                            ) {}
+                            Text(
+                                "SAFE AREA +\${selectedProfile.safeTop} pt",
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 22.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f)
+                            )
+                            Surface(
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
+                                    .padding(bottom = 5.dp).width(if (landscape) 76.dp else 110.dp).height(4.dp),
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(50),
+                                color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.85f)
+                            ) {}
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { commandSequence++; runCommand = Triple("PLAY", null, commandSequence) }) { Text("Run") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("PAUSE", null, commandSequence) }) { Text("Pause") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("RESTART", null, commandSequence) }) { Text("Restart") }
+                    OutlinedButton(onClick = { commandSequence++; runCommand = Triple("STOP", null, commandSequence) }) { Text("Stop") }
+                    Spacer(Modifier.weight(1f))
+                    Text("FPS \${"%.0f".format(metrics.fps)}", style = MaterialTheme.typography.labelMedium)
+                }
+                Text(
+                    "Viewport profile only: physical pixel density, iOS system services, Metal rendering, App Store signing, UIKit lifecycle and device sensors are not emulated. Desktop mouse/touch input is forwarded through the desktop runtime.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onDismiss) { Text("Close Simulation") }
+                }
+            }
+        }
+    }
 }

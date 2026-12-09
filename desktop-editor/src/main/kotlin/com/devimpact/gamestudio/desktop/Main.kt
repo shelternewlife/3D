@@ -2947,6 +2947,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     if (showGPlatformEmulatorSystem) {
         GPlatformEmulatorSystemDialog(
             projectDirectory = projectDirectory,
+            spec = spec,
+            gameObjectScene = gameObjectScene,
             onDismiss = { showGPlatformEmulatorSystem = false },
             onStatus = { status = it }
         )

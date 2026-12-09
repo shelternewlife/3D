@@ -29,7 +29,7 @@ data class MedicalDiagnosis(
     val requiresEmergencyCare: Boolean
 )
 @Serializable
-enum class MedicationKind { ANTIBIOTIC, ANTIVIRAL, ANTIPYRETIC, ANTIDOTE, ANALGESIC, ANTISEPTIC, BANDAGE, BROAD_SPECTRUM }
+enum class MedicationKind { ANTIBIOTIC, ANTIVIRAL, ANTIPYRETIC, ANTIDOTE, ANALGESIC, ANTISEPTIC, BANDAGE, BROAD_SPECTRUM, VACCINE }
 @Serializable
 data class MedicationDefinition(
     val itemId: String,
@@ -86,6 +86,8 @@ data class SurgicalProcedure(
     }
 }
 @Serializable
+enum class HealthConditionStatus { STABLE, OBSERVATION, UNDER_TREATMENT, RECOVERING, CRITICAL, DECEASED }
+@Serializable
 enum class MedicalTriageLevel { ROUTINE, URGENT, EMERGENCY, IMMEDIATE, DECEASED }
 @Serializable
 enum class AmbulanceMissionStatus { TO_PATIENT, PICKUP, TO_HOSPITAL, ARRIVED, FAILED, CANCELLED }
@@ -107,7 +109,8 @@ data class MedicalCharacterRecord(
     val symptoms: List<CharacterSymptom> = emptyList(),
     val lastDiagnosis: MedicalDiagnosis? = null,
     val triage: MedicalTriageLevel = MedicalTriageLevel.ROUTINE,
-    val admittedHospitalId: String? = null
+    val admittedHospitalId: String? = null,
+    val conditionStatus: HealthConditionStatus = HealthConditionStatus.STABLE
 )
 @Serializable
 data class MedicalEmergencySnapshot(
@@ -165,6 +168,8 @@ class MedicalEmergencySystem(
         )
         catalog.forEach { medications[it.itemId] = it }
         catalog.forEach { if (inventory.definitions().none { d -> d.id == it.itemId }) inventory.defineItem(CarryItemDefinition(it.itemId, it.itemId.replace('_', ' '), 0.08f, 20)) }
+        if (inventory.definitions().none { it.id == "vaccine" }) inventory.defineItem(CarryItemDefinition("vaccine", "Vaccine", 0.06f, 10))
+        if (inventory.definitions().none { it.id == "sterile_surgical_kit" }) inventory.defineItem(CarryItemDefinition("sterile_surgical_kit", "Sterile surgical kit", 1.2f, 5))
     }
 
     fun registerMedication(definition: MedicationDefinition) {
@@ -173,6 +178,14 @@ class MedicalEmergencySystem(
             CarryItemDefinition(definition.itemId, definition.itemId.replace('_', ' '), 0.08f, 20))
     }
     fun medicationCatalog(): List<MedicationDefinition> = medications.values.toList()
+
+    fun vaccinate(characterId: String, health: CharacterHealthState, immunityBoost: Float = 25f): HealthUpdate {
+        require(health.characterId == characterId && health.alive)
+        require(immunityBoost.isFinite() && immunityBoost in 1f..60f)
+        inventory.remove(characterId, "vaccine", 1)
+        val next = health.copy(immunity = (health.immunity + immunityBoost).coerceAtMost(100f))
+        return HealthUpdate(next, listOf(HealthEvent("IMMUNITY_INCREASED", characterId, next.immunity - health.immunity, "VACCINATION")))
+    }
     fun characterRecord(id: String): MedicalCharacterRecord? = records[id]
     fun hospitals(): List<HospitalFacility> = hospitals.values.toList()
     fun procedures(): List<SurgicalProcedure> = procedures.values.toList()
@@ -183,7 +196,7 @@ class MedicalEmergencySystem(
         beds: Int = 12, staffedBeds: Int = beds, surgeons: Int = 2,
         initialStock: Map<String, Int> = mapOf("antibiotic" to 30, "antiviral" to 20, "antipyretic" to 30,
             "antidote" to 10, "analgesic" to 40, "antiseptic" to 30, "medical_bandage" to 60,
-            "broad_spectrum_medicine" to 15)
+            "broad_spectrum_medicine" to 15, "sterile_surgical_kit" to 8)
     ): HospitalFacility {
         require(id.isNotBlank() && id !in hospitals && name.isNotBlank())
         require(beds > 0 && staffedBeds in 0..beds && surgeons >= 0 && initialStock.values.all { it >= 0 })
@@ -351,10 +364,16 @@ class MedicalEmergencySystem(
         require(durationSeconds.isFinite() && durationSeconds in 1f..7200f)
         val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
         require(patientId in hospital.occupiedPatientIds && hospital.surgeons > 0)
+        require(procedures.values.count { it.hospitalId == hospitalId && it.status == ProcedureStatus.IN_PROGRESS } < hospital.surgeons) {
+            "All surgical teams are currently occupied."
+        }
+        val availableKits = hospital.stock["sterile_surgical_kit"] ?: 0
+        require(availableKits > 0) { "The hospital has no sterile surgical kits." }
         require(HospitalDepartment.SURGERY in hospital.departments)
         val procedureId = "procedure-$nextId"; nextId++
         val procedure = SurgicalProcedure(procedureId, patientId, hospitalId, injuryId, type, durationSeconds,
             status = ProcedureStatus.IN_PROGRESS)
+        hospitals[hospitalId] = hospital.copy(stock = hospital.stock + ("sterile_surgical_kit" to availableKits - 1))
         procedures[procedureId] = procedure
         return procedure
     }
@@ -370,7 +389,15 @@ class MedicalEmergencySystem(
             val current = records[character.id] ?: MedicalCharacterRecord(character.id)
             records[character.id] = current.copy(symptoms = deriveSymptoms(health, current.symptoms))
             val triageLevel = triage(health, records.getValue(character.id).symptoms)
-            records[character.id] = records.getValue(character.id).copy(triage = triageLevel)
+            val condition = when {
+                !health.alive -> HealthConditionStatus.DECEASED
+                triageLevel == MedicalTriageLevel.IMMEDIATE || triageLevel == MedicalTriageLevel.EMERGENCY -> HealthConditionStatus.CRITICAL
+                health.diseases.any { it.stage == DiseaseStage.ACTIVE } || health.injuries.any { !it.resolved } -> HealthConditionStatus.UNDER_TREATMENT
+                health.diseases.any { it.stage == DiseaseStage.RECOVERING } -> HealthConditionStatus.RECOVERING
+                triageLevel == MedicalTriageLevel.URGENT -> HealthConditionStatus.OBSERVATION
+                else -> HealthConditionStatus.STABLE
+            }
+            records[character.id] = records.getValue(character.id).copy(triage = triageLevel, conditionStatus = condition)
             if (health.diseases.isNotEmpty() || health.injuries.any { !it.resolved }) {
                 val diagnosis = diagnose(character.id, health)
                 if (diagnosis.primary != null) events += "DIAGNOSIS_UPDATED:${character.id}:${diagnosis.primary}"
@@ -412,7 +439,12 @@ class MedicalEmergencySystem(
             } else {
                 val elapsed = procedure.elapsedSeconds + deltaSeconds
                 if (elapsed >= procedure.durationSeconds) {
-                    val treated = HealthInjuryDiseaseSystem.treatInjury(patientHealth, procedure.injuryId, 85f)
+                    if (patientHealth.injuries.none { it.id == procedure.injuryId && !it.resolved }) {
+                    procedures[procedure.id] = procedure.copy(status = ProcedureStatus.FAILED)
+                    events += "SURGERY_FAILED_INJURY_NOT_FOUND:${procedure.id}"
+                    return@forEach
+                }
+                val treated = HealthInjuryDiseaseSystem.treatInjury(patientHealth, procedure.injuryId, 85f)
                     val recovered = if (treated.state.health < treated.state.maximumHealth * 0.65f)
                         HealthInjuryDiseaseSystem.restoreHealth(treated.state, 18f).state else treated.state
                     survival.updateMedicalHealth(procedure.patientId, recovered)
@@ -441,12 +473,16 @@ class MedicalEmergencySystem(
                 val navStatus = scene.find(mission.ambulanceId)?.vehicle?.navigation?.status
                 when (mission.status) {
                     AmbulanceMissionStatus.TO_PATIENT -> {
-                        if (navStatus == "BLOCKED" && ambulance.vehicle?.navigation?.replanCooldown ?: 0f > 8f) {
+                        if (navStatus == "BLOCKED" && scene.find(mission.ambulanceId)?.vehicle?.navigation?.enabled == false) {
                             missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.FAILED, failureReason = "Patient cannot be reached.")
                         } else if (distance(ambulance.transform.position, patient.transform.position) <= 7f) {
                             try {
                                 transport.board(scene, mission.ambulanceId, mission.patientId, radius = 7.5f)
-                                VehicleNavigationSystem.start(scene, mission.ambulanceId, listOf(hospital.position), 12f, 4f)
+                                val hx = hospital.position.x - ambulance.transform.position.x
+                                val hz = hospital.position.z - ambulance.transform.position.z
+                                val hl = sqrt(hx * hx + hz * hz).coerceAtLeast(0.001f)
+                                val hospitalApproach = Float3(hospital.position.x - hx / hl * 11f, hospital.position.y, hospital.position.z - hz / hl * 11f)
+                                VehicleNavigationSystem.start(scene, mission.ambulanceId, listOf(hospitalApproach), 12f, 4f)
                                 missions[mission.id] = mission.copy(status = AmbulanceMissionStatus.TO_HOSPITAL)
                                 events += "AMBULANCE_PATIENT_PICKED_UP:${mission.patientId}"
                             } catch (_: IllegalArgumentException) {

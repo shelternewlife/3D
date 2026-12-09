@@ -61,6 +61,25 @@ class MedicalAdvancedCareSystemTest {
         assertEquals(1, system.organProcedures().size)
     }
 
+    @Test fun surgicalProcedureCreatesAndUpdatesSceneAnatomyMeshes() {
+        val scene = GameObjectScene()
+        val patient = scene.create(GameObjectType.CHARACTER, "Patient")
+        val procedure = OrganProcedure(
+            "operation-visual", patient.id, "hospital", MedicalOrgan.HEART,
+            OrganProcedureType.REPAIR, 30f
+        )
+        val runtime = MedicalSurgicalAnatomyRuntime()
+        val ids = runtime.begin(scene, procedure)
+        assertEquals(4, ids.size)
+        assertTrue(ids.all { scene.find(it) != null })
+        assertNotNull(scene.find(ids[1])!!.editableMesh)
+        runtime.advance(scene, procedure.copy(elapsedSeconds = 15f))
+        assertNotNull(scene.find(ids[3]))
+        runtime.advance(scene, procedure.copy(elapsedSeconds = 30f, status = OrganProcedureStatus.COMPLETED))
+        assertNull(scene.find(ids[3]))
+        assertNotNull(scene.find(ids[1]))
+    }
+
     @Test fun paramedicsUseOnboardBandageToControlBleeding() {
         val system = MedicalAdvancedCareSystem()
         system.registerAmbulance("ambulance-1", AmbulanceCrewState("ambulance-1", paramedics = 2, bandages = 1))

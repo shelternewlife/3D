@@ -176,6 +176,11 @@ class MedicalEmergencySystem(
         catalog.forEach { if (inventory.definitions().none { d -> d.id == it.itemId }) inventory.defineItem(CarryItemDefinition(it.itemId, it.itemId.replace('_', ' '), 0.08f, 20)) }
         if (inventory.definitions().none { it.id == "vaccine" }) inventory.defineItem(CarryItemDefinition("vaccine", "Vaccine", 0.06f, 10))
         if (inventory.definitions().none { it.id == "sterile_surgical_kit" }) inventory.defineItem(CarryItemDefinition("sterile_surgical_kit", "Sterile surgical kit", 1.2f, 5))
+        MedicalDiseaseCatalog.all().flatMap { it.treatmentItemIds }.distinct().forEach { itemId ->
+            if (inventory.definitions().none { it.id == itemId }) {
+                inventory.defineItem(CarryItemDefinition(itemId, itemId.replace('_', ' '), 0.08f, 20))
+            }
+        }
     }
 
     fun registerMedication(definition: MedicationDefinition) {
@@ -319,7 +324,8 @@ class MedicalEmergencySystem(
             "antidote" to 10, "analgesic" to 40, "antiseptic" to 30, "medical_bandage" to 60,
             "broad_spectrum_medicine" to 15, "sterile_surgical_kit" to 8, "vaccine" to 25,
             "lab_test_kit" to 40, "donor_heart" to 1, "donor_lungs" to 1, "donor_liver" to 1,
-            "donor_kidneys" to 2, "donor_brain" to 0)
+            "donor_kidneys" to 2, "donor_brain" to 0, "antimalarial" to 15, "supportive_care" to 40,
+            "oxygen" to 30, "cooling_kit" to 12, "antitoxin" to 8, "rabies_vaccine" to 10, "immunoglobulin" to 6)
     ): HospitalFacility {
         require(id.isNotBlank() && id !in hospitals && name.isNotBlank())
         require(beds > 0 && staffedBeds in 0..beds && surgeons >= 0 && initialStock.values.all { it >= 0 })

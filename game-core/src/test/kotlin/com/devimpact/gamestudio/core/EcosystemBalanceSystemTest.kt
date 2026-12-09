@@ -61,9 +61,9 @@ class EcosystemBalanceSystemTest {
     @Test fun habitatCorridorsMovePopulationBetweenPatches() {
         val system = EcosystemBalanceSystem()
         system.registerSpecies(EcosystemSpecies("deer", EcosystemTrophicRole.HERBIVORE, 4f, 1f, 0.1f))
+        system.addHabitat(EcosystemHabitat("b", EnvironmentBiome.GRASSLAND, 10f, 10000f, 1000000f))
         system.addHabitat(EcosystemHabitat("a", EnvironmentBiome.FOREST, 10f, 10000f, 1000000f,
             connectedHabitatIds = listOf("b"), populations = mapOf("deer" to 100f)))
-        system.addHabitat(EcosystemHabitat("b", EnvironmentBiome.GRASSLAND, 10f, 10000f, 1000000f))
         val before = system.snapshot().habitats.first { it.id == "b" }.populations["deer"] ?: 0f
         val report = system.advance(30f)
         val after = system.snapshot().habitats.first { it.id == "b" }.populations["deer"] ?: 0f

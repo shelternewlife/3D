@@ -47,6 +47,7 @@ data class MunicipalExpenseEntry(
 
 @Serializable
 data class MunicipalStaffContract(
+    val settlementId: String,
     val characterId: String,
     val role: String,
     val hourlyWageMinor: Long,
@@ -55,7 +56,7 @@ data class MunicipalStaffContract(
     val active: Boolean = true
 ) {
     init {
-        require(characterId.isNotBlank() && role.isNotBlank() && hourlyWageMinor > 0L)
+        require(settlementId.isNotBlank() && characterId.isNotBlank() && role.isNotBlank() && hourlyWageMinor > 0L)
         require(accruedWagesMinor.isFinite() && accruedWagesMinor >= 0.0)
         require(workedSeconds.isFinite() && workedSeconds >= 0.0)
     }
@@ -159,8 +160,10 @@ class MunicipalFinanceSystem(initial: MunicipalFinanceSnapshot = MunicipalFinanc
         require(amountMinor >= 0L)
         val old = budget(settlement.id)
         val nextAllocations = old.allocationsMinor + (category to amountMinor)
-        val totalAllocated = nextAllocations.values.fold(0L, Math::addExact)
-        require(totalAllocated <= economy.wallet(settlement.treasuryOwnerId).balanceMinor) {
+        val remainingAllocated = nextAllocations.entries.fold(0L) { total, entry ->
+            Math.addExact(total, entry.value - (old.spentMinor[entry.key] ?: 0L))
+        }
+        require(remainingAllocated <= economy.wallet(settlement.treasuryOwnerId).balanceMinor) {
             "Municipal budget allocations exceed the current treasury balance."
         }
         val alreadySpent = old.spentMinor[category] ?: 0L
@@ -197,7 +200,7 @@ class MunicipalFinanceSystem(initial: MunicipalFinanceSnapshot = MunicipalFinanc
         require(characterId !in staff && role.isNotBlank() && hourlyWageMinor > 0L)
         val person = scene.find(characterId) ?: error("Public employee character does not exist.")
         require(person.active && person.type == GameObjectType.CHARACTER && person.character != null)
-        val contract = MunicipalStaffContract(characterId, role, hourlyWageMinor)
+        val contract = MunicipalStaffContract(settlement.id, characterId, role, hourlyWageMinor)
         staff[characterId] = contract
         return contract
     }
@@ -205,7 +208,7 @@ class MunicipalFinanceSystem(initial: MunicipalFinanceSnapshot = MunicipalFinanc
     /** Record paid working time; fractional minor units are retained until a later payroll run. */
     fun accruePublicWork(settlementId: String, characterId: String, seconds: Double): MunicipalStaffContract {
         require(seconds.isFinite() && seconds > 0.0)
-        val old = staff[characterId]?.takeIf { it.active } ?: error("Active municipal employment contract does not exist.")
+        val old = staff[characterId]?.takeIf { it.active && it.settlementId == settlementId } ?: error("Active municipal employment contract does not exist in this settlement.")
         val cityStaff = old.copy(
             workedSeconds = old.workedSeconds + seconds,
             accruedWagesMinor = old.accruedWagesMinor + old.hourlyWageMinor.toDouble() * seconds / 3600.0
@@ -216,7 +219,7 @@ class MunicipalFinanceSystem(initial: MunicipalFinanceSnapshot = MunicipalFinanc
 
     /** Pay one public employee from the PAYROLL allocation and the municipal treasury. */
     fun payPublicPayroll(economy: EconomyMarketSystem, settlement: CitySettlement, characterId: String): MunicipalExpenseEntry {
-        val employee = staff[characterId]?.takeIf { it.active } ?: error("Active municipal employee does not exist.")
+        val employee = staff[characterId]?.takeIf { it.active && it.settlementId == settlement.id } ?: error("Active municipal employee does not exist in this settlement.")
         val amount = floor(employee.accruedWagesMinor).toLong()
         require(amount > 0L) { "No whole minor currency unit is payable yet." }
         val entry = spend(economy, settlement, MunicipalBudgetCategory.PAYROLL, characterId, amount)

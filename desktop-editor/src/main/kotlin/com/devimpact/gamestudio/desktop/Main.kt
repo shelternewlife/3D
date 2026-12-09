@@ -2763,6 +2763,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             }
         }
 
+        // Sponsor banner sits immediately below the top menu. DEMO Firebase URL must be replaced before production.
+        SponsorBanner()
 
         Row(
             modifier = Modifier.fillMaxWidth().weight(1f),

@@ -31,8 +31,15 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
 
     /// Loads a JSON scene manifest; asset paths are relative to the manifest.
     public func loadManifest(at manifestURL: URL) throws {
-        let manifest = try JSONDecoder().decode(DevImpactSceneManifest.self, from: Data(contentsOf: manifestURL))
-        let root = manifestURL.deletingLastPathComponent().standardizedFileURL
+        let data = try Data(contentsOf: manifestURL)
+        guard let json = String(data: data, encoding: .utf8) else { throw DevImpactRuntimeError.invalidManifestEncoding }
+        try loadManifest(json: json, assetRoot: manifestURL.deletingLastPathComponent())
+    }
+
+    /// Loads JSON exported by Scene3D.exportNativeManifestJson() in commonMain.
+    public func loadManifest(json: String, assetRoot: URL) throws {
+        let manifest = try JSONDecoder().decode(DevImpactSceneManifest.self, from: Data(json.utf8))
+        let root = assetRoot.standardizedFileURL
         let nextScene = SCNScene()
         nextScene.physicsWorld.gravity = SCNVector3(manifest.gravity[0], manifest.gravity[1], manifest.gravity[2])
         nextScene.physicsWorld.contactDelegate = self
@@ -250,7 +257,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
 }
 
 public enum DevImpactRuntimeError: Error {
-    case invalidAssetPath(String), missingAsset(String), unknownAsset(String), unknownParent(String), duplicateNode(String)
+    case invalidAssetPath(String), missingAsset(String), unknownAsset(String), unknownParent(String), duplicateNode(String), invalidManifestEncoding
 }
 
 private struct DevImpactSceneManifest: Decodable {

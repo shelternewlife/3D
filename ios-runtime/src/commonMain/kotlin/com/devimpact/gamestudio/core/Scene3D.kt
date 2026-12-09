@@ -33,9 +33,27 @@ data class MeshAsset(
     val id: String,
     val primitive: MeshPrimitive,
     val material: Material3D,
-    val bounds: Vec3 = Vec3(1f, 1f, 1f)
+    val bounds: Vec3 = Vec3(1f, 1f, 1f),
+    val sourceFile: String? = null
 ) {
-    init { require(id.isNotBlank()) }
+    init { require(id.isNotBlank() && (sourceFile == null || sourceFile.isNotBlank())) }
+}
+
+enum class PhysicsBodyType3D { STATIC, DYNAMIC, KINEMATIC }
+
+data class PhysicsBody3D(
+    val type: PhysicsBodyType3D = PhysicsBodyType3D.STATIC,
+    val mass: Float = 1f,
+    val restitution: Float = 0.1f,
+    val friction: Float = 0.5f,
+    val usesGravity: Boolean = true,
+    val isTrigger: Boolean = false
+) {
+    init {
+        require(mass.isFinite() && mass > 0f)
+        require(restitution.isFinite() && restitution in 0f..1f)
+        require(friction.isFinite() && friction in 0f..1f)
+    }
 }
 
 data class SceneNode(
@@ -43,7 +61,9 @@ data class SceneNode(
     val assetId: String,
     var transform: Transform3D = Transform3D(),
     var visible: Boolean = true,
-    val children: MutableList<SceneNode> = mutableListOf()
+    val children: MutableList<SceneNode> = mutableListOf(),
+    var animation: AnimationClip? = null,
+    var physics: PhysicsBody3D? = null
 ) {
     init { require(id.isNotBlank() && assetId.isNotBlank()) }
 }
@@ -145,13 +165,33 @@ class ParticleEmitter3D(
     private fun randomSigned() = randomUnit() * 2f - 1f
 }
 
+data class AudioCue3D(
+    val id: String,
+    val file: String,
+    val gain: Float = 1f,
+    val loop: Boolean = false,
+    val positional: Boolean = true
+) {
+    init {
+        require(id.isNotBlank() && file.isNotBlank())
+        require(gain.isFinite() && gain in 0f..1f)
+    }
+}
+
 class Scene3D {
     private val meshes = linkedMapOf<String, MeshAsset>()
     private val roots = linkedMapOf<String, SceneNode>()
+    private val audio = linkedMapOf<String, AudioCue3D>()
 
     fun registerAsset(asset: MeshAsset) {
         require(meshes.putIfAbsent(asset.id, asset) == null) { "Asset already registered: ${asset.id}" }
     }
+
+    fun registerAudioCue(cue: AudioCue3D) {
+        require(audio.putIfAbsent(cue.id, cue) == null) { "Audio cue already registered: ${cue.id}" }
+    }
+
+    fun audioCues(): List<AudioCue3D> = audio.values.toList()
 
     fun addNode(node: SceneNode) {
         val subtree = buildList { collectNodes(node, this) }
@@ -202,7 +242,7 @@ class Scene3D {
         node.children.forEach { collectNodes(it, output) }
     }
 
-    fun clear() { roots.clear(); meshes.clear() }
+    fun clear() { roots.clear(); meshes.clear(); audio.clear() }
 }
 
 private fun Vec3.lerp(other: Vec3, amount: Float) = this + (other - this) * amount.coerceIn(0f, 1f)

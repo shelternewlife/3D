@@ -8,6 +8,19 @@ Add this local Swift Package to the generated iOS Xcode app target: `ios-runtime
 
 Host example:
 
+Kotlin shared source creates the manifest from the same scene graph used by Android/Desktop:
+
+```kotlin
+val manifestJson = scene.exportNativeManifestJson()
+```
+
+Pass that string to the native runtime; copy any referenced audio/model files into the supplied asset root:
+
+```swift
+try runtime.loadManifest(json: manifestJson, assetRoot: projectAssetsURL)
+```
+
+
 ```swift
 let runtime = DevImpactSceneRuntime(frame: view.bounds)
 view.addSubview(runtime.view)
@@ -63,4 +76,4 @@ All paths are relative to the manifest. Imported native scene formats: SCN, DAE,
 
 ## Boundaries
 
-This package does not decode glTF/GLB directly. The existing desktop glTF importer is JVM/LWJGL-specific and is not linked here. Direct glTF/GLB import still needs a shared decoder and native Metal material/skin/morph integration. The JSON manifest is the implemented native interchange format. Kotlin shared gameplay controllers are compiled in the KMP framework, but the Xcode host still needs to wire their exported APIs to this package's action and collision callbacks. This is not yet a complete App Store export pipeline.
+This package does not decode glTF/GLB directly. The existing desktop glTF importer is JVM/LWJGL-specific and is not linked here. Direct glTF/GLB import still needs a shared decoder and native Metal material/skin/morph integration. The JSON manifest is exported directly from the actual shared Kotlin Scene3D graph using Scene3D.exportNativeManifestJson(). Add a relative asset path to MeshAsset.sourceFile to load a native model file instead of its procedural primitive; register audio with Scene3D.registerAudioCue(AudioCue3D(...)). The exporter carries mesh primitives or referenced native model files, materials, hierarchy, transforms, per-node physics settings, keyframe animation, and registered audio cues into this native runtime. Swift can load the resulting string with loadManifest(json:assetRoot:). The Xcode host still needs to forward action/collision callbacks to the appropriate shared gameplay controller, and this is not yet a complete App Store export pipeline.

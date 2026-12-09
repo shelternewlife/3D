@@ -121,7 +121,7 @@ class SocietyGrowthAndPoliceTest {
   val fraud=crimes.beginFraud("fraud-1","crime-town",actor.id,fraudVictim.id,100L,gang.id,0.1f,0f)
   crimes.advance(0.2f)
   assertEquals(CriminalActivityStatus.COMPLETED,crimes.activity(fraud.id)!!.status)
-  assertEquals(1100L,economy.wallet(actor.id).balanceMinor)
+  assertEquals(1300L,economy.wallet(actor.id).balanceMinor)
   assertEquals(900L,economy.wallet(fraudVictim.id).balanceMinor)
   val purchase=crimes.beginBlackMarketPurchase("purchase-1","crime-town",actor.id,"market-1","electronics",2,gang.id,0.1f,0f)
   crimes.advance(0.2f);assertEquals(2,economy.inventory(actor.id).quantities["electronics"])

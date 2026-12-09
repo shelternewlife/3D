@@ -465,8 +465,9 @@ class MedicalEmergencySystem(
             active.filter { character ->
                 val record = records[character.id]
                 record?.triage in setOf(MedicalTriageLevel.IMMEDIATE, MedicalTriageLevel.EMERGENCY) &&
-                    missions.values.none { it.patientId == character.id && it.status in setOf(
-                        AmbulanceMissionStatus.TO_PATIENT, AmbulanceMissionStatus.PICKUP, AmbulanceMissionStatus.TO_HOSPITAL) }
+                    record.admittedHospitalId == null &&
+                    missions.values.none { it.patientId == character.id && it.status !in setOf(
+                        AmbulanceMissionStatus.FAILED, AmbulanceMissionStatus.CANCELLED) }
             }.forEach { patient ->
                 val freeAmbulance = scene.all().filter { it.active && it.vehicle?.kind == VehicleKind.AMBULANCE }
                     .firstOrNull { ambulance -> missions.values.none { it.ambulanceId == ambulance.id && it.status in setOf(

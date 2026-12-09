@@ -549,6 +549,28 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(survivalGameplayRuntime != null) { "Bind survival gameplay before medical emergency simulation." }
         medicalEmergencyRuntime = system
     }
+
+    /** Creates a working hospital and ambulance fleet, then binds the medical runtime to fixed physics. */
+    fun bootstrapMedicalEmergency(
+        system: MedicalEmergencySystem,
+        center: Float3 = Float3(),
+        ambulanceCount: Int = 1
+    ): MedicalInfrastructure {
+        require(survivalGameplayRuntime != null) { "Bind survival gameplay before bootstrapping medical infrastructure." }
+        require(ambulanceCount in 1..12)
+        val hospital = system.createHospital(this, "default-medical-center", "Medical Center", center)
+        val ambulances = (0 until ambulanceCount).map { index ->
+            val offset = (index + 1) * 4f
+            val ambulanceId = system.createAmbulance(
+                this, "Ambulance ${index + 1}",
+                Float3(center.x + offset, center.y, center.z + 7f)
+            )
+            system.configureAmbulanceCrew(ambulanceId, 2, 3, 6, 2)
+            ambulanceId
+        }
+        bindMedicalEmergency(system)
+        return MedicalInfrastructure(hospital.id, ambulances)
+    }
     fun medicalEmergencySystem(): MedicalEmergencySystem? = medicalEmergencyRuntime
     fun unbindMedicalEmergency() { medicalEmergencyRuntime = null; lastMedicalEmergencyUpdate = null }
     fun unbindSurvivalGameplay() {

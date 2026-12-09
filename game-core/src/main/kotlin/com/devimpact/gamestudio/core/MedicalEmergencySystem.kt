@@ -150,7 +150,7 @@ class MedicalEmergencySystem(
     private val hospitals = linkedMapOf<String, HospitalFacility>().apply { initial.hospitals.forEach { put(it.id, it) } }
     private val procedures = linkedMapOf<String, SurgicalProcedure>().apply { initial.procedures.forEach { put(it.id, it) } }
     private val missions = linkedMapOf<String, AmbulanceMission>().apply { initial.ambulances.forEach { put(it.id, it) } }
-    private val exposureHours = linkedMapOf<Pair<String, DiseaseType>, Float>()
+    private val exposureHours = linkedMapOf<Pair<String, String>, Float>()
     private val transport = VehicleTransportLogisticsSystem(initial.transport)
     private val medications = linkedMapOf<String, MedicationDefinition>()
     private val advancedCare = MedicalAdvancedCareSystem(initial.advancedCare)
@@ -588,30 +588,46 @@ class MedicalEmergencySystem(
                 }
             }
         }
-        // Close-contact transmission is based on distance, active disease stage and host immunity.
+        // Pathogen-specific close-contact spread uses each catalog profile's route and infectiousness.
         active.forEach { source ->
             val sourceHealth = survival.state(source.id)?.health ?: return@forEach
             sourceHealth.diseases.filter { it.stage == DiseaseStage.ACTIVE }.forEach { disease ->
-                val infectiousness = when (disease.type) {
+                val specificCases = advancedCare.diseaseCaseRecords(source.id).filter {
+                    MedicalDiseaseCatalog.get(it.profileId)?.engineType == disease.type
+                }
+                val transmissionProfiles = if (specificCases.isNotEmpty()) specificCases.mapNotNull {
+                    MedicalDiseaseCatalog.get(it.profileId)
+                } else emptyList()
+                val routes = if (transmissionProfiles.isNotEmpty()) transmissionProfiles else emptyList()
+                val genericInfectiousness = when (disease.type) {
                     DiseaseType.INFECTION -> 0.32f
                     DiseaseType.RESPIRATORY, DiseaseType.FEVER -> 0.85f
                     DiseaseType.POISONING -> 0f
                 }
-                if (infectiousness <= 0f) return@forEach
-                active.filter { it.id != source.id && distance(it.transform.position, source.transform.position) <= 3f }.forEach { target ->
-                    val targetHealth = survival.state(target.id)?.health ?: return@forEach
-                    if (!targetHealth.alive || targetHealth.diseases.any { it.type == disease.type && it.stage != DiseaseStage.RECOVERING }) return@forEach
-                    val protection = (targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f)
-                    val key = target.id to disease.type
-                    val load = (exposureHours[key] ?: 0f) + deltaSeconds / 3600f * infectiousness * (1f - protection)
-                    exposureHours[key] = load
-                    if (load >= 0.025f) {
-                        val contracted = advancedCare.infect(targetHealth, disease.type.name, disease.type,
-                            severity = (disease.severity * 0.55f).coerceIn(8f, 55f),
-                            incubationHours = if (disease.type == DiseaseType.INFECTION) 10f else 4f)
-                        survival.updateMedicalHealth(target.id, contracted.state)
-                        exposureHours.remove(key)
-                        events += "INFECTION_TRANSMITTED:${source.id}:${target.id}:${disease.type}"
+                val exposureTargets = if (routes.isNotEmpty()) routes.map { it.id to it.infectiousness }
+                    else listOf("generic:${disease.type.name}" to genericInfectiousness)
+                exposureTargets.filter { it.second > 0f }.forEach { (pathogenId, infectiousness) ->
+                    active.filter { it.id != source.id && distance(it.transform.position, source.transform.position) <= 3f }.forEach { target ->
+                        val targetHealth = survival.state(target.id)?.health ?: return@forEach
+                        if (!targetHealth.alive) return@forEach
+                        if (advancedCare.diseaseCaseRecords(target.id).any { it.profileId == pathogenId }) return@forEach
+                        if (pathogenId.startsWith("generic:") && targetHealth.diseases.any { it.type == disease.type && it.stage != DiseaseStage.RECOVERING }) return@forEach
+                        val protection = if (pathogenId.startsWith("generic:"))
+                            (targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f)
+                            else advancedCare.protection(target.id, pathogenId) / 100f
+                        val key = target.id to pathogenId
+                        val load = (exposureHours[key] ?: 0f) + deltaSeconds / 3600f * infectiousness * (1f - protection)
+                        exposureHours[key] = load
+                        if (load >= 0.025f) {
+                            val contracted = if (pathogenId.startsWith("generic:"))
+                                advancedCare.infect(targetHealth, pathogenId, disease.type,
+                                    (disease.severity * 0.55f).coerceIn(8f, 55f),
+                                    if (disease.type == DiseaseType.INFECTION) 10f else 4f)
+                            else advancedCare.contractDisease(targetHealth, pathogenId, (disease.severity * 0.55f).coerceIn(8f, 55f))
+                            survival.updateMedicalHealth(target.id, contracted.state)
+                            exposureHours.remove(key)
+                            events += "PATHOGEN_TRANSMITTED:${source.id}:${target.id}:$pathogenId"
+                        }
                     }
                 }
             }

@@ -219,7 +219,7 @@ class MunicipalFinanceSystem(initial: MunicipalFinanceSnapshot = MunicipalFinanc
 
     /** Pay one public employee from the PAYROLL allocation and the municipal treasury. */
     fun payPublicPayroll(economy: EconomyMarketSystem, settlement: CitySettlement, characterId: String): MunicipalExpenseEntry {
-        val employee = staff[characterId]?.takeIf { it.active && it.settlementId == settlement.id } ?: error("Active municipal employee does not exist in this settlement.")
+        val employee = staff[characterId]?.takeIf { it.settlementId == settlement.id && it.accruedWagesMinor >= 1.0 } ?: error("Municipal employee has no payable wages in this settlement.")
         val amount = floor(employee.accruedWagesMinor).toLong()
         require(amount > 0L) { "No whole minor currency unit is payable yet." }
         val entry = spend(economy, settlement, MunicipalBudgetCategory.PAYROLL, characterId, amount)

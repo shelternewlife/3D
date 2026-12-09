@@ -131,7 +131,8 @@ class CriminalWorldExpansionSystem(
     val center=scene.find(leader.characterId)!!.transform.position
     runCatching{criminalActivities.createGang(gangId,community.id,"Local Crew",leader.characterId,candidates.take(3).map{it.characterId}.toSet(),center)}
    }
-   val gang=criminalActivities.gangsInCommunity(community.id).firstOrNull()
+   var gang=criminalActivities.gangsInCommunity(community.id).firstOrNull()
+   gang?.let{g->candidates.filter{it.characterId !in g.memberIds}.take(2).forEach{candidate->runCatching{gang=criminalActivities.recruit(g.id,candidate.characterId)}}}
    val actor=candidates.firstOrNull{a->current.any{v->v.characterId!=a.characterId&&economy.wallet(v.characterId).balanceMinor>=100L&&scene.find(v.characterId)?.let{distance(scene.find(a.characterId)!!.transform.position,it.transform.position)<=6f}==true}}
    if(actor!=null){
     val victim=current.firstOrNull{v->v.characterId!=actor.characterId&&economy.wallet(v.characterId).balanceMinor>=100L&&scene.find(v.characterId)?.let{distance(scene.find(actor.characterId)!!.transform.position,it.transform.position)<=6f}==true}
@@ -165,13 +166,17 @@ class CriminalWorldExpansionSystem(
   require(id.isNotBlank()&&id !in extortions&&amountMinor>0L&&scene.find(victimId)?.active==true&&economy.wallet(payerId).balanceMinor>=amountMinor)
   val gang=criminalActivities.gangsInCommunity(society.memberOf(victimId)?.id?:"").firstOrNull{it.id==gangId}?:error("Gang not found.")
   require(gang.memberIds.any{scene.find(it)?.active==true})
+  val victimPosition=scene.find(victimId)!!.transform.position
+  gang.memberIds.forEach{member->scene.find(member)?.takeIf{it.active}?.let{obj->if(movement.agents().none{it.objectId==member})movement.registerResident(member,2.5f);movement.setDestination(member,victimPosition,2.5f)}}
   return CriminalExtortion(id,gangId,victimId,payerId,amountMinor,dueSeconds).also{extortions[id]=it}
  }
  private fun advanceExtortions(){
   extortions.values.filter{!it.paid&&it.dueSeconds<=elapsed}.toList().forEach{e->
    val gang=criminalActivities.gangsInCommunity(society.memberOf(e.victimId)?.id?:"").firstOrNull{it.id==e.gangId}
    val recipient=gang?.leaderId?:return@forEach
-   if(economy.wallet(e.payerId).balanceMinor>=e.amountMinor){economy.transfer(e.payerId,recipient,e.amountMinor);extortions[e.id]=e.copy(paid=true)}
+   val victimPosition=scene.find(e.victimId)?.transform?.position?:return@forEach
+   val intimidationReached=gang.memberIds.any{member->scene.find(member)?.let{it.active&&distance(it.transform.position,victimPosition)<=3f}==true}
+   if(intimidationReached&&economy.wallet(e.payerId).balanceMinor>=e.amountMinor){economy.transfer(e.payerId,recipient,e.amountMinor);extortions[e.id]=e.copy(paid=true)}
   }
  }
  fun startTerritoryConflict(id:String,attackerGangId:String,defenderGangId:String,center:Float3,durationSeconds:Float=45f):CriminalGangConflict {
@@ -185,9 +190,28 @@ class CriminalWorldExpansionSystem(
    val allGangs=society.snapshot().communities.flatMap{criminalActivities.gangsInCommunity(it.id)}
    val a=allGangs.firstOrNull{it.id==c.attackerGangId};val d=allGangs.firstOrNull{it.id==c.defenderGangId}
    if(a==null||d==null){conflicts[c.id]=c.copy(status=CriminalConflictStatus.CEASEFIRE);return@forEach}
+   val activeAttackers=a.memberIds.mapNotNull{scene.find(it)?.takeIf{obj->obj.active}}
+   val activeDefenders=d.memberIds.mapNotNull{scene.find(it)?.takeIf{obj->obj.active}}
+   (activeAttackers+activeDefenders).forEach{fighter->
+    if(movement.agents().none{it.objectId==fighter.id})movement.registerResident(fighter.id,2.0f)
+    if(distance(fighter.transform.position,c.territoryCenter)>2.2f)movement.setDestination(fighter.id,c.territoryCenter,2.0f)
+   }
+   activeAttackers.forEach{attacker->activeDefenders.forEach{defender->
+    if(distance(attacker.transform.position,defender.transform.position)<=2.2f){
+     val aState=health.getOrPut(attacker.id){HealthInjuryDiseaseSystem.create(attacker.id)}
+     val dState=health.getOrPut(defender.id){HealthInjuryDiseaseSystem.create(defender.id)}
+     if(aState.alive)health[attacker.id]=HealthInjuryDiseaseSystem.applyDamage(aState,delta*5f,BodyRegion.TORSO,WeaponDamageType.MELEE).state
+     if(dState.alive)health[defender.id]=HealthInjuryDiseaseSystem.applyDamage(dState,delta*5f,BodyRegion.TORSO,WeaponDamageType.MELEE).state
+    }
+   }}
+   val attackHealth=activeAttackers.sumOf{(health[it.id]?.health?:100f).toDouble()}
+   val defendHealth=activeDefenders.sumOf{(health[it.id]?.health?:100f).toDouble()}
+   val eliminated=activeAttackers.isEmpty()||activeDefenders.isEmpty()||activeAttackers.all{health[it.id]?.alive==false}||activeDefenders.all{health[it.id]?.alive==false}
    val progress=(c.progress+delta/c.durationSeconds*100f).coerceAtMost(100f)
-   val status=if(progress>=100f)CriminalConflictStatus.WON else CriminalConflictStatus.ACTIVE
-   if(status==CriminalConflictStatus.WON)criminalActivities.applyGangPressure(c.attackerGangId,8f,10f)
+   val finished=eliminated||progress>=100f
+   val attackerWon=when{activeAttackers.isEmpty()->false;activeDefenders.isEmpty()->true;attackHealth==defendHealth->a.influence>=d.influence;else->attackHealth>defendHealth}
+   val status=if(!finished)CriminalConflictStatus.ACTIVE else if(attackerWon)CriminalConflictStatus.WON else CriminalConflictStatus.LOST
+   if(finished){val winner=if(attackerWon)a.id else d.id;criminalActivities.applyGangPressure(winner,8f,10f);criminalActivities.captureGangTerritory(winner,c.territoryCenter)}
    conflicts[c.id]=c.copy(progress=progress,status=status)
   }
  }

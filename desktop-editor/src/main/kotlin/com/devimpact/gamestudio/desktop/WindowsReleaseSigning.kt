@@ -5,6 +5,7 @@ import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.Properties
+import javax.naming.ldap.Rdn
 
 data class WindowsSigningProfile(
     val pfxFile: String = "",
@@ -87,11 +88,11 @@ object WindowsReleaseSigning {
         require(!target.exists()) { "Certificate file already exists; choose another path." }
         require(target.parentFile.exists() || target.parentFile.mkdirs()) { "Cannot create certificate directory." }
         val subject = buildList {
-            add("CN=" + profile.publisherName.trim())
-            if (profile.organizationalUnit.isNotBlank()) add("OU=" + profile.organizationalUnit.trim())
-            if (profile.organization.isNotBlank()) add("O=" + profile.organization.trim())
-            if (profile.city.isNotBlank()) add("L=" + profile.city.trim())
-            if (profile.state.isNotBlank()) add("S=" + profile.state.trim())
+            add("CN=" + Rdn.escapeValue(profile.publisherName.trim()))
+            if (profile.organizationalUnit.isNotBlank()) add("OU=" + Rdn.escapeValue(profile.organizationalUnit.trim()))
+            if (profile.organization.isNotBlank()) add("O=" + Rdn.escapeValue(profile.organization.trim()))
+            if (profile.city.isNotBlank()) add("L=" + Rdn.escapeValue(profile.city.trim()))
+            if (profile.state.isNotBlank()) add("S=" + Rdn.escapeValue(profile.state.trim()))
             add("C=" + profile.countryCode.uppercase())
         }.joinToString(", ")
         val ps = '$'

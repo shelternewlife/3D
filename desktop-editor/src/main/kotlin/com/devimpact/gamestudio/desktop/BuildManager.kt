@@ -318,6 +318,9 @@ object BuildManager {
             }
         }
         val requiresWindowsSigning = target == BuildTarget.WINDOWS && action !in setOf("Clean Build", "Build Report")
+        if (requiresWindowsSigning && !System.getProperty("os.name").startsWith("Windows", true)) {
+            return report(projectDirectory, action, false, "Windows EXE/MSI packaging and Authenticode signing must run on a Windows host with the Windows SDK SignTool installed.")
+        }
         if (requiresWindowsSigning) {
             val credentials = windowsSigningCredentials ?: return report(projectDirectory, action, false, "Windows Release signing is required. Configure a Code Signing .pfx/.p12 certificate and password.")
             try { WindowsReleaseSigning.verifyPfx(credentials) } catch (e: Exception) {

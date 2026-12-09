@@ -2,6 +2,7 @@ package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
 import kotlin.math.sqrt
+import kotlin.math.pow
 
 @Serializable
 data class FieldStealthComponent(

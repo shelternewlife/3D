@@ -23,10 +23,11 @@ import kotlin.math.min
     val generation: Int,
     val motherId: String? = null,
     val fatherId: String? = null,
-    val loci: Map<GeneticTrait, InsectAlleles>
+    val loci: Map<GeneticTrait, InsectAlleles>,
+    val strainId: String = "wild"
 ) {
     init {
-        require(individualId.isNotBlank() && speciesId.isNotBlank() && generation >= 0)
+        require(individualId.isNotBlank() && speciesId.isNotBlank() && generation >= 0 && strainId.isNotBlank())
         require(loci.keys.containsAll(GeneticTrait.values().toList()))
         require((motherId == null) == (fatherId == null) || generation == 0)
     }
@@ -119,7 +120,8 @@ import kotlin.math.min
     val speciesId: String,
     val generation: Int,
     val population: Int,
-    val meanTraits: Map<GeneticTrait, Float>
+    val meanTraits: Map<GeneticTrait, Float>,
+    val strainPopulations: Map<String, Int> = emptyMap()
 )
 @Serializable data class InsectSimulationSnapshot(
     val version: Int = 1,
@@ -183,7 +185,8 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
     }
 
     fun createFounder(id: String, speciesId: String, sex: InsectSex, ageDays: Float = 0f,
-        stage: InsectLifeStage = InsectLifeStage.ADULT, traits: Map<GeneticTrait, Float> = emptyMap()): InsectIndividual {
+        stage: InsectLifeStage = InsectLifeStage.ADULT, traits: Map<GeneticTrait, Float> = emptyMap(),
+        strainId: String = "wild"): InsectIndividual {
         require(id.isNotBlank() && id !in individuals)
         val profile = species[speciesId] ?: error("Unknown insect species: $speciesId")
         require(ageDays.isFinite() && ageDays >= 0f && stage != InsectLifeStage.DEAD)
@@ -192,7 +195,8 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
             require(value.isFinite() && value in 0f..1f)
             InsectAlleles(value, value)
         }
-        val genome = InsectGenome(id, speciesId, 0, loci = loci)
+        require(strainId.isNotBlank())
+        val genome = InsectGenome(id, speciesId, 0, loci = loci, strainId = strainId)
         return InsectIndividual(id, speciesId, sex, genome, ageDays, stage = stage).also { individuals[id] = it }
     }
 
@@ -274,7 +278,8 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                 val means = GeneticTrait.values().associateWith { trait ->
                     if (population.isEmpty()) 0f else population.map { it.genome.trait(trait) }.average().toFloat()
                 }
-                InsectEvolutionSummary(speciesId, generation, population.size, means)
+                InsectEvolutionSummary(speciesId, generation, population.size, means,
+                    population.groupingBy { it.genome.strainId }.eachCount())
             }
     }
 
@@ -386,7 +391,9 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                 InsectAlleles(mutate(maternal, profile), mutate(paternal, profile))
             }
             val genome = InsectGenome(id, mother.speciesId, max(mother.genome.generation, father.genome.generation) + 1,
-                mother.id, father.id, loci)
+                mother.id, father.id, loci,
+                if (mother.genome.strainId == father.genome.strainId) mother.genome.strainId
+                else "hybrid:${mother.genome.strainId}+${father.genome.strainId}")
             val sex = if (nextUnit() < 0.5f) InsectSex.FEMALE else InsectSex.MALE
             val childRole = if (colony != null) InsectColonyRole.BROOD else null
             val child = InsectIndividual(id, mother.speciesId, sex, genome, stage = initialStage,

@@ -333,7 +333,8 @@ class SocietySimulationRuntime(
  private val socialReactionBehavior:SocialReactionBehaviorSystem?=null,
  private val civicGovernance:CivicGovernanceSystem?=null,
  private val culturalHeritage:CulturalHeritageSystem?=null,
- private val militaryCommand:MilitaryCommandSystem?=null
+ private val militaryCommand:MilitaryCommandSystem?=null,
+ private val militaryTheater:MilitaryTheaterSystem?=null
 ) {
  private val communitySettlements=linkedMapOf<String,String>()
  private val treasuryWallets=linkedMapOf<String,String>()
@@ -368,6 +369,7 @@ class SocietySimulationRuntime(
    socialConflictCombat?.advance(scene,movement,socialOrganizations,deltaSeconds)
    socialReactionBehavior?.advance(scene,movement,society,socialOrganizations,deltaSeconds)
   }
+  militaryTheater?.advance(deltaSeconds.coerceAtMost(0.25f))
   elapsedSeconds+=deltaSeconds.toDouble()
   val update=society.advance((elapsedSeconds/86400.0).toLong(),deltaSeconds,economy,treasuryWallets)
   metricsAccumulator+=deltaSeconds

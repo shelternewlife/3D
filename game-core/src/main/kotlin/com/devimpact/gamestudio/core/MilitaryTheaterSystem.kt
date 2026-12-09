@@ -68,8 +68,9 @@ class MilitaryTheaterSystem(private val scene:GameObjectScene,private val comman
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..0.25f);elapsed+=deltaSeconds;val events=mutableListOf<String>()
   assets.values.toList().forEach{a->val root=scene.find(a.vehicleId);if(root==null||!root.active){if(a.operational){assets[a.id]=a.copy(operational=false);events+="ASSET_LOST:"+a.id};return@forEach};if(root.vehicle?.weaponLoadout!=null){VehicleWeaponSystem.updateCombatAI(scene,a.vehicleId,deltaSeconds);VehicleWeaponSystem.advance(scene,a.vehicleId,deltaSeconds)}}
   territories.values.toList().forEach{t->
-   val nearby=assets.values.filter{it.operational&&distance(scene.find(it.vehicleId)?.transform?.position?:Float3(Float.MAX_VALUE,0f,Float.MAX_VALUE),t.center)<=t.radius}
-   val sides=nearby.map{it.organizationId}.distinct()
+   val vehicleSides=assets.values.filter{it.operational&&distance(scene.find(it.vehicleId)?.transform?.position?:Float3(Float.MAX_VALUE,0f,Float.MAX_VALUE),t.center)<=t.radius}.map{it.organizationId}
+   val troopSides=command.snapshot().units.filter{unit->unit.soldierIds.any{sid->command.soldier(sid)?.active==true&&scene.find(sid)?.let{it.active&&distance(it.transform.position,t.center)<=t.radius}==true}}.map{it.organizationId}
+   val sides=(vehicleSides+troopSides).distinct()
    if(sides.size>1){territories[t.id]=t.copy(contested=true);return@forEach}
    val side=sides.singleOrNull()?:return@forEach
    if(side==t.controllingOrganizationId){territories[t.id]=t.copy(captureProgress=0f,contested=false);return@forEach}

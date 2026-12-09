@@ -12,7 +12,7 @@ data class BankTransaction(val id:Long,val fromAccountId:String?,val toAccountId
 }
 @Serializable
 data class BankLoan(val id:String,val borrowerId:String,val accountId:String,val principalMinor:Long,val outstandingMinor:Long,val annualRate:Double,val accruedInterestMinor:Long=0L,val fractionalInterestMinor:Double=0.0,val active:Boolean=true) {
- init { require(id.isNotBlank() && borrowerId.isNotBlank() && accountId.isNotBlank() && principalMinor>0L && outstandingMinor>=0L && annualRate.isFinite() && annualRate in 0.0..1.0 && accruedInterestMinor>=0L && fractionalInterestMinor.isFinite() && fractionalInterestMinor in 0.0..<1.0) }
+ init { require(id.isNotBlank() && borrowerId.isNotBlank() && accountId.isNotBlank() && principalMinor>0L && outstandingMinor>=0L && annualRate.isFinite() && annualRate in 0.0..1.0 && accruedInterestMinor>=0L && fractionalInterestMinor.isFinite() && fractionalInterestMinor>=0.0 && fractionalInterestMinor<1.0) }
 }
 @Serializable
 data class FinancialInvestment(val id:String,val ownerId:String,val accountId:String,val marketId:String,val goodId:String,val units:Int,val costBasisMinor:Long) {

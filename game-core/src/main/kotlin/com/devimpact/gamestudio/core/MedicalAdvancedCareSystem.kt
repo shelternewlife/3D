@@ -15,7 +15,8 @@ data class MedicalLabTest(
     val id: String, val patientId: String, val type: MedicalLabTestType,
     val status: MedicalLabTestStatus, val remainingSeconds: Float,
     val numericResults: Map<String, Float> = emptyMap(),
-    val detectedDisease: DiseaseType? = null
+    val detectedDisease: DiseaseType? = null,
+    val sampledHealth: CharacterHealthState? = null
 ) {
     init { require(id.isNotBlank() && patientId.isNotBlank() && remainingSeconds.isFinite() && remainingSeconds >= 0f) }
 }
@@ -110,7 +111,7 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
         require(patientId == health.characterId && health.alive)
         require(processingSeconds.isFinite() && processingSeconds in 0.1f..3600f)
         val id = "lab-test-${nextId++}"
-        val test = MedicalLabTest(id, patientId, type, MedicalLabTestStatus.PROCESSING, processingSeconds)
+        val test = MedicalLabTest(id, patientId, type, MedicalLabTestStatus.PROCESSING, processingSeconds, sampledHealth = health)
         tests[id] = test
         sampledHealth[id] = health
         return test
@@ -189,12 +190,12 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
             val remaining = (test.remainingSeconds - deltaSeconds).coerceAtLeast(0f)
             if (remaining > 0f) tests[test.id] = test.copy(remainingSeconds = remaining)
             else {
-                val sample = sampledHealth[test.id]
+                val sample = test.sampledHealth ?: sampledHealth[test.id]
                 if (sample == null) tests[test.id] = test.copy(status = MedicalLabTestStatus.FAILED, remainingSeconds = 0f)
                 else {
                     val result = analyze(test.type, sample)
                     tests[test.id] = test.copy(status = MedicalLabTestStatus.COMPLETED, remainingSeconds = 0f,
-                        numericResults = result.first, detectedDisease = result.second)
+                        numericResults = result.first, detectedDisease = result.second, sampledHealth = null)
                     events += "LAB_TEST_COMPLETED:${test.id}:${result.second ?: "NO_MATCH"}"
                 }
                 sampledHealth.remove(test.id)

@@ -269,12 +269,20 @@ class MedicalEmergencySystem(
         advancedCare.registerAmbulance(ambulanceId, AmbulanceCrewState(ambulanceId, paramedics, firstAidKits, bandages, oxygenUnits))
     }
 
+    fun restockHospital(hospitalId: String, itemId: String, quantity: Int) {
+        require(itemId.isNotBlank() && quantity > 0)
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        hospitals[hospitalId] = hospital.copy(stock = hospital.stock + (itemId to ((hospital.stock[itemId] ?: 0) + quantity)))
+    }
+
     fun createHospital(
         scene: GameObjectScene, id: String, name: String, position: Float3,
         beds: Int = 12, staffedBeds: Int = beds, surgeons: Int = 2,
         initialStock: Map<String, Int> = mapOf("antibiotic" to 30, "antiviral" to 20, "antipyretic" to 30,
             "antidote" to 10, "analgesic" to 40, "antiseptic" to 30, "medical_bandage" to 60,
-            "broad_spectrum_medicine" to 15, "sterile_surgical_kit" to 8, "vaccine" to 25)
+            "broad_spectrum_medicine" to 15, "sterile_surgical_kit" to 8, "vaccine" to 25,
+            "lab_test_kit" to 40, "donor_heart" to 1, "donor_lungs" to 1, "donor_liver" to 1,
+            "donor_kidneys" to 2, "donor_brain" to 0)
     ): HospitalFacility {
         require(id.isNotBlank() && id !in hospitals && name.isNotBlank())
         require(beds > 0 && staffedBeds in 0..beds && surgeons >= 0 && initialStock.values.all { it >= 0 })
@@ -338,11 +346,19 @@ class MedicalEmergencySystem(
             DiseaseType.POISONING to setOf(MedicalSymptom.NAUSEA, MedicalSymptom.VOMITING, MedicalSymptom.DIARRHEA, MedicalSymptom.DIZZINESS),
             DiseaseType.RESPIRATORY to setOf(MedicalSymptom.COUGH, MedicalSymptom.SHORTNESS_OF_BREATH, MedicalSymptom.FEVER, MedicalSymptom.FATIGUE)
         )
-        val candidates = signatures.map { (disease, signature) ->
+        val symptomCandidates = signatures.map { (disease, signature) ->
             val matched = signature.intersect(observed).toList()
             val confidence = if (matched.isEmpty()) 0f else (matched.size.toFloat() / signature.size * 100f).coerceAtMost(98f)
             DiagnosisCandidate(disease, confidence, matched)
-        }.filter { it.confidence >= 20f }.sortedByDescending { it.confidence }
+        }.filter { it.confidence >= 20f }
+        val laboratoryEvidence = advancedCare.labTests(characterId)
+            .filter { it.status == MedicalLabTestStatus.COMPLETED }
+            .mapNotNull { it.detectedDisease }.toSet()
+        val candidates = (symptomCandidates + laboratoryEvidence.map { disease ->
+            DiagnosisCandidate(disease, 92f, emptyList())
+        }).groupBy { it.disease }.map { (_, matches) ->
+            matches.maxBy { it.confidence }
+        }.sortedByDescending { it.confidence }
         val emergency = health.health <= 20f || health.bleeding ||
             observed.any { it in setOf(MedicalSymptom.SHORTNESS_OF_BREATH, MedicalSymptom.CHEST_PAIN, MedicalSymptom.LOSS_OF_CONSCIOUSNESS) }
         val diagnosis = MedicalDiagnosis(characterId, candidates, candidates.firstOrNull()?.disease, elapsedHours, emergency)

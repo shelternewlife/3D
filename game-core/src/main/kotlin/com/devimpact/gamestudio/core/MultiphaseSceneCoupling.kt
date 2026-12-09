@@ -150,6 +150,18 @@ object MultiphaseSceneCoupling {
             var dragX=0f;var dragY=0f;var dragZ=0f
             var samples=0
             val n=4
+            val validSampleCount=(0 until n).sumOf { iz ->
+                (0 until n).sumOf { iy ->
+                    (0 until n).count { ix ->
+                        val nx=(ix+0.5f)/n*2f-1f;val ny=(iy+0.5f)/n*2f-1f;val nz=(iz+0.5f)/n*2f-1f
+                        when(collider.shape){
+                            ColliderShape.BOX->true
+                            ColliderShape.SPHERE->nx*nx+ny*ny+nz*nz<=1f
+                            ColliderShape.CAPSULE->nx*nx+nz*nz<=1f && abs(ny)<=1f
+                        }
+                    }
+                }
+            }.coerceAtLeast(1)
             for(iz in 0 until n)for(iy in 0 until n)for(ix in 0 until n){
                 val nx=(ix+0.5f)/n*2f-1f;val ny=(iy+0.5f)/n*2f-1f;val nz=(iz+0.5f)/n*2f-1f
                 val inside=when(collider.shape){
@@ -161,7 +173,7 @@ object MultiphaseSceneCoupling {
                 samples++
                 val world=Float3(obj.transform.position.x+nx*hx,obj.transform.position.y+ny*hy,obj.transform.position.z+nz*hz)
                 val state=materials.mapNotNull{simulation.sampleWorld(it,world)}.filter{it.liquidMassKg>1e-7f}.maxByOrNull{it.liquidMassKg}?:continue
-                val share=volume/(n*n*n)
+                val share=volume/validSampleCount
                 wetVolume+=share
                 val fluidDensity=max(state.densityKgM3,1f)
                 buoyancy+=fluidDensity*share*abs(simulation.settings.gravity.y)

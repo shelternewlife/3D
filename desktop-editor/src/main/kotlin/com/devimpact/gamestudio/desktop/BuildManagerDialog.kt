@@ -89,7 +89,8 @@ internal fun BuildManagerDialog(
             else -> null
         }
         if (action == "Build for Web") configuration = configuration.copy(webEnabled = true)
-        val releaseBuild = requestedTarget == BuildTarget.ANDROID &&
+        val effectiveTarget = requestedTarget ?: configuration.target
+        val releaseBuild = effectiveTarget == BuildTarget.ANDROID &&
             (action == "Export APK" || action == "Export AAB" || configuration.variant == "release")
         if (releaseBuild) {
             if (signingStorePassword.isBlank() || signingKeyPassword.isBlank()) {

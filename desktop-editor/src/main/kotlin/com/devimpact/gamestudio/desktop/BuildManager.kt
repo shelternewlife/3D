@@ -5,6 +5,7 @@ import java.time.Instant
 import java.util.Properties
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.cert.X509Certificate
 import javax.naming.ldap.Rdn
 import javax.security.auth.x500.X500Principal
 import javax.swing.JFileChooser
@@ -204,7 +205,9 @@ object BuildManager {
         f.inputStream().use { ks.load(it,c.storePassword.toCharArray()) }
         require(ks.containsAlias(c.profile.keyAlias) && ks.isKeyEntry(c.profile.keyAlias)) { "Keystore does not contain the configured private-key alias." }
         require(ks.getKey(c.profile.keyAlias,c.keyPassword.toCharArray()) is PrivateKey) { "Incorrect key password or alias is not a private key." }
-        ks.getCertificate(c.profile.keyAlias).checkValidity()
+        val certificate = ks.getCertificate(c.profile.keyAlias) as? X509Certificate
+            ?: error("Signing alias does not contain an X.509 certificate.")
+        certificate.checkValidity()
     }
 
     fun execute(

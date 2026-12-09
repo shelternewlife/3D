@@ -239,7 +239,7 @@ class PlantReproductionSystem(initial: PlantReproductionSnapshot = PlantReproduc
                         val target = chooseDispersalTarget(patch, profile, dispersalMode)
                         newLots += PlantSeedLot(
                             "seed-${id}-${(elapsedDays + dt).toLong()}-${seedBank.size + newLots.size}",
-                            plant.speciesId, plant.patchId, target.id, viable, 0f,
+                            plant.speciesId, plant.patchId, target.id, seeds, 0f,
                             profile.seedViability, dispersalMode, id
                         )
                         produced += seeds

@@ -111,12 +111,12 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
     /** Registers starter feed and product cycles without overwriting project-defined balances. */
     fun registerStandardLivestock() {
         val defaults=listOf(
-            FarmAnimalDefinition(FarmAnimalKind.CHICKEN,"grain","egg",45f,productQuantity=1),
-            FarmAnimalDefinition(FarmAnimalKind.DUCK,"grain","duck_egg",60f,productQuantity=1),
-            FarmAnimalDefinition(FarmAnimalKind.TURKEY,"grain","turkey_egg",90f,productQuantity=1),
-            FarmAnimalDefinition(FarmAnimalKind.COW,"hay","milk",30f,productQuantity=2),
-            FarmAnimalDefinition(FarmAnimalKind.SHEEP,"hay","wool",75f,productQuantity=1),
-            FarmAnimalDefinition(FarmAnimalKind.GOAT,"hay","goat_milk",35f,productQuantity=1)
+            FarmAnimalDefinition(kind=FarmAnimalKind.CHICKEN,feedItemId="grain",productItemId="egg",productIntervalSeconds=45f,productQuantity=1),
+            FarmAnimalDefinition(kind=FarmAnimalKind.DUCK,feedItemId="grain",productItemId="duck_egg",productIntervalSeconds=60f,productQuantity=1),
+            FarmAnimalDefinition(kind=FarmAnimalKind.TURKEY,feedItemId="grain",productItemId="turkey_egg",productIntervalSeconds=90f,productQuantity=1),
+            FarmAnimalDefinition(kind=FarmAnimalKind.COW,feedItemId="hay",productItemId="milk",productIntervalSeconds=30f,productQuantity=2),
+            FarmAnimalDefinition(kind=FarmAnimalKind.SHEEP,feedItemId="hay",productItemId="wool",productIntervalSeconds=75f,productQuantity=1),
+            FarmAnimalDefinition(kind=FarmAnimalKind.GOAT,feedItemId="hay",productItemId="goat_milk",productIntervalSeconds=35f,productQuantity=1)
         )
         defaults.forEach { if(it.kind !in animalDefinitions) animalDefinitions[it.kind]=it }
     }

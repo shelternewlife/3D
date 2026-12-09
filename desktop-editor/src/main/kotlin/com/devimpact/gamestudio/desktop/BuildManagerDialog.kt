@@ -9,6 +9,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import java.io.File
 import javax.swing.SwingUtilities
+import javax.swing.JFileChooser
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import kotlin.concurrent.thread
 
 @Composable
@@ -29,6 +31,11 @@ internal fun BuildManagerDialog(
     var targetSdkText by remember(projectDirectory) { mutableStateOf(configuration.targetSdk.toString()) }
     var inputSensitivityText by remember(projectDirectory) { mutableStateOf(configuration.inputSensitivity.toString()) }
     var inputDeadZoneText by remember(projectDirectory) { mutableStateOf(configuration.inputDeadZone.toString()) }
+    var signingProfile by remember(projectDirectory) { mutableStateOf(BuildManager.loadSigningProfile(projectDirectory)) }
+    var signingStorePassword by remember(projectDirectory) { mutableStateOf("") }
+    var signingKeyPassword by remember(projectDirectory) { mutableStateOf("") }
+    var creatingKeystore by remember { mutableStateOf(false) }
+    var signingStatus by remember { mutableStateOf("Passwords remain in memory only; they are not saved in project settings.") }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
     fun targetEnabled(target: BuildTarget): Boolean = when (target) {
@@ -82,14 +89,25 @@ internal fun BuildManagerDialog(
             else -> null
         }
         if (action == "Build for Web") configuration = configuration.copy(webEnabled = true)
+        val releaseBuild = requestedTarget == BuildTarget.ANDROID &&
+            (action == "Export APK" || action == "Export AAB" || configuration.variant == "release")
+        if (releaseBuild) {
+            if (signingStorePassword.isBlank() || signingKeyPassword.isBlank()) {
+                onStatus("Enter both keystore and private-key passwords before a Release build.")
+                return
+            }
+            try { BuildManager.saveSigningProfile(projectDirectory, signingProfile) }
+            catch (e: Exception) { onStatus("Android Signing settings are invalid: ${e.message}"); return }
+        }
         if (action !in setOf("Clean Build", "Build Report") && !saveConfiguration(requestedTarget)) return
         val selectedConfiguration = configuration.copy(target = requestedTarget ?: configuration.target)
+        val signingCredentials = if (releaseBuild) AndroidSigningCredentials(signingProfile, signingStorePassword, signingKeyPassword) else null
         running = true
         log = "Starting $action…\n"
         thread(name = "devimpact-build-$action", isDaemon = true) {
-            val result = BuildManager.execute(projectDirectory, selectedConfiguration, action) { line ->
+            val result = BuildManager.execute(projectDirectory, selectedConfiguration, action, { line ->
                 SwingUtilities.invokeLater { log += line + "\n" }
-            }
+            }, signingCredentials)
             SwingUtilities.invokeLater {
                 log += "\n${if (result.success) "SUCCESS" else "FAILED"}: ${result.message}\n"
                 resultFile = result.reportFile
@@ -98,6 +116,31 @@ internal fun BuildManagerDialog(
                 onStatus(if (action == "Build Report") {
                     if (result.success) "Latest build report loaded.$reportLocation" else result.message
                 } else result.message + reportLocation)
+            }
+        }
+    }
+
+    fun createKeystore() {
+        if (creatingKeystore || running || projectDirectory == null) return
+        if (signingStorePassword.length < 6 || signingKeyPassword.length < 6) {
+            signingStatus = "Both passwords must contain at least 6 characters."
+            return
+        }
+        try { BuildManager.saveSigningProfile(projectDirectory, signingProfile) }
+        catch (e: Exception) { signingStatus = "Signing profile is invalid: ${e.message}"; return }
+        creatingKeystore = true
+        signingStatus = "Creating JKS keystore…"
+        val profile = signingProfile
+        val storePassword = signingStorePassword
+        val keyPassword = signingKeyPassword
+        thread(name = "devimpact-create-keystore", isDaemon = true) {
+            val result = runCatching { BuildManager.createAndroidKeystore(profile, storePassword, keyPassword) }
+            SwingUtilities.invokeLater {
+                creatingKeystore = false
+                signingStatus = result.fold(
+                    { "JKS keystore created and verified: $it" },
+                    { "Keystore creation failed: ${it.message}" }
+                )
             }
         }
     }
@@ -231,6 +274,48 @@ internal fun BuildManagerDialog(
                     )
                     Text("Invert vertical input axis")
                 }
+                Divider()
+                Text("Android Release Signing (.jks)", style = MaterialTheme.typography.titleSmall)
+                Text("Create a Java KeyStore like Android Studio. The private key signs the actual Release APK/AAB. Keep a secure backup: losing this key can prevent updates to apps signed with it.", style = MaterialTheme.typography.bodySmall)
+                OutlinedTextField(value = signingProfile.storeFile, onValueChange = { signingProfile = signingProfile.copy(storeFile = it) }, label = { Text("Keystore file (.jks)") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(onClick = {
+                        val chooser = JFileChooser(projectDirectory)
+                        chooser.dialogTitle = "Choose Android signing keystore (.jks)"
+                        chooser.dialogType = JFileChooser.SAVE_DIALOG
+                        chooser.selectedFile = File(projectDirectory, ".devimpact/keys/${projectDirectory.name}-release.jks")
+                        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
+                            val selected = chooser.selectedFile
+                            signingProfile = signingProfile.copy(storeFile = if (selected.name.endsWith(".jks", true)) selected.absolutePath else selected.absolutePath + ".jks")
+                        }
+                    }, enabled = !running && !creatingKeystore) { Text("Choose file") }
+                    OutlinedTextField(value = signingProfile.keyAlias, onValueChange = { signingProfile = signingProfile.copy(keyAlias = it) }, label = { Text("Key alias") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = signingStorePassword, onValueChange = { signingStorePassword = it }, label = { Text("Keystore password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = signingKeyPassword, onValueChange = { signingKeyPassword = it }, label = { Text("Private key password") }, visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = signingProfile.developerName, onValueChange = { signingProfile = signingProfile.copy(developerName = it) }, label = { Text("Developer / certificate owner name (CN)") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = signingProfile.organizationalUnit, onValueChange = { signingProfile = signingProfile.copy(organizationalUnit = it) }, label = { Text("Department / OU") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = signingProfile.organization, onValueChange = { signingProfile = signingProfile.copy(organization = it) }, label = { Text("Organization / O") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(value = signingProfile.city, onValueChange = { signingProfile = signingProfile.copy(city = it) }, label = { Text("City / Locality") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = signingProfile.state, onValueChange = { signingProfile = signingProfile.copy(state = it) }, label = { Text("State / Province") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                    OutlinedTextField(value = signingProfile.countryCode, onValueChange = { signingProfile = signingProfile.copy(countryCode = it.uppercase().take(2)) }, label = { Text("Country (2-letter code)") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.weight(1f))
+                }
+                OutlinedTextField(value = signingProfile.validityYears.toString(), onValueChange = { signingProfile = signingProfile.copy(validityYears = it.toIntOrNull() ?: 0) }, label = { Text("Certificate validity (years)") }, supportingText = { Text("25–100 years. This is certificate validity, not an expiry date for the game.") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.fillMaxWidth())
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(onClick = { createKeystore() }, enabled = !running && !creatingKeystore && projectDirectory != null) { Text(if (creatingKeystore) "Creating…" else "Create .jks keystore") }
+                    OutlinedButton(onClick = {
+                        try {
+                            BuildManager.saveSigningProfile(projectDirectory, signingProfile)
+                            signingStatus = "Signing profile saved. Passwords were not saved."
+                        } catch (e: Exception) { signingStatus = "Could not save signing profile: ${e.message}" }
+                    }, enabled = !running && !creatingKeystore && projectDirectory != null) { Text("Save signing profile") }
+                }
+                Text(signingStatus, style = MaterialTheme.typography.bodySmall)
                 Divider()
                 Text("Enabled build platforms", style = MaterialTheme.typography.titleSmall)
                 listOf(

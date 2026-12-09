@@ -15,9 +15,19 @@ class SurvivalGameplayRuntimeTest {
     }
 
     @Test fun carriedFoodAndWaterAreConsumedAndRestoreNeeds() {
-        val (scene, _, runtime) = fixture()
-        val character = scene.all().single { it.type == GameObjectType.CHARACTER }
-        runtime.eat(character.id, 30f) // no stock: inventory must reject the action
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "survivor")
+        val inventory = InventoryCapacitySystem()
+        val runtime = SurvivalGameplayRuntime(EnvironmentWorldRuntime(EnvironmentWorldSettings()), inventory)
+        runtime.registerCharacter(scene, character.id)
+        inventory.add(character.id, "food", 2)
+        inventory.add(character.id, "water", 2)
+        runtime.eat(character.id, 30f)
+        runtime.drink(character.id, 40f)
+        assertEquals(1, inventory.inventory(character.id).items["food"])
+        assertEquals(1, inventory.inventory(character.id).items["water"])
+        assertTrue(runtime.state(character.id)!!.needs.hunger > 100f - 4f * 0.001f)
+        assertTrue(runtime.state(character.id)!!.needs.thirst > 100f - 6f * 0.001f)
     }
 
     @Test fun fixedPhysicsStepAdvancesRegisteredSurvivalRuntime() {
@@ -37,10 +47,11 @@ class SurvivalGameplayRuntimeTest {
             SurvivalCharacterRuntimeState(needs = needs)
         ))
         val runtime = SurvivalGameplayRuntime(world, InventoryCapacitySystem(), initial)
+        val baseSpeed = character.character!!.moveSpeed
         val update = runtime.advance(scene, 60f).single()
         assertEquals(SurvivalEmergencyLevel.CRITICAL, update.emergency.level)
         assertTrue(update.emergency.causes.contains("DEHYDRATION_RISK"))
-        assertTrue(update.movementSpeed < character.character!!.moveSpeed)
+        assertTrue(update.movementSpeed < baseSpeed)
     }
 
     @Test fun sleepAndRestActionsAreMutuallyExclusive() {

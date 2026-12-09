@@ -63,7 +63,7 @@ class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmen
   val visible=observer.active&&target.active&&!blocked&&distance<=maxRange*camouflage&&visibility>=0.08f
   val hearing=items.firstOrNull{it.kind==InfantryEquipmentKind.HELMET}?.hearingMultiplier?:1f
   val acoustic=acousticTransmission(scene,a,b,observerId,targetId)
-  val soundLevel=targetNoise*(0.35f+movementSpeed*0.22f)*acoustic/hearing
+  val stealth=target.fieldStealth;val soundLevel=targetNoise*(0.35f+movementSpeed*0.22f)*acoustic/hearing*(stealth?.noiseSignature?:1f)*(stealth?.movementNoise?:1f)
   val audible=observer.active&&target.active&&soundLevel>=0.08f&&distance<=42f*sqrt(soundLevel.coerceAtLeast(0f))
   return InfantryPerception(visible,audible,distance,visibility,soundLevel)
  }

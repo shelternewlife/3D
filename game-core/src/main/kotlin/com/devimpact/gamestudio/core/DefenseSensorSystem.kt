@@ -272,7 +272,7 @@ object DefenseSensorSystem {
 
     private fun signature(target: GameObject, kind: DefenseSensorKind, velocity: Float3): Float {
         val speed = sqrt(velocity.x * velocity.x + velocity.y * velocity.y + velocity.z * velocity.z)
-        return when (kind) {
+        val base = when (kind) {
             DefenseSensorKind.RADAR -> when {
                 target.vehicle != null -> 1f
                 target.character != null -> 0.55f
@@ -287,6 +287,13 @@ object DefenseSensorSystem {
                 else -> 0.1f
             }
         }
+        val stealth = target.fieldStealth ?: return base
+        val multiplier = when (kind) {
+            DefenseSensorKind.RADAR -> stealth.radarSignature
+            DefenseSensorKind.MOTION -> stealth.noiseSignature
+            DefenseSensorKind.THERMAL -> stealth.thermalSignature
+        }
+        return (base * multiplier).coerceIn(0f, 1f)
     }
 
     private fun isOccluded(scene: GameObjectScene, sensorRootId: String, origin: Float3, target: Float3): Boolean {

@@ -218,6 +218,11 @@ internal fun FieldOperationsDialog(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { runCatching {
+                            val stock = operations.addRepairMaterials(20f)
+                            status = "Supplied 20 repair-material units; stock is now $stock."
+                            onStatus(status)
+                        }.onFailure { status = it.message ?: "Material supply failed." } }) { Text("Supply repair materials") }
+                        OutlinedButton(onClick = { runCatching {
                             val g = GameObjectScene(document)
                             val repairable = g.all().firstOrNull { it.fieldIntegrity != null && it.fieldIntegrity!!.current < it.fieldIntegrity!!.maximum }
                                 ?: error("No damaged field structure. Use the damage test first.")

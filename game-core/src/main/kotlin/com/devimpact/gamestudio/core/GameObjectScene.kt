@@ -368,7 +368,7 @@ data class GameObject(
     var vehicleWeaponMount: VehicleWeaponMountComponent? = null,
     var railTrack: RailTrackComponent? = null,
     var railTrain: RailTrainComponent? = null,
-    var infantryEquipment: InfantryEquipmentComponent? = null
+    var infantryEquipment: InfantryEquipmentComponent? = null,
     var fieldStealth: FieldStealthComponent? = null,
     var fieldSignal: FieldSignalComponent? = null,
     var fieldIntegrity: FieldIntegrityComponent? = null

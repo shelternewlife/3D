@@ -68,9 +68,10 @@ data class FieldAlarmState(
 @Serializable
 data class FieldOperationsSnapshot(
     val alarms: List<FieldAlarmState> = emptyList(),
-    val signalContacts: List<FieldSignalContact> = emptyList()
+    val signalContacts: List<FieldSignalContact> = emptyList(),
+    val materialStock: Float = 0f
 ) {
-    init { require(alarms.map { it.objectId }.distinct().size == alarms.size) }
+    init { require(alarms.map { it.objectId }.distinct().size == alarms.size && materialStock.isFinite() && materialStock >= 0f) }
 }
 
 data class FieldEnemyContact(
@@ -86,8 +87,17 @@ data class FieldEnemyContact(
 class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSnapshot()) {
     private val alarms = linkedMapOf<String, FieldAlarmState>().apply { initial.alarms.forEach { put(it.objectId, it) } }
     private var contacts: List<FieldSignalContact> = initial.signalContacts
+    private var materialStock: Float = initial.materialStock
 
-    fun snapshot() = FieldOperationsSnapshot(alarms.values.toList(), contacts)
+    fun snapshot() = FieldOperationsSnapshot(alarms.values.toList(), contacts, materialStock)
+
+    fun addRepairMaterials(amount: Float): Float {
+        require(amount.isFinite() && amount > 0f)
+        materialStock += amount
+        return materialStock
+    }
+
+    fun availableRepairMaterials(): Float = materialStock
 
     fun setStealth(scene: GameObjectScene, objectId: String, profile: FieldStealthComponent) {
         val actor = scene.find(objectId) ?: error("Scene object not found.")
@@ -221,16 +231,18 @@ class FieldOperationsSystem(initial: FieldOperationsSnapshot = FieldOperationsSn
         }
     }
 
-    fun repairStructure(scene: GameObjectScene, objectId: String, materialUnits: Float, unitsPerHealth: Float = 0.1f): Pair<FieldIntegrityComponent, Float> {
-        require(materialUnits.isFinite() && materialUnits > 0f && unitsPerHealth.isFinite() && unitsPerHealth > 0f)
+    fun repairStructure(scene: GameObjectScene, objectId: String, maximumMaterialUnits: Float = 10f, unitsPerHealth: Float = 0.1f): Pair<FieldIntegrityComponent, Float> {
+        require(maximumMaterialUnits.isFinite() && maximumMaterialUnits > 0f && unitsPerHealth.isFinite() && unitsPerHealth > 0f)
         val target = scene.find(objectId) ?: error("Structure not found.")
         val integrity = target.fieldIntegrity ?: error("Object is not a repairable field structure.")
-        val restored = minOf(integrity.maximum - integrity.current, materialUnits / unitsPerHealth)
-        require(restored > 0f) { "Structure is already at full integrity." }
+        val restored = minOf(integrity.maximum - integrity.current, maximumMaterialUnits / unitsPerHealth, materialStock / unitsPerHealth)
+        require(restored > 0f) { "Not enough repair materials or structure is already at full integrity." }
+        val used = restored * unitsPerHealth
         val next = integrity.copy(current = integrity.current + restored)
         target.fieldIntegrity = next
+        materialStock = (materialStock - used).coerceAtLeast(0f)
         if (next.current > 0f) target.collider = target.collider?.copy(enabled = true)
-        return next to (restored * unitsPerHealth)
+        return next to used
     }
 
     private fun blocked(scene: GameObjectScene, a: Float3, b: Float3, firstId: String, secondId: String) =

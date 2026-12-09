@@ -106,6 +106,7 @@ class CoralReefSystem(initial: CoralReefSnapshot = CoralReefSnapshot()) {
                 var live = old.liveCoralCover.toMutableMap()
                 var pale = old.bleachedCoralCover.toMutableMap()
                 var algae = old.algaeCoverFraction
+                var deadCover = 0f
                 var carbonate = 0f; var erosion = 0f
                 val stress = ((old.waterTemperatureC - 27f).coerceAtLeast(0f) / 8f * 0.35f +
                     ((7.9f - old.acidityPh).coerceAtLeast(0f) / 0.5f) * 0.25f +
@@ -129,6 +130,7 @@ class CoralReefSystem(initial: CoralReefSnapshot = CoralReefSnapshot()) {
                     val loss = min(live[p.speciesId] ?: 0f, diseaseLoss + heatLoss)
                     live[p.speciesId] = ((live[p.speciesId] ?: 0f) - loss).coerceAtLeast(0f)
                     dead += loss
+                    deadCover += loss
                     val room = (p.maximumCoverFraction - (live[p.speciesId] ?: 0f) - (pale[p.speciesId] ?: 0f)).coerceAtLeast(0f)
                     val recruitment = min(room, (live[p.speciesId] ?: 0f) * p.recruitmentRatePerDay * (1f - stress) * dt)
                     live[p.speciesId] = (live[p.speciesId] ?: 0f) + recruitment
@@ -140,7 +142,13 @@ class CoralReefSystem(initial: CoralReefSnapshot = CoralReefSnapshot()) {
                 algae = (algae - herbivory).coerceAtLeast(0f)
                 val algaeGrowth = algae * (0.015f + old.nutrientLevel * 0.035f) * (1f - stress * 0.5f) * dt
                 algae = (algae + algaeGrowth).coerceIn(0f, 1f)
-                val totalCoral = live.values.sum() + pale.values.sum()
+                var totalCoral = live.values.sum() + pale.values.sum()
+                if (totalCoral > 1f) {
+                    val scale = 1f / totalCoral
+                    live.keys.toList().forEach { live[it] = (live[it] ?: 0f) * scale }
+                    pale.keys.toList().forEach { pale[it] = (pale[it] ?: 0f) * scale }
+                    totalCoral = 1f
+                }
                 val available = (1f - totalCoral).coerceAtLeast(0f)
                 algae = min(algae, available)
                 val bioerosion = old.reefStructureKg * (0.0002f + old.pollution * 0.001f +
@@ -148,7 +156,7 @@ class CoralReefSystem(initial: CoralReefSnapshot = CoralReefSnapshot()) {
                 carbonate = min(carbonate, old.areaSquareMetres * 0.2f)
                 erosion += min(old.reefStructureKg, bioerosion)
                 reefs[id] = old.copy(liveCoralCover = live, bleachedCoralCover = pale,
-                    algaeCoverFraction = algae, deadCoralCover = (old.deadCoralCover + dead * 0f).coerceIn(0f, 1f),
+                    algaeCoverFraction = algae, deadCoralCover = (old.deadCoralCover + deadCover).coerceIn(0f, 1f),
                     reefStructureKg = (old.reefStructureKg + carbonate - erosion).coerceAtLeast(0f),
                     cumulativeCarbonateKg = old.cumulativeCarbonateKg + carbonate,
                     cumulativeErosionKg = old.cumulativeErosionKg + erosion)

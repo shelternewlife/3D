@@ -11,21 +11,21 @@ data class SeaTurtleSpeciesProfile(val speciesId: String, val maximumPopulation:
     val eggsPerNest: Int = 100, val nestsPerFemalePerSeason: Int = 3,
     val nestingSeasonDaysPerYear: Float = 90f, val hatchRate: Float = 0.75f,
     val hatchlingSurvival: Float = 0.02f, val migrationRatePerDay: Float = 0.005f,
-    val bycatchRisk: Float = 0.0f, val plasticRisk: Float = 0.0f) {
+    val bycatchRisk: Float = 0.0f, val plasticRisk: Float = 0.0f, val dailyFoodKgPerTurtle: Float = 0.02f) {
     init {
         require(speciesId.isNotBlank() && maximumPopulation > 0 && eggsPerNest > 0 && nestsPerFemalePerSeason > 0)
         require(listOf(dailyAdultMortality, dailyJuvenileMortality, maturityAgeDays, incubationDays,
-            nestingSeasonDaysPerYear, hatchRate, hatchlingSurvival, migrationRatePerDay, bycatchRisk, plasticRisk).all { it.isFinite() })
+            nestingSeasonDaysPerYear, hatchRate, hatchlingSurvival, migrationRatePerDay, bycatchRisk, plasticRisk, dailyFoodKgPerTurtle).all { it.isFinite() })
         require(dailyAdultMortality in 0f..1f && dailyJuvenileMortality in 0f..1f &&
             maturityAgeDays > 0f && incubationDays > 0f && nestingSeasonDaysPerYear in 1f..365f &&
             hatchRate in 0f..1f && hatchlingSurvival in 0f..1f && migrationRatePerDay in 0f..1f &&
-            bycatchRisk in 0f..1f && plasticRisk in 0f..1f)
+            bycatchRisk in 0f..1f && plasticRisk in 0f..1f && dailyFoodKgPerTurtle >= 0f)
     }
 }
 
 @Serializable
-data class SeaTurtleCohort(val ageDays: Float, val count: Int, val bodyCondition: Float = 1f) {
-    init { require(ageDays.isFinite() && ageDays >= 0f && count >= 0 && bodyCondition.isFinite() && bodyCondition in 0f..1f) }
+data class SeaTurtleCohort(val ageDays: Float, val count: Int, val bodyCondition: Float = 1f, val mortalityRemainder: Float = 0f) {
+    init { require(ageDays.isFinite() && ageDays >= 0f && count >= 0 && bodyCondition.isFinite() && bodyCondition in 0f..1f && mortalityRemainder.isFinite() && mortalityRemainder in 0f..1f) }
 }
 
 @Serializable
@@ -123,7 +123,7 @@ class SeaTurtleSystem(initial: SeaTurtleSnapshot = SeaTurtleSnapshot()) {
                     val groups = cohorts[p.speciesId] ?: mutableListOf()
                     var next = mutableListOf<SeaTurtleCohort>()
                     for (g in groups) {
-                        val foodNeed = g.count * 0.02f * dt
+                        val foodNeed = g.count * p.dailyFoodKgPerTurtle * dt
                         val eaten = min(food, foodNeed); food -= eaten; consumed += eaten
                         val foodFit = if (foodNeed <= EPS) 1f else (eaten / foodNeed).coerceIn(0f, 1f)
                         val condition = (g.bodyCondition + (foodFit - 0.55f) * 0.015f * dt -
@@ -132,8 +132,9 @@ class SeaTurtleSystem(initial: SeaTurtleSnapshot = SeaTurtleSnapshot()) {
                         val risk = if (juvenile) p.dailyJuvenileMortality else p.dailyAdultMortality
                         val mortalityRate = (risk + old.fishingPressure * p.bycatchRisk * 0.03f +
                             old.pollution * p.plasticRisk * 0.02f + (1f - condition) * 0.01f).coerceIn(0f, 1f)
-                        val lost = min(g.count, (g.count * mortalityRate * dt).toInt() +
-                            if (mortalityRate > 0f && dt >= 1f && g.count > 0) 1 else 0)
+                        val expectedDeaths = g.count * mortalityRate * dt + g.mortalityRemainder
+                        val lost = min(g.count, expectedDeaths.toInt())
+                        val remainder = if (lost >= g.count) 0f else (expectedDeaths - lost).coerceIn(0f, 0.999999f)
                         deaths += lost
                         val survivors = g.count - lost
                         if (survivors > 0) {
@@ -142,9 +143,9 @@ class SeaTurtleSystem(initial: SeaTurtleSnapshot = SeaTurtleSnapshot()) {
                             if (matureNow) {
                                 val fraction = (p.maturityAgeDays - g.ageDays) / dt
                                 val before = (survivors * fraction).toInt()
-                                if (before > 0) next += SeaTurtleCohort(g.ageDays + dt * 0.5f, before, condition)
-                                if (survivors - before > 0) next += SeaTurtleCohort(age, survivors - before, condition)
-                            } else next += SeaTurtleCohort(age, survivors, condition)
+                                if (before > 0) next += SeaTurtleCohort(g.ageDays + dt * 0.5f, before, condition, remainder)
+                                if (survivors - before > 0) next += SeaTurtleCohort(age, survivors - before, condition, remainder)
+                            } else next += SeaTurtleCohort(age, survivors, condition, remainder)
                         }
                     }
                     val adults = next.filter { it.ageDays >= p.maturityAgeDays }.sumOf { it.count }
@@ -175,27 +176,32 @@ class SeaTurtleSystem(initial: SeaTurtleSnapshot = SeaTurtleSnapshot()) {
     }
     private fun migrate(dt: Float): Int {
         var moved = 0
-        for ((sourceId, source0) in habitats.toMap()) {
-            val source = habitats[sourceId] ?: continue
+        for (sourceId in habitats.keys.toList()) {
             for (p in species.values) {
+                val source = habitats[sourceId] ?: continue
                 val groups = source.cohorts[p.speciesId].orEmpty()
                 if (groups.isEmpty()) continue
                 val target = source.connectedHabitatIds.mapNotNull { habitats[it] }
                     .maxByOrNull { suitability(it, p) } ?: continue
                 if (suitability(target, p) <= suitability(source, p) + 0.1f) continue
-                var amount = (groups.sumOf { it.count } * p.migrationRatePerDay * dt).toInt()
-                amount = min(amount, (p.maximumPopulation - target.cohorts.values.flatten().sumOf { it.count }).coerceAtLeast(0))
+                val targetSpeciesCount = target.cohorts[p.speciesId].orEmpty().sumOf { it.count }
+                val capacity = (p.maximumPopulation - targetSpeciesCount).coerceAtLeast(0)
+                val amount = min((groups.sumOf { it.count } * p.migrationRatePerDay * dt).toInt(), capacity)
                 if (amount <= 0) continue
-                var left = amount; val remaining = mutableListOf<SeaTurtleCohort>(); val transfers = mutableListOf<SeaTurtleCohort>()
+                var left = amount
+                val remaining = mutableListOf<SeaTurtleCohort>()
+                val transfers = mutableListOf<SeaTurtleCohort>()
                 for (g in groups) {
                     val take = min(left, g.count)
                     if (take > 0) transfers += g.copy(count = take)
                     if (g.count - take > 0) remaining += g.copy(count = g.count - take)
                     left -= take
                 }
-                val targetGroups = target.cohorts[p.speciesId].orEmpty() + transfers
-                habitats[sourceId] = source.copy(cohorts = source.cohorts + (p.speciesId to remaining))
-                habitats[target.habitatId] = target.copy(cohorts = target.cohorts + (p.speciesId to targetGroups))
+                val currentSource = habitats.getValue(sourceId)
+                val currentTarget = habitats.getValue(target.habitatId)
+                habitats[sourceId] = currentSource.copy(cohorts = currentSource.cohorts + (p.speciesId to remaining))
+                habitats[target.habitatId] = currentTarget.copy(
+                    cohorts = currentTarget.cohorts + (p.speciesId to (currentTarget.cohorts[p.speciesId].orEmpty() + transfers)))
                 moved += amount
             }
         }

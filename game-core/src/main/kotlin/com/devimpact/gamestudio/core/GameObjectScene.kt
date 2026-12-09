@@ -449,6 +449,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private var marineHydrology: MarineHydrologyGeologySystem? = null
     private var fluidSimulation: IncompressibleFluid3D? = null
     private var multiphaseMaterialSimulation: MultiphaseMaterialSimulation? = null
+    private val multiphaseSurfaceObjectIds = mutableMapOf<String,String>()
     var lastMultiphaseAdvance: MultiphaseAdvanceReport? = null
         private set
     private var hazardSimulation: PollutionFireDisasterSystem? = null
@@ -525,6 +526,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     }
     fun multiphaseMaterialRuntime(): MultiphaseMaterialSimulation? = multiphaseMaterialSimulation
     fun unbindMultiphaseMaterialSimulation() {
+        multiphaseSurfaceObjectIds.values.toList().forEach { remove(it) }
+        multiphaseSurfaceObjectIds.clear()
         multiphaseMaterialSimulation = null
         lastMultiphaseAdvance = null
     }
@@ -725,6 +728,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 materials.syncSceneObstacles(this)
                 lastMultiphaseAdvance = materials.advance(dt)
                 materials.applyForcesToScene(this, dt)
+                materials.materialIds().forEach { materialId ->
+                    val (solidMass, liquidMass, gasMass) = materials.totalMassByPhase(materialId)
+                    val liquidId = "multiphase-surface-$materialId-liquid"
+                    val gasId = "multiphase-surface-$materialId-gas"
+                    multiphaseSurfaceObjectIds["$materialId:LIQUID"] = liquidId
+                    multiphaseSurfaceObjectIds["$materialId:GAS"] = gasId
+                    if (liquidMass > 1e-6f) MultiphaseSceneCoupling.syncSurfaceObject(
+                        this, materials, materialId, MultiphaseSceneCoupling.SurfacePhase.LIQUID, liquidId
+                    ) else if (all().any { it.id == liquidId }) remove(liquidId)
+                    if (gasMass > 1e-6f) MultiphaseSceneCoupling.syncSurfaceObject(
+                        this, materials, materialId, MultiphaseSceneCoupling.SurfacePhase.GAS, gasId
+                    ) else if (all().any { it.id == gasId }) remove(gasId)
+                }
             }
             marineHydrology?.let { hydro -> hydro.advance(dt); hydro.applyToScene(this,dt); hydro.syncWaterfallSprayToScene(this) }
             advanceVehicleSimulations(dt)

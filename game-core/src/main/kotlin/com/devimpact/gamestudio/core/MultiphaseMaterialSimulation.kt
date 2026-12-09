@@ -303,27 +303,7 @@ class MultiphaseMaterialSimulation(val settings:MultiphaseGridSettings=Multiphas
 
  /** Buoyancy and viscous drag from the local liquid field affect actual scene rigid bodies. */
  fun applyForcesToScene(scene:GameObjectScene,dt:Float) {
-  if(materials.isEmpty())return
-  scene.all().filter{it.active&&it.rigidBody?.let{b->!b.isKinematic}==true}.forEach{obj->
-   val body=obj.rigidBody?:return@forEach
-   val states=materials.keys.mapNotNull{id->sampleWorld(id,obj.transform.position)}
-   val liquid=states.maxByOrNull{it.liquidMassKg}?:return@forEach
-   if(liquid.liquidMassKg<=0f)return@forEach
-   val c=obj.collider
-   val volume=if(c==null)body.mass/1000f else when(c.shape){
-    ColliderShape.SPHERE->4f/3f*PI.toFloat()*c.radius.pow(3)*obj.transform.scale.x*obj.transform.scale.y*obj.transform.scale.z
-    ColliderShape.CAPSULE->PI.toFloat()*c.radius.pow(2)*c.height*obj.transform.scale.x*obj.transform.scale.y*obj.transform.scale.z
-    ColliderShape.BOX->obj.transform.scale.x*obj.transform.scale.y*obj.transform.scale.z
-   }
-   val fluidDensity=field(liquid.materialId).material.liquidDensityKgM3
-   val buoyantAcceleration=fluidDensity*volume*abs(settings.gravity.y)/body.mass
-   val relative=Float3(liquid.velocityMetersPerSecond.x-body.linearVelocity.x,liquid.velocityMetersPerSecond.y-body.linearVelocity.y,liquid.velocityMetersPerSecond.z-body.linearVelocity.z)
-   val drag= (liquid.dynamicViscosityPaS*volume*6f*PI.toFloat()/max(body.mass,0.001f)).coerceIn(0f,12f)
-   obj.rigidBody=body.copy(linearVelocity=Float3(
-    body.linearVelocity.x+relative.x*drag*dt,
-    body.linearVelocity.y+buoyantAcceleration*dt+relative.y*drag*dt,
-    body.linearVelocity.z+relative.z*drag*dt))
-  }
+  MultiphaseSceneCoupling.applyHydrodynamicContact(scene,this,dt)
  }
 
  fun totalMass(materialId:String):Float {val f=field(materialId);return (f.solid.sum()+f.liquid.sum()+f.gas.sum())}

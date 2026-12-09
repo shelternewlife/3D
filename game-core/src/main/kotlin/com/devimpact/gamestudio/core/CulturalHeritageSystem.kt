@@ -16,8 +16,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class HeritageMonument(val id:String,val communityId:String,val name:String,val description:String,val sceneObjectId:String,val originDay:Long,val condition:Float=100f,val protected:Boolean=true,val visitorCount:Long=0L) {
  init { require(listOf(id,communityId,name,description,sceneObjectId).all{it.isNotBlank()}&&originDay>=0L&&condition.isFinite()&&condition in 0f..100f&&visitorCount>=0L) }
 }
-@Serializable data class CulturalHeritageSnapshot(val customs:List<CulturalCustom> = emptyList(),val events:List<CulturalEvent> = emptyList(),val folkArts:List<FolkArtRecord> = emptyList(),val monuments:List<HeritageMonument> = emptyList(),val currentDay:Long=0L) {
- init { require(customs.map{it.id}.distinct().size==customs.size&&events.map{it.id}.distinct().size==events.size&&folkArts.map{it.id}.distinct().size==folkArts.size&&monuments.map{it.id}.distinct().size==monuments.size&&currentDay>=0L) }
+@Serializable data class CulturalHeritageSnapshot(val customs:List<CulturalCustom> = emptyList(),val events:List<CulturalEvent> = emptyList(),val folkArts:List<FolkArtRecord> = emptyList(),val monuments:List<HeritageMonument> = emptyList(),val currentDay:Long=0L,val elapsedSeconds:Double=currentDay*86400.0) {
+ init { require(customs.map{it.id}.distinct().size==customs.size&&events.map{it.id}.distinct().size==events.size&&folkArts.map{it.id}.distinct().size==folkArts.size&&monuments.map{it.id}.distinct().size==monuments.size&&currentDay>=0L&&elapsedSeconds.isFinite()&&elapsedSeconds>=currentDay*86400.0) }
 }
 data class CulturalHeritageUpdate(val snapshot:CulturalHeritageSnapshot,val events:List<String>)
 
@@ -27,8 +27,8 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
  private val events=linkedMapOf<String,CulturalEvent>().apply{initial.events.forEach{put(it.id,it)}}
  private val arts=linkedMapOf<String,FolkArtRecord>().apply{initial.folkArts.forEach{put(it.id,it)}}
  private val monuments=linkedMapOf<String,HeritageMonument>().apply{initial.monuments.forEach{put(it.id,it)}}
- private var day=initial.currentDay
- fun snapshot()=CulturalHeritageSnapshot(customs.values.toList(),events.values.toList(),arts.values.toList(),monuments.values.toList(),day)
+ private var day=initial.currentDay\n private var elapsed=initial.elapsedSeconds
+ fun snapshot()=CulturalHeritageSnapshot(customs.values.toList(),events.values.toList(),arts.values.toList(),monuments.values.toList(),day,elapsed)
  fun custom(id:String)=customs[id]
  fun event(id:String)=events[id]
  fun monument(id:String)=monuments[id]
@@ -96,7 +96,7 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
  }
  fun advance(deltaSeconds:Float):CulturalHeritageUpdate {
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
-  day+= (deltaSeconds/86400f).toLong()
+  elapsed+=deltaSeconds.toDouble();day=(elapsed/86400.0).toLong()
   val emitted=mutableListOf<String>()
   events.values.toList().forEach{e->
    val status=when{e.status==CulturalEventStatus.CANCELLED||e.status==CulturalEventStatus.COMPLETED->e.status

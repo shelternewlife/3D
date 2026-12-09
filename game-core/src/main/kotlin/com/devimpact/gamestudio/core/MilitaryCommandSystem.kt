@@ -45,7 +45,7 @@ class MilitaryCommandSystem(private val scene:GameObjectScene,private val moveme
  }
  fun promote(characterId:String,newRank:MilitaryRank,approverId:String):MilitarySoldier {
   val old=soldiers[characterId]?:error("Soldier is not enlisted.")
-  require(old.active&&soldiers[approverId]?.rank?.level?:-1 >= MilitaryRank.CAPTAIN.level){"Only a captain or higher can approve promotions."}
+  require(old.active&&(soldiers[approverId]?.rank?.level ?: -1) >= MilitaryRank.CAPTAIN.level){"Only a captain or higher can approve promotions."}
   require(newRank.level>old.rank.level&&newRank.level<=soldiers[approverId]!!.rank.level)
   return old.copy(rank=newRank).also{soldiers[characterId]=it}
  }

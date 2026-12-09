@@ -200,15 +200,16 @@ class SurvivalGameplayRuntime(
             val next = old.copy(needs = needs, daily = nextBaseDaily, health = health,
                 shelterTargetAssetId = if (shelterProtection < 1f && shelter != null) shelter.id else null,
                 elapsedSeconds = old.elapsedSeconds + deltaSeconds)
-            states[character.id] = next
             val emergency = assessEmergency(next, shelter?.id)
+            val completed = next.copy(emergency = emergency.level)
+            states[character.id] = completed
             val needsSpeed = SurvivalNeedsSystem.effects(needs).movementSpeedMultiplier
             val hygieneSpeed = HygieneDailyNeedsSystem.movementSpeedMultiplier(nextBaseDaily)
             val speed = (baseSpeed * needsSpeed * hygieneSpeed * weatherUpdate.movementSpeedMultiplier *
                 inventory.load(character.id).movementSpeedMultiplier).coerceIn(0f, baseSpeed)
             character.character = character.character!!.copy(moveSpeed = speed)
             val events = moved.events.map { it.type } + dailyUpdate.events.map { it.type } + weatherUpdate.events
-            val update = SurvivalGameplayUpdate(next, emergency, events, speed, inventory.inventory(character.id))
+            val update = SurvivalGameplayUpdate(completed, emergency, events, speed, inventory.inventory(character.id))
             latest[character.id] = update
         }
         return activeCharacters.mapNotNull { latest[it.id] }

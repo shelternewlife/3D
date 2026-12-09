@@ -7,6 +7,9 @@ import kotlin.math.max
 import kotlin.math.sqrt
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.atan2
+import kotlin.math.PI
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
@@ -443,6 +446,62 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 ?: (EnvironmentWorldSettings().seaLevel - 2f)
         }
     )
+    private var hazardSimulation: PollutionFireDisasterSystem? = null
+    private var hazardDestruction: EnvironmentDestructionSystem? = null
+    private var hazardCharacterHealth: Map<String,CharacterHealthState> = emptyMap()
+    var lastHazardAdvance: HazardAdvanceResult? = null
+        private set
+
+    /** Bind hazards once; the fixed-step advanceWorldPhysics loop then advances them automatically. */
+    fun bindHazardSimulation(system:PollutionFireDisasterSystem=PollutionFireDisasterSystem(),
+        destruction:EnvironmentDestructionSystem?=null,
+        characterHealth:Map<String,CharacterHealthState> = emptyMap()) {
+        hazardSimulation=system
+        hazardDestruction=destruction
+        hazardCharacterHealth=characterHealth.toMap()
+        val registered=system.terrainCells().map{it.id}.toMutableSet()
+        entries.values.filter{it.active&&it.type==GameObjectType.TERRAIN&&it.terrain!=null}.forEach{obj->
+            val t=obj.terrain!!
+            val nx=8;val nz=8
+            val cellWidth=t.width*obj.transform.scale.x/nx
+            val cellDepth=t.depth*obj.transform.scale.z/nz
+            val vertices=obj.editableMesh?.vertices.orEmpty()
+            fun sampleHeight(worldX:Float,worldZ:Float):Float {
+                if(vertices.isEmpty())return obj.transform.position.y
+                val lx=(worldX-obj.transform.position.x)/obj.transform.scale.x
+                val lz=(worldZ-obj.transform.position.z)/obj.transform.scale.z
+                val nearest=vertices.minByOrNull{v->(v.x-lx)*(v.x-lx)+(v.z-lz)*(v.z-lz)}
+                    ?:return obj.transform.position.y
+                return obj.transform.position.y+nearest.y*obj.transform.scale.y
+            }
+            for(z in 0 until nz)for(x in 0 until nx) {
+                val id="scene-hazard-terrain-${obj.id}-${x}-${z}"
+                if(!registered.add(id))continue
+                val px=obj.transform.position.x+(x+0.5f-nx*0.5f)*cellWidth
+                val pz=obj.transform.position.z+(z+0.5f-nz*0.5f)*cellDepth
+                val elevation=sampleHeight(px,pz)
+                val gradientX=(sampleHeight(px+cellWidth,pz)-sampleHeight(px-cellWidth,pz))/(2f*cellWidth)
+                val gradientZ=(sampleHeight(px,pz+cellDepth)-sampleHeight(px,pz-cellDepth))/(2f*cellDepth)
+                val gradient=sqrt(gradientX*gradientX+gradientZ*gradientZ)
+                val slope=(atan(gradient)*180f/PI.toFloat()).coerceIn(0f,89f)
+                val downhillLength=sqrt(gradientX*gradientX+gradientZ*gradientZ).coerceAtLeast(0.0001f)
+                val downhill=if(gradient<0.0001f)Float3(0.7f,0f,0.7f) else Float3(-gradientX/downhillLength,0f,-gradientZ/downhillLength)
+                system.registerTerrainCell(HazardTerrainCell(id,Float3(px,elevation,pz),
+                    (min(cellWidth,cellDepth)*0.55f).coerceAtLeast(0.1f),elevation,
+                    slopeDegrees=slope,downhillDirection=downhill))
+            }
+        }
+    }
+
+    fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
+
+    fun updateHazardCharacterHealth(states:Map<String,CharacterHealthState>) {
+        hazardCharacterHealth=states.toMap()
+    }
+
+    fun unbindHazardSimulation() {
+        hazardSimulation=null;hazardDestruction=null;hazardCharacterHealth=emptyMap();lastHazardAdvance=null
+    }
 
     init {
         initial.objects.forEach { obj ->
@@ -581,6 +640,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun attachEnvironmentWorld(world: EnvironmentWorldDocument) {
         setEnvironmentCollisionAssets(world.assets)
         configureWaterPhysics(world.settings)
+        if(hazardSimulation==null)bindHazardSimulation()
     }
 
     /** Configures the shared water solver; its shoreline depth samples the scene's terrain/colliders. */
@@ -690,6 +750,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     bodyObject.rigidBody = body.copy(linearVelocity=velocity)
                 }
             advanceCharacterControllers(dt)
+            hazardSimulation?.let { hazards ->
+                lastHazardAdvance=hazards.advance(this,dt,hazardDestruction,hazardCharacterHealth)
+                hazardCharacterHealth=lastHazardAdvance!!.updatedHealth
+            }
         }
     }
 

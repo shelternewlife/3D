@@ -84,6 +84,11 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
     private val chemicalSpills=linkedMapOf<String,ChemicalSpill>().apply{initial.chemicalSpills.forEach{put(it.id,it)}}
     private var sequence=initial.sequence
     private val transientVisuals=mutableListOf<TransientHazardVisual>()
+    private val disasterPhysics=DisasterPhysicsRuntime()
+
+    fun eruptLava(id:String,vent:Float3,volumeCubicMeters:Float,temperatureCelsius:Float=1100f) =
+        disasterPhysics.eruptLava(id,vent,volumeCubicMeters,temperatureCelsius)
+    fun disasterPhysicsSnapshot() = disasterPhysics.snapshot()
 
     fun addPollution(id:String,kind:PollutionKind,position:Float3,radius:Float,concentration:Float,decayPerHour:Float=0.5f,sourceId:String?=null):PollutionCell {
         require(id.isNotBlank()&&pollution[id]==null)
@@ -440,6 +445,9 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
                 }
             }
         }
+        val physicsEvents=disasterPhysics.advance(scene,disasters.values.toList(),terrain.values.toList(),deltaSeconds,destruction)
+        disasterPhysics.surfaceWaterDepths().forEach{(cellId,depth)->terrain[cellId]?.let{terrain[cellId]=it.copy(surfaceWaterDepthMeters=depth)}}
+        physicsEvents.forEach{event->events+=HazardEvent(event.type,event.sourceId,event.targetId,event.amount,"disaster-physics")}
         val updatedHealth=characterHealth.toMutableMap()
         characterHealth.forEach{(characterId,state)->
             if(state.alive)updatedHealth[characterId]=applyHazardEvents(state,events.filter{it.targetId==characterId}).first

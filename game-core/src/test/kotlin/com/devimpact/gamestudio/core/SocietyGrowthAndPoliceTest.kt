@@ -26,18 +26,18 @@ class SocietyGrowthAndPoliceTest {
   val holding=police.createHoldingFacility("holding","Town Detention",Float3(80f,0f,80f))
   assertTrue(scene.children(holding.rootObjectId).size>=35)
   assertEquals(4,holding.cellSlots.size)
-  val patrol=police.createPatrolVehicle("Town Police SUV",Float3(0f,0f,-8f),officer.id,listOf(Float3(0f,0f,-8f),Float3(0f,0f,8f)))
-  assertEquals(VehicleKind.POLICE_SUV,scene.find(patrol.vehicleId)!!.vehicle!!.kind)
-
   val evidence=scene.create(GameObjectType.CUBE,"Recovered physical evidence")
   evidence.transform=ObjectTransform(Float3(0f,0f,0f))
   evidence.collider=ColliderComponent(shape=ColliderShape.BOX)
   police.registerEvidenceTarget(society,"bag-1","report",evidence.id,"Recovered physical trace",0.92f,witness.id)
   police.advance(society)
+  assertTrue(society.crimeReport("report")!!.evidence.any{it.id=="forensic:bag-1"})
 
+  val patrol=police.createPatrolVehicle("Town Police SUV",Float3(0f,0f,-8f),officer.id,listOf(Float3(0f,0f,-8f),Float3(0f,0f,8f)))
+  assertEquals(VehicleKind.POLICE_SUV,scene.find(patrol.vehicleId)!!.vehicle!!.kind)
+  police.advance(society)
   assertEquals(PoliceResponseStatus.EN_ROUTE,police.snapshot().patrolVehicles.single().status)
   assertTrue(scene.find(patrol.vehicleId)!!.vehicle!!.sirenEnabled)
-  assertTrue(society.crimeReport("report")!!.evidence.any{it.id=="forensic:bag-1"})
   assertEquals(PoliceInvestigationStatus.SEARCHING,police.snapshot().investigations.single().status)
  }
 

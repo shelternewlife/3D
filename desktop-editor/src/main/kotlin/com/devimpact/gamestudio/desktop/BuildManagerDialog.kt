@@ -54,6 +54,10 @@ internal fun BuildManagerDialog(
     var appleSigningPassword by remember { mutableStateOf("") }
     var appleSigningBusy by remember { mutableStateOf(false) }
     var appleSigningStatus by remember(projectDirectory) { mutableStateOf("Select your Apple Development/Distribution .p12 and matching provisioning profile. Passwords are memory-only.") }
+    var iosBuildStatus by remember(projectDirectory) { mutableStateOf("Simulator/device/archive/IPA actions run xcodebuild on macOS and verify signed outputs.") }
+    var iosBuildBusy by remember { mutableStateOf(false) }
+    var iosBuildOutput by remember { mutableStateOf<File?>(null) }
+    var iosBuildLog by remember { mutableStateOf("") }
     val targets = BuildTarget.values()
     val canBuild = !running && projectDirectory != null
     fun targetEnabled(target: BuildTarget): Boolean = when (target) {
@@ -168,6 +172,40 @@ internal fun BuildManagerDialog(
                             if (generated.hasSceneManifest) "Native scene manifest included." else "No native scene manifest found; app starts with a default SceneKit scene."
                     },
                     { "Xcode generation failed: ${it.message}" }
+                )
+            }
+        }
+    }
+
+    fun runIosBuild(kind: IosBuildKind) {
+        val selectedProject = projectDirectory ?: return
+        if (running || iosBuildBusy) return
+        val signing = if (kind == IosBuildKind.SIMULATOR) null else appleSigning.copy(bundleId = iosBundleIdentifier.trim())
+        if (kind != IosBuildKind.SIMULATOR) {
+            if (signing.p12Path.isBlank() || signing.provisioningPath.isBlank() || signing.teamId.isBlank() || appleSigningPassword.isBlank()) {
+                iosBuildStatus = "Device, Archive and IPA require a certificate, password, provisioning profile and Team ID."
+                return
+            }
+        }
+        iosBuildBusy = true
+        running = true
+        iosBuildOutput = null
+        iosBuildLog = ""
+        iosBuildStatus = "Starting " + kind.name + " build. Xcode commands run locally on this Mac."
+        val password = appleSigningPassword.takeIf { kind != IosBuildKind.SIMULATOR }
+        thread(name = "devimpact-ios-" + kind.name.lowercase(), isDaemon = true) {
+            val result = runCatching {
+                IosXcodeBuildManager.execute(selectedProject, kind, signing, password) { line ->
+                    SwingUtilities.invokeLater { iosBuildLog += line + "\n" }
+                }
+            }
+            SwingUtilities.invokeLater {
+                iosBuildBusy = false
+                running = false
+                if (kind != IosBuildKind.SIMULATOR) appleSigningPassword = ""
+                result.fold(
+                    { built -> iosBuildOutput = built.output; iosBuildStatus = built.message },
+                    { error -> iosBuildStatus = "FAILED: " + (error.message ?: error.javaClass.simpleName) }
                 )
             }
         }
@@ -326,7 +364,27 @@ internal fun BuildManagerDialog(
                     OutlinedButton(onClick = { saveAppleSigning() }, enabled = !appleSigningBusy && projectDirectory != null) { Text("Save signing settings") }
                 }
                 Text(appleSigningStatus, style = MaterialTheme.typography.bodySmall)
-                Text("Output: build/ios/<GameName>/<GameName>.xcodeproj. Each game gets its own bundle ID, Info.plist, shared Xcode scheme, runtime, copied assets and AppIcon.appiconset. Apple signing is configured later in Xcode.", style = MaterialTheme.typography.bodySmall)
+                Divider()
+                Text("iOS build, signing, Archive & IPA", style = MaterialTheme.typography.titleSmall)
+                Text("Simulator builds do not need signing. Device, Archive and IPA builds verify and install the selected provisioning profile, import the P12 identity into the current macOS login keychain, run xcodebuild with manual signing, then verify the resulting codesign identity and embedded profile. Requires macOS + Xcode.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { runIosBuild(IosBuildKind.SIMULATOR) }, enabled = !running && !iosBuildBusy && projectDirectory != null) { Text("Build Simulator") }
+                    Button(onClick = { runIosBuild(IosBuildKind.DEVICE) }, enabled = !running && !iosBuildBusy && projectDirectory != null) { Text("Build Device") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { runIosBuild(IosBuildKind.ARCHIVE) }, enabled = !running && !iosBuildBusy && projectDirectory != null) { Text("Create Archive") }
+                    Button(onClick = { runIosBuild(IosBuildKind.IPA) }, enabled = !running && !iosBuildBusy && projectDirectory != null) { Text("Export IPA") }
+                }
+                Text(iosBuildStatus, style = MaterialTheme.typography.bodySmall)
+                iosBuildOutput?.let { output ->
+                    Text("Output: " + output.absolutePath, style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { runCatching { java.awt.Desktop.getDesktop().open(output.parentFile) } }) { Text("Open output folder") }
+                }
+                if (iosBuildLog.isNotBlank()) {
+                    Text("Xcode build log", style = MaterialTheme.typography.labelMedium)
+                    Text(iosBuildLog.takeLast(12000), style = MaterialTheme.typography.bodySmall)
+                }
+                Text("Output: build/ios/<GameName>/<GameName>.xcodeproj. Each game gets its own bundle ID, Info.plist, shared Xcode scheme, runtime, copied assets and AppIcon.appiconset. Build Manager can run Simulator, signed Device, Archive and IPA export actions on macOS.", style = MaterialTheme.typography.bodySmall)
                 Divider()
                 Text("Project build target", style = MaterialTheme.typography.titleSmall)
                 targets.forEach { target ->

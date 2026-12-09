@@ -379,7 +379,23 @@ ${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36
     private fun buildScript(name: String) = """#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-xcodebuild -project "$name.xcodeproj" -scheme "$name" -destination 'generic/platform=iOS Simulator' -configuration Debug -derivedDataPath build/DerivedData build
+MODE="${1:-simulator}"
+case "$MODE" in
+  simulator)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+    ;;
+  device)
+    echo "Configure a valid Apple Team, signing identity and provisioning profile in Xcode before a signed device build." >&2
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData build
+    ;;
+  archive)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -archivePath "build/$name.xcarchive" archive
+    ;;
+  *)
+    echo "Usage: ./build-ios.sh [simulator|device|archive]" >&2
+    exit 2
+    ;;
+esac
 """
     private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean): String {
         val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."

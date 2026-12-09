@@ -30,7 +30,12 @@ object IosXcodeProjectGenerator {
         if (iconSource != null) require(iconSource.isFile && iconSource.extension.lowercase() in setOf("png", "jpg", "jpeg") && ImageIO.read(iconSource) != null) { "App icon must be a readable PNG or JPEG image." }
         val repo = BuildManager.locateSourceRoot() ?: error("GPlatform source repository not found.")
         val runtime = File(repo, "ios-runtime/NativeRuntime/Sources/DevImpactNativeRuntime/DevImpactSceneRuntime.swift")
-        require(runtime.isFile) { "Native iOS runtime source is missing." }
+        val nativePackage = File(repo, "ios-runtime/NativeRuntime")
+        val sharedBridge = File(repo, "ios-runtime/src/iosMain/kotlin/com/devimpact/gamestudio/ios/IosSceneBridge.kt")
+        val sharedBuild = File(repo, "ios-runtime/build.gradle.kts")
+        require(runtime.isFile && File(nativePackage, "Package.swift").isFile) { "Native iOS Swift package is missing." }
+        require(sharedBridge.isFile && sharedBuild.isFile) { "The Kotlin Multiplatform iOS framework sources are missing." }
+        require(File(repo, "settings.gradle.kts").isFile) { "The GPlatform Gradle settings file is missing." }
         val cleanedName = displayName.replace(Regex("[^A-Za-z0-9_-]+"), "-").trim('-').ifBlank { "DevImpactGame" }.take(40)
         val name = if (cleanedName.first().isLetter()) cleanedName else "Game-$cleanedName"
         val appDir = File(dest, name)
@@ -43,7 +48,7 @@ object IosXcodeProjectGenerator {
         val resources = File(src, "ProjectAssets").apply { mkdirs() }
         File(src, "App.swift").writeText(appSwift(), Charsets.UTF_8)
         File(src, "ContentView.swift").writeText(contentSwift(), Charsets.UTF_8)
-        runtime.copyTo(File(src, "DevImpactSceneRuntime.swift"))
+        copyTree(nativePackage, File(appDir, "Packages/DevImpactNativeRuntime"))
         File(src, "Info.plist").writeText(infoPlist(displayName, orientation, version), Charsets.UTF_8)
         val icon = File(iconSet, "AppIcon-1024.png")
         createIcon(iconSource, displayName, icon)
@@ -63,7 +68,8 @@ object IosXcodeProjectGenerator {
                 copied++; true
             } else false
         }
-        File(projectBundle, "project.pbxproj").writeText(pbx(name, bundleId, version), Charsets.UTF_8)
+        File(appDir, "Frameworks").mkdirs()
+        File(projectBundle, "project.pbxproj").writeText(pbx(name, bundleId, version, repo.canonicalPath), Charsets.UTF_8)
         val schemeDir = File(projectBundle, "xcshareddata/xcschemes").apply { mkdirs() }
         File(schemeDir, "$name.xcscheme").writeText(sharedScheme(name), Charsets.UTF_8)
         File(appDir, "README-iOS.md").writeText(readme(name, bundleId, orientation, hasManifest), Charsets.UTF_8)
@@ -276,36 +282,74 @@ import SwiftUI
     private fun contentSwift() = """
 import SwiftUI
 import SceneKit
+import DevImpactNativeRuntime
+import DevImpactSharedEngine
 struct GameRootView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var runtime: DevImpactSceneRuntime?
+    @State private var score = 0
+    @State private var coins = 0
+    @State private var speed: Float = 0
+    @State private var gameOver = false
     var body: some View {
-        NativeGameView(runtime: $runtime).ignoresSafeArea()
-            .onChange(of: scenePhase) { phase in
-                runtime?.setApplicationActive(phase == .active)
+        ZStack(alignment: .top) {
+            NativeGameView(runtime: $runtime, score: $score, coins: $coins, speed: $speed, gameOver: $gameOver).ignoresSafeArea()
+            HStack(spacing: 18) {
+                Label("Score: \(score)", systemImage: "star.fill")
+                Label("Coins: \(coins)", systemImage: "circle.fill")
+                Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
             }
+            .font(.caption.bold()).padding(12)
+            .background(.ultraThinMaterial, in: Capsule()).padding(.top, 12)
+        }
+        .onChange(of: scenePhase) { phase in runtime?.setApplicationActive(phase == .active) }
     }
 }
 struct NativeGameView: UIViewRepresentable {
     @Binding var runtime: DevImpactSceneRuntime?
+    @Binding var score: Int
+    @Binding var coins: Int
+    @Binding var speed: Float
+    @Binding var gameOver: Bool
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIView(context: Context) -> SCNView {
-        let nativeRuntime = context.coordinator.runtime
+        let coordinator = context.coordinator
+        let nativeRuntime = coordinator.runtime
         runtime = nativeRuntime
         let view = nativeRuntime.view
         view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
             do { try nativeRuntime.loadManifest(at: manifest) }
-            catch { context.coordinator.error = error.localizedDescription }
+            catch { nativeRuntime.onRuntimeError?(error.localizedDescription) }
+        }
+        nativeRuntime.onAction = { [weak coordinator] action in
+            guard let coordinator else { return }
+            coordinator.session.applyAction(action: action)
+        }
+        nativeRuntime.onEngineHUDUpdate = { newScore, newCoins, newSpeed, isGameOver in
+            DispatchQueue.main.async {
+                score = newScore
+                coins = newCoins
+                speed = newSpeed
+                gameOver = isGameOver
+            }
+        }
+        nativeRuntime.startEngineLoop { deltaSeconds in
+            coordinator.session.updateSnapshotJson(deltaSeconds: deltaSeconds)
         }
         nativeRuntime.setApplicationActive(true)
         return view
     }
     func updateUIView(_ uiView: SCNView, context: Context) {}
     static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.stopEngineLoop()
         coordinator.runtime.dispose()
     }
-    final class Coordinator { let runtime = DevImpactSceneRuntime(); var error: String? }
+    final class Coordinator {
+        let runtime = DevImpactSceneRuntime()
+        let session = IosGameSession()
+    }
 }
 """.trimIndent()
 
@@ -344,41 +388,73 @@ struct NativeGameView: UIViewRepresentable {
     }
     private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
 
-    private fun pbx(name: String, bundle: String, version: String): String {
-        val ids = (1..40).associateWith { "%024X".format(it) }
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String): String {
+        val ids = (1..50).associateWith { "%024X".format(it) }
         fun id(n: Int) = ids.getValue(n)
-        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",12 to "DevImpactSceneRuntime.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets").joinToString("\n") { (n,p) ->
-            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; else -> "sourcecode.swift" }
-            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $p; sourceTree = \"<group>\"; };"
+        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
+            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; "DevImpactSharedEngine.framework" -> "wrapper.framework"; else -> "sourcecode.swift" }
+            val path = if (n == 18) "Frameworks/$p" else p
+            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $path; sourceTree = \"<group>\"; };"
         }
+        val frameworkBuildScript = """
+set -euo pipefail
+ROOT="${'$'}DEVIMPACT_SOURCE_ROOT"
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "Gradle is required to build the DevImpactSharedEngine KMP framework." >&2
+  exit 1
+fi
+case "${'$'}PLATFORM_NAME" in
+  iphonesimulator)
+    if [[ " ${'$'}ARCHS " == *" arm64 "* ]]; then TARGET=iosSimulatorArm64; else TARGET=iosX64; fi
+    ;;
+  iphoneos) TARGET=iosArm64 ;;
+  *) echo "Unsupported Apple platform: ${'$'}PLATFORM_NAME" >&2; exit 1 ;;
+esac
+case "${'$'}CONFIGURATION" in Debug) GRADLE_CONFIGURATION=debug ;; Release) GRADLE_CONFIGURATION=release ;; *) echo "Unsupported configuration: ${'$'}CONFIGURATION" >&2; exit 1 ;; esac
+(cd "${'$'}ROOT" && gradle ":ios-runtime:link${'$'}{CONFIGURATION}Framework${'$'}TARGET")
+SOURCE_FRAMEWORK="${'$'}ROOT/ios-runtime/build/bin/${'$'}TARGET/${'$'}{GRADLE_CONFIGURATION}Framework/DevImpactSharedEngine.framework"
+DEST_FRAMEWORK="${'$'}SRCROOT/Frameworks/DevImpactSharedEngine.framework"
+if [[ ! -d "${'$'}SOURCE_FRAMEWORK" ]]; then echo "KMP framework output not found: ${'$'}SOURCE_FRAMEWORK" >&2; exit 1; fi
+rm -rf "${'$'}DEST_FRAMEWORK"
+mkdir -p "$(dirname "${'$'}DEST_FRAMEWORK")"
+ditto "${'$'}SOURCE_FRAMEWORK" "${'$'}DEST_FRAMEWORK"
+echo "Linked KMP framework for ${'$'}TARGET (${'$'}CONFIGURATION)."
+""".trimIndent()
         return """
 // !$*UTF8*$!
 { archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
 $refs
 ${id(20)} = {isa = PBXBuildFile; fileRef = ${id(10)}; };
 ${id(21)} = {isa = PBXBuildFile; fileRef = ${id(11)}; };
-${id(22)} = {isa = PBXBuildFile; fileRef = ${id(12)}; };
 ${id(23)} = {isa = PBXBuildFile; fileRef = ${id(14)}; };
 ${id(24)} = {isa = PBXBuildFile; fileRef = ${id(15)}; };
-${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},); sourceTree = "<group>"; };
-${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},${id(12)},); name = Sources; path = $name; sourceTree = "<group>"; };
+${id(25)} = {isa = PBXBuildFile; fileRef = ${id(18)}; };
+${id(26)} = {isa = PBXBuildFile; productRef = ${id(43)}; };
+${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},${id(18)},); sourceTree = "<group>"; };
+${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},); name = Sources; path = $name; sourceTree = "<group>"; };
 ${id(3)} = {isa = PBXGroup; children = (${id(13)},${id(14)},${id(15)},); name = Resources; path = $name; sourceTree = "<group>"; };
 ${id(16)} = {isa = PBXGroup; children = (${id(17)},); name = Products; sourceTree = "<group>"; };
 ${id(17)} = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $name.app; sourceTree = BUILT_PRODUCTS_DIR; };
-${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
-${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},${id(22)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(41)},${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; packageProductDependencies = (${id(43)},); productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
+${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},); runOnlyForDeploymentPostprocessing = 0; };
 ${id(32)} = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (${id(23)},${id(24)},); runOnlyForDeploymentPostprocessing = 0; };
-${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
-${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; productRefGroup = ${id(16)}; targets = (${id(30)},); };
+${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (${id(25)},${id(26)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(41)} = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Build and link KMP framework"; outputPaths = ("$(SRCROOT)/Frameworks/DevImpactSharedEngine.framework"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = ${pbxString(frameworkBuildScript)}; };
+${id(42)} = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DevImpactNativeRuntime; };
+${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; productName = DevImpactNativeRuntime; };
+${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
 ${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
 ${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
-${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
-${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; OTHER_LDFLAGS = "$(inherited) -framework DevImpactSharedEngine"; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; OTHER_LDFLAGS = "$(inherited) -framework DevImpactSharedEngine"; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
 ${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 ${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 }; rootObject = ${id(34)}; }
 """.trimIndent()+"\n"
     }
+
+    private fun pbxString(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 
     private fun sharedScheme(name: String) = """<?xml version="1.0" encoding="UTF-8"?>
 <Scheme LastUpgradeVersion="1600" version="1.7">
@@ -425,7 +501,9 @@ Rendering and physics: SceneKit. Audio: SceneKit and AVFoundation.
 
 Open $name.xcodeproj in Xcode on macOS. Choose an iPhone or iPad simulator and Build. Device signing requires selecting your Apple Development Team in Signing & Capabilities. This generator does not create Apple certificates or provisioning profiles.
 
-This independent project contains its own native runtime source, Info.plist, AppIcon asset catalog, and copied project assets/scenes. $sceneStatus
+This generated host includes the local DevImpactNativeRuntime Swift Package and links the Kotlin Multiplatform DevImpactSharedEngine static framework. Xcode resolves the local package from Packages/DevImpactNativeRuntime. A pre-build phase invokes the Gradle KMP link task for the selected simulator/device architecture, copies the resulting framework into Frameworks, and links it to the app target. Swift imports both modules, creates IosGameSession, forwards touch actions into the shared engine, advances it on SceneKit render frames, and displays score/coins/speed/game-over values from the shared snapshot.
+
+The generated project uses the source repository at: $sourceRoot. Keep that repository available at this path when building, and install Gradle plus Xcode command-line tools on macOS. The KMP framework is rebuilt for the active SDK/configuration; no prebuilt or placeholder framework is committed. $sceneStatus
 Run ./build-ios.sh on macOS with Xcode command-line tools installed.
 """.trimIndent()+"\n"
     }

@@ -87,3 +87,20 @@ class IosSceneBridge {
         append(value)
     }
 }
+
+
+/**
+ * Stable, zero-argument Swift-facing session that owns the authoritative shared runner.
+ * The Xcode host calls this API instead of reimplementing game rules in Swift.
+ */
+class IosGameSession {
+    private val engine = EndlessRunnerEngine()
+    private val bridge = IosSceneBridge()
+
+    fun applyAction(action: String) {
+        bridge.applyRunnerAction(engine, action)
+    }
+
+    fun updateSnapshotJson(deltaSeconds: Float): String =
+        bridge.updateRunnerSnapshotJson(engine, deltaSeconds)
+}

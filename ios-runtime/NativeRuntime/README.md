@@ -4,7 +4,11 @@ A native iPhone/iPad rendering and media layer using SceneKit, its Metal-backed 
 
 ## Xcode integration
 
-Add this local Swift Package to the generated iOS Xcode app target: `ios-runtime/NativeRuntime`. Link `DevImpactNativeRuntime` and the KMP framework `DevImpactSharedEngine`. Requires Xcode and the iOS SDK; no paid service or third-party package is required.
+The desktop editor's Xcode export now copies this directory as the local `DevImpactNativeRuntime` Swift Package under `Packages/DevImpactNativeRuntime` and adds it as an actual `XCLocalSwiftPackageReference` / `DevImpactNativeRuntime` product dependency in the generated Xcode target.
+
+The same target links the static Kotlin Multiplatform framework `DevImpactSharedEngine`. An Xcode pre-build phase invokes the matching Gradle framework-link task for the active iOS device or simulator architecture and copies the built framework into the generated project's `Frameworks` directory. The generated host imports both modules and uses the Swift-facing `IosGameSession` API to forward gestures and advance the authoritative shared engine from SceneKit's render loop.
+
+Building requires macOS, Xcode/iOS SDK, and a working `gradle` command. The generated project retains a path to the source repository so its KMP framework can be rebuilt; keep that repository available at the recorded path. No paid service or third-party package is required.
 
 Host example:
 

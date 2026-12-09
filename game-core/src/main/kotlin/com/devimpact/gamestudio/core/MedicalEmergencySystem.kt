@@ -179,6 +179,11 @@ class MedicalEmergencySystem(
     }
     fun medicationCatalog(): List<MedicationDefinition> = medications.values.toList()
 
+    fun vaccinate(survival: SurvivalGameplayRuntime, characterId: String, immunityBoost: Float = 25f): HealthUpdate {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        return vaccinate(characterId, health, immunityBoost).also { survival.updateMedicalHealth(characterId, it.state) }
+    }
+
     fun vaccinate(characterId: String, health: CharacterHealthState, immunityBoost: Float = 25f): HealthUpdate {
         require(health.characterId == characterId && health.alive)
         require(immunityBoost.isFinite() && immunityBoost in 1f..60f)
@@ -186,6 +191,22 @@ class MedicalEmergencySystem(
         val next = health.copy(immunity = (health.immunity + immunityBoost).coerceAtMost(100f))
         return HealthUpdate(next, listOf(HealthEvent("IMMUNITY_INCREASED", characterId, next.immunity - health.immunity, "VACCINATION")))
     }
+    fun diagnose(survival: SurvivalGameplayRuntime, characterId: String): MedicalDiagnosis {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        return diagnose(characterId, health)
+    }
+
+    fun infectWound(survival: SurvivalGameplayRuntime, characterId: String, injuryId: String, severity: Float = 25f): HealthUpdate {
+        require(severity.isFinite() && severity in 1f..100f)
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        val injury = health.injuries.firstOrNull { it.id == injuryId && !it.resolved } ?: error("Active injury not found.")
+        val updatedInjury = injury.copy(infected = true)
+        val withWound = health.copy(injuries = health.injuries.map { if (it.id == injuryId) updatedInjury else it })
+        val infection = HealthInjuryDiseaseSystem.inflictDisease(withWound, DiseaseType.INFECTION, severity, incubationHours = 2f)
+        survival.updateMedicalHealth(characterId, infection.state)
+        return HealthUpdate(infection.state, infection.events + HealthEvent("WOUND_INFECTED", characterId, severity, injuryId))
+    }
+
     fun characterRecord(id: String): MedicalCharacterRecord? = records[id]
     fun hospitals(): List<HospitalFacility> = hospitals.values.toList()
     fun procedures(): List<SurgicalProcedure> = procedures.values.toList()
@@ -285,6 +306,11 @@ class MedicalEmergencySystem(
         }
     }
 
+    fun applyFirstAid(survival: SurvivalGameplayRuntime, characterId: String, injuryId: String, itemId: String = "first_aid"): HealthUpdate {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        return applyFirstAid(characterId, health, injuryId, itemId).also { survival.updateMedicalHealth(characterId, it.state) }
+    }
+
     fun applyFirstAid(characterId: String, health: CharacterHealthState, injuryId: String, itemId: String = "first_aid"): HealthUpdate {
         require(health.characterId == characterId && health.alive)
         inventory.remove(characterId, itemId, 1)
@@ -294,12 +320,22 @@ class MedicalEmergencySystem(
         return result
     }
 
+    fun applyBandage(survival: SurvivalGameplayRuntime, characterId: String, injuryId: String): HealthUpdate {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        return applyBandage(characterId, health, injuryId).also { survival.updateMedicalHealth(characterId, it.state) }
+    }
+
     fun applyBandage(characterId: String, health: CharacterHealthState, injuryId: String): HealthUpdate {
         require(health.characterId == characterId && health.alive)
         inventory.remove(characterId, "medical_bandage", 1)
         val injury = health.injuries.firstOrNull { it.id == injuryId } ?: error("Injury not found.")
         require(injury.type in setOf(InjuryType.WOUND, InjuryType.BURN)) { "Bandages are not suitable for this injury type." }
         return HealthInjuryDiseaseSystem.treatInjury(health, injuryId, 24f)
+    }
+
+    fun administerMedication(survival: SurvivalGameplayRuntime, characterId: String, itemId: String): HealthUpdate {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        return administerMedication(characterId, health, itemId).also { survival.updateMedicalHealth(characterId, it.state) }
     }
 
     fun administerMedication(characterId: String, health: CharacterHealthState, itemId: String): HealthUpdate {
@@ -355,6 +391,17 @@ class MedicalEmergencySystem(
         val mission = AmbulanceMission(id, ambulanceId, patientId, hospital.id, AmbulanceMissionStatus.TO_PATIENT, elapsedHours)
         missions[id] = mission
         return mission
+    }
+
+    fun startSurgery(
+        survival: SurvivalGameplayRuntime, patientId: String, hospitalId: String, injuryId: String,
+        type: SurgicalProcedureType, durationSeconds: Float = 60f
+    ): SurgicalProcedure {
+        val health = survival.state(patientId)?.health ?: error("Patient health state is not registered.")
+        require(health.alive && health.injuries.any { it.id == injuryId && !it.resolved }) {
+            "The selected patient does not have an active injury for this procedure."
+        }
+        return startSurgery(patientId, hospitalId, injuryId, type, durationSeconds)
     }
 
     fun startSurgery(

@@ -94,7 +94,7 @@ class CriminalDialogueInteractionSystem(
     fun completeFinancialDeception(id: String, amountMinor: Long): CriminalDeception {
         val record = interactions[id] ?: error("Dialogue interaction does not exist.")
         check(record.completed) { "The dialogue must be completed first." }
-        check(record.deceptionId != null && record.deceptionExposed == false && (record.trustAfter ?: 0f) >= 60f) {
+        check("accept_claim" in record.dialogue.selectedChoices && "challenge_claim" !in record.dialogue.selectedChoices) {\n            "The target challenged the identity claim instead of accepting it."\n        }\n        check(record.deceptionId != null && record.deceptionExposed == false && (record.trustAfter ?: 0f) >= 60f) {
             "The target did not accept the identity claim."
         }
         return criminalWorld.executeDocumentFraud(record.deceptionId, amountMinor)

@@ -379,8 +379,8 @@ ${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36
     private fun buildScript(name: String) = """#!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-MODE="${1:-simulator}"
-case "$MODE" in
+MODE="${'$'}{1:-simulator}"
+case "${'$'}MODE" in
   simulator)
     xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
     ;;

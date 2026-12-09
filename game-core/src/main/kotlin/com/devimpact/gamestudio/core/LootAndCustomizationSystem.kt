@@ -222,13 +222,14 @@ class LootAndCustomizationSystem(
         require(itemId in items && quantity > 0)
         requireVector(position)
         val definition = items.getValue(itemId)
+        val concealed = hidden || definition.hidden
         val obj = scene.create(GameObjectType.SPHERE, definition.name)
         obj.transform = ObjectTransform(position, scale = Float3(0.24f, 0.24f, 0.24f))
         obj.material = MaterialComponent(definition.color, metallic = 0.15f, roughness = 0.48f)
         obj.collider = ColliderComponent(ColliderShape.SPHERE, isTrigger = true, radius = 0.35f, height = 0.35f)
-        obj.active = !hidden
+        obj.active = !concealed
         val id = "loot-pickup-$nextId"
-        val pickup = LootWorldPickup(id, obj.id, itemId, quantity, hidden)
+        val pickup = LootWorldPickup(id, obj.id, itemId, quantity, concealed)
         pickups[id] = pickup
         nextId++
         return pickup
@@ -246,6 +247,46 @@ class LootAndCustomizationSystem(
         scene.remove(obj.id)
         pickups.remove(pickupId)
         return inventory.inventory(characterId)
+    }
+
+    /** Removes carried units and materializes them as a reachable world pickup. */
+    fun dropInventoryItem(scene: GameObjectScene, characterId: String, itemId: String,
+                          quantity: Int, position: Float3): LootWorldPickup {
+        require(itemId in items && quantity > 0)
+        requireVector(position)
+        inventory.remove(characterId, itemId, quantity)
+        return spawnPickup(scene, itemId, quantity, position)
+    }
+
+    /** Applies registered item attributes to the actual character controller component. */
+    fun applyItemAttributes(scene: GameObjectScene, characterId: String, itemId: String): CharacterComponent {
+        val definition = items[itemId] ?: error("Item definition does not exist.")
+        val character = requireCharacter(scene, characterId)
+        val base = character.character ?: error("Character controller is missing.")
+        val speed = definition.attributes["move_speed_multiplier"] ?: 1f
+        val jump = definition.attributes["jump_height_multiplier"] ?: 1f
+        require(speed in 0.1f..3f && jump in 0.1f..3f) { "Item movement attributes must be between 0.1 and 3.0." }
+        val updated = base.copy(moveSpeed = base.moveSpeed * speed, jumpHeight = base.jumpHeight * jump)
+        character.character = updated
+        return updated
+    }
+
+    /** Adds a real mesh decoration under the character, replacing the same slot. */
+    fun addDecoration(scene: GameObjectScene, characterId: String, slot: String, design: String,
+                      color: Float3, primitive: GameObjectType = GameObjectType.CUBE,
+                      offset: Float3 = Float3(0f, 0.7f, 0f),
+                      scale: Float3 = Float3(0.12f, 0.12f, 0.12f)): GameObject {
+        require(slot.isNotBlank() && design.isNotBlank())
+        require(primitive in setOf(GameObjectType.CUBE, GameObjectType.SPHERE, GameObjectType.CYLINDER))
+        requireColor(color); requireVector(offset); requireScale(scale)
+        requireCharacter(scene, characterId)
+        val prefix = "custom-decoration-$slot"
+        scene.children(characterId).filter { it.name.startsWith(prefix) }.forEach { scene.remove(it.id) }
+        val decoration = scene.create(primitive, "$prefix-$design", characterId)
+        decoration.transform = ObjectTransform(offset, scale = scale)
+        decoration.material = MaterialComponent(color, metallic = 0.25f, roughness = 0.5f)
+        decoration.collider = null
+        return decoration
     }
 
     /** Per-roll probability from normalized weighted entries. */

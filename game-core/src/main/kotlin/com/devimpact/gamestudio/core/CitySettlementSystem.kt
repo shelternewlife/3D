@@ -119,7 +119,9 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
   val city=requireSettlement(settlementId);require(city.residents.any{it.characterId==characterId}){"Character is not registered in this settlement."}
   val facility=city.facilities.firstOrNull{it.id==facilityId && it.active}?:error("Active facility does not exist.")
   val target=scene.find(facility.sceneObjectId)?:error("Facility building is missing.");require(target.active)
-  population.setDestination(characterId,target.transform.position);return target.transform.position
+  val origin=scene.find(city.rootObjectId)?.transform?.position?:error("Settlement root is missing.")
+  val destination=Float3(target.transform.position.x+origin.x,target.transform.position.y+origin.y,target.transform.position.z+origin.z)
+  population.setDestination(characterId,destination);return destination
  }
 
  fun advance(deltaSeconds:Float):SettlementReport? {
@@ -132,12 +134,13 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
   val city=requireSettlement(settlementId)
   val homes=city.residents.mapNotNull{housing.home(it.homeId)}.distinctBy{it.id}
   val housingCapacity=homes.size*16
+  val origin=scene.find(city.rootObjectId)?.transform?.position?:error("Settlement root is missing.")
   val statuses=CityServiceKind.values().map{service->
    val facilities=city.facilities.filter{it.active && it.service==service && scene.find(it.sceneObjectId)?.active==true}
    val capacity=facilities.sumOf{it.capacity}
    val covered=city.residents.count{r->
     val person=scene.find(r.characterId)?:return@count false
-    facilities.any{f->val b=scene.find(f.sceneObjectId)?:return@any false;val dx=person.transform.position.x-b.transform.position.x;val dz=person.transform.position.z-b.transform.position.z;dx*dx+dz*dz<=f.coverageRadius*f.coverageRadius}
+    facilities.any{f->val b=scene.find(f.sceneObjectId)?:return@any false;val bx=b.transform.position.x+origin.x;val bz=b.transform.position.z+origin.z;val dx=person.transform.position.x-bx;val dz=person.transform.position.z-bz;dx*dx+dz*dz<=f.coverageRadius*f.coverageRadius}
    }
    SettlementServiceStatus(service,city.residents.size,covered,capacity,if(city.residents.isEmpty())1.0 else covered.toDouble()/city.residents.size)
   }

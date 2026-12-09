@@ -33,6 +33,9 @@ class MainActivity : Activity() {
     private val gamepadDeadZone get() = BuildConfig.DEVIMPACT_INPUT_DEAD_ZONE.coerceIn(0f, 0.9f)
     private var lastGamepadHorizontal = 0
     private var lastGamepadVertical = 0
+    private lateinit var adMob: AdMobController
+    private lateinit var bannerSlot: FrameLayout
+    private lateinit var nativeAdSlot: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +59,7 @@ class MainActivity : Activity() {
                         if (abs(dx) < threshold && abs(dy) < threshold) return true
                         queueEvent {
                             if (engine.snapshot().isGameOver) {
+                                if (::adMob.isInitialized) adMob.showInterstitial()
                                 engine.reset()
                             } else if (abs(dx) > abs(dy)) {
                                 if (dx < 0f) engine.moveLeft() else engine.moveRight()
@@ -134,6 +138,19 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, importFolderRequestCode)
             }
         }
+        bannerSlot = FrameLayout(this).apply { visibility = android.view.View.GONE }
+        nativeAdSlot = FrameLayout(this).apply { visibility = android.view.View.GONE }
+        val privacyButton = Button(this).apply { text = "PRIVACY OPTIONS"; setOnClickListener { if (::adMob.isInitialized) adMob.showPrivacyOptions() } }
+        val rewardedButton = Button(this).apply {
+            text = "WATCH REWARDED AD"
+            visibility = if (BuildConfig.ADMOB_ENABLED && BuildConfig.ADMOB_REWARDED_ENABLED) android.view.View.VISIBLE else android.view.View.GONE
+            setOnClickListener { if (::adMob.isInitialized) adMob.showRewarded { surface.queueEvent { engine.reset() } } }
+        }
+        val rewardedInterstitialButton = Button(this).apply {
+            text = "REWARDED INTERSTITIAL"
+            visibility = if (BuildConfig.ADMOB_ENABLED && BuildConfig.ADMOB_REWARDED_INTERSTITIAL_ENABLED) android.view.View.VISIBLE else android.view.View.GONE
+            setOnClickListener { if (::adMob.isInitialized) adMob.showRewardedInterstitial { surface.queueEvent { engine.reset() } } }
+        }
         val topBar = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             addView(LinearLayout(this@MainActivity).apply {
@@ -141,12 +158,21 @@ class MainActivity : Activity() {
                 addView(importButton, LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
+            addView(privacyButton, LinearLayout.LayoutParams(-1, -2))
+            addView(rewardedButton, LinearLayout.LayoutParams(-1, -2))
+            addView(rewardedInterstitialButton, LinearLayout.LayoutParams(-1, -2))
+            addView(nativeAdSlot, LinearLayout.LayoutParams(-1, -2))
+            addView(bannerSlot, LinearLayout.LayoutParams(-1, -2))
         }
         val root = FrameLayout(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
         root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
         setContentView(root)
+        adMob = AdMobController(this)
+        adMob.attachBanner(bannerSlot)
+        adMob.attachNativeSlot(nativeAdSlot)
+        adMob.start()
     }
 
 
@@ -332,6 +358,7 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        if (::adMob.isInitialized) adMob.onPause()
         super.onPause()
         surface.onPause()
     }
@@ -339,5 +366,11 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         surface.onResume()
+        if (::adMob.isInitialized) adMob.onResume()
+    }
+
+    override fun onDestroy() {
+        if (::adMob.isInitialized) adMob.destroy()
+        super.onDestroy()
     }
 }

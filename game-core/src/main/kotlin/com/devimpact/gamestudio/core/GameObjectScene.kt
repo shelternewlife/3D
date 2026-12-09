@@ -446,6 +446,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 ?: (EnvironmentWorldSettings().seaLevel - 2f)
         }
     )
+    private var marineHydrology: MarineHydrologyGeologySystem? = null
     private var hazardSimulation: PollutionFireDisasterSystem? = null
     private var hazardDestruction: EnvironmentDestructionSystem? = null
     private var hazardCharacterHealth: Map<String,CharacterHealthState> = emptyMap()
@@ -492,6 +493,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
         }
     }
+
+    fun bindMarineHydrology(system:MarineHydrologyGeologySystem) { marineHydrology=system }
+    fun marineHydrologySystem():MarineHydrologyGeologySystem? = marineHydrology
+    fun unbindMarineHydrology() { marineHydrology=null }
 
     fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
 
@@ -672,6 +677,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val dt = total / steps
         repeat(steps) {
             waterSimulation.advance(dt)
+            marineHydrology?.let { hydro -> hydro.advance(dt); hydro.applyToScene(this,dt) }
             advanceVehicleSimulations(dt)
             entries.values.filter { it.active && it.vehicle == null && it.rigidBody?.let { body -> !body.isKinematic } == true }
                 .forEach { bodyObject ->

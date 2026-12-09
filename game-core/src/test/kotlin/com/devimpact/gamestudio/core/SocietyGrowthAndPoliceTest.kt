@@ -45,8 +45,9 @@ class SocietyGrowthAndPoliceTest {
   val scene=GameObjectScene()
   val economy=EconomyMarketSystem()
   val movement=PopulationMovementSystem(scene)
-  val citySystem=CitySettlementSystem(scene,HousingSystem(),movement)
-  val city=citySystem.createSettlement(economy,"growing-town","Growing Town",SettlementKind.TOWN,60_000L)
+  val housing=HousingSystem()
+  val citySystem=CitySettlementSystem(scene,housing,movement)
+  val city=citySystem.createSettlement(economy,"growing-town","Growing Town",SettlementKind.TOWN,100_000L)
   val founder=scene.create(GameObjectType.CHARACTER,"Founder")
   val society=SocietySystem()
   society.createCommunity(scene,"community","Growing Town",founder.id,CommunityCulture("Common",emptySet(),emptyList()))
@@ -54,13 +55,20 @@ class SocietyGrowthAndPoliceTest {
   val runtime=SocietySimulationRuntime(scene,society,economy,movement,police,citySystem)
   runtime.bindCommunityToSettlement("community",city.id)
 
-  repeat(135){runtime.advance(2f)}
+  repeat(15){runtime.advance(2f)}
+  val residential=citySystem.settlement(city.id)!!.districts.first{it.zone==CityZoneKind.RESIDENTIAL}
+  val home=housing.createHome(scene,founder.id,"Founder Home",residential.center)
+  economy.openWallet(founder.id,2_000L)
+  citySystem.registerResident(city.id,founder.id,home.id)
+  repeat(150){runtime.advance(2f)}
 
   val grown=citySystem.settlement(city.id)!!
   assertEquals(5,grown.districts.size)
-  assertEquals(4,grown.roads.size)
+  assertEquals(5,grown.roads.size)
   assertTrue(grown.roads.all{scene.find(it.sceneObjectId)?.collider?.enabled==true})
-  assertTrue(economy.wallet(city.treasuryOwnerId).balanceMinor<60_000L)
+  assertTrue(grown.facilities.any{it.service==CityServiceKind.SECURITY})
+  assertTrue(grown.facilities.all{scene.children(it.sceneObjectId).size>=20})
+  assertTrue(economy.wallet(city.treasuryOwnerId).balanceMinor<100_000L)
   assertTrue(society.community("community")!!.civilizationScore>=0f)
  }
 

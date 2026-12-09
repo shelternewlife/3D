@@ -107,6 +107,7 @@ class SocialConflictCombatSystem(initial:SocialConflictCombatSnapshot=SocialConf
             val health=HealthInjuryDiseaseSystem.applyCombatEvents(target.health,listOf(hit))
             healthEvents+=health.events
             combatants[targetId]=target.copy(health=health.state)
+            if(!health.state.alive) { scene.find(targetId)?.active=false; movement.clearDestination(targetId) }
             val attacker=combatants.values.firstOrNull{it.weaponInstanceId==hit.weaponId||it.characterId==hit.sourceId}
             if(attacker!=null&&hit.amount>0f) {
                 combatants[attacker.characterId]=attacker.copy(damageDealt=attacker.damageDealt+hit.amount)

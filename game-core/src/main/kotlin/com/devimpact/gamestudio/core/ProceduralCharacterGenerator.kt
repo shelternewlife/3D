@@ -10,6 +10,7 @@ import kotlin.math.sqrt
  * indexed triangle geometry in separate glTF primitives, not viewport-only decoration.
  */
 enum class CharacterFacialShape { OVAL, ROUND, SQUARE, HEART, DIAMOND, LONG }
+enum class CharacterEyeShape { ALMOND, ROUND, NARROW, WIDE }
 enum class CharacterBeardStyle { NONE, STUBBLE, MUSTACHE, GOATEE, SHORT_BOXED, FULL }
 
 object ProceduralCharacterGenerator {
@@ -26,6 +27,7 @@ object ProceduralCharacterGenerator {
         bodyProportions: HumanBodyProportions = HumanBodyProportions(),
         morphWeights: Map<String, Float> = emptyMap(),
         facialShape: CharacterFacialShape = CharacterFacialShape.OVAL,
+        eyeShape: CharacterEyeShape = CharacterEyeShape.ALMOND,
         beardStyle: CharacterBeardStyle = CharacterBeardStyle.NONE,
         skinColor: Vec3? = null,
         eyeColor: Vec3 = Vec3(0.12f, 0.07f, 0.035f),
@@ -243,7 +245,8 @@ object ProceduralCharacterGenerator {
         sphere(skinDetailMesh, 0f, 1.615f * headScale, -0.139f * headScale, 0.012f, 0.018f, 0.012f)
         for (side in listOf(-1f, 1f)) {
             sphere(skinMesh, side * 0.137f * headScale, 1.64f * headScale, 0f, 0.025f, 0.047f, 0.032f)
-            sphere(whitesMesh, side * 0.052f * headScale, 1.665f * headScale, -0.115f * headScale, 0.025f, 0.018f, 0.012f)
+            sphere(whitesMesh, side * 0.052f * headScale, 1.665f * headScale, -0.115f * headScale,
+                0.025f * eyeWidthScale, 0.018f * eyeHeightScale, 0.012f)
             sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.126f * headScale, 0.010f, 0.012f, 0.006f)
             sphere(hairMesh, side * 0.052f * headScale, 1.705f * headScale, -0.111f * headScale, 0.031f, 0.008f, 0.009f)
             val wristY = (1.045f - 0.21f * forearmScale) * bodyHeightScale
@@ -362,12 +365,25 @@ object ProceduralCharacterGenerator {
                 }
             }
         }
+        // Eye presets deform the actual sclera, iris and pupil meshes.
+        val eyeWidthScale = when (eyeShape) {
+            CharacterEyeShape.ALMOND -> 1f
+            CharacterEyeShape.ROUND -> 0.88f
+            CharacterEyeShape.NARROW -> 1.12f
+            CharacterEyeShape.WIDE -> 1.22f
+        }
+        val eyeHeightScale = when (eyeShape) {
+            CharacterEyeShape.ALMOND -> 1f
+            CharacterEyeShape.ROUND -> 1.22f
+            CharacterEyeShape.NARROW -> 0.72f
+            CharacterEyeShape.WIDE -> 0.92f
+        }
         // Independent iris geometry gives each eye a selectable real material colour.
         for (side in listOf(-1f, 1f)) {
             sphere(irisMesh, side * 0.052f * headScale, 1.665f * headScale, -0.128f * headScale,
-                0.0115f * headScale, 0.0125f * headScale, 0.0045f * headScale)
+                0.0115f * headScale * eyeWidthScale, 0.0125f * headScale * eyeHeightScale, 0.0045f * headScale)
             sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.133f * headScale,
-                0.0048f * headScale, 0.006f * headScale, 0.003f * headScale)
+                0.0048f * headScale * eyeWidthScale, 0.006f * headScale * eyeHeightScale, 0.003f * headScale)
         }
 
         // Scale the actual head accessory and facial meshes around the skull center.

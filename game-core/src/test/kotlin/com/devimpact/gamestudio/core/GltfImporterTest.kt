@@ -238,6 +238,46 @@ class GltfImporterTest {
         assertEquals(1f, model.skins.single().inverseBindMatrices.single()[0], 0.0001f)
     }
 
+    @Test fun importsMorphTargetPositionAndMeshDefaultWeights() {
+        val binary = ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN)
+        repeat(3) { i -> binary.putFloat(if (i == 1) 1f else 0f).putFloat(if (i == 2) 1f else 0f).putFloat(0f) }
+        repeat(3) { binary.putFloat(0f).putFloat(0f).putFloat(1f) }
+        val encoded = Base64.getEncoder().encodeToString(binary.array())
+        val json = """
+          {
+            "asset":{"version":"2.0"},
+            "buffers":[{"byteLength":72,"uri":"data:application/octet-stream;base64,$encoded"}],
+            "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":36}],
+            "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"},{"bufferView":1,"componentType":5126,"count":3,"type":"VEC3"}],
+            "meshes":[{"weights":[0.5],"primitives":[{"attributes":{"POSITION":0},"targets":[{"POSITION":1,"NORMAL":1}]}]}],
+            "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0
+          }
+        """.trimIndent()
+        val model = GltfImporter.load(json.toByteArray())
+        assertEquals(1, model.primitives.single().morphTargets.size)
+        assertEquals(0.5f, model.meshDefaultWeights.single().single(), 0.0001f)
+        val pose = GltfSkinning.evaluate(model, 0f)
+        assertEquals(0.5f, pose.morphWeights(0).single(), 0.0001f)
+        val result = GltfSkinning.deformOnCpu(model.primitives.single().vertices, model.primitives.single().morphTargets, pose.morphWeights(0))
+        assertEquals(0.5f, result[0].position.z, 0.0001f)
+        assertTrue("Morph normal delta must affect the deformed normal.", result[0].normal.z > 0.3f)
+    }
+
+    @Test fun animatesMorphWeightsAndCombinesMorphWithSkinning() {
+        val target = GltfMorphTarget("raise", floatArrayOf(0f,0f,2f), floatArrayOf(0f,0f,0f))
+        val vertex = GltfVertex(Vec3(1f,0f,0f), Vec3(0f,1f,0f), 0f to 0f, intArrayOf(0,0,0,0), floatArrayOf(1f,0f,0f,0f))
+        val node = GltfNode("mesh", 0, Vec3(), floatArrayOf(0f,0f,0f,1f), Vec3(1f,1f,1f), emptyList())
+        val channel = GltfAnimationChannel(0, "weights", "LINEAR", floatArrayOf(0f,1f), floatArrayOf(0f,1f), 1)
+        val model = GltfModel("2.0", listOf(GltfPrimitive("p", listOf(vertex), intArrayOf(0,0,0), GltfMaterial("m", Vec3(1f,1f,1f)), 0, morphTargets = listOf(target))),
+            listOf(node), listOf(0), emptyList(), listOf(GltfAnimation("face",1f,listOf(channel))))
+        val pose = GltfSkinning.evaluate(model, 0.5f)
+        assertEquals(0.5f, pose.morphWeights(0).single(), 0.0001f)
+        val palette = listOf(GltfSkinning.identity().also { it[12] = 3f })
+        val deformed = GltfSkinning.deformOnCpu(listOf(vertex), listOf(target), pose.morphWeights(0), palette).single()
+        assertEquals(4f, deformed.position.x, 0.0001f)
+        assertEquals(1f, deformed.position.z, 0.0001f)
+    }
+
     @Test fun rejectsUnsupportedAssetVersionAndInvalidIndices() {
         try {
             GltfImporter.load("""{"asset":{"version":"1.0"}}""".toByteArray())

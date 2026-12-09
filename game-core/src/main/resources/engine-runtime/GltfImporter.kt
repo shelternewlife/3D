@@ -50,6 +50,8 @@ data class GltfMaterial(
     val occlusionTextureBinding: GltfTextureBinding = GltfTextureBinding(),
     val emissiveTextureBinding: GltfTextureBinding = GltfTextureBinding()
 )
+data class GltfMorphTarget(val name: String, val positionDeltas: FloatArray, val normalDeltas: FloatArray = FloatArray(positionDeltas.size), val tangentDeltas: FloatArray = FloatArray(positionDeltas.size))
+
 data class GltfPrimitive(
     val name: String,
     val vertices: List<GltfVertex>,
@@ -57,7 +59,12 @@ data class GltfPrimitive(
     val material: GltfMaterial,
     val meshIndex: Int,
     val mode: Int = 4,
-    val hasSkinAttributes: Boolean = false
+    val hasSkinAttributes: Boolean = false,
+    /** Authoritative polygon faces retained by procedural/editing meshes; glTF indices remain triangulated. */
+    val quadFaces: List<List<Int>> = emptyList(),
+    /** Named boundary loops used by facial deformation and topology-aware editing tools. */
+    val quadFeatureLoops: Map<String, List<Int>> = emptyMap(),
+    val morphTargets: List<GltfMorphTarget> = emptyList()
 )
 data class GltfNode(
     val name: String,
@@ -67,7 +74,8 @@ data class GltfNode(
     val scale: Vec3,
     val children: List<Int>,
     val matrix: FloatArray? = null,
-    val skinIndex: Int? = null
+    val skinIndex: Int? = null,
+    val weights: FloatArray? = null
 )
 data class GltfAnimationChannel(
     val nodeIndex: Int,
@@ -145,7 +153,8 @@ data class GltfModel(
     val sceneRoots: List<Int>,
     val warnings: List<String>,
     val animations: List<GltfAnimation> = emptyList(),
-    val skins: List<GltfSkin> = emptyList()
+    val skins: List<GltfSkin> = emptyList(),
+    val meshDefaultWeights: List<FloatArray> = emptyList()
 ) {
     val vertexCount: Int get() = primitives.sumOf { it.vertices.size }
     val triangleCount: Int get() = primitives.sumOf { it.indices.size / 3 }
@@ -243,8 +252,10 @@ object GltfImporter {
         val materials = root.array("materials").mapIndexed { index, element ->
             val obj = element.jsonObject
             val pbr = obj["pbrMetallicRoughness"]?.jsonObject
-            val color = pbr?.array("baseColorFactor")?.floats() ?: listOf(1f, 1f, 1f, 1f)
+            val color = pbr?.array("baseColorFactor")?.floatsOr(listOf(1f, 1f, 1f, 1f)) ?: listOf(1f, 1f, 1f, 1f)
             val emissive = obj.array("emissiveFactor").floatsOr(listOf(0f, 0f, 0f))
+            require(color.size == 4) { "Material baseColorFactor must contain four components." }
+            require(emissive.size == 3) { "Material emissiveFactor must contain three components." }
             val normalInfo = obj["normalTexture"]?.jsonObject
             val occlusionInfo = obj["occlusionTexture"]?.jsonObject
             GltfMaterial(
@@ -323,6 +334,23 @@ object GltfImporter {
                     val normalizedWeights = if (weightSum > 0.000001f) FloatArray(4) { k -> rawWeights[k] / weightSum } else floatArrayOf(1f, 0f, 0f, 0f)
                     GltfVertex(p, n, uv, joints, normalizedWeights, uvMap)
                 }
+                val targetNames = mesh["extras"]?.jsonObject?.get("targetNames")?.jsonArray?.map { it.jsonPrimitive.contentOrNull ?: "" }.orEmpty()
+                val morphTargets = primitive.array("targets").mapIndexed { targetIndex, targetElement ->
+                    val target = targetElement.jsonObject
+                    fun delta(attribute: String): FloatArray {
+                        val accessorIndex = target.int(attribute) ?: return FloatArray(count * 3)
+                        val accessor = accessors.getOrNull(accessorIndex) ?: error("Morph target $targetIndex has an invalid $attribute accessor.")
+                        require(accessor.string("type") == "VEC3" && accessor.int("componentType") == 5126 && accessor.bool("normalized") != true) {
+                            "Morph target $attribute must use a FLOAT VEC3 accessor."
+                        }
+                        return readFloats(accessorIndex, accessors, views, buffers).also {
+                            require(it.size == count * 3) { "Morph target $attribute count does not match POSITION." }
+                            require(it.all(Float::isFinite)) { "Morph target $attribute contains non-finite values." }
+                        }
+                    }
+                    GltfMorphTarget(targetNames.getOrNull(targetIndex)?.takeIf { it.isNotBlank() } ?: "target-$targetIndex",
+                        delta("POSITION"), delta("NORMAL"), delta("TANGENT"))
+                }
                 val indexAccessor = primitive.int("indices")
                 val indices = if (indexAccessor != null) readIndices(indexAccessor, accessors, views, buffers) else IntArray(count) { it }
                 require(indices.all { it in vertices.indices }) { "Primitive index references a vertex outside POSITION." }
@@ -330,7 +358,8 @@ object GltfImporter {
                 primitives += GltfPrimitive(
                     (mesh.string("name") ?: "mesh-" + meshIndex) + "-" + primitiveIndex,
                     vertices, indices, materialIndex?.let { materials.getOrNull(it) } ?: defaultMaterial, meshIndex,
-                    hasSkinAttributes = jointData != null
+                    hasSkinAttributes = jointData != null,
+                    morphTargets = morphTargets
                 )
             }
         }
@@ -344,7 +373,8 @@ object GltfImporter {
             require(t.size == 3 && r.size == 4 && s.size == 3) { "Node " + index + " has an invalid TRS transform." }
             GltfNode(obj.string("name") ?: "node-" + index, obj.int("mesh"),
                 Vec3(t[0], t[1], t[2]), r.toFloatArray(), Vec3(s[0], s[1], s[2]),
-                obj.array("children").map { it.jsonPrimitive.int }, matrix?.toFloatArray(), obj.int("skin"))
+                obj.array("children").map { it.jsonPrimitive.int }, matrix?.toFloatArray(), obj.int("skin"),
+                obj.array("weights").floats().takeIf { it.isNotEmpty() }?.toFloatArray())
         }
         nodes.forEachIndexed { index, node ->
             require(node.meshIndex == null || node.meshIndex in meshes.indices) { "Node " + index + " references an invalid mesh." }
@@ -354,6 +384,18 @@ object GltfImporter {
         val sceneRoots = root.array("scenes").getOrNull(sceneIndex)?.jsonObject?.array("nodes")?.map { it.jsonPrimitive.int }
             ?: nodes.indices.filter { candidate -> nodes.none { candidate in it.children } }
         require(sceneRoots.all { it in nodes.indices }) { "Scene references an invalid root node." }
+        val meshDefaultWeights = meshes.mapIndexed { meshIndex, meshElement ->
+            val mesh = meshElement.jsonObject
+            val targetCount = mesh.array("primitives").firstOrNull()?.jsonObject?.array("targets")?.size ?: 0
+            val defaults = mesh.array("weights").floats().toFloatArray()
+            require(defaults.isEmpty() || defaults.size == targetCount) { "Mesh $meshIndex default weights count must match its morph target count." }
+            mesh.array("primitives").forEachIndexed { primitiveIndex, primitive ->
+                require(primitive.jsonObject.array("targets").size == targetCount) {
+                    "Mesh $meshIndex primitives must expose the same morph target count (primitive $primitiveIndex differs)."
+                }
+            }
+            defaults
+        }
         val animations = root.array("animations").mapIndexed { animationIndex, animationElement ->
             val animation = animationElement.jsonObject
             val samplers = animation.array("samplers")
@@ -364,12 +406,20 @@ object GltfImporter {
                 val nodeIndex = target.int("node") ?: error("Animation target node is missing.")
                 require(nodeIndex in nodes.indices) { "Animation references an invalid node." }
                 val path = target.string("path") ?: error("Animation target path is missing.")
-                require(path == "translation" || path == "rotation" || path == "scale") { "Unsupported animation target path: " + path }
+                require(path == "translation" || path == "rotation" || path == "scale" || path == "weights") { "Unsupported animation target path: " + path }
                 val interpolation = sampler.string("interpolation") ?: "LINEAR"
                 require(interpolation == "LINEAR" || interpolation == "STEP" || interpolation == "CUBICSPLINE") { "Unsupported animation interpolation: " + interpolation }
                 val input = readFloats(sampler.int("input") ?: error("Animation input accessor is missing."), accessors, views, buffers)
                 val output = readFloats(sampler.int("output") ?: error("Animation output accessor is missing."), accessors, views, buffers)
-                val components = if (path == "rotation") 4 else 3
+                val components = when (path) {
+                    "rotation" -> 4
+                    "weights" -> {
+                        val meshIndex = nodes[nodeIndex].meshIndex
+                        val mesh = meshIndex?.let { root.array("meshes").getOrNull(it)?.jsonObject }
+                        mesh?.array("primitives")?.firstOrNull()?.jsonObject?.array("targets")?.size ?: 0
+                    }
+                    else -> 3
+                }
                 val multiplier = if (interpolation == "CUBICSPLINE") 3 else 1
                 require(input.isNotEmpty() && (1 until input.size).all { input[it] > input[it - 1] }) { "Animation input key times must be strictly increasing." }
                 require(input.isNotEmpty() && output.size == input.size * components * multiplier) { "Animation input/output accessor counts do not match." }
@@ -421,7 +471,18 @@ object GltfImporter {
                 }
             }
         }
-        return GltfModel(version, primitives, nodes, sceneRoots, warnings, animations, skins)
+        nodes.forEachIndexed { nodeIndex, node ->
+            val targetCount = node.meshIndex?.let { meshes[it].jsonObject.array("primitives").firstOrNull()?.jsonObject?.array("targets")?.size ?: 0 } ?: 0
+            require(node.weights == null || node.weights.size == targetCount) { "Node $nodeIndex weights count must match its mesh morph target count." }
+        }
+        animations.forEach { animation ->
+            animation.channels.filter { it.path == "weights" }.forEach { channel ->
+                val node = nodes[channel.nodeIndex]
+                val targetCount = node.meshIndex?.let { meshes[it].jsonObject.array("primitives").firstOrNull()?.jsonObject?.array("targets")?.size ?: 0 } ?: 0
+                require(targetCount > 0 && channel.components == targetCount) { "Morph-weight animation channel must target a mesh with matching morph targets." }
+            }
+        }
+        return GltfModel(version, primitives, nodes, sceneRoots, warnings, animations, skins, meshDefaultWeights)
     }
 
     private fun identityMatrix() = FloatArray(16).also { it[0] = 1f; it[5] = 1f; it[10] = 1f; it[15] = 1f }

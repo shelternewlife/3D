@@ -71,7 +71,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val pendingGltf = AtomicReference<com.devimpact.gamestudio.core.GltfModel?>(null)
     private var activeGltf: com.devimpact.gamestudio.core.GltfModel? = null
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
-    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>)
+    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>, val morphTargets: List<com.devimpact.gamestudio.core.GltfMorphTarget>)
 
     init {
         scene.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, Material3D("track surface", engine.settings.groundColor, metallic = 0.22f, roughness = 0.86f)))
@@ -437,7 +437,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             modelData.nodes.forEachIndexed { nodeIndex, node ->
                 val meshIndex = node.meshIndex ?: return@forEachIndexed
                 gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { mesh ->
-                    drawImportedPrimitive(mesh, pose.worldMatrices[nodeIndex], pose.skinMatrices(nodeIndex))
+                    drawImportedPrimitive(mesh, pose.worldMatrices[nodeIndex], pose.skinMatrices(nodeIndex), pose.morphWeights(nodeIndex))
                 }
             }
         }
@@ -596,12 +596,13 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 floatArrayOf(material.emissive.x, material.emissive.y, material.emissive.z),
                 material.normalScale, material.occlusionStrength, primitive.vertices, interleaved,
                 listOf(material.baseColorTextureBinding, material.metallicRoughnessTextureBinding,
-                    material.normalTextureBinding, material.occlusionTextureBinding, material.emissiveTextureBinding))
+                    material.normalTextureBinding, material.occlusionTextureBinding, material.emissiveTextureBinding),
+                primitive.morphTargets)
         }
         activeGltf = next
     }
 
-    private fun drawImportedPrimitive(mesh: GpuGltfPrimitive, transform: FloatArray, palette: List<FloatArray>) {
+    private fun drawImportedPrimitive(mesh: GpuGltfPrimitive, transform: FloatArray, palette: List<FloatArray>, morphWeights: FloatArray) {
         Matrix.multiplyMM(mvp, 0, viewProjection, 0, transform, 0)
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, transform, 0)
@@ -615,26 +616,21 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             palette.forEachIndexed { index, matrix -> System.arraycopy(matrix, 0, packed, index * 16, 16) }
             GLES30.glUniformMatrix4fv(jointMatricesLocation, palette.size, false, packed, 0)
         }
-        val upload = if (cpuFallback) {
-            val deformed = GltfSkinning.skinOnCpu(mesh.sourceVertices, palette)
-            FloatArray(deformed.size * 30).also { data ->
+        val needsCpuDeformation = cpuFallback || morphWeights.any { it != 0f }
+        val upload = if (needsCpuDeformation) {
+            val deformed = GltfSkinning.deformOnCpu(mesh.sourceVertices, mesh.morphTargets, morphWeights,
+                if (cpuFallback) palette else emptyList())
+            mesh.sourceVertexData.copyOf().also { data ->
                 deformed.forEachIndexed { index, vertex ->
                     val offset = index * 30
                     data[offset] = vertex.position.x; data[offset + 1] = vertex.position.y; data[offset + 2] = vertex.position.z
                     data[offset + 3] = vertex.normal.x; data[offset + 4] = vertex.normal.y; data[offset + 5] = vertex.normal.z
-                    data[offset + 6] = vertex.uv.first; data[offset + 7] = vertex.uv.second
-                    data[offset + 12] = 1f
-                    for (set in 1..7) {
-                        val uv = vertex.uvSet(set)
-                        data[offset + 16 + (set - 1) * 2] = uv.first
-                        data[offset + 17 + (set - 1) * 2] = uv.second
-                    }
                 }
             }
         } else mesh.sourceVertexData
         val vertexData = ByteBuffer.allocateDirect(upload.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(upload).apply { position(0) }
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
-        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData, if (cpuFallback) GLES30.GL_STREAM_DRAW else GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData, if (needsCpuDeformation) GLES30.GL_STREAM_DRAW else GLES30.GL_DYNAMIC_DRAW)
         val textureBindings = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture)
         val samplerNames = arrayOf("uBaseColorTexture", "uMetallicRoughnessTexture", "uNormalTexture", "uOcclusionTexture", "uEmissiveTexture")
         val presenceNames = arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")

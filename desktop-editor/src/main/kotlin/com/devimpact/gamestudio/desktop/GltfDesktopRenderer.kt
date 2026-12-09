@@ -61,7 +61,7 @@ internal class GltfDesktopRenderer {
                 glMultMatrixf(matrix)
                 val palette = pose.skinMatrices(nodeIndex)
                 model.primitives.filter { it.meshIndex == meshIndex }.forEach { primitive ->
-                    val vertices = if (palette.isNotEmpty()) GltfSkinning.skinOnCpu(primitive.vertices, palette) else primitive.vertices
+                    val vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, pose.morphWeights(nodeIndex), palette)
                     pbrPipeline.drawDepth(vertices, primitive.indices)
                 }
                 glPopMatrix()
@@ -76,7 +76,7 @@ internal class GltfDesktopRenderer {
             glMultMatrixf(matrix)
             val palette = pose.skinMatrices(nodeIndex)
             model.primitives.filter { it.meshIndex == meshIndex }.forEach { primitive ->
-                drawPrimitive(primitive, palette)
+                drawPrimitive(primitive, palette, pose.morphWeights(nodeIndex))
             }
             glPopMatrix()
         }
@@ -193,8 +193,8 @@ internal class GltfDesktopRenderer {
         glPopMatrix()
     }
 
-    private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList()) {
-        val vertices = if (skinPalette.isNotEmpty()) GltfSkinning.skinOnCpu(primitive.vertices, skinPalette) else primitive.vertices
+    private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList(), morphWeights: FloatArray = FloatArray(0)) {
+        val vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
         val material = primitive.material
         if (pbrPipeline.isAvailable) {
             fun texture(image: ByteArray?, binding: GltfTextureBinding): Int {

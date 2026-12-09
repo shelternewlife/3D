@@ -196,7 +196,7 @@ class MedicalEmergencySystem(
         beds: Int = 12, staffedBeds: Int = beds, surgeons: Int = 2,
         initialStock: Map<String, Int> = mapOf("antibiotic" to 30, "antiviral" to 20, "antipyretic" to 30,
             "antidote" to 10, "analgesic" to 40, "antiseptic" to 30, "medical_bandage" to 60,
-            "broad_spectrum_medicine" to 15, "sterile_surgical_kit" to 8)
+            "broad_spectrum_medicine" to 15, "sterile_surgical_kit" to 8, "vaccine" to 25)
     ): HospitalFacility {
         require(id.isNotBlank() && id !in hospitals && name.isNotBlank())
         require(beds > 0 && staffedBeds in 0..beds && surgeons >= 0 && initialStock.values.all { it >= 0 })
@@ -399,8 +399,31 @@ class MedicalEmergencySystem(
             }
             records[character.id] = records.getValue(character.id).copy(triage = triageLevel, conditionStatus = condition)
             if (health.diseases.isNotEmpty() || health.injuries.any { !it.resolved }) {
+                val previousPrimary = records[character.id]?.lastDiagnosis?.primary
                 val diagnosis = diagnose(character.id, health)
-                if (diagnosis.primary != null) events += "DIAGNOSIS_UPDATED:${character.id}:${diagnosis.primary}"
+                if (diagnosis.primary != null && diagnosis.primary != previousPrimary)
+                    events += "DIAGNOSIS_UPDATED:${character.id}:${diagnosis.primary}"
+            }
+        }
+        // Automatically dispatch a free ambulance for immediate/emergency triage when a hospital exists.
+        if (hospitals.isNotEmpty()) {
+            active.filter { character ->
+                val record = records[character.id]
+                record?.triage in setOf(MedicalTriageLevel.IMMEDIATE, MedicalTriageLevel.EMERGENCY) &&
+                    missions.values.none { it.patientId == character.id && it.status in setOf(
+                        AmbulanceMissionStatus.TO_PATIENT, AmbulanceMissionStatus.PICKUP, AmbulanceMissionStatus.TO_HOSPITAL) }
+            }.forEach { patient ->
+                val freeAmbulance = scene.all().filter { it.active && it.vehicle?.kind == VehicleKind.AMBULANCE }
+                    .firstOrNull { ambulance -> missions.values.none { it.ambulanceId == ambulance.id && it.status in setOf(
+                        AmbulanceMissionStatus.TO_PATIENT, AmbulanceMissionStatus.PICKUP, AmbulanceMissionStatus.TO_HOSPITAL) } }
+                if (freeAmbulance != null) {
+                    try {
+                        dispatchAmbulance(scene, freeAmbulance.id, patient.id)
+                        events += "EMERGENCY_AMBULANCE_DISPATCHED:${patient.id}:${freeAmbulance.id}"
+                    } catch (_: IllegalArgumentException) {
+                        events += "EMERGENCY_AMBULANCE_UNAVAILABLE:${patient.id}"
+                    }
+                }
             }
         }
         // Close-contact transmission is based on distance, active disease stage and host immunity.

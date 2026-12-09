@@ -102,7 +102,14 @@ class CriminalActivitySystem(private val scene:GameObjectScene,private val econo
     val lawId="crime-"+next.kind.name.lowercase()
     if(society.law(lawId)==null)society.defineLaw(CommunityLaw(lawId,next.kind.name.replace('_',' '),"Simulated criminal offense.",when(next.kind){CriminalActivityKind.FRAUD,CriminalActivityKind.SMUGGLING->CrimeSeverity.SERIOUS;else->CrimeSeverity.MODERATE},next.amountMinor.coerceAtMost(100_000L).toFloat(),if(next.kind==CriminalActivityKind.FRAUD||next.kind==CriminalActivityKind.SMUGGLING)3 else 1,0f))
     val report=society.fileCrime(scene,"crime-report:"+next.id,next.communityId,lawId,next.actorId,next.victimId,reporter,0L,listOf(CrimeEvidence("crime-evidence:"+next.id,"Detected "+next.kind.name.lowercase().replace('_',' ')+" activity and transaction trail.",next.detectionRisk.coerceAtLeast(0.5f),reporter)))
+    val trace=scene.create(GameObjectType.CUBE,"Crime scene trace "+next.id)
+    trace.transform=ObjectTransform(pos(next.actorId))
+    trace.collider=trace.collider!!.copy(shape=ColliderShape.BOX)
+    police.registerEvidenceTarget(society,"crime-scene-evidence:"+next.id,report.id,trace.id,"Physical trace recorded at the simulated offense location.",next.detectionRisk.coerceAtLeast(0.5f),reporter)
     startPursuit(report.id)
+    val pursuitOfficer=pursuits.values.firstOrNull{it.reportId==report.id}?.officerId
+    val investigator=police.snapshot().officers.firstOrNull{it.characterId!=pursuitOfficer&&pursuits.values.none{p->p.officerId==it.characterId&&(p.status==CriminalPursuitStatus.ACTIVE||p.status==CriminalPursuitStatus.CONTACT)}}
+    if(investigator!=null)police.startInvestigation(society,"auto-investigation:"+next.id,report.id,investigator.characterId)
     next.gangId?.let{g->gangs[g]?.let{gangs[g]=it.copy(policeHeat=(it.policeHeat+12f).coerceAtMost(100f))}}
     activities[old.id]=next.copy(status=CriminalActivityStatus.DETECTED,reportId=report.id)
    }else{

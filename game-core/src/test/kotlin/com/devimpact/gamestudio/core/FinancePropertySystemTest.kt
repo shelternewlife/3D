@@ -32,7 +32,6 @@ class FinancePropertySystemTest {
  @Test fun investmentAndCompanyExpenseLedgerUseMarketPricing() {
   val scene=GameObjectScene();val marketObject=scene.create(GameObjectType.CUBE,"Exchange")
   val economy=EconomyMarketSystem();economy.defineGood(EconomyGood("gold-share","Gold share",100L))
-  economy.openWallet("bank-cash:invest-account",0L)
   economy.registerMarket(scene,"exchange","Exchange",marketObject.id,mapOf("gold-share" to 20),mapOf("gold-share" to 20),10000L)
   val finance=FinancePropertySystem();finance.openAccount("invest-account","investor",1000L)
   finance.invest(economy,"investment","investor","invest-account","exchange","gold-share",2)

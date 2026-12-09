@@ -438,7 +438,8 @@ data class GameObjectSceneDocument(
     val fieldOperations: FieldOperationsSnapshot = FieldOperationsSnapshot(),
     val hunting: HuntGatherSnapshot = HuntGatherSnapshot(),
     val foodService:FoodServiceSnapshot = FoodServiceSnapshot(),
-    val miningIndustry:MiningIndustrySnapshot = MiningIndustrySnapshot()
+    val miningIndustry:MiningIndustrySnapshot = MiningIndustrySnapshot(),
+    val financeProperty:FinancePropertySnapshot = FinancePropertySnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -452,6 +453,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     var huntingSnapshot: HuntGatherSnapshot = initial.hunting
     var foodServiceSnapshot:FoodServiceSnapshot=initial.foodService
     var miningIndustrySnapshot:MiningIndustrySnapshot=initial.miningIndustry
+    var financePropertySnapshot:FinancePropertySnapshot=initial.financeProperty
+    private var financePropertyRuntime:FinancePropertySystem=FinancePropertySystem(initial.financeProperty)
+    fun financePropertySystem():FinancePropertySystem=financePropertyRuntime
+    fun bindFinanceProperty(runtime:FinancePropertySystem=FinancePropertySystem(financePropertySnapshot)) { financePropertyRuntime=runtime;financePropertySnapshot=runtime.snapshot() }
     private var miningIndustryRuntime:MiningIndustrySystem=MiningIndustrySystem(initial.miningIndustry)
     fun miningIndustrySystem():MiningIndustrySystem=miningIndustryRuntime
     fun bindMiningIndustry(runtime:MiningIndustrySystem=MiningIndustrySystem(miningIndustrySnapshot)) { miningIndustryRuntime=runtime;miningIndustrySnapshot=runtime.snapshot() }
@@ -1757,6 +1762,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             miningIndustryRuntime.advance(dt)
             miningIndustryRuntime.advanceShipments(this)
             miningIndustrySnapshot=miningIndustryRuntime.snapshot()
+            financePropertyRuntime.advance(dt.toDouble())
+            financePropertySnapshot=financePropertyRuntime.snapshot()
             waterSimulation.advance(dt)
             fluidSimulation?.advance(dt)
             multiphaseMaterialSimulation?.let { materials ->
@@ -4317,7 +4324,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         fieldOperations = fieldOperationsSnapshot,
         hunting = huntingSimulationRuntime?.snapshot() ?: huntingSnapshot,
         foodService = foodServiceRuntime.snapshot(),
-        miningIndustry = miningIndustryRuntime.snapshot()
+        miningIndustry = miningIndustryRuntime.snapshot(),
+        financeProperty = financePropertyRuntime.snapshot()
     )
 
     private fun validateGraph() {

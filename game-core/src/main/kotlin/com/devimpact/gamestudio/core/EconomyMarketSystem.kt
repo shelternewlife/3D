@@ -357,6 +357,17 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         timeIndex=Math.addExact(timeIndex,periods.toLong())
     }
 
+    /** Atomic cash movements used by the bank simulation. */
+    fun debitWallet(ownerId:String,amountMinor:Long):EconomyWallet {
+        require(ownerId.isNotBlank()&&amountMinor>0L)
+        val old=wallet(ownerId);require(old.balanceMinor>=amountMinor) { "Insufficient wallet funds." }
+        return old.copy(balanceMinor=old.balanceMinor-amountMinor,lifetimeSpentMinor=Math.addExact(old.lifetimeSpentMinor,amountMinor)).also { wallets[ownerId]=it }
+    }
+    fun creditWallet(ownerId:String,amountMinor:Long):EconomyWallet {
+        require(ownerId.isNotBlank()&&amountMinor>0L)
+        val old=wallet(ownerId)
+        return old.copy(balanceMinor=Math.addExact(old.balanceMinor,amountMinor),lifetimeEarnedMinor=Math.addExact(old.lifetimeEarnedMinor,amountMinor)).also { wallets[ownerId]=it }
+    }
     fun snapshot()=EconomyMarketSnapshot(goods.values.toList(),wallets.values.toList(),inventories.values.toList(),
         markets.values.toList(),trades.toList(),nextTradeId,timeIndex)
 

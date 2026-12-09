@@ -74,13 +74,13 @@ class FinancePropertySystem(initial:FinancePropertySnapshot=FinancePropertySnaps
  fun deposit(economy:EconomyMarketSystem,ownerId:String,accountId:String,amountMinor:Long):FinanceResult {
   val a=accounts[accountId]?:error("Bank account missing.");require(a.active&&a.ownerId==ownerId&&amountMinor>0L)
   val wallet=economy.wallet(ownerId);require(wallet.balanceMinor>=amountMinor){"Insufficient cash for deposit."}
-  economy.transfer(ownerId,"bank-cash:$accountId",amountMinor)
+  economy.debitWallet(ownerId,amountMinor)
   val next=a.copy(balanceMinor=Math.addExact(a.balanceMinor,amountMinor));accounts[accountId]=next
   return FinanceResult(account=next,transaction=record(null,accountId,amountMinor,"DEPOSIT"),message="Cash deposited.")
  }
  fun withdraw(economy:EconomyMarketSystem,ownerId:String,accountId:String,amountMinor:Long):FinanceResult {
   val a=accounts[accountId]?:error("Bank account missing.");require(a.active&&a.ownerId==ownerId&&amountMinor>0L&&a.balanceMinor>=amountMinor)
-  economy.transfer("bank-cash:$accountId",ownerId,amountMinor)
+  economy.creditWallet(ownerId,amountMinor)
   val next=a.copy(balanceMinor=a.balanceMinor-amountMinor);accounts[accountId]=next
   return FinanceResult(account=next,transaction=record(accountId,null,amountMinor,"WITHDRAWAL"),message="Cash withdrawn.")
  }

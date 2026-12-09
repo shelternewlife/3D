@@ -452,6 +452,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private val multiphaseSurfaceObjectIds = mutableMapOf<String,String>()
     var lastMultiphaseAdvance: MultiphaseAdvanceReport? = null
         private set
+    private var survivalGameplayRuntime: SurvivalGameplayRuntime? = null
+    var lastSurvivalGameplayUpdates: List<SurvivalGameplayUpdate> = emptyList()
+        private set
     private var hazardSimulation: PollutionFireDisasterSystem? = null
     private var combustionSimulation: ThermalCombustionSystem? = null
     private val combustionFieldSolver = CombustionFieldSolver()
@@ -530,6 +533,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         multiphaseSurfaceObjectIds.clear()
         multiphaseMaterialSimulation = null
         lastMultiphaseAdvance = null
+    }
+
+    /** Binds needs, hygiene, health, weather exposure, inventory and emergency assessment to fixed physics steps. */
+    fun bindSurvivalGameplay(runtime: SurvivalGameplayRuntime) {
+        survivalGameplayRuntime = runtime
+        all().filter { it.active && it.type == GameObjectType.CHARACTER && it.character != null }
+            .forEach { runtime.registerCharacter(this, it.id) }
+    }
+    fun survivalGameplayRuntime(): SurvivalGameplayRuntime? = survivalGameplayRuntime
+    fun unbindSurvivalGameplay() {
+        survivalGameplayRuntime = null
+        lastSurvivalGameplayUpdates = emptyList()
     }
 
     fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
@@ -828,6 +843,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             combustionSimulation?.let {
                 lastCombustionAdvance=it.advance(this,dt)
                 lastCombustionFieldReports=combustionFieldSolver.advance(this,it,dt)
+            }
+            survivalGameplayRuntime?.let { runtime ->
+                runtime.worldClockAdvance(dt)
+                lastSurvivalGameplayUpdates = runtime.advance(this,dt)
             }
         }
     }

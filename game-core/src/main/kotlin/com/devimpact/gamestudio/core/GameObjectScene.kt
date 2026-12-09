@@ -449,6 +449,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private var marineHydrology: MarineHydrologyGeologySystem? = null
     private var fluidSimulation: IncompressibleFluid3D? = null
     private var hazardSimulation: PollutionFireDisasterSystem? = null
+    private var combustionSimulation: ThermalCombustionSystem? = null
+    var lastCombustionAdvance: CombustionAdvanceReport? = null
+        private set
     private var hazardDestruction: EnvironmentDestructionSystem? = null
     private var hazardCharacterHealth: Map<String,CharacterHealthState> = emptyMap()
     var lastHazardAdvance: HazardAdvanceResult? = null
@@ -505,6 +508,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun unbindFluidSimulation() { fluidSimulation=null }
 
     fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
+
+    fun bindCombustionSimulation(system:ThermalCombustionSystem=ThermalCombustionSystem()) { combustionSimulation=system }
+    fun combustionRuntime():ThermalCombustionSystem? = combustionSimulation
+    fun unbindCombustionSimulation() { combustionSimulation=null;lastCombustionAdvance=null }
 
     fun updateHazardCharacterHealth(states:Map<String,CharacterHealthState>) {
         hazardCharacterHealth=states.toMap()
@@ -767,6 +774,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 lastHazardAdvance=hazards.advance(this,dt,hazardDestruction,hazardCharacterHealth)
                 hazardCharacterHealth=lastHazardAdvance!!.updatedHealth
             }
+            combustionSimulation?.let { lastCombustionAdvance=it.advance(this,dt) }
         }
     }
 

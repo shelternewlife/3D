@@ -1,5 +1,15 @@
 plugins { id("org.jetbrains.kotlin.jvm"); id("org.jetbrains.kotlin.plugin.serialization") }
-kotlin { jvmToolchain(17) }
+kotlin {
+    jvmToolchain(17)
+    sourceSets {
+        main {
+            // Compile the same platform-neutral engine sources used by iOS.
+            // Keeping the classes in this shared source root preserves the
+            // existing game-core package/API for Android and Desktop consumers.
+            kotlin.srcDir("../ios-runtime/src/commonMain/kotlin/com/devimpact/gamestudio/core")
+        }
+    }
+}
 dependencies {
  implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
  implementation("com.badlogicgames.gdx:gdx:1.14.2")

@@ -1,29 +1,20 @@
-# iOS shared runtime foundation
+# Shared iOS Runtime
 
-This isolated Kotlin Multiplatform module builds native frameworks for iPhone/iPad devices
-and Apple simulators. It does not replace or change the existing JVM `:game-core`,
-Android, Desktop, or Web modules.
+The iOS runtime is a Kotlin Multiplatform target for iPhone and iPad. Platform-neutral engine code is compiled into the iOS framework and is also consumed by the existing JVM `game-core` module from the same source directory.
 
-## Targets
+## Shared game-core systems
 
-- `iosArm64`: physical iPhone/iPad devices
-- `iosSimulatorArm64`: Apple Silicon simulator
-- `iosX64`: Intel simulator
+The following production source files are shared directly (not forked or reimplemented):
 
-Framework name: `DevImpactSharedEngine`.
+- `Engine3D.kt`: deterministic endless-runner simulation, player controls, camera state, world entities, scoring, coin collection, obstacle collision and reset.
+- `Scene3D.kt`: scene graph, mesh/material definitions, hierarchical visibility, transform animation sampling, animator playback and deterministic particle emission.
 
-## Implemented shared runtime behavior
+The JVM `game-core` module includes the common source directory as an additional Kotlin source root. Its existing Android and Desktop consumers therefore continue using the same fully qualified classes and implementation. The original duplicate files under `game-core/src/main` are removed to prevent duplicate class definitions.
 
-- deterministic fixed-step simulation with a bounded catch-up accumulator
-- runtime entity lifecycle and transforms
-- gravity and basic rigid-body integration
-- axis-aligned collider overlap detection and trigger/collision events
-- input action events
-- queued audio requests for a native audio adapter
-- runtime snapshots and restore for game-state persistence
+## Existing isolated runtime
 
-The module deliberately has no Java, AWT, Swing, LWJGL, Android SDK, or desktop dependencies.
-It is a new multiplatform foundation; the existing large `:game-core` codebase has not yet
-been migrated into commonMain. Native rendering, asset decoding, full production physics,
-native audio playback, Xcode project generation, signing, archive/IPA export and device QA
-remain subsequent integration stages.
+`SharedGameRuntime.kt` remains the iOS runtime's platform-neutral entity/physics/event foundation. Native rendering, audio output and platform input adapters remain separate concerns.
+
+## Validation
+
+`SharedCoreCompatibilityTest.kt` exercises the shared runner simulation, scene hierarchy, animation and particle systems on the KMP common test source set. Tests are committed but have not been executed in this environment.

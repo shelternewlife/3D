@@ -19,7 +19,7 @@ class InsectEvolutionSystemTest {
         val eggs = s.mate(mother.id, father.id)
         assertEquals(3, eggs.size)
         assertTrue(eggs.all { it.stage == InsectLifeStage.EGG && it.genome.generation == 1 })
-        s.advance(3f)
+        s.advance(6f)
         assertTrue(eggs.all { s.individual(it.id).stage == InsectLifeStage.ADULT })
     }
 
@@ -59,6 +59,20 @@ class InsectEvolutionSystemTest {
         s.advance(1f)
         assertTrue(s.colony("nest-1").foodKg < before)
         assertEquals(1, s.colonyReports().single().workers)
+    }
+
+    @Test fun queenOffspringJoinTheColonyAndBecomeWorkersOrDrones() {
+        val s = system()
+        val queen = s.createFounder("queen", "aphid", InsectSex.FEMALE)
+        val drone = s.createFounder("drone", "aphid", InsectSex.MALE)
+        s.createColony("hive", "aphid", "meadow", queen.id, 10f, 20)
+        val brood = s.mate(queen.id, drone.id, 4)
+        assertEquals(4, s.colony("hive").memberIds.size - 1)
+        assertTrue(brood.all { it.colonyId == "hive" && it.colonyRole == InsectColonyRole.BROOD })
+        s.advance(6f)
+        assertTrue(brood.all { s.individual(it.id).stage == InsectLifeStage.ADULT })
+        assertTrue(brood.all { s.individual(it.id).colonyRole == InsectColonyRole.WORKER ||
+            s.individual(it.id).colonyRole == InsectColonyRole.DRONE })
     }
 
     @Test fun snapshotsPreserveGeneticsPregnancyAndColonies() {

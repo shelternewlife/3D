@@ -19,9 +19,9 @@ Imported files are stored under assets/models/<model-name>/. The Asset Manager r
 
 The importer also reads skin joint lists, inverse-bind matrices, per-vertex JOINTS_0 / WEIGHTS_0, node hierarchies, and animation channels using LINEAR, STEP, and CUBICSPLINE interpolation. The shared pose evaluator builds hierarchical world transforms and per-skinned-node joint palettes, and supports cross-fading two animation clips.
 
-Morph targets are imported per primitive from POSITION, NORMAL, and TANGENT delta accessors. Mesh-level default weights and node-level weight overrides are retained. Animation channels targeting node weights are sampled and blended with the same clip timing and cross-fade controls. Desktop OpenGL and Android GLES renderers apply morph position/normal deltas before skinning; the Android renderer updates its dynamic vertex buffer for animated morph weights while retaining GPU skinning, with CPU skinning fallback for palettes beyond its shader limit.
+Morph targets are imported per primitive from POSITION, NORMAL, and TANGENT delta accessors. Mesh-level default weights and node-level weight overrides are retained. Animation channels targeting node weights are sampled and blended with the same clip timing and cross-fade controls. Desktop OpenGL and Android GLES renderers apply morph position/normal deltas before skinning; the Android renderer updates its dynamic vertex buffer for animated morph weights while retaining GPU skinning, with CPU skinning fallback for palettes beyond its shader limit. Tangent deltas are retained in the imported model data but are not yet applied to a tangent-frame vertex stream.
 
-The core CPU deformation path is also exposed for deterministic tests and non-GPU consumers. Morph target weights are applied in mesh space before linear-blend skinning, and deformed normals are normalized.
+The core CPU deformation path is also exposed for deterministic tests and non-GPU consumers. Morph target weights are applied in mesh space before linear-blend skinning, and deformed normals are normalized. Skinning currently consumes one four-component JOINTS_0 / WEIGHTS_0 set; JOINTS_1 / WEIGHTS_1 (eight-influence skinning) are not implemented.
 
 ## Runtime boundaries
 

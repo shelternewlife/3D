@@ -291,6 +291,9 @@ object GltfImporter {
                 val mode = primitive.int("mode") ?: 4
                 require(mode == 4) { "Mesh " + meshIndex + " primitive " + primitiveIndex + " uses unsupported mode " + mode + "; triangle lists are required." }
                 val attributes = primitive["attributes"]?.jsonObject ?: error("Primitive attributes are missing.")
+                require(attributes.int("JOINTS_1") == null && attributes.int("WEIGHTS_1") == null) {
+                    "JOINTS_1/WEIGHTS_1 eight-influence skinning is not supported yet; provide JOINTS_0/WEIGHTS_0 only."
+                }
                 val positionAccessor = attributes.int("POSITION") ?: error("Primitive has no POSITION attribute.")
                 val positions = readFloats(positionAccessor, accessors, views, buffers)
                 val normals = attributes.int("NORMAL")?.let { readFloats(it, accessors, views, buffers) }

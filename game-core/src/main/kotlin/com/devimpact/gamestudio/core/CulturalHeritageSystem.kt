@@ -29,7 +29,9 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
  private val events=linkedMapOf<String,CulturalEvent>().apply{initial.events.forEach{put(it.id,it)}}
  private val arts=linkedMapOf<String,FolkArtRecord>().apply{initial.folkArts.forEach{put(it.id,it)}}
  private val monuments=linkedMapOf<String,HeritageMonument>().apply{initial.monuments.forEach{put(it.id,it)}}
- private val performerOrigins=linkedMapOf<String,Float3>()\n fun attachMovement(value:PopulationMovementSystem){movementRef=value}\n private var movementRef:PopulationMovementSystem?=movement
+ private val performerOrigins=linkedMapOf<String,Float3>()
+ fun attachMovement(value:PopulationMovementSystem){movementRef=value}
+ private var movementRef:PopulationMovementSystem?=movement
  private var day=initial.currentDay
  private var elapsed=initial.elapsedSeconds
  fun snapshot()=CulturalHeritageSnapshot(customs.values.toList(),events.values.toList(),arts.values.toList(),monuments.values.toList(),day,elapsed)

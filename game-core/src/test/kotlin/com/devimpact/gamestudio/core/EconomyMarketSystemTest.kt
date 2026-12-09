@@ -72,6 +72,16 @@ class EconomyMarketSystemTest {
         assertTrue(economy.quote("town","wood")<elevated)
     }
 
+    @Test fun storeRevenueCanBeCollectedOnlyOnceByItsCompanyWallet() {
+        val (scene,economy,person)=fixture()
+        val bought=economy.buy(scene,person,"town","grain",2)
+        val revenue=bought.trade.totalMinor-bought.trade.taxMinor
+        val (market,companyWallet)=economy.collectMarketRevenue("town","company-town",revenue)
+        assertEquals(revenue,companyWallet.balanceMinor)
+        assertEquals(0L,market.unsettledRevenueMinor)
+        assertThrows(IllegalArgumentException::class.java) { economy.collectMarketRevenue("town","company-town",revenue) }
+    }
+
     @Test fun marketPurchasesAndSalesUseTheRealGatheringInventory() {
         val (scene,economy,person)=fixture()
         val gathering=ResourceGatheringSystem()

@@ -206,7 +206,7 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val subtotal=Math.multiplyExact(unit,quantity.toLong())
         val tax=(subtotal*market.taxRate).toLong()
         val payout=subtotal-tax
-        require(market.treasuryMinor>=payout) { "Market treasury cannot afford this purchase." }
+        require(market.treasuryMinor-market.unsettledRevenueMinor>=payout) { "Market available cash cannot cover this purchase after reserving unsettled store revenue." }
         val remaining=oldInventory.quantities.getValue(goodId)-quantity
         val nextItems=if(remaining==0)oldInventory.quantities-goodId else oldInventory.quantities+(goodId to remaining)
         val nextInventory=oldInventory.copy(quantities=nextItems)
@@ -274,7 +274,7 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         val subtotal = Math.multiplyExact(unit, quantity.toLong())
         val tax = (subtotal * market.taxRate).toLong()
         val payout = subtotal - tax
-        require(market.treasuryMinor >= payout) { "Market treasury cannot afford this purchase." }
+        require(market.treasuryMinor - market.unsettledRevenueMinor >= payout) { "Market available cash cannot cover this purchase after reserving unsettled store revenue." }
         val oldWallet = wallet(ownerId)
         val nextWallet = oldWallet.copy(
             balanceMinor = Math.addExact(oldWallet.balanceMinor, payout),

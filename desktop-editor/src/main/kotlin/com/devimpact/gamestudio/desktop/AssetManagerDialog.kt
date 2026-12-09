@@ -14,6 +14,7 @@ import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.GameObject
 import com.devimpact.gamestudio.core.GameObjectScene
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
+import com.devimpact.gamestudio.core.GltfImporter
 import com.devimpact.gamestudio.core.MaterialComponent
 import com.devimpact.gamestudio.core.ScriptComponent
 import com.devimpact.gamestudio.core.AudioSourceComponent
@@ -88,6 +89,20 @@ private data class PrefabAsset(
     val objects: List<GameObject>
 )
 
+private data class GltfImportResult(
+    val directory: File, val modelFile: File, val primitiveCount: Int, val vertexCount: Int,
+    val triangleCount: Int, val materialCount: Int, val textureCount: Int,
+    val animationCount: Int, val warnings: List<String>
+)
+
+@Serializable
+private data class GltfImportMetadata(
+    val schemaVersion: Int = 1, val format: String, val sourceFile: String, val sha256: String,
+    val primitiveCount: Int, val vertexCount: Int, val triangleCount: Int,
+    val materialCount: Int, val textureImageCount: Int, val animationCount: Int,
+    val warnings: List<String>
+)
+
 internal data class ReimportReport(val scanned: Int, val refreshed: Int, val failed: Int, val details: List<String>)
 
 internal object ProjectAssetPipeline {
@@ -114,6 +129,68 @@ internal object ProjectAssetPipeline {
             source.copyTo(target)
             writeManifest(project, target)
             target
+        }
+    }
+
+    /** Copies a complete glTF/GLB package and validates it with the engine importer. */
+    fun importGltf(project: File, source: File): GltfImportResult {
+        require(source.isFile && source.canRead()) { "Choose a readable .gltf or .glb file." }
+        val extension = source.extension.lowercase()
+        require(extension == "gltf" || extension == "glb") { "Only glTF 2.0 and GLB 2.0 are supported." }
+        val sourceRoot = (source.parentFile ?: File(".")).canonicalFile
+        val modelBase = File(root(project), "models").apply { mkdirs() }
+        val safeName = source.nameWithoutExtension.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "model" }
+        var destination = File(modelBase, safeName)
+        var suffix = 2
+        while (destination.exists()) destination = File(modelBase, "${safeName}-${suffix++}")
+        val staging = File(modelBase, ".${safeName}-${System.nanoTime()}.importing")
+        require(staging.mkdirs()) { "Could not create a temporary model import directory." }
+        try {
+            source.copyTo(File(staging, source.name))
+            val model = GltfImporter.load(source.readBytes()) { uri ->
+                val parsed = java.net.URI(uri)
+                require(parsed.scheme == null && !parsed.isAbsolute && parsed.rawAuthority == null &&
+                    parsed.rawQuery == null && parsed.rawFragment == null) {
+                    "External glTF resource must be a local relative URI: $uri"
+                }
+                val relative = parsed.path?.replace('\\', '/')?.takeIf { it.isNotBlank() }
+                    ?: error("External glTF resource URI has no path: $uri")
+                val original = File(sourceRoot, relative).canonicalFile
+                require(original.toPath().startsWith(sourceRoot.toPath()) && original.isFile && original.canRead()) {
+                    "External glTF resource is missing or escapes the source folder: $uri"
+                }
+                val copied = File(staging, relative).canonicalFile
+                require(copied.toPath().startsWith(staging.canonicalFile.toPath())) {
+                    "External glTF resource path escapes the imported model folder: $uri"
+                }
+                copied.parentFile.mkdirs()
+                original.copyTo(copied, overwrite = true)
+                original.readBytes()
+            }
+            val materialCount = model.primitives.map { it.material.name }.distinct().size
+            val textureCount = model.primitives.sumOf { primitive ->
+                listOf(primitive.material.baseColorImage, primitive.material.metallicRoughnessImage,
+                    primitive.material.normalImage, primitive.material.occlusionImage,
+                    primitive.material.emissiveImage).count { it != null }
+            }
+            val metadata = GltfImportMetadata(
+                format = if (extension == "glb") "GLB 2.0" else "glTF 2.0",
+                sourceFile = source.name,
+                sha256 = MessageDigest.getInstance("SHA-256").digest(source.readBytes())
+                    .joinToString("") { "%02x".format(it) },
+                primitiveCount = model.primitives.size, vertexCount = model.vertexCount,
+                triangleCount = model.triangleCount, materialCount = materialCount,
+                textureImageCount = textureCount, animationCount = model.animations.size,
+                warnings = model.warnings
+            )
+            File(staging, "devimpact-gltf-import.json").writeText(json.encodeToString(metadata))
+            check(staging.renameTo(destination)) { "Could not finalize imported model directory." }
+            return GltfImportResult(destination, File(destination, source.name), model.primitives.size,
+                model.vertexCount, model.triangleCount, materialCount, textureCount,
+                model.animations.size, model.warnings)
+        } catch (failure: Throwable) {
+            staging.deleteRecursively()
+            throw failure
         }
     }
 
@@ -751,6 +828,32 @@ internal fun AssetManagerDialog(
                         }
                     }
                 }
+                "Import glTF / GLB" -> {
+                    val chooser = JFileChooser().apply {
+                        dialogTitle = "Import glTF 2.0 / GLB model"
+                        isMultiSelectionEnabled = false
+                        isAcceptAllFileFilterUsed = false
+                        fileFilter = javax.swing.filechooser.FileNameExtensionFilter(
+                            "glTF 2.0 / Binary GLB (*.gltf, *.glb)", "gltf", "glb"
+                        )
+                    }
+                    if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) {
+                        val imported = ProjectAssetPipeline.importGltf(projectDirectory, chooser.selectedFile)
+                        message = "Imported and validated ${imported.modelFile.name}: ${imported.primitiveCount} primitive(s), ${imported.materialCount} material(s), ${imported.textureCount} texture image binding(s)."
+                        report = buildString {
+                            appendLine("Model: ${imported.modelFile.relativeTo(projectDirectory).invariantSeparatorsPath}")
+                            appendLine("Geometry: ${imported.vertexCount} vertices • ${imported.triangleCount} triangles • ${imported.primitiveCount} primitives")
+                            appendLine("Materials: ${imported.materialCount} • Texture image bindings: ${imported.textureCount}")
+                            appendLine("Animations: ${imported.animationCount}")
+                            appendLine("External buffers and images were copied with their relative paths.")
+                            if (imported.warnings.isNotEmpty()) {
+                                appendLine()
+                                appendLine("Importer warnings:")
+                                imported.warnings.forEach { appendLine("• $it") }
+                            }
+                        }
+                    }
+                }
                 "Create Material" -> {
                     fun parseColor(value: String): Float3 {
                         val hex = value.trim().removePrefix("#")
@@ -950,6 +1053,7 @@ internal fun AssetManagerDialog(
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Button(onClick = { runAction("Import Assets") }) { Text("Import Assets") }
+                    OutlinedButton(onClick = { runAction("Import glTF / GLB") }) { Text("Import glTF / GLB") }
                     OutlinedButton(onClick = { runAction("Reimport All") }) { Text("Reimport All") }
                     OutlinedButton(onClick = { runAction("Asset Dependencies") }) { Text("Dependencies") }
                     OutlinedButton(onClick = { runAction("Asset Optimization") }) { Text("Optimize") }

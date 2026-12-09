@@ -47,11 +47,15 @@ data class OrganProcedure(
     init { require(id.isNotBlank() && patientId.isNotBlank() && hospitalId.isNotBlank() && remainingSeconds.isFinite() && remainingSeconds >= 0f) }
 }
 @Serializable
+enum class ParamedicRole { TEAM_LEADER, TRAUMA, AIRWAY, TRIAGE }
+
+@Serializable
 data class AmbulanceCrewState(
     val ambulanceId: String, val paramedics: Int = 2, val firstAidKits: Int = 3,
-    val bandages: Int = 6, val oxygenUnits: Int = 2
+    val bandages: Int = 6, val oxygenUnits: Int = 2,
+    val roles: List<ParamedicRole> = listOf(ParamedicRole.TEAM_LEADER, ParamedicRole.TRAUMA, ParamedicRole.AIRWAY, ParamedicRole.TRIAGE)
 ) {
-    init { require(ambulanceId.isNotBlank() && paramedics >= 0 && firstAidKits >= 0 && bandages >= 0 && oxygenUnits >= 0) }
+    init { require(ambulanceId.isNotBlank() && paramedics >= 0 && firstAidKits >= 0 && bandages >= 0 && oxygenUnits >= 0); require(roles.distinct().size == roles.size) }
 }
 @Serializable
 data class MedicalAdvancedCareSnapshot(
@@ -198,22 +202,38 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
         var next = health
         val events = mutableListOf<HealthEvent>()
         val bleeding = next.injuries.filter { !it.resolved && it.bleedingPerHour > 0f }.maxByOrNull { it.severity }
-        if (bleeding != null && crew.bandages > 0) {
+        val traumaInjury = next.injuries.filter { !it.resolved }.maxByOrNull { it.severity }
+        if (ParamedicRole.TRAUMA in crew.roles && bleeding != null && crew.bandages > 0) {
             val treated = HealthInjuryDiseaseSystem.treatInjury(next, bleeding.id, 22f)
             next = treated.state
             events += treated.events
             crews[ambulanceId] = crew.copy(bandages = crew.bandages - 1)
             events += HealthEvent("PARAMEDIC_BLEEDING_CONTROL", health.characterId, 22f, ambulanceId)
-        } else if (next.health < next.maximumHealth * 0.45f && crew.firstAidKits > 0) {
+        } else if (ParamedicRole.TRAUMA in crew.roles && traumaInjury != null && traumaInjury.type in setOf(InjuryType.FRACTURE, InjuryType.BURN) && crew.bandages > 0) {
+            val treated = HealthInjuryDiseaseSystem.treatInjury(next, traumaInjury.id, 12f)
+            next = treated.state
+            events += treated.events
+            crews[ambulanceId] = crew.copy(bandages = crew.bandages - 1)
+            events += HealthEvent(if (traumaInjury.type == InjuryType.FRACTURE) "PARAMEDIC_SPLINT_APPLIED" else "PARAMEDIC_BURN_DRESSING", health.characterId, 12f, ambulanceId)
+        } else if (ParamedicRole.TEAM_LEADER in crew.roles && next.health < next.maximumHealth * 0.45f && crew.firstAidKits > 0) {
             val restored = HealthInjuryDiseaseSystem.restoreHealth(next, 6f)
             next = restored.state
             crews[ambulanceId] = crew.copy(firstAidKits = crew.firstAidKits - 1)
             events += restored.events
             events += HealthEvent("PARAMEDIC_FIRST_AID", health.characterId, 6f, ambulanceId)
         }
+        if (ParamedicRole.TRIAGE in crew.roles) {
+            val priority = when {
+                !next.alive || next.health <= 15f -> "RED_IMMEDIATE"
+                next.bleeding || next.health <= 40f -> "ORANGE_EMERGENCY"
+                next.diseases.any { it.severity >= 65f } -> "YELLOW_URGENT"
+                else -> "GREEN_STABLE"
+            }
+            events += HealthEvent("PARAMEDIC_TRIAGE", health.characterId, next.health, priority)
+        }
         val breath = next.diseases.firstOrNull { it.type == DiseaseType.RESPIRATORY && it.stage == DiseaseStage.ACTIVE }
         val latestCrew = crews[ambulanceId] ?: crew
-        if (breath != null && latestCrew.oxygenUnits > 0) {
+        if (ParamedicRole.AIRWAY in latestCrew.roles && breath != null && latestCrew.oxygenUnits > 0) {
             val updated = breath.copy(severity = (breath.severity - 5f).coerceAtLeast(0f))
             next = next.copy(diseases = next.diseases.map { if (it == breath) updated else it })
             crews[ambulanceId] = latestCrew.copy(oxygenUnits = latestCrew.oxygenUnits - 1)

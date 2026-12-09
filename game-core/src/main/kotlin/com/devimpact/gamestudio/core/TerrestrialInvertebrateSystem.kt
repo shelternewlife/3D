@@ -12,7 +12,7 @@ enum class ButterflyLifeStage { EGG, LARVA, PUPA, ADULT }
 data class InvertebrateSpeciesProfile(
     val speciesId:String,
     val kind:InvertebrateKind,
-    val adultAgeDays:Float=30f,
+    val eggDurationDays:Float=4f,\n    val larvalDurationDays:Float=14f,\n    val pupaDurationDays:Float=10f,
     val dailyFoodNeed:Float=0.01f,
     val dailyMortality:Float=0.002f,
     val dailyReproduction:Float=0.01f,
@@ -23,7 +23,7 @@ data class InvertebrateSpeciesProfile(
     val maximumPopulation:Int=1_000_000
 ) {
     init {
-        require(speciesId.isNotBlank()&&adultAgeDays.isFinite()&&adultAgeDays>0f)
+        require(speciesId.isNotBlank()&&listOf(eggDurationDays,larvalDurationDays,pupaDurationDays).all { it.isFinite()&&it>0f })
         require(listOf(dailyFoodNeed,dailyMortality,dailyReproduction,pollinationPerAdultPerDay,
             predationPerAdultPerDay,decompositionPerAdultPerDay,soilAerationPerAdultPerDay).all { it.isFinite()&&it>=0f })
         require(dailyMortality<=1f&&dailyReproduction<=1f&&maximumPopulation>0)
@@ -133,7 +133,7 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
     fun habitat(id:String)=habitats[id]?:error("Unknown invertebrate habitat: $id")
     fun snapshot()=InvertebrateSnapshot(elapsedDays=elapsedDays,species=species.values.toList(),
         habitats=habitats.values.toList(),fractionalBirths=birthRemainders.toMap())
-    fun reports()=habitats.values.map { report(it,0f,0f,0f,0f,0f,0f,0f) }
+    fun reports()=habitats.values.map { report(it,0f,0f,0f,0f,0f,0f) }
 
     fun advance(deltaDays:Float):InvertebrateAdvanceReport {
         require(deltaDays.isFinite()&&deltaDays in 0f..30f)
@@ -143,10 +143,10 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
         while(left>0.00001f){
             val dt=min(left,0.25f)
             for((id,old) in habitats.toMap()){
-                var nectar=old.nectarUnits;var pollen=old.pollenUnits;var detritus=old.detritusKg
+                var nectar=old.nectarUnits;var pollen=old.pollenUnits;var flowers=old.floweringPlantUnits;var detritus=old.detritusKg
                 var soilOrganic=old.soilOrganicMatterKg;var prey=old.preyBiomassKg;var nutrients=old.soilNutrientsKg
                 var soilAir=old.soilAeration
-                val groups=old.populations.toMutableMap()
+                val groups=old.populations.toMutableMap()\n                var habitatPollination=0f;var habitatPrey=0f;var habitatDetritus=0f;var habitatSoil=0f;var habitatNutrients=0f;var habitatAeration=0f
                 for((sid,cohorts) in old.populations){
                     val p=species.getValue(sid);val next=mutableListOf<InvertebrateCohort>()
                     for(c in cohorts){
@@ -160,59 +160,59 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
                                 val fit=if(need<=0f)1f else minOf(1f,(taken+pollenTaken)/need)
                                 health=(health+(fit-0.6f)*0.025f*dt-old.disturbance*0.015f*dt).coerceIn(0f,1f)
                                 val service=count*p.pollinationPerAdultPerDay*dt*(taken/need.coerceAtLeast(0.0001f)).coerceIn(0f,1f)
-                                pollination+=service
+                                pollination+=service;habitatPollination+=service
                                 val key="$id|$sid";val exact=count*p.dailyReproduction*dt+ (birthRemainders[key]?:0f)
                                 val born=exact.toInt();birthRemainders[key]=exact-born.toFloat()
-                                val cap=(p.maximumPopulation-groups.values.flatten().sumOf { it.count }).coerceAtLeast(0)
+                                val cap=(p.maximumPopulation-groups[sid].orEmpty().sumOf { it.count }).coerceAtLeast(0)
                                 val actual=minOf(born,cap);if(actual>0){next+=InvertebrateCohort(0f,actual,0.85f);births+=actual}
                             }
                             InvertebrateKind.ANT -> {
                                 val need=count*p.dailyFoodNeed*dt;val taken=minOf(detritus,need)
-                                detritus-=taken;detritusConsumed+=taken
+                                detritus-=taken;detritusConsumed+=taken;habitatDetritus+=taken
                                 health=(health+((if(need<=0f)1f else taken/need)-0.55f)*0.02f*dt-old.disturbance*0.01f*dt).coerceIn(0f,1f)
                             }
                             InvertebrateKind.BUTTERFLY -> {
                                 when(c.butterflyStage){
-                                    ButterflyLifeStage.EGG -> if(age>=4f){age-=4f;next+=c.copy(ageDays=age,butterflyStage=ButterflyLifeStage.LARVA);continue}
+                                    ButterflyLifeStage.EGG -> if(age>=p.eggDurationDays){age-=p.eggDurationDays;next+=c.copy(ageDays=age,butterflyStage=ButterflyLifeStage.LARVA);continue}
                                     ButterflyLifeStage.LARVA -> {
-                                        val need=count*p.dailyFoodNeed*dt;val taken=minOf(old.floweringPlantUnits,need)
+                                        val need=count*p.dailyFoodNeed*dt;val taken=minOf(flowers,need);flowers-=taken
                                         val fit=if(need<=0f)1f else taken/need
                                         health=(health+(fit-0.5f)*0.02f*dt).coerceIn(0f,1f)
-                                        if(age>=14f){age-=14f;next+=c.copy(ageDays=age,health=health,butterflyStage=ButterflyLifeStage.PUPA);continue}
+                                        if(age>=p.larvalDurationDays){age-=p.larvalDurationDays;next+=c.copy(ageDays=age,health=health,butterflyStage=ButterflyLifeStage.PUPA);continue}
                                     }
-                                    ButterflyLifeStage.PUPA -> if(age>=10f){age-=10f;next+=c.copy(ageDays=age,health=health,butterflyStage=ButterflyLifeStage.ADULT);continue}
+                                    ButterflyLifeStage.PUPA -> if(age>=p.pupaDurationDays){age-=p.pupaDurationDays;next+=c.copy(ageDays=age,health=health,butterflyStage=ButterflyLifeStage.ADULT);continue}
                                     ButterflyLifeStage.ADULT -> {
                                         val need=count*p.dailyFoodNeed*dt;val taken=minOf(nectar,need);nectar-=taken
                                         val fit=if(need<=0f)1f else taken/need
                                         health=(health+(fit-0.55f)*0.025f*dt).coerceIn(0f,1f)
-                                        pollination+=count*p.pollinationPerAdultPerDay*dt*fit
+                                        val service=count*p.pollinationPerAdultPerDay*dt*fit;pollination+=service;habitatPollination+=service
                                         val key="$id|$sid|eggs";val exact=count*p.dailyReproduction*dt+(birthRemainders[key]?:0f)
                                         val born=exact.toInt();birthRemainders[key]=exact-born
-                                        val cap=(p.maximumPopulation-groups.values.flatten().sumOf { it.count }).coerceAtLeast(0)
+                                        val cap=(p.maximumPopulation-groups[sid].orEmpty().sumOf { it.count }).coerceAtLeast(0)
                                         val actual=minOf(born,cap);if(actual>0){next+=InvertebrateCohort(0f,actual,0.8f,ButterflyLifeStage.EGG);births+=actual}
                                     }
                                 }
                             }
                             InvertebrateKind.SPIDER -> {
                                 val eaten=minOf(prey,count*p.predationPerAdultPerDay*dt)
-                                prey-=eaten;preyConsumed+=eaten
+                                prey-=eaten;preyConsumed+=eaten;habitatPrey+=eaten
                                 val fit=if(p.predationPerAdultPerDay<=0f)1f else eaten/(count*p.predationPerAdultPerDay*dt).coerceAtLeast(0.0001f)
                                 health=(health+(fit-0.5f)*0.02f*dt).coerceIn(0f,1f)
                             }
                             InvertebrateKind.FLY -> {
                                 val eaten=minOf(detritus,count*p.dailyFoodNeed*dt)
-                                detritus-=eaten;detritusConsumed+=eaten
+                                detritus-=eaten;detritusConsumed+=eaten;habitatDetritus+=eaten
                                 val processed=minOf(detritus,count*p.decompositionPerAdultPerDay*dt)
-                                detritus-=processed;nutrients+=processed*0.65f;nutrientsReleased+=processed*0.65f
+                                detritus-=processed;nutrients+=processed*0.65f;nutrientsReleased+=processed*0.65f;habitatNutrients+=processed*0.65f
                                 health=(health+((if(p.dailyFoodNeed<=0f)1f else eaten/(count*p.dailyFoodNeed*dt).coerceAtLeast(0.0001f))-0.5f)*0.02f*dt).coerceIn(0f,1f)
                             }
                             InvertebrateKind.WORM -> {
                                 val eaten=minOf(soilOrganic,count*p.dailyFoodNeed*dt)
-                                soilOrganic-=eaten;soilConsumed+=eaten
+                                soilOrganic-=eaten;soilConsumed+=eaten;habitatSoil+=eaten
                                 val processed=minOf(soilOrganic,count*p.decompositionPerAdultPerDay*dt)
-                                soilOrganic-=processed;nutrients+=processed*0.75f;nutrientsReleased+=processed*0.75f
+                                soilOrganic-=processed;nutrients+=processed*0.75f;nutrientsReleased+=processed*0.75f;habitatNutrients+=processed*0.75f
                                 val air=count*p.soilAerationPerAdultPerDay*dt
-                                soilAir+=air;aeration+=air
+                                soilAir+=air;aeration+=air;habitatAeration+=air
                                 health=(health+((if(p.dailyFoodNeed<=0f)1f else eaten/(count*p.dailyFoodNeed*dt).coerceAtLeast(0.0001f))-0.5f)*0.02f*dt).coerceIn(0f,1f)
                             }
                         }
@@ -223,15 +223,15 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
                     groups[sid]=next
                 }
                 habitats[id]=old.copy(nectarUnits=nectar,pollenUnits=pollen,detritusKg=detritus,
-                    soilOrganicMatterKg=soilOrganic,preyBiomassKg=prey,soilNutrientsKg=nutrients,
+                    floweringPlantUnits=flowers,soilOrganicMatterKg=soilOrganic,preyBiomassKg=prey,soilNutrientsKg=nutrients,
                     soilAeration=soilAir,populations=groups)
-                perHabitat[id]=floatArrayOf(pollination,preyConsumed,detritusConsumed,soilConsumed,nutrientsReleased,aeration)
+                perHabitat[id]=floatArrayOf(habitatPollination,habitatPrey,habitatDetritus,habitatSoil,habitatNutrients,habitatAeration)
             }
             elapsedDays+=dt;left-=dt
         }
         val reports=habitats.values.map { h->
             val values=perHabitat[h.habitatId]?:FloatArray(6)
-            report(h,values[0],values[1],values[2],values[3],values[4],values[5],0f)
+            report(h,values[0],values[1],values[2],values[3],values[4],values[5])
         }
         return InvertebrateAdvanceReport(deltaDays,births,deaths,pollination,preyConsumed,detritusConsumed,
             soilConsumed,nutrientsReleased,aeration,reports)

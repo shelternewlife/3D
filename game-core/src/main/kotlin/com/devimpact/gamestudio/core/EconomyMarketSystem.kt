@@ -174,12 +174,12 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         return (good.basePriceMinor*pressure).toLong().coerceIn(good.minimumPriceMinor,good.maximumPriceMinor)
     }
 
-    fun buy(scene: GameObjectScene, ownerId: String, marketId: String, goodId: String, quantity: Int, interactionRadius: Float = 4f): EconomyTradeResult {
-        require(quantity in 1..10000)
+    fun buy(scene: GameObjectScene, ownerId: String, marketId: String, goodId: String, quantity: Int, interactionRadius: Float = 4f, reputationMultiplier: Double = 1.0): EconomyTradeResult {
+        require(quantity in 1..10000 && reputationMultiplier.isFinite() && reputationMultiplier in 0.75..1.25)
         val market=nearbyMarket(scene,marketId,ownerId,interactionRadius)
         val stock=market.stock.firstOrNull { it.goodId==goodId } ?: error("Market does not sell this good.")
         require(stock.quantity>=quantity) { "Market stock is insufficient." }
-        val unit=quote(marketId,goodId)
+        val unit=(quote(marketId,goodId)*reputationMultiplier).toLong().coerceAtLeast(goods.getValue(goodId).minimumPriceMinor)
         val subtotal=Math.multiplyExact(unit,quantity.toLong())
         val tax=(subtotal*market.taxRate).toLong()
         val total=Math.addExact(subtotal,tax)
@@ -199,13 +199,13 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         return EconomyTradeResult(nextWallet,nextInventory,nextMarket,trade)
     }
 
-    fun sell(scene: GameObjectScene, ownerId: String, marketId: String, goodId: String, quantity: Int, interactionRadius: Float = 4f): EconomyTradeResult {
-        require(quantity in 1..10000)
+    fun sell(scene: GameObjectScene, ownerId: String, marketId: String, goodId: String, quantity: Int, interactionRadius: Float = 4f, reputationMultiplier: Double = 1.0): EconomyTradeResult {
+        require(quantity in 1..10000 && reputationMultiplier.isFinite() && reputationMultiplier in 0.75..1.25)
         val market=nearbyMarket(scene,marketId,ownerId,interactionRadius)
         val stock=market.stock.firstOrNull { it.goodId==goodId } ?: error("Market does not buy this good.")
         val oldInventory=inventory(ownerId)
         require((oldInventory.quantities[goodId] ?: 0)>=quantity) { "Insufficient goods in inventory." }
-        val unit=(quote(marketId,goodId)*market.buybackMultiplier).toLong().coerceAtLeast(goods.getValue(goodId).minimumPriceMinor)
+        val unit=(quote(marketId,goodId)*market.buybackMultiplier*reputationMultiplier).toLong().coerceAtLeast(goods.getValue(goodId).minimumPriceMinor)
         val subtotal=Math.multiplyExact(unit,quantity.toLong())
         val tax=(subtotal*market.taxRate).toLong()
         val payout=subtotal-tax

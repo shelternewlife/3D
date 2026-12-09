@@ -135,7 +135,7 @@ class SocietySimulationRuntime(
   communitySettlements[communityId]=settlementId;treasuryWallets[communityId]=walletId
  }
  fun advance(deltaSeconds:Float):SocietyUpdate {
-  require(deltaSeconds.isFinite()&&deltaSeconds in 0f..0.25f)
+  require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
   if(deltaSeconds==0f)return SocietyUpdate(society.snapshot(),emptyList())
   if(advancePopulation) movement.advance(deltaSeconds)
   production?.advance(scene,deltaSeconds)

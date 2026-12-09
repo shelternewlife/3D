@@ -10,6 +10,7 @@ import kotlin.math.floor
 @Serializable enum class CourtCaseStatus { FILED, UNDER_REVIEW, HEARD, CLOSED }
 @Serializable enum class Verdict { GUILTY, NOT_GUILTY, DISMISSED }
 @Serializable enum class SentenceType { WARNING, FINE, COMMUNITY_SERVICE, CUSTODY }
+@Serializable enum class CourtSessionStatus { IN_PROGRESS, COMPLETED }
 
 @Serializable data class CulturalTradition(val id:String,val name:String,val description:String,val importance:Float=1f,val practicedBy:Set<String> = emptySet()) {
  init { require(id.isNotBlank()&&name.isNotBlank()&&description.length<=512&&importance.isFinite()&&importance in 0f..10f) }
@@ -29,7 +30,7 @@ import kotlin.math.floor
   require(listOf(infrastructureLevel,publicOrder,educationLevel,civilizationScore).all{it.isFinite()&&it in 0f..100f}) }
 }
 @Serializable data class CommunityLaw(val id:String,val title:String,val description:String,val severity:CrimeSeverity,val fine:Float,val custodyDays:Int,val communityServiceHours:Float,val enabled:Boolean=true) {
- init { require(id.isNotBlank()&&title.isNotBlank()&&description.length<=1024&&fine.isFinite()&&fine>=0f&&custodyDays>=0&&communityServiceHours.isFinite()&&communityServiceHours>=0f) }
+ init { require(id.isNotBlank()&&title.isNotBlank()&&description.length<=1024&&fine.isFinite()&&fine>=0f&&fine<=Long.MAX_VALUE.toFloat()&&fine%1f==0f&&custodyDays>=0&&communityServiceHours.isFinite()&&communityServiceHours>=0f) }
 }
 @Serializable data class CrimeEvidence(val id:String,val description:String,val reliability:Float,val submittedBy:String) {
  init { require(id.isNotBlank()&&description.isNotBlank()&&reliability.isFinite()&&reliability in 0f..1f&&submittedBy.isNotBlank()) }
@@ -41,15 +42,16 @@ import kotlin.math.floor
  init { require(id.isNotBlank()&&communityId.isNotBlank()&&courtObjectId.isNotBlank()&&judges.isNotEmpty()&&capacity>0) }
 }
 @Serializable data class CourtCase(val id:String,val reportId:String,val courtId:String,val status:CourtCaseStatus=CourtCaseStatus.FILED,val verdict:Verdict?=null,val judgeId:String?=null,val reasoning:String="",val decidedAtDay:Long?=null)
+@Serializable data class CourtSession(val id:String,val caseId:String,val judgeId:String,val accusedId:String,val reporterId:String,val startedAtDay:Long,val status:CourtSessionStatus=CourtSessionStatus.IN_PROGRESS) { init { require(listOf(id,caseId,judgeId,accusedId,reporterId).all{it.isNotBlank()}&&startedAtDay>=0L) } }
 @Serializable data class Sentence(val id:String,val caseId:String,val characterId:String,val type:SentenceType,val amount:Float=0f,val remainingDays:Int=0,val remainingServiceHours:Float=0f,val served:Boolean=false,val paidAmountMinor:Long=0L,val elapsedSeconds:Float=0f) {
  init { require(id.isNotBlank()&&caseId.isNotBlank()&&characterId.isNotBlank()&&amount.isFinite()&&amount>=0f&&remainingDays>=0&&remainingServiceHours.isFinite()&&remainingServiceHours>=0f&&paidAmountMinor>=0L&&elapsedSeconds.isFinite()&&elapsedSeconds>=0f) }
 }
 @Serializable data class SocietySnapshot(
  val communities:List<Community> = emptyList(),val laws:List<CommunityLaw> = emptyList(),
  val reports:List<CrimeReport> = emptyList(),val courts:List<CourtRecord> = emptyList(),
- val cases:List<CourtCase> = emptyList(),val sentences:List<Sentence> = emptyList()
+ val cases:List<CourtCase> = emptyList(),val sentences:List<Sentence> = emptyList(),val sessions:List<CourtSession> = emptyList()
 ) {
- init { require(communities.map{it.id}.distinct().size==communities.size&&laws.map{it.id}.distinct().size==laws.size&&reports.map{it.id}.distinct().size==reports.size&&courts.map{it.id}.distinct().size==courts.size&&cases.map{it.id}.distinct().size==cases.size&&sentences.map{it.id}.distinct().size==sentences.size) }
+ init { require(communities.map{it.id}.distinct().size==communities.size&&laws.map{it.id}.distinct().size==laws.size&&reports.map{it.id}.distinct().size==reports.size&&courts.map{it.id}.distinct().size==courts.size&&cases.map{it.id}.distinct().size==cases.size&&sentences.map{it.id}.distinct().size==sentences.size&&sessions.map{it.id}.distinct().size==sessions.size) }
 }
 @Serializable data class SocietyEvent(val type:String,val communityId:String,val subjectId:String,val detail:String)
 data class SocietyUpdate(val snapshot:SocietySnapshot,val events:List<SocietyEvent>)
@@ -66,7 +68,8 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
  private val courts=linkedMapOf<String,CourtRecord>().apply{initial.courts.forEach{put(it.id,it)}}
  private val cases=linkedMapOf<String,CourtCase>().apply{initial.cases.forEach{put(it.id,it)}}
  private val sentences=linkedMapOf<String,Sentence>().apply{initial.sentences.forEach{put(it.id,it)}}
- fun snapshot()=SocietySnapshot(communities.values.toList(),laws.values.toList(),reports.values.toList(),courts.values.toList(),cases.values.toList(),sentences.values.toList())
+ private val sessions=linkedMapOf<String,CourtSession>().apply{initial.sessions.forEach{put(it.id,it)}}
+ fun snapshot()=SocietySnapshot(communities.values.toList(),laws.values.toList(),reports.values.toList(),courts.values.toList(),cases.values.toList(),sentences.values.toList(),sessions.values.toList())
  fun community(id:String)=communities[id]
  fun court(id:String)=courts[id]
  fun courtCase(id:String)=cases[id]
@@ -155,6 +158,27 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   judges.forEach{requireCharacter(scene,it)}
   return CourtRecord(id,communityId,courtObjectId,judges,capacity).also{courts[id]=it}
  }
+ fun startHearing(scene:GameObjectScene,movement:PopulationMovementSystem,caseId:String,judgeId:String,day:Long):CourtSession {
+  val courtCase=cases[caseId]?:error("Case missing.")
+  require(courtCase.status!=CourtCaseStatus.CLOSED&&day>=0L)
+  require(sessions.values.none{it.caseId==caseId&&it.status==CourtSessionStatus.IN_PROGRESS})
+  val court=courts.getValue(courtCase.courtId);require(judgeId in court.judges);requireCharacter(scene,judgeId)
+  val report=reports.getValue(courtCase.reportId)
+  requireCharacter(scene,report.accusedId);requireCharacter(scene,report.reportedBy)
+  val room=scene.find(court.courtObjectId)?:error("Courtroom object missing.")
+  require(room.active)
+  fun stage(characterId:String,local:Float3,speed:Float) {
+   if(movement.agents().none{it.objectId==characterId})movement.registerResident(characterId,speed)
+   movement.setDestination(characterId,Float3(room.transform.position.x+local.x,room.transform.position.y+local.y,room.transform.position.z+local.z),speed)
+  }
+  stage(judgeId,Float3(0f,0f,-5.4f),1.0f)
+  stage(report.accusedId,Float3(0f,0f,1.1f),1.0f)
+  stage(report.reportedBy,Float3(-3.2f,0f,-1.5f),1.0f)
+  val session=CourtSession("session:"+caseId,caseId,judgeId,report.accusedId,report.reportedBy,day)
+  sessions[session.id]=session
+  cases[caseId]=courtCase.copy(status=CourtCaseStatus.UNDER_REVIEW)
+  return session
+ }
  fun openCourtCase(id:String,reportId:String,courtId:String):CourtCase {
   require(id !in cases); val report=reports[reportId]?:error("Crime report missing."); val court=courts[courtId]?:error("Court missing.")
   require(report.communityId==court.communityId&&cases.values.count{it.courtId==courtId&&it.status!=CourtCaseStatus.CLOSED}<court.capacity)
@@ -168,6 +192,7 @@ class SocietySystem(initial:SocietySnapshot=SocietySnapshot()) {
   require(verdict!=Verdict.GUILTY||evidence>=minimumEvidence){"Evidence threshold not met; guilty verdict is not permitted."}
   val decided=old.copy(status=CourtCaseStatus.CLOSED,verdict=verdict,judgeId=judgeId,reasoning=reasoning,decidedAtDay=day)
   cases[caseId]=decided
+  sessions.values.firstOrNull{it.caseId==caseId&&it.status==CourtSessionStatus.IN_PROGRESS}?.let{sessions[it.id]=it.copy(status=CourtSessionStatus.COMPLETED)}
   val events=mutableListOf(SocietyEvent("COURT_VERDICT",report.communityId,caseId,"Verdict: "+verdict))
   if(verdict==Verdict.GUILTY) {
    val law=laws.getValue(report.lawId)

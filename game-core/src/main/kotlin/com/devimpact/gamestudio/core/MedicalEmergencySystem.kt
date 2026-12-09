@@ -119,7 +119,8 @@ data class MedicalEmergencySnapshot(
     val procedures: List<SurgicalProcedure> = emptyList(),
     val ambulances: List<AmbulanceMission> = emptyList(),
     val transport: VehicleTransportSnapshot = VehicleTransportSnapshot(),
-    val elapsedHours: Float = 0f
+    val elapsedHours: Float = 0f,
+    val advancedCare: MedicalAdvancedCareSnapshot = MedicalAdvancedCareSnapshot()
 ) {
     init {
         require(characters.map { it.characterId }.distinct().size == characters.size)
@@ -151,6 +152,7 @@ class MedicalEmergencySystem(
     private val exposureHours = linkedMapOf<Pair<String, DiseaseType>, Float>()
     private val transport = VehicleTransportLogisticsSystem(initial.transport)
     private val medications = linkedMapOf<String, MedicationDefinition>()
+    private val advancedCare = MedicalAdvancedCareSystem(initial.advancedCare)
     private var elapsedHours = initial.elapsedHours
     private var nextId = ((initial.ambulances.mapNotNull { it.id.substringAfterLast('-').toLongOrNull() } +
         initial.procedures.mapNotNull { it.id.substringAfterLast('-').toLongOrNull() }).maxOrNull() ?: 0L) + 1L
@@ -213,6 +215,59 @@ class MedicalEmergencySystem(
     fun hospitals(): List<HospitalFacility> = hospitals.values.toList()
     fun procedures(): List<SurgicalProcedure> = procedures.values.toList()
     fun ambulanceMissions(): List<AmbulanceMission> = missions.values.toList()
+    fun advancedCareSnapshot(): MedicalAdvancedCareSnapshot = advancedCare.snapshot()
+
+    fun vaccinateAgainstPathogen(survival: SurvivalGameplayRuntime, characterId: String, pathogenId: String, boost: Float = 35f): Float {
+        val health = survival.state(characterId)?.health ?: error("Character health state is not registered.")
+        require(health.alive)
+        inventory.remove(characterId, "vaccine", 1)
+        return advancedCare.vaccinate(characterId, pathogenId, boost)
+    }
+
+    fun orderLabTest(survival: SurvivalGameplayRuntime, patientId: String, type: MedicalLabTestType, processingSeconds: Float = 8f): MedicalLabTest {
+        val record = records[patientId] ?: error("Patient medical record is not registered.")
+        val hospitalId = record.admittedHospitalId ?: error("Patient must be admitted before laboratory testing.")
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        require(HospitalDepartment.DIAGNOSTICS in hospital.departments) { "Hospital has no diagnostics department." }
+        val stock = hospital.stock["lab_test_kit"] ?: 0
+        require(stock > 0) { "Laboratory test kits are unavailable." }
+        val health = survival.state(patientId)?.health ?: error("Patient health state is not registered.")
+        val test = advancedCare.orderLabTest(patientId, type, health, processingSeconds)
+        hospitals[hospitalId] = hospital.copy(stock = hospital.stock + ("lab_test_kit" to stock - 1))
+        return test
+    }
+
+    fun labTests(patientId: String? = null): List<MedicalLabTest> = advancedCare.labTests(patientId)
+    fun organState(patientId: String, organ: MedicalOrgan): MedicalOrganState = advancedCare.organState(patientId, organ)
+    fun damageOrgan(patientId: String, organ: MedicalOrgan, damage: Float): MedicalOrganState =
+        advancedCare.damageOrgan(patientId, organ, damage)
+
+    fun startOrganProcedure(
+        survival: SurvivalGameplayRuntime, patientId: String, hospitalId: String, organ: MedicalOrgan,
+        type: OrganProcedureType, durationSeconds: Float = 90f
+    ): OrganProcedure {
+        val health = survival.state(patientId)?.health ?: error("Patient health state is not registered.")
+        require(health.alive)
+        val hospital = hospitals[hospitalId] ?: error("Hospital does not exist.")
+        require(patientId in hospital.occupiedPatientIds) { "Patient must be admitted for organ surgery." }
+        require(hospital.surgeons > 0 && HospitalDepartment.SURGERY in hospital.departments)
+        require(operationsAvailable(hospitalId)) { "All surgical teams are currently occupied." }
+        val stockItem = if (type == OrganProcedureType.TRANSPLANT) "donor_${organ.name.lowercase()}" else "sterile_surgical_kit"
+        val stock = hospital.stock[stockItem] ?: 0
+        require(stock > 0) { "Required surgical supply is unavailable: $stockItem." }
+        val procedure = advancedCare.startOrganProcedure(patientId, hospitalId, organ, type, durationSeconds)
+        hospitals[hospitalId] = hospital.copy(stock = hospital.stock + (stockItem to stock - 1))
+        return procedure
+    }
+
+    private fun operationsAvailable(hospitalId: String): Boolean =
+        procedures.values.count { it.hospitalId == hospitalId && it.status == ProcedureStatus.IN_PROGRESS } +
+            advancedCare.organProcedures().count { it.hospitalId == hospitalId && it.status == OrganProcedureStatus.IN_PROGRESS } <
+            (hospitals[hospitalId]?.surgeons ?: 0)
+
+    fun configureAmbulanceCrew(ambulanceId: String, paramedics: Int, firstAidKits: Int, bandages: Int, oxygenUnits: Int) {
+        advancedCare.registerAmbulance(ambulanceId, AmbulanceCrewState(ambulanceId, paramedics, firstAidKits, bandages, oxygenUnits))
+    }
 
     fun createHospital(
         scene: GameObjectScene, id: String, name: String, position: Float3,
@@ -371,6 +426,7 @@ class MedicalEmergencySystem(
         val vehicle = scene.createVehicle(VehicleKind.AMBULANCE, name, position)
         scene.setVehicleLighting(vehicle.rootId, headlights = true, emergency = true)
         scene.setVehicleSiren(vehicle.rootId, true)
+        advancedCare.registerAmbulance(vehicle.rootId)
         return vehicle.rootId
     }
 
@@ -441,6 +497,7 @@ class MedicalEmergencySystem(
         require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
         if (deltaSeconds == 0f) return MedicalEmergencyUpdate(snapshot(), emptyList())
         val events = mutableListOf<String>()
+        events += advancedCare.advance(deltaSeconds, survival)
         elapsedHours += deltaSeconds / 3600f
         val active = scene.all().filter { it.active && it.type == GameObjectType.CHARACTER && it.character != null }
         active.forEach { character ->
@@ -499,12 +556,12 @@ class MedicalEmergencySystem(
                 active.filter { it.id != source.id && distance(it.transform.position, source.transform.position) <= 3f }.forEach { target ->
                     val targetHealth = survival.state(target.id)?.health ?: return@forEach
                     if (!targetHealth.alive || targetHealth.diseases.any { it.type == disease.type && it.stage != DiseaseStage.RECOVERING }) return@forEach
-                    val protection = (targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f)
+                    val protection = maxOf((targetHealth.immunity * 0.008f).coerceIn(0f, 0.8f), advancedCare.protection(target.id, disease.type.name) * 0.01f)
                     val key = target.id to disease.type
                     val load = (exposureHours[key] ?: 0f) + deltaSeconds / 3600f * infectiousness * (1f - protection)
                     exposureHours[key] = load
                     if (load >= 0.025f) {
-                        val contracted = HealthInjuryDiseaseSystem.inflictDisease(targetHealth, disease.type,
+                        val contracted = advancedCare.infect(targetHealth, disease.type.name, disease.type,
                             severity = (disease.severity * 0.55f).coerceIn(8f, 55f),
                             incubationHours = if (disease.type == DiseaseType.INFECTION) 10f else 4f)
                         survival.updateMedicalHealth(target.id, contracted.state)
@@ -574,6 +631,13 @@ class MedicalEmergencySystem(
                         }
                     }
                     AmbulanceMissionStatus.TO_HOSPITAL -> {
+                        survival.state(mission.patientId)?.health?.let { patientHealth ->
+                            val care = advancedCare.provideEnRouteCare(mission.ambulanceId, patientHealth)
+                            if (care.state != patientHealth) {
+                                survival.updateMedicalHealth(mission.patientId, care.state)
+                                care.events.forEach { events += "${it.type}:${it.characterId}:${it.detail}" }
+                            }
+                        }
                         transport.advance(scene, dt)
                         if (navStatus == "ARRIVED" || distance(ambulance.transform.position, hospital.position) <= 12f) {
                             try {
@@ -618,7 +682,7 @@ class MedicalEmergencySystem(
 
     private fun symptomsFromHealth(health: CharacterHealthState): Set<MedicalSymptom> = deriveSymptoms(health, emptyList()).map { it.type }.toSet()
 
-    fun snapshot() = MedicalEmergencySnapshot(records.values.toList(), hospitals.values.toList(), procedures.values.toList(), missions.values.toList(), transport.snapshot(), elapsedHours)
+    fun snapshot() = MedicalEmergencySnapshot(records.values.toList(), hospitals.values.toList(), procedures.values.toList(), missions.values.toList(), transport.snapshot(), elapsedHours, advancedCare.snapshot())
 
     private fun distance(a: Float3, b: Float3): Float {
         val x = a.x - b.x; val y = a.y - b.y; val z = a.z - b.z

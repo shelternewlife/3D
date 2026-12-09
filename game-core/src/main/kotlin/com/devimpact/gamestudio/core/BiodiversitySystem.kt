@@ -130,7 +130,7 @@ class BiodiversitySystem(initial: BiodiversitySnapshot = BiodiversitySnapshot())
                 totalPopulation = abundance.values.sum(),
                 shannonDiversity = shannon,
                 simpsonDiversity = simpson(abundance.values),
-                pielouEvenness = if (richness <= 1) 0f else (shannon / ln(richness.toFloat())).coerceIn(0f, 1f),
+                pielouEvenness = if (richness <= 1) 0f else (shannon / ln(richness.toDouble()).toFloat()).coerceIn(0f, 1f),
                 effectiveSpeciesNumber = kotlin.math.exp(shannon.toDouble()).toFloat(),
                 functionalDiversity = functional,
                 trophicRoleCount = present.mapNotNull { traits[it]?.trophicRole }.distinct().size,

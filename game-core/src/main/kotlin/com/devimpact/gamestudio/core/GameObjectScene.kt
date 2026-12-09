@@ -450,7 +450,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private var fluidSimulation: IncompressibleFluid3D? = null
     private var hazardSimulation: PollutionFireDisasterSystem? = null
     private var combustionSimulation: ThermalCombustionSystem? = null
+    private val combustionFieldSolver = CombustionFieldSolver()
     var lastCombustionAdvance: CombustionAdvanceReport? = null
+        private set
+    var lastCombustionFieldReports: List<CombustionFieldReport> = emptyList()
+        private set
+    var lastMaterialAutoRegistration: MaterialAutoRegistrationReport? = null
         private set
     private var hazardDestruction: EnvironmentDestructionSystem? = null
     private var hazardCharacterHealth: Map<String,CharacterHealthState> = emptyMap()
@@ -509,9 +514,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
 
     fun hazardSimulationSystem():PollutionFireDisasterSystem? = hazardSimulation
 
-    fun bindCombustionSimulation(system:ThermalCombustionSystem=ThermalCombustionSystem()) { combustionSimulation=system }
+    fun bindCombustionSimulation(system:ThermalCombustionSystem=ThermalCombustionSystem()) {
+        combustionSimulation=system
+        lastMaterialAutoRegistration=system.autoRegisterSceneMaterials(this)
+    }
     fun combustionRuntime():ThermalCombustionSystem? = combustionSimulation
-    fun unbindCombustionSimulation() { combustionSimulation=null;lastCombustionAdvance=null }
+    fun unbindCombustionSimulation() {
+        combustionSimulation=null
+        lastCombustionAdvance=null
+        lastCombustionFieldReports=emptyList()
+        lastMaterialAutoRegistration=null
+    }
 
     fun updateHazardCharacterHealth(states:Map<String,CharacterHealthState>) {
         hazardCharacterHealth=states.toMap()
@@ -774,7 +787,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 lastHazardAdvance=hazards.advance(this,dt,hazardDestruction,hazardCharacterHealth)
                 hazardCharacterHealth=lastHazardAdvance!!.updatedHealth
             }
-            combustionSimulation?.let { lastCombustionAdvance=it.advance(this,dt) }
+            combustionSimulation?.let {
+                lastCombustionAdvance=it.advance(this,dt)
+                lastCombustionFieldReports=combustionFieldSolver.advance(this,it,dt)
+            }
         }
     }
 

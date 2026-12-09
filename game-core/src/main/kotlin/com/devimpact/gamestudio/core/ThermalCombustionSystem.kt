@@ -44,7 +44,7 @@ class ThermalCombustionSystem{
  fun registerMaterial(scene:GameObjectScene,objectId:String,kind:CombustibleMaterialKind,massKg:Float,moistureFraction:Float=0f,profile:FlammabilityProfile?=null):CombustibleObjectState{
   val obj=scene.find(objectId)?:error("Combustible scene object does not exist.")
   require(obj.active&&obj.type !in setOf(GameObjectType.CHARACTER,GameObjectType.CAMERA,GameObjectType.LIGHT,GameObjectType.PARTICLE_SYSTEM))
-  require(obj.material!=null&&massKg.isFinite()&&massKg>0f&&objectId !in objects)
+  require(obj.material!=null&&massKg.isFinite()&&massKg>0f)
   val p=profile?:FlammabilityProfile.standard(kind,moistureFraction)
   require(p.moistureFraction in 0f..1f)
   return CombustibleObjectState(objectId,p,massKg,massKg).also{objects[objectId]=it}

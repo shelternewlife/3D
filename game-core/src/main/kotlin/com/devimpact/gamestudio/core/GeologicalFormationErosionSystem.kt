@@ -14,6 +14,12 @@ private data class CaveRecord(val id:String,val terrainId:String,val tunnels:Lis
 /** Procedural mountain meshes, limestone cave geometry and mesh-based geomorphic erosion. */
 class GeologicalFormationErosionSystem{
  private val caves=linkedMapOf<String,CaveRecord>()
+ private val voxelGeology=VoxelGeologyRuntime()
+ fun voxelizeMountain(scene:GameObjectScene,terrainId:String,settings:VoxelVolumeSettings=VoxelVolumeSettings()):VoxelVolumeSnapshot =
+  voxelGeology.voxelizeTerrain(scene,terrainId,settings)
+ fun excavateVoxelCave(scene:GameObjectScene,terrainId:String,path:List<Float3>,radiusMeters:Float,chambers:List<CaveChamber> = emptyList()):VoxelCaveReport =
+  voxelGeology.excavateCave(scene,terrainId,path,radiusMeters,chambers)
+ fun voxelSnapshot(terrainId:String):VoxelVolumeSnapshot = voxelGeology.snapshot(terrainId)
  fun generateMountain(scene:GameObjectScene,settings:MountainFormationSettings):MountainFormationReport{
   val n=settings.resolution;val vertices=ArrayList<Float3>((n+1)*(n+1));val indices=ArrayList<Int>(n*n*6)
   var maxHeight=settings.baseElevationMeters;var volume=0.0
@@ -50,7 +56,10 @@ class GeologicalFormationErosionSystem{
    NaturalCaveOrigin.SEA_CAVE->require(StratumKind.LIMESTONE in kinds||StratumKind.SANDSTONE in kinds){"Sea caves require limestone or sandstone."}
    NaturalCaveOrigin.GLACIAL->Unit
   }
-  val terrain=scene.find(terrainId)?:error("Mountain terrain not found.");val mesh=terrain.editableMesh?:error("Mountain needs editable geometry.")
+  val terrain=scene.find(terrainId)?:error("Mountain terrain not found.")
+  if(runCatching{voxelGeology.snapshot(terrainId)}.isFailure)voxelGeology.voxelizeTerrain(scene,terrainId)
+  voxelGeology.excavateCave(scene,terrainId,path,radius,chambers)
+  val mesh=terrain.editableMesh?:error("Mountain needs editable geometry.")
   val removed=mesh.indices.chunked(3).filter{tri->
    val center=Float3(tri.map{mesh.vertices[it].x}.average().toFloat(),tri.map{mesh.vertices[it].y}.average().toFloat(),tri.map{mesh.vertices[it].z}.average().toFloat())
    path.zipWithNext().any{(a,b)->distancePointSegment(center,a,b)<radius*0.72f}

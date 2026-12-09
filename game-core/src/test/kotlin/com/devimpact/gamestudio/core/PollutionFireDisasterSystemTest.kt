@@ -19,7 +19,7 @@ class PollutionFireDisasterSystemTest {
         assertTrue(system.pollutionAt(Float3(2f,0f,1f),PollutionKind.SMOKE)>0f)
         assertTrue(system.extinguish(scene,fire.id,100f))
         assertTrue(system.fires().isEmpty())
-        assertFalse(scene.all().any{it.name=="Fire house-fire"})
+        assertFalse(scene.all().any{it.name=="Fire house-fire"||it.name=="Smoke house-fire"})
     }
     @Test fun activeFireConsumesFuelAndEmitsSmoke() {
         val scene=GameObjectScene();val system=PollutionFireDisasterSystem()

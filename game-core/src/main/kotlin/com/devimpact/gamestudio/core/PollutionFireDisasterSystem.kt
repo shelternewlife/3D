@@ -67,7 +67,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
     }
     fun ignite(scene:GameObjectScene,id:String,position:Float3,radius:Float=1.5f,intensity:Float=0.6f,
         fuelKind:FireFuelKind=FireFuelKind.WOOD,fuelAmount:Float=100f,burningObjectId:String?=null):FireState {
-        require(fires[id]==null&&fuelAmount>0f)
+        require(fires[id]==null&&fuelAmount.isFinite()&&fuelAmount>0f&&intensity.isFinite()&&intensity>0f)
         val state=FireState(id,position,radius,intensity,fuelKind,fuelAmount,burningObjectId=burningObjectId,smokePollutionId="smoke-$id")
         fires[id]=state
         val flame=scene.create(GameObjectType.PARTICLE_SYSTEM,"Fire $id")
@@ -91,7 +91,7 @@ class PollutionFireDisasterSystem(initial:PollutionFireDisasterSnapshot=Pollutio
         if(next.intensity<=0.01f||waterLiters>=fire.intensity*50f) {
             fires.remove(id)
             pollution.remove(fire.smokePollutionId)
-            scene.all().filter{it.name=="Fire $id"}.forEach{scene.remove(it.id)}
+            scene.all().filter{it.name=="Fire $id"||it.name=="Smoke $id"}.forEach{scene.remove(it.id)}
         } else {
             fires[id]=next
             scene.all().firstOrNull{it.name=="Fire $id"}?.let{flame->

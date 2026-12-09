@@ -181,15 +181,16 @@ object RockFractureSystem {
             val mass=(source.rigidBody?.mass?:max(1f,energyJoules/1000f))/fragmentCount
             val dx=center.x*source.transform.scale.x;val dy=center.y*source.transform.scale.y;val dz=center.z*source.transform.scale.z
             val p=source.transform.position
-            val radial=Float3(dx-impact.x,dy-impact.y,dz-impact.z)
+            val radial=Float3(p.x+dx-impact.x,p.y+dy-impact.y,p.z+dz-impact.z)
             val len=sqrt(radial.x*radial.x+radial.y*radial.y+radial.z*radial.z).coerceAtLeast(0.001f)
             val kick=energyJoules.coerceAtMost(5000f)/(mass*len*fragmentCount)
+            val shardRadius=shardVertices.maxOf{sqrt(it.x*it.x+it.y*it.y+it.z*it.z)}.coerceAtLeast(0.025f)
             val shard=GameObject(name=source.name+" Fragment "+(g+1),type=GameObjectType.CUBE,
                 transform=source.transform.copy(position=Float3(p.x+dx,p.y+dy,p.z+dz)),
                 mesh=MeshComponent(GameObjectType.CUBE,source.mesh?.color?:Float3(0.35f,0.32f,0.29f)),
                 meshFilter=MeshFilterComponent(GameObjectType.CUBE),meshRenderer=MeshRendererComponent(),
                 editableMesh=shardMesh,material=source.material?:MaterialComponent(color=Float3(0.35f,0.32f,0.29f),roughness=0.94f),
-                collider=ColliderComponent(ColliderShape.BOX,radius=0.2f,height=0.3f),
+                collider=ColliderComponent(ColliderShape.SPHERE,radius=shardRadius),
                 rigidBody=RigidBodyComponent(mass=mass,restitution=0.18f,linearDamping=0.08f,
                     linearVelocity=Float3(radial.x/len*kick,radial.y/len*kick,radial.z/len*kick)))
             scene.add(shard);ids+=shard.id

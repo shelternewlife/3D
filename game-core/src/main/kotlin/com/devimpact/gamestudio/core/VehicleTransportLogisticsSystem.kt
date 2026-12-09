@@ -74,6 +74,64 @@ class VehicleTransportLogisticsSystem(initial:VehicleTransportSnapshot=VehicleTr
         return VehicleSupplyDepot(id,obj.id,position,initialStock.toMap()).also{depots[id]=it}
     }
 
+    fun receiveDepotStock(depotId:String,itemId:String,quantity:Int):VehicleSupplyDepot {
+        require(itemId.isNotBlank() && quantity>0)
+        val depot=depots[depotId]?:error("Supply depot does not exist.")
+        val current=depot.stock[itemId]?:0
+        return depot.copy(stock=depot.stock+(itemId to Math.addExact(current,quantity))).also{depots[depotId]=it}
+    }
+
+    fun withdrawDepotStock(depotId:String,itemId:String,quantity:Int):VehicleSupplyDepot {
+        require(itemId.isNotBlank() && quantity>0)
+        val depot=depots[depotId]?:error("Supply depot does not exist.")
+        val current=depot.stock[itemId]?:0
+        require(current>=quantity){"Supply depot stock is insufficient."}
+        val remaining=current-quantity
+        val next=depot.copy(stock=if(remaining==0)depot.stock-itemId else depot.stock+(itemId to remaining))
+        depots[depotId]=next
+        return next
+    }
+
+    fun dispatchAutonomousDelivery(scene:GameObjectScene,orderId:String,vehicleId:String,sourceDepotId:String,
+        destinationDepotId:String,itemId:String,quantity:Int,unitWeightKg:Float,targetSpeed:Float=9f):VehicleDeliveryOrder {
+        require(sourceDepotId!=destinationDepotId && depots.containsKey(sourceDepotId) && depots.containsKey(destinationDepotId))
+        val vehicle=scene.find(vehicleId)?:error("Vehicle does not exist.")
+        require(vehicle.active && vehicle.vehicle!=null)
+        val source=depots.getValue(sourceDepotId)
+        val destination=depots.getValue(destinationDepotId)
+        require(scene.find(source.sceneObjectId)?.active==true && scene.find(destination.sceneObjectId)?.active==true)
+        require(distance(vehicle.transform.position,source.position)<=6f){"Vehicle must be at the source depot."}
+        val dx=destination.position.x-source.position.x
+        val dz=destination.position.z-source.position.z
+        val length=kotlin.math.sqrt(dx*dx+dz*dz).coerceAtLeast(0.001f)
+        val approach=Float3(destination.position.x+dx/length*9f,destination.position.y,destination.position.z+dz/length*9f)
+        VehicleNavigationSystem.start(scene,vehicleId,listOf(approach),targetSpeed,waypointRadius=2.5f)
+        return try {
+            dispatchDelivery(scene,orderId,vehicleId,sourceDepotId,destinationDepotId,itemId,quantity,unitWeightKg)
+        } catch(error:Throwable) {
+            VehicleNavigationSystem.stop(scene,vehicleId)
+            throw error
+        }
+    }
+
+    fun advanceAutonomous(scene:GameObjectScene,deltaSeconds:Float):VehicleTransportUpdate {
+        require(deltaSeconds.isFinite() && deltaSeconds in 0f..0.25f)
+        val activeVehicles=deliveries.values.filter{it.status==VehicleDeliveryStatus.IN_TRANSIT}.map{it.vehicleId}.distinct()
+        activeVehicles.forEach { vehicleId ->
+            val vehicle=scene.find(vehicleId)?:return@forEach
+            val destinationId=deliveries.values.firstOrNull{it.vehicleId==vehicleId && it.status==VehicleDeliveryStatus.IN_TRANSIT}?.destinationDepotId
+            val destination=if(destinationId==null)null else depots[destinationId]
+            val alreadyAtDepot=destination!=null && distance(vehicle.transform.position,destination.position)<=10f
+            if(!alreadyAtDepot && vehicle.active && vehicle.vehicle!=null && vehicle.vehicle!!.navigation?.enabled==true) {
+                val input=VehicleNavigationSystem.advance(scene,vehicleId,deltaSeconds)
+                VehicleSystem.advance(scene,vehicleId,input,deltaSeconds)
+            }
+        }
+        val update=advance(scene,deltaSeconds)
+        deliveries.values.filter{it.status==VehicleDeliveryStatus.ARRIVED}.toList().forEach{completeDelivery(scene,it.id)}
+        return VehicleTransportUpdate(snapshot(),update.events+deliveries.values.filter{it.status==VehicleDeliveryStatus.DELIVERED}.map{"DELIVERY_COMPLETED:"+it.id})
+    }
+
     fun board(scene:GameObjectScene,vehicleId:String,characterId:String,radius:Float=5f):VehiclePassenger {
         require(radius.isFinite() && radius>0f)
         val vehicle=scene.find(vehicleId)?:error("Vehicle does not exist.")
@@ -167,7 +225,7 @@ class VehicleTransportLogisticsSystem(initial:VehicleTransportSnapshot=VehicleTr
     fun completeDelivery(scene:GameObjectScene,orderId:String):VehicleDeliveryOrder {
         val order=deliveries[orderId]?:error("Delivery order does not exist.")
         require(order.status==VehicleDeliveryStatus.ARRIVED){"Vehicle has not reached the destination depot."}
-        unloadCargo(scene,order.vehicleId,order.destinationDepotId,order.itemId,order.quantity)
+        unloadCargo(scene,order.vehicleId,order.destinationDepotId,order.itemId,order.quantity,radius=10f)
         return order.copy(status=VehicleDeliveryStatus.DELIVERED).also{deliveries[orderId]=it}
     }
 
@@ -197,7 +255,7 @@ class VehicleTransportLogisticsSystem(initial:VehicleTransportSnapshot=VehicleTr
             val vehicle=scene.find(order.vehicleId)
             val destination=depots[order.destinationDepotId]
             if(vehicle!=null && vehicle.active && destination!=null &&
-                distance(vehicle.transform.position,destination.position)<=8f) {
+                distance(vehicle.transform.position,destination.position)<=10f) {
                 deliveries[order.id]=order.copy(status=VehicleDeliveryStatus.ARRIVED)
                 events+="DELIVERY_ARRIVED:${order.id}"
             }

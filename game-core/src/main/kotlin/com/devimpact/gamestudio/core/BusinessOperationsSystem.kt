@@ -91,6 +91,14 @@ class BusinessOperationsSystem(initial:BusinessOperationsSnapshot=BusinessOperat
   inventories[companyId]=next
   return BusinessOperationResult(employee=employees[employeeId],inventory=next,message="Resident resources transferred into company raw-material stock.")
  }
+ fun removeCompanyStock(companyId:String,itemId:String,quantity:Int):BusinessInventory {
+  require(companies[companyId]?.active==true && itemId.isNotBlank() && quantity>0)
+  val old=inventory(companyId);val available=old.items[itemId]?:0
+  require(available>=quantity) { "Company stock is insufficient." }
+  val remaining=available-quantity
+  val next=old.copy(items=if(remaining==0)old.items-itemId else old.items+(itemId to remaining))
+  inventories[companyId]=next;return next
+ }
  fun addCompanyStock(companyId:String,itemId:String,quantity:Int):BusinessInventory {
   require(companies[companyId]?.active==true && itemId.isNotBlank() && quantity>0)
   val old=inventory(companyId);val next=old.copy(items=old.items+(itemId to Math.addExact(old.items[itemId]?:0,quantity)))

@@ -83,6 +83,7 @@ class DisasterPhysicsRuntime {
         require(deltaSeconds.isFinite()&&deltaSeconds in 0f..10f)
         if(deltaSeconds<=0f)return emptyList()
         simulatedSeconds+=deltaSeconds
+        waterDepths.clear()
         val events=mutableListOf<DisasterPhysicsEvent>()
         val activeTsunamis=disasters.filter{it.kind==NaturalDisasterKind.TSUNAMI}
         if(activeTsunamis.isNotEmpty())solveShallowWater(activeTsunamis,terrain,deltaSeconds,events)

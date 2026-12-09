@@ -6,4 +6,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "GPlatform"
-include(":game-core", ":desktop-editor", ":android-game")
+include(":game-core", ":desktop-editor", ":android-game", ":ios-runtime")

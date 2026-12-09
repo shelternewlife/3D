@@ -148,13 +148,27 @@ class SocietySimulationRuntime(
  }
  private fun updateCivilizations() {
   communitySettlements.forEach{(communityId,settlementId)->
-   val community=society.community(communityId)?:return@forEach
+   var community=society.community(communityId)?:return@forEach
+   val settlement=settlements.settlement(settlementId)?:return@forEach
+   val gameDay=(elapsedSeconds/86400.0).toLong()
+   settlement.residents.forEach{resident->
+    val wealth=(kotlin.math.ln(1.0+economy.wallet(resident.characterId).balanceMinor.toDouble())*12.0).toFloat().coerceIn(0f,100f)
+    val existing=community.members.firstOrNull{it.characterId==resident.characterId}
+    if(existing==null && society.memberOf(resident.characterId)==null) {
+     society.addMember(scene,communityId,resident.characterId,wealth,"RESIDENT",Lifestyle.URBAN,gameDay)
+    } else if(existing!=null) {
+     society.updateMemberEconomy(communityId,resident.characterId,wealth,existing.occupation,existing.lifestyle)
+    }
+   }
+   community=society.community(communityId)?:return@forEach
    val report=settlements.report(settlementId)
-   val facilityScore=(report.facilityCount*8f+report.roadCount*4f).coerceAtMost(55f)
+   val averageCoverage=if(report.services.isEmpty())0f else report.services.map{it.coverageRatio}.average().toFloat()
+   val facilityScore=(report.facilityCount*5f+report.roadCount*3f+averageCoverage*25f+report.population.coerceAtMost(100)*0.1f).coerceAtMost(70f)
    val treasury=economy.wallet(treasuryWallets.getValue(communityId)).balanceMinor
-   val tradeActivity=economy.tradeHistory().size.coerceAtMost(500)
-   val completedProduction=production?.snapshot()?.jobs?.count{it.status==ProductionJobStatus.CLAIMED}?:0
-   val economicScore=(kotlin.math.ln(1.0+treasury.toDouble())*2.5+tradeActivity*0.04+completedProduction*0.12).toFloat().coerceIn(0f,25f)
+   val residentWallets=community.members.map{it.characterId}.toSet()
+   val turnover=economy.tradeHistory().filter{it.ownerId in residentWallets}.fold(0.0){sum,trade->sum+trade.totalMinor.toDouble()}
+   val claimedProduction=production?.snapshot()?.jobs?.count{it.status==ProductionJobStatus.CLAIMED&&it.characterId in residentWallets}?:0
+   val economicScore=(kotlin.math.ln(1.0+treasury.toDouble())*1.5+kotlin.math.ln(1.0+turnover)*2.0+claimedProduction*0.2).toFloat().coerceIn(0f,30f)
    val infrastructure=(facilityScore+economicScore).coerceIn(0f,100f)
    val education=report.services.firstOrNull{it.service==CityServiceKind.EDUCATION}?.coverageRatio?.times(100.0)?.toFloat()?:0f
    society.setDevelopmentMetrics(communityId,infrastructure,community.publicOrder,education)

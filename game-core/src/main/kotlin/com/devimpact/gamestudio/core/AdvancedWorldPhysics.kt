@@ -6,10 +6,10 @@ import kotlin.math.*
  * pressure is projected with a 3-D Poisson solve; this is a game-scale solver, not LES/DNS. */
 data class Fluid3DSettings(
     val nx:Int=24,val ny:Int=16,val nz:Int=24,val cellSize:Float=0.5f,
-    val pressureIterations:Int=32,val viscosity:Float=0.0009f,
+    val pressureIterations:Int=32,val viscosity:Float=0.0009f,val turbulenceCoefficient:Float=0.12f,
     val gravity:Float3=Float3(0f,-9.81f,0f)
 ) {
-    init { require(nx in 4..96&&ny in 4..96&&nz in 4..96&&cellSize.isFinite()&&cellSize>0f&&pressureIterations in 4..128&&viscosity.isFinite()&&viscosity>=0f) }
+    init { require(nx in 4..96&&ny in 4..96&&nz in 4..96&&cellSize.isFinite()&&cellSize>0f&&pressureIterations in 4..128&&viscosity.isFinite()&&viscosity>=0f&&turbulenceCoefficient.isFinite()&&turbulenceCoefficient in 0f..1f) }
 }
 data class Fluid3DState(val velocity:Float3,val pressurePascals:Float,val divergencePerSecond:Float)
 data class Fluid3DReport(val elapsedSeconds:Double,val maximumSpeed:Float,val rmsDivergence:Float,val pressureIterations:Int)
@@ -73,14 +73,29 @@ class IncompressibleFluid3D(val settings:Fluid3DSettings=Fluid3DSettings()) {
         }
         return Float3(interp(a),interp(b),interp(c))
     }
+    /** Smagorinsky sub-grid eddy viscosity adds a practical LES turbulence closure. */
     private fun diffuse(dt:Float){
-        val alpha=settings.viscosity*dt/(settings.cellSize*settings.cellSize)
         repeat(8){
             val ax=vx.copyOf();val ay=vy.copyOf();val az=vz.copyOf()
             for(k in 1 until sz-1)for(j in 1 until sy-1)for(i in 1 until sx-1){
                 val q=id(i,j,k);if(solid[q])continue
                 val n=listOf(id(i-1,j,k),id(i+1,j,k),id(i,j-1,k),id(i,j+1,k),id(i,j,k-1),id(i,j,k+1)).filter{!solid[it]}
                 if(n.isEmpty())continue
+                val h=2f*settings.cellSize
+                val duDx=(ax[id(i+1,j,k)]-ax[id(i-1,j,k)])/h
+                val duDy=(ax[id(i,j+1,k)]-ax[id(i,j-1,k)])/h
+                val duDz=(ax[id(i,j,k+1)]-ax[id(i,j,k-1)])/h
+                val dvDx=(ay[id(i+1,j,k)]-ay[id(i-1,j,k)])/h
+                val dvDy=(ay[id(i,j+1,k)]-ay[id(i,j-1,k)])/h
+                val dvDz=(ay[id(i,j,k+1)]-ay[id(i,j,k-1)])/h
+                val dwDx=(az[id(i+1,j,k)]-az[id(i-1,j,k)])/h
+                val dwDy=(az[id(i,j+1,k)]-az[id(i,j-1,k)])/h
+                val dwDz=(az[id(i,j,k+1)]-az[id(i,j,k-1)])/h
+                val sxy=0.5f*(duDy+dvDx);val sxz=0.5f*(duDz+dwDx);val syz=0.5f*(dvDz+dwDy)
+                val strain=sqrt(2f*(duDx*duDx+dvDy*dvDy+dwDz*dwDz+2f*(sxy*sxy+sxz*sxz+syz*syz)))
+                val filterLength=settings.turbulenceCoefficient*settings.cellSize
+                val eddyViscosity=filterLength*filterLength*strain
+                val alpha=(settings.viscosity+eddyViscosity)*dt/(settings.cellSize*settings.cellSize)
                 vx[q]=(ax[q]+alpha*n.sumOf{ax[it].toDouble()}.toFloat())/(1f+alpha*n.size)
                 vy[q]=(ay[q]+alpha*n.sumOf{ay[it].toDouble()}.toFloat())/(1f+alpha*n.size)
                 vz[q]=(az[q]+alpha*n.sumOf{az[it].toDouble()}.toFloat())/(1f+alpha*n.size)

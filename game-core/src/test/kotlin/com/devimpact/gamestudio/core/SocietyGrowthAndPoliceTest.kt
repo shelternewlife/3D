@@ -32,13 +32,14 @@ class SocietyGrowthAndPoliceTest {
   police.registerEvidenceTarget(society,"bag-1","report",evidence.id,"Recovered physical trace",0.92f,witness.id)
   police.advance(society)
   assertTrue(society.crimeReport("report")!!.evidence.any{it.id=="forensic:bag-1"})
+  assertEquals(PoliceInvestigationStatus.SEARCHING,police.snapshot().investigations.single().status)
 
   val patrol=police.createPatrolVehicle("Town Police SUV",Float3(0f,0f,-8f),officer.id,listOf(Float3(0f,0f,-8f),Float3(0f,0f,8f)))
   assertEquals(VehicleKind.POLICE_SUV,scene.find(patrol.vehicleId)!!.vehicle!!.kind)
   police.advance(society)
   assertEquals(PoliceResponseStatus.EN_ROUTE,police.snapshot().patrolVehicles.single().status)
   assertTrue(scene.find(patrol.vehicleId)!!.vehicle!!.sirenEnabled)
-  assertEquals(PoliceInvestigationStatus.SEARCHING,police.snapshot().investigations.single().status)
+  assertEquals(PoliceInvestigationStatus.COMPLETED,police.snapshot().investigations.single().status)
  }
 
  @Test fun automaticCivilizationGrowthBuildsFundedDistrictsAndRoads() {

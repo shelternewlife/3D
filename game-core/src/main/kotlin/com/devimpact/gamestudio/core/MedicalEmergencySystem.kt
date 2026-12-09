@@ -382,7 +382,9 @@ class MedicalEmergencySystem(
         val patient = scene.find(patientId) ?: error("Patient does not exist.")
         require(ambulance.vehicle?.kind == VehicleKind.AMBULANCE && patient.type == GameObjectType.CHARACTER && patient.active)
         val hospital = if (hospitalId != null) hospitals[hospitalId] ?: error("Hospital does not exist.")
-            else hospitals.values.minByOrNull { distance(it.position, patient.transform.position) } ?: error("No hospital is registered.")
+            else hospitals.values.filter { it.staffedBeds > it.occupiedPatientIds.size }
+                .minByOrNull { distance(it.position, patient.transform.position) } ?: error("No staffed hospital bed is available.")
+        require(hospital.staffedBeds > hospital.occupiedPatientIds.size) { "The selected hospital has no staffed bed available." }
         val dx = ambulance.transform.position.x - patient.transform.position.x
         val dz = ambulance.transform.position.z - patient.transform.position.z
         val length = sqrt(dx * dx + dz * dz).coerceAtLeast(0.001f)
@@ -414,7 +416,7 @@ class MedicalEmergencySystem(
         return startSurgery(patientId, hospitalId, injuryId, type, durationSeconds)
     }
 
-    fun startSurgery(
+    private fun startSurgery(
         patientId: String, hospitalId: String, injuryId: String,
         type: SurgicalProcedureType, durationSeconds: Float = 60f
     ): SurgicalProcedure {

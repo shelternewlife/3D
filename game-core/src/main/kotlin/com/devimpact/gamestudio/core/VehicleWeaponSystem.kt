@@ -89,7 +89,11 @@ object VehicleWeaponSystem {
             VehicleKind.MILITARY_JEEP, VehicleKind.MILITARY_TRUCK, VehicleKind.ARMORED_CAR ->
                 listOf(VehicleWeaponStation("roof-gun", "Roof machine gun", VehicleWeaponRole.MACHINE_GUN, gun,
                     Float3(0f, 1.35f, 0.15f), maxTraverseDegrees = 160f, maxElevationDegrees = 65f))
-            VehicleKind.APC ->
+            VehicleKind.MAIN_BATTLE_TANK -> listOf(
+                VehicleWeaponStation("120mm-main-gun", "120 mm main gun", VehicleWeaponRole.CANNON, cannon.copy(id = "tank-120mm-gameplay", damage = 210f, maximumRange = 1100f, magazineCapacity = 6, reserveCapacity = 30, projectileSpeed = 145f, projectileLifetime = 8f, splashRadius = 3.2f, armorPiercing = 0.72f), Float3(0f, 1.25f, 2.2f), maxTraverseDegrees = 180f, minElevationDegrees = -8f, maxElevationDegrees = 24f),
+                VehicleWeaponStation("coaxial-machine-gun", "Coaxial machine gun", VehicleWeaponRole.MACHINE_GUN, gun, Float3(0f, 1.15f, 2.05f), maxTraverseDegrees = 12f, minElevationDegrees = -5f, maxElevationDegrees = 12f)
+            )
+            VehicleKind.INFANTRY_FIGHTING_VEHICLE, VehicleKind.APC ->
                 listOf(VehicleWeaponStation("turret-cannon", "Armored turret cannon", VehicleWeaponRole.CANNON, cannon,
                     Float3(0f, 1.65f, 0.15f), maxTraverseDegrees = 180f, maxElevationDegrees = 55f))
             VehicleKind.JET, VehicleKind.AIRPLANE, VehicleKind.PROPELLER_PLANE ->

@@ -34,7 +34,7 @@ private val editorMenus = listOf(
     EditorMenu("Run", listOf("Play", "Pause", "Stop", "Restart", "Open 3D Preview", "Game Simulation", "Debug Mode", "Performance Monitor", "Frame Rate Monitor", "Runtime Diagnostics")),
     EditorMenu("AdMob", listOf("AdMob Settings")),
     EditorMenu("Tools", listOf(
-        "Tool Manager", "Android Development Tools", "SDK Manager", "NDK Manager", "CMake Manager",
+        "Military Command Center", "Tool Manager", "Android Development Tools", "SDK Manager", "NDK Manager", "CMake Manager",
         "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor",
         "Texture Tools", "Animation Tools", "Rigging Tools", "Weapon Workshop", "Skeletal Skinning Inspector", "Physics Debugger",
         "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler",

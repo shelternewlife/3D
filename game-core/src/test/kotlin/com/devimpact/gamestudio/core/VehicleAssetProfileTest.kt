@@ -30,6 +30,33 @@ class VehicleAssetProfileTest {
         }
     }
 
+
+    @Test fun mainBattleTankHasDedicatedTrackedChassisAndWeaponStations() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.MAIN_BATTLE_TANK)
+        val root = scene.find(built.rootId)!!
+        assertEquals(VehicleKind.MAIN_BATTLE_TANK, root.vehicle!!.kind)
+        assertEquals(VehicleMobility.ROAD, root.vehicle!!.mobility)
+        assertEquals(0, VehicleCatalog.spec(VehicleKind.MAIN_BATTLE_TANK).wheelCount)
+        val roles = built.partIds.mapNotNull { scene.find(it)?.vehiclePart?.role }
+        assertEquals(2, roles.count { it == VehiclePartRole.TRACK })
+        assertTrue(roles.count { it == VehiclePartRole.WHEEL } >= 16)
+        assertTrue(roles.count { it == VehiclePartRole.TURRET } >= 2)
+        val loadout = root.vehicle!!.weaponLoadout!!
+        assertTrue(loadout.mountIds.size >= 2)
+        assertTrue(loadout.battleState.weapons.values.any { it.definition.id == "tank-120mm-gameplay" })
+    }
+
+    @Test fun infantryFightingVehicleHasItsOwnTrackedChassisProfile() {
+        val scene = GameObjectScene()
+        val built = scene.createVehicle(VehicleKind.INFANTRY_FIGHTING_VEHICLE)
+        val root = scene.find(built.rootId)!!
+        assertEquals(VehicleKind.INFANTRY_FIGHTING_VEHICLE, root.vehicle!!.kind)
+        assertEquals(0, VehicleCatalog.spec(VehicleKind.INFANTRY_FIGHTING_VEHICLE).wheelCount)
+        assertEquals(2, built.partIds.count { scene.find(it)?.vehiclePart?.role == VehiclePartRole.TRACK })
+        assertTrue(root.vehicle!!.weaponLoadout!!.mountIds.isNotEmpty())
+    }
+
     @Test fun vehicleAssetTransformRejectsInvalidScaleAndNonFiniteOffsets() {
         val scene = GameObjectScene()
         val root = scene.find(scene.createVehicle(VehicleKind.SEDAN).rootId)!!

@@ -337,6 +337,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showEnvironmentAssetEditor by remember { mutableStateOf(false) }
     var showVehicleEditorDialog by remember { mutableStateOf(false) }
     var showWeaponEditorDialog by remember { mutableStateOf(false) }
+    var showMilitaryCommandDialog by remember { mutableStateOf(false) }
     var showGridSettingsDialog by remember { mutableStateOf(false) }
     var showBuildManager by remember { mutableStateOf(false) }
     var showGPlatformEmulatorSystem by remember { mutableStateOf(false) }
@@ -2624,6 +2625,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 showEnvironmentDialog = false
                                 showVehicleEditorDialog = false
                                 showWeaponEditorDialog = false
+                                showMilitaryCommandDialog = false
                                 showGridSettingsDialog = false
                                 showBuildManager = false
                                 showRunPreviewDialog = false
@@ -2676,6 +2678,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     showCreate3DObjectDialog = true
                 }
                 "SDK Manager", "NDK Manager", "CMake Manager", "Android Development Tools" -> showAndroidToolchainManager = true
+                "Military Command Center" -> showMilitaryCommandDialog = true
                 "Weapon Workshop" -> {
                     if (projectDirectory == null) status = "Open or create a game project before editing weapon definitions."
                     else showWeaponEditorDialog = true
@@ -3247,6 +3250,15 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         } else {
             showWeaponEditorDialog = false
         }
+    }
+
+    if (showMilitaryCommandDialog) {
+        MilitaryCommandDialog(
+            scene = gameObjectScene,
+            onSceneChange = { updateGameObjectScene(it) },
+            onStatus = { status = it },
+            onDismiss = { showMilitaryCommandDialog = false }
+        )
     }
 
     if (showVehicleEditorDialog) {

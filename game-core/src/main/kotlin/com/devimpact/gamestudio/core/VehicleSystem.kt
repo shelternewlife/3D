@@ -9,7 +9,7 @@ import kotlinx.serialization.Serializable
     SUV, CROSSOVER, PICKUP, VAN, MINIVAN, DELIVERY_VAN, TAXI, BUS, SCHOOL_BUS, COACH,
     BOX_TRUCK, SEMI_TRUCK, DUMP_TRUCK, CEMENT_MIXER, TOW_TRUCK, GARBAGE_TRUCK,
     AMBULANCE, POLICE_CAR, POLICE_SUV, FIRE_ENGINE, FIRE_RESCUE, CIVIL_DEFENCE,
-    MILITARY_JEEP, ARMORED_CAR, APC, MILITARY_TRUCK, MILITARY_TRANSPORT,
+    MILITARY_JEEP, ARMORED_CAR, APC, MAIN_BATTLE_TANK, INFANTRY_FIGHTING_VEHICLE, MILITARY_TRUCK, MILITARY_TRANSPORT,
     MOTORCYCLE, SPORT_BIKE, CRUISER_BIKE, DIRT_BIKE, SCOOTER, ELECTRIC_SCOOTER,
     BICYCLE, MOUNTAIN_BIKE, ROAD_BIKE, ELECTRIC_BICYCLE, CARGO_BIKE,
     SKATEBOARD, ELECTRIC_SKATEBOARD, SNOWBOARD,
@@ -193,6 +193,7 @@ object VehicleCatalog {
             else -> VehicleMobility.ROAD
         }
         val wheels = when (kind) {
+            VehicleKind.MAIN_BATTLE_TANK,VehicleKind.INFANTRY_FIGHTING_VEHICLE -> 0
             VehicleKind.BICYCLE,VehicleKind.MOUNTAIN_BIKE,VehicleKind.ROAD_BIKE,VehicleKind.ELECTRIC_BICYCLE,VehicleKind.CARGO_BIKE,
             VehicleKind.MOTORCYCLE,VehicleKind.SPORT_BIKE,VehicleKind.CRUISER_BIKE,VehicleKind.DIRT_BIKE,VehicleKind.SCOOTER,VehicleKind.ELECTRIC_SCOOTER -> 2
             VehicleKind.SKATEBOARD,VehicleKind.ELECTRIC_SKATEBOARD -> 4
@@ -215,6 +216,8 @@ object VehicleCatalog {
             VehicleKind.SKATEBOARD,VehicleKind.ELECTRIC_SKATEBOARD,VehicleKind.SNOWBOARD -> Triple(0.9f,0.28f,0.12f)
             VehicleKind.LOCOMOTIVE,VehicleKind.PASSENGER_TRAIN,VehicleKind.FREIGHT_TRAIN,VehicleKind.METRO,VehicleKind.TRAM -> Triple(12f,2.8f,3.6f)
             VehicleKind.BUS,VehicleKind.SCHOOL_BUS,VehicleKind.COACH -> Triple(10f,2.6f,3.3f)
+            VehicleKind.MAIN_BATTLE_TANK -> Triple(8.6f,3.7f,2.9f)
+            VehicleKind.INFANTRY_FIGHTING_VEHICLE -> Triple(7.4f,3.4f,2.8f)
             VehicleKind.SEMI_TRUCK,VehicleKind.BOX_TRUCK,VehicleKind.CARGO_SHIP,VehicleKind.CRUISE_SHIP,VehicleKind.FERRY,VehicleKind.WARSHIP -> Triple(14f,3.5f,4f)
             VehicleKind.AIRPLANE,VehicleKind.JET,VehicleKind.CARGO_PLANE,VehicleKind.PROPELLER_PLANE -> Triple(12f,12f,3.2f)
             VehicleKind.HELICOPTER -> Triple(8f,8f,3.5f)
@@ -223,10 +226,10 @@ object VehicleCatalog {
             VehicleKind.HOT_AIR_BALLOON,VehicleKind.AIRSHIP -> Triple(7f,5f,8f)
             else -> Triple(4.4f,1.9f,1.65f)
         }
-        val speed=when(mobility){VehicleMobility.RAIL->48f;VehicleMobility.AIR->if(kind==VehicleKind.FLYING_BROOM)22f else 90f;VehicleMobility.WATER->24f;VehicleMobility.SUBMERGED->16f;VehicleMobility.HOVER->28f;VehicleMobility.SPACE->120f;VehicleMobility.BOARD->16f;else->55f}
-        return VehicleSpec(mobility,l,w,h,speed,if(mobility==VehicleMobility.SPACE)28f else if(mobility==VehicleMobility.AIR)12f else 8f,
-            if(mobility==VehicleMobility.AIR)5f else 12f,if(mobility==VehicleMobility.RAIL)0f else 55f,
-            if(wheels==0)0f else if(wheels<=2)0.32f else 0.38f,wheels,rotors,
+        val speed=when(kind){VehicleKind.MAIN_BATTLE_TANK->22f;VehicleKind.INFANTRY_FIGHTING_VEHICLE->28f;else->when(mobility){VehicleMobility.RAIL->48f;VehicleMobility.AIR->if(kind==VehicleKind.FLYING_BROOM)22f else 90f;VehicleMobility.WATER->24f;VehicleMobility.SUBMERGED->16f;VehicleMobility.HOVER->28f;VehicleMobility.SPACE->120f;VehicleMobility.BOARD->16f;else->55f}}
+        return VehicleSpec(mobility,l,w,h,speed,when(kind){VehicleKind.MAIN_BATTLE_TANK->3.2f;VehicleKind.INFANTRY_FIGHTING_VEHICLE->4.5f;else->if(mobility==VehicleMobility.SPACE)28f else if(mobility==VehicleMobility.AIR)12f else 8f},
+            if(mobility==VehicleMobility.AIR)5f else if(kind==VehicleKind.MAIN_BATTLE_TANK)9f else 12f,if(mobility==VehicleMobility.RAIL)0f else 55f,
+            if(kind==VehicleKind.MAIN_BATTLE_TANK)0.42f else if(kind==VehicleKind.INFANTRY_FIGHTING_VEHICLE)0.38f else if(wheels==0)0f else if(wheels<=2)0.32f else 0.38f,wheels,rotors,
             kind in setOf(VehicleKind.AIRPLANE,VehicleKind.JET,VehicleKind.CARGO_PLANE,VehicleKind.PROPELLER_PLANE,VehicleKind.SEAPLANE))
     }
 }
@@ -241,7 +244,8 @@ object VehicleSystem {
         root.editableMesh=baseMesh.copy(vertices=baseMesh.vertices.map { Float3(it.x*s.width*0.5f,it.y*s.height*0.28f,it.z*s.length*0.5f) })
         root.material=MaterialComponent(vehicleColor(kind),0.28f,0.42f)
         root.collider=ColliderComponent(ColliderShape.BOX,radius=max(s.width,s.height)*0.5f,height=s.height)
-        root.rigidBody=RigidBodyComponent(mass=vehicleMass(s.mobility),useGravity=s.mobility !in setOf(VehicleMobility.AIR,VehicleMobility.SPACE),linearDamping=0.08f)
+        val chassisMass=when(kind){VehicleKind.MAIN_BATTLE_TANK->62000f;VehicleKind.INFANTRY_FIGHTING_VEHICLE->28000f;else->vehicleMass(s.mobility)}
+        root.rigidBody=RigidBodyComponent(mass=chassisMass,useGravity=s.mobility !in setOf(VehicleMobility.AIR,VehicleMobility.SPACE),linearDamping=0.08f)
         val parts=mutableListOf<GameObject>()
         fun part(role:VehiclePartRole,primitive:GameObjectType,offset:Float3,scale:Float3,color:Float3,rotation:Float3=Float3()):GameObject {
             val p=scene.create(primitive,name + " " + role.name.lowercase(),root.id)
@@ -269,11 +273,37 @@ object VehicleSystem {
             part(VehiclePartRole.FIN,GameObjectType.CUBE,Float3(0f,-s.height*0.05f,-s.length*0.42f),Float3(s.width*0.08f,s.height*0.14f,0.08f),Float3(0.15f,0.18f,0.2f))
         }
 
+        val trackRollerIds=mutableListOf<String>()
         when(kind) {
             VehicleKind.BICYCLE,VehicleKind.MOUNTAIN_BIKE,VehicleKind.ROAD_BIKE,VehicleKind.ELECTRIC_BICYCLE,VehicleKind.CARGO_BIKE,
             VehicleKind.MOTORCYCLE,VehicleKind.SPORT_BIKE,VehicleKind.CRUISER_BIKE,VehicleKind.DIRT_BIKE -> {
                 part(VehiclePartRole.FRAME,GameObjectType.CYLINDER,Float3(0f,-s.height*0.08f,0f),Float3(0.07f,0.07f,s.length*0.3f),Float3(0.72f,0.12f,0.08f),Float3(90f,0f,0f))
                 part(VehiclePartRole.HANDLEBAR,GameObjectType.CYLINDER,Float3(0f,s.height*0.12f,s.length*0.36f),Float3(0.05f,0.05f,s.width*0.42f),Float3(0.08f,0.08f,0.09f),Float3(0f,0f,90f))
+            }
+            VehicleKind.MAIN_BATTLE_TANK,VehicleKind.INFANTRY_FIGHTING_VEHICLE -> {
+                val tank = kind == VehicleKind.MAIN_BATTLE_TANK
+                val trackColor=Float3(0.12f,0.14f,0.11f)
+                repeat(2) { side ->
+                    val x=if(side==0)-1f else 1f
+                    part(VehiclePartRole.TRACK,GameObjectType.CUBE,Float3(x*s.width*0.43f,-s.height*0.30f,0f),Float3(s.width*0.13f,s.height*0.22f,s.length*0.46f),trackColor)
+                    repeat(if(tank)7 else 6) { index ->
+                        val z=-s.length*0.36f+index*(s.length*0.72f/(if(tank)6 else 5))
+                        val roller=part(VehiclePartRole.WHEEL,GameObjectType.CYLINDER,Float3(x*s.width*0.43f,-s.height*0.30f,z),Float3(s.height*0.17f,s.height*0.17f,0.12f),Float3(0.22f,0.24f,0.21f),Float3(0f,0f,90f))
+                        trackRollerIds+=roller.id
+                    }
+                    val idler=part(VehiclePartRole.WHEEL,GameObjectType.CYLINDER,Float3(x*s.width*0.43f,-s.height*0.30f,s.length*0.43f),Float3(s.height*0.19f,s.height*0.19f,0.14f),Float3(0.18f,0.2f,0.17f),Float3(0f,0f,90f))
+                    trackRollerIds+=idler.id
+                }
+                part(VehiclePartRole.BODY,GameObjectType.CUBE,Float3(0f,-s.height*0.05f,0f),Float3(s.width*0.43f,s.height*0.22f,s.length*0.42f),vehicleColor(kind),Float3(if(tank)-7f else -3f,0f,0f))
+                part(VehiclePartRole.CABIN,GameObjectType.CUBE,Float3(0f,s.height*0.18f,-s.length*0.08f),Float3(s.width*0.36f,s.height*0.18f,s.length*0.22f),Float3(0.18f,0.24f,0.16f))
+                if(tank) {
+                    part(VehiclePartRole.TURRET,GameObjectType.CYLINDER,Float3(0f,s.height*0.38f,-s.length*0.04f),Float3(s.width*0.25f,s.height*0.12f,s.width*0.25f),Float3(0.2f,0.27f,0.17f))
+                    part(VehiclePartRole.TURRET,GameObjectType.CUBE,Float3(0f,s.height*0.43f,-s.length*0.02f),Float3(s.width*0.23f,s.height*0.12f,s.length*0.17f),Float3(0.21f,0.28f,0.18f))
+                    part(VehiclePartRole.ENGINE,GameObjectType.CYLINDER,Float3(0f,s.height*0.44f,s.length*0.20f),Float3(0.10f,0.10f,s.length*0.32f),Float3(0.19f,0.22f,0.17f),Float3(90f,0f,0f))
+                    part(VehiclePartRole.NOSE,GameObjectType.CYLINDER,Float3(0f,s.height*0.44f,s.length*0.39f),Float3(0.075f,0.075f,s.length*0.28f),Float3(0.12f,0.14f,0.12f),Float3(90f,0f,0f))
+                    part(VehiclePartRole.CABIN,GameObjectType.CYLINDER,Float3(-s.width*0.22f,s.height*0.40f,-s.length*0.20f),Float3(0.10f,0.10f,0.10f),Float3(0.08f,0.1f,0.08f))
+                    part(VehiclePartRole.CABIN,GameObjectType.CYLINDER,Float3(s.width*0.22f,s.height*0.40f,-s.length*0.20f),Float3(0.10f,0.10f,0.10f),Float3(0.08f,0.1f,0.08f))
+                } else part(VehiclePartRole.TURRET,GameObjectType.CYLINDER,Float3(0f,s.height*0.36f,-s.length*0.02f),Float3(s.width*0.19f,s.height*0.10f,s.width*0.19f),Float3(0.19f,0.26f,0.16f))
             }
             VehicleKind.MILITARY_JEEP,VehicleKind.ARMORED_CAR,VehicleKind.APC,VehicleKind.MILITARY_TRUCK,VehicleKind.MILITARY_TRANSPORT -> {
                 repeat(2) { side ->
@@ -318,7 +348,7 @@ object VehicleSystem {
             part(VehiclePartRole.PROPELLER,GameObjectType.CUBE,Float3(0f,-s.height*0.12f,z),Float3(s.width*0.18f,0.035f,0.045f),Float3(0.12f,0.13f,0.15f))
             part(VehiclePartRole.PROPELLER,GameObjectType.CUBE,Float3(0f,-s.height*0.12f,z),Float3(0.035f,s.height*0.18f,0.045f),Float3(0.12f,0.13f,0.15f))
         }
-        val wheels=mutableListOf<String>()
+        val wheels=mutableListOf<String>().apply { addAll(trackRollerIds) }
         repeat(s.wheelCount) { i ->
             val side=if(i%2==0)-1f else 1f
             val row=i/2
@@ -595,7 +625,8 @@ object VehicleSystem {
                 val compression=state.suspensionCompression.getOrNull(index) ?: 0.5f
                 val localY=-spec.height*0.25f+(compression-0.5f)*tuning.suspensionTravel
                 val frontAxle=index%2==0
-                val frontSteer=if(roadLike && index<2)input.steering*32f else 0f
+                val tracked=v.kind==VehicleKind.MAIN_BATTLE_TANK || v.kind==VehicleKind.INFANTRY_FIGHTING_VEHICLE
+                val frontSteer=if(roadLike && !tracked && index<2)input.steering*32f else 0f
                 val locked=if(frontAxle)state.frontWheelLocked else state.rearWheelLocked
                 wheel.transform=wheel.transform.copy(
                     position=wheel.transform.position.copy(y=localY),
@@ -616,7 +647,7 @@ object VehicleSystem {
     private fun vehicleColor(k:VehicleKind)=when(k){
         VehicleKind.AMBULANCE,VehicleKind.FIRE_ENGINE,VehicleKind.FIRE_RESCUE,VehicleKind.CIVIL_DEFENCE->Float3(0.88f,0.12f,0.1f)
         VehicleKind.POLICE_CAR,VehicleKind.POLICE_SUV->Float3(0.08f,0.18f,0.48f)
-        VehicleKind.MILITARY_JEEP,VehicleKind.ARMORED_CAR,VehicleKind.APC,VehicleKind.MILITARY_TRUCK,VehicleKind.MILITARY_TRANSPORT->Float3(0.22f,0.3f,0.18f)
+        VehicleKind.MILITARY_JEEP,VehicleKind.ARMORED_CAR,VehicleKind.APC,VehicleKind.MAIN_BATTLE_TANK,VehicleKind.INFANTRY_FIGHTING_VEHICLE,VehicleKind.MILITARY_TRUCK,VehicleKind.MILITARY_TRANSPORT->Float3(0.22f,0.3f,0.18f)
         else->Float3(0.22f,0.48f,0.72f)
     }
 }

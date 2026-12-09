@@ -12,7 +12,7 @@ import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import kotlin.concurrent.thread
 
-private enum class GPlatformRuntimeTarget(val label: String) { ANDROID("Android"), IOS("iOS"), WINDOWS("Windows") }
+internal enum class GPlatformRuntimeTarget(val label: String) { ANDROID("Android"), IOS("iOS"), WINDOWS("Windows") }
 
 /** Executes exported artifacts on real platform runtimes; never falls back to the editor preview. */
 internal object GPlatformEmulatorSystem {
@@ -78,6 +78,13 @@ internal object GPlatformEmulatorSystem {
         }
         log("Installing exported APK on Android Emulator " + serial)
         command(listOf(sdk.adb.absolutePath, "-s", serial!!, "wait-for-device"), 120, log)
+        val bootDeadline = System.nanoTime() + TimeUnit.MINUTES.toNanos(3)
+        var booted = false
+        while (System.nanoTime() < bootDeadline && !booted) {
+            booted = command(listOf(sdk.adb.absolutePath, "-s", serial!!, "shell", "getprop", "sys.boot_completed"), 20) {}.trim() == "1"
+            if (!booted) Thread.sleep(2000)
+        }
+        require(booted) { "Android Emulator connected but Android OS did not finish booting within 3 minutes." }
         command(listOf(sdk.adb.absolutePath, "-s", serial!!, "install", "-r", apk.absolutePath), 180, log)
         command(listOf(sdk.adb.absolutePath, "-s", serial!!, "shell", "monkey", "-p", packageId, "-c", "android.intent.category.LAUNCHER", "1"), 60, log)
         log("SUCCESS: exported APK installed and launched on Android Emulator.")

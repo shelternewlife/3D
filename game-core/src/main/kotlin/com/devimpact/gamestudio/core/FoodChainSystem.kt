@@ -209,9 +209,14 @@ class FoodChainSystem(initial: FoodChainSnapshot = FoodChainSnapshot()) {
                         else request.requested * min(1f, available / totalRequested)
                     consumedByFood[request.link.foodSpeciesId] =
                         (consumedByFood[request.link.foodSpeciesId] ?: 0f) + allocated
-                    val assimilated = allocated * request.link.assimilationEfficiency
-                    biomass[request.link.consumerSpeciesId] =
-                        (biomass[request.link.consumerSpeciesId] ?: 0f) + assimilated
+                    val potentialAssimilation = allocated * request.link.assimilationEfficiency
+                    val consumerProfile = profiles.getValue(request.link.consumerSpeciesId)
+                    val currentConsumerBiomass = biomass[request.link.consumerSpeciesId] ?: 0f
+                    val assimilated = min(
+                        potentialAssimilation,
+                        (consumerProfile.maximumBiomassKg - currentConsumerBiomass).coerceAtLeast(0f)
+                    )
+                    biomass[request.link.consumerSpeciesId] = currentConsumerBiomass + assimilated
                     val wasted = allocated - assimilated
                     detritus += wasted
                     detritusAdded += wasted
@@ -276,18 +281,22 @@ class FoodChainSystem(initial: FoodChainSnapshot = FoodChainSnapshot()) {
     }
 
     fun trophicLevels(): Map<String, Int> {
-        val levels = profiles.values.associate { it.speciesId to if (it.role == EcosystemTrophicRole.PRODUCER) 1 else 0 }.toMutableMap()
+        val levels = profiles.values.associate { it.speciesId to
+            if (it.role == EcosystemTrophicRole.PRODUCER) 1 else 0
+        }.toMutableMap()
+        // Propagate the shortest known producer-to-consumer path; cycles cannot inflate levels.
         repeat(profiles.size.coerceAtLeast(1)) {
             var changed = false
             links.forEach { link ->
                 val foodLevel = levels[link.foodSpeciesId] ?: 0
                 val proposed = if (foodLevel == 0) 0 else foodLevel + 1
-                if (proposed > (levels[link.consumerSpeciesId] ?: 0)) {
+                val current = levels[link.consumerSpeciesId] ?: 0
+                if (proposed > 0 && (current == 0 || proposed < current)) {
                     levels[link.consumerSpeciesId] = proposed
                     changed = true
                 }
             }
-            if (!changed) return@repeat
+            if (!changed) return levels
         }
         return levels
     }

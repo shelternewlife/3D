@@ -3,6 +3,14 @@ package com.devimpact.gamestudio.core
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class MedicalDiseaseCase(
+    val characterId: String, val profileId: String, val severity: Float,
+    val elapsedHours: Float = 0f, val treated: Float = 0f
+) {
+    init { require(characterId.isNotBlank() && MedicalDiseaseCatalog.get(profileId) != null); require(severity.isFinite() && severity in 0f..100f); require(elapsedHours.isFinite() && elapsedHours >= 0f); require(treated.isFinite() && treated in 0f..100f) }
+}
+
+@Serializable
 data class PathogenImmunityRecord(val characterId: String, val pathogenId: String, val protection: Float) {
     init { require(characterId.isNotBlank() && pathogenId.isNotBlank() && protection.isFinite() && protection in 0f..100f) }
 }
@@ -52,7 +60,8 @@ data class MedicalAdvancedCareSnapshot(
     val organs: List<MedicalOrganState> = emptyList(),
     val organProcedures: List<OrganProcedure> = emptyList(),
     val ambulanceCrews: List<AmbulanceCrewState> = emptyList(),
-    val nextId: Long = 1L
+    val nextId: Long = 1L,
+    val diseaseCases: List<MedicalDiseaseCase> = emptyList()
 ) {
     init {
         require(nextId > 0L)
@@ -60,6 +69,7 @@ data class MedicalAdvancedCareSnapshot(
         require(labTests.map { it.id }.distinct().size == labTests.size)
         require(organProcedures.map { it.id }.distinct().size == organProcedures.size)
         require(ambulanceCrews.map { it.ambulanceId }.distinct().size == ambulanceCrews.size)
+        require(diseaseCases.map { it.characterId to it.profileId }.distinct().size == diseaseCases.size)
     }
 }
 
@@ -78,8 +88,37 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
     }
     private val operations = linkedMapOf<String, OrganProcedure>().apply { initial.organProcedures.forEach { put(it.id, it) } }
     private val crews = linkedMapOf<String, AmbulanceCrewState>().apply { initial.ambulanceCrews.forEach { put(it.ambulanceId, it) } }
+    private val diseaseCases = linkedMapOf<Pair<String, String>, MedicalDiseaseCase>().apply {
+        initial.diseaseCases.forEach { put(it.characterId to it.profileId, it) }
+    }
     private val sampledHealth = mutableMapOf<String, CharacterHealthState>()
     private var nextId = initial.nextId
+
+    fun diseaseCatalog(): List<DiseaseProfile> = MedicalDiseaseCatalog.all()
+    fun diseaseCaseRecords(characterId: String? = null): List<MedicalDiseaseCase> =
+        diseaseCases.values.filter { characterId == null || it.characterId == characterId }
+
+    fun contractDisease(health: CharacterHealthState, profileId: String, severity: Float = 35f): HealthUpdate {
+        val profile = MedicalDiseaseCatalog.get(profileId) ?: error("Unknown disease profile: $profileId")
+        require(severity.isFinite() && severity in 1f..100f && health.alive)
+        val key = health.characterId to profile.id
+        require(diseaseCases[key] == null) { "This character already has this disease profile." }
+        val infection = infect(health, profile.id, profile.engineType, severity, profile.incubationHours)
+        if (infection.state != health) diseaseCases[key] = MedicalDiseaseCase(health.characterId, profile.id, severity)
+        return infection
+    }
+
+    fun treatDiseaseProfile(characterId: String, profileId: String, itemId: String, effectiveness: Float): MedicalDiseaseCase? {
+        val profile = MedicalDiseaseCatalog.get(profileId) ?: error("Unknown disease profile.")
+        require(itemId in profile.treatmentItemIds) { "This treatment is not listed for the disease profile." }
+        require(effectiveness.isFinite() && effectiveness in 0.1f..100f)
+        val key = characterId to profile.id
+        val current = diseaseCases[key] ?: return null
+        val updated = current.copy(severity = (current.severity - effectiveness).coerceAtLeast(0f),
+            treated = (current.treated + effectiveness).coerceAtMost(100f))
+        if (updated.severity <= 0f) diseaseCases.remove(key) else diseaseCases[key] = updated
+        return updated
+    }
 
     fun protection(characterId: String, pathogenId: String): Float =
         immunity[characterId to pathogenId.lowercase()] ?: 0f
@@ -201,6 +240,13 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
                 sampledHealth.remove(test.id)
             }
         }
+        diseaseCases.values.toList().forEach { case ->
+            val profile = MedicalDiseaseCatalog.get(case.profileId) ?: return@forEach
+            val updated = case.copy(elapsedHours = case.elapsedHours + deltaSeconds / 3600f,
+                severity = (case.severity + profile.untreatedSeverityPerHour * deltaSeconds / 3600f -
+                    case.treated * 0.0008f * deltaSeconds / 3600f).coerceIn(0f, 100f))
+            diseaseCases[case.characterId to case.profileId] = updated
+        }
         operations.values.filter { it.status == OrganProcedureStatus.IN_PROGRESS }.toList().forEach { procedure ->
             val remaining = (procedure.remainingSeconds - deltaSeconds).coerceAtLeast(0f)
             if (remaining > 0f) operations[procedure.id] = procedure.copy(remainingSeconds = remaining)
@@ -225,25 +271,42 @@ class MedicalAdvancedCareSystem(initial: MedicalAdvancedCareSnapshot = MedicalAd
     }
 
     private fun analyze(type: MedicalLabTestType, health: CharacterHealthState): Pair<Map<String, Float>, DiseaseType?> {
+        val cases = diseaseCases.values.filter { it.characterId == health.characterId }
+        val matchingCase = cases.firstOrNull { case ->
+            val profile = MedicalDiseaseCatalog.get(case.profileId) ?: return@firstOrNull false
+            profile.engineType == when (type) {
+                MedicalLabTestType.BACTERIAL_CULTURE -> DiseaseType.INFECTION
+                MedicalLabTestType.VIRAL_PANEL, MedicalLabTestType.RESPIRATORY_PANEL -> DiseaseType.RESPIRATORY
+                MedicalLabTestType.TOXICOLOGY -> DiseaseType.POISONING
+                else -> profile.engineType
+            }
+        }
+        val profile = matchingCase?.let { MedicalDiseaseCatalog.get(it.profileId) }
         val infection = health.diseases.firstOrNull { it.type == DiseaseType.INFECTION || it.type == DiseaseType.FEVER }
         val respiratory = health.diseases.firstOrNull { it.type == DiseaseType.RESPIRATORY }
         val poisoning = health.diseases.firstOrNull { it.type == DiseaseType.POISONING }
+        val markers = profile?.labMarkers.orEmpty().mapValues { (_, baseline) ->
+            val severity = matchingCase?.severity ?: 0f
+            baseline * (severity / 100f)
+        }
         return when (type) {
             MedicalLabTestType.BLOOD_COUNT, MedicalLabTestType.BACTERIAL_CULTURE ->
-                mapOf("inflammation_index" to (infection?.severity ?: 0f), "hemoglobin_estimate" to (health.health / health.maximumHealth * 14f)) to
-                    if (infection != null) infection.type else null
+                (mapOf("inflammation_index" to (infection?.severity ?: 0f), "hemoglobin_estimate" to (health.health / health.maximumHealth * 14f)) + markers) to
+                    (profile?.engineType ?: if (infection != null) infection.type else null)
             MedicalLabTestType.VIRAL_PANEL, MedicalLabTestType.RESPIRATORY_PANEL ->
-                mapOf("viral_marker" to (respiratory?.severity ?: 0f), "oxygenation_estimate" to (100f - (respiratory?.severity ?: 0f) * 0.55f)) to
-                    respiratory?.type
+                (mapOf("viral_marker" to (respiratory?.severity ?: 0f), "oxygenation_estimate" to (100f - (respiratory?.severity ?: 0f) * 0.55f)) + markers) to
+                    (profile?.engineType ?: respiratory?.type)
             MedicalLabTestType.TOXICOLOGY ->
-                mapOf("toxin_marker" to (poisoning?.severity ?: 0f)) to poisoning?.type
+                (mapOf("toxin_marker" to (poisoning?.severity ?: 0f)) + markers) to
+                    (profile?.engineType ?: poisoning?.type)
             MedicalLabTestType.METABOLIC_PANEL ->
-                mapOf("metabolic_stress" to ((100f - health.health) * 0.5f)) to null
+                (mapOf("metabolic_stress" to ((100f - health.health) * 0.5f)) + markers) to profile?.engineType
         }
     }
 
     fun snapshot() = MedicalAdvancedCareSnapshot(
         immunity.map { PathogenImmunityRecord(it.key.first, it.key.second, it.value) },
-        tests.values.toList(), organs.values.toList(), operations.values.toList(), crews.values.toList(), nextId
+        tests.values.toList(), organs.values.toList(), operations.values.toList(), crews.values.toList(), nextId,
+        diseaseCases.values.toList()
     )
 }

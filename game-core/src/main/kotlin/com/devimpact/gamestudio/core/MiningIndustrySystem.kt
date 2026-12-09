@@ -52,9 +52,9 @@ data class IndustrialFactory(val id:String,val sceneObjectId:String,val name:Str
 
 @Serializable
 data class IndustrialWarehouse(val id:String,val sceneObjectId:String,val name:String,
-    val capacityKg:Float,val stock:Map<String,Int> = emptyMap()) {
+    val capacityKg:Float,val stock:Map<String,Int> = emptyMap(),val cashBalance:Double=0.0,val reorderPoints:Map<String,Int> = emptyMap()) {
     init { require(id.isNotBlank() && sceneObjectId.isNotBlank() && name.isNotBlank() &&
-        capacityKg.isFinite() && capacityKg>0f && stock.keys.all{it.isNotBlank()} && stock.values.all{it>=0}) }
+        capacityKg.isFinite() && capacityKg>0f && stock.keys.all{it.isNotBlank()} && stock.values.all{it>=0} && cashBalance.isFinite() && cashBalance>=0.0 && reorderPoints.keys.all{it.isNotBlank()} && reorderPoints.values.all{it>=0}) }
 }
 
 @Serializable
@@ -88,7 +88,8 @@ data class MiningIndustrySnapshot(
     val orders:List<SupplyOrder> = emptyList(),
     val extractedTotals:Map<String,Double> = emptyMap(),
     val producedTotals:Map<String,Long> = emptyMap(),
-    val consumedTotals:Map<String,Long> = emptyMap()
+    val consumedTotals:Map<String,Long> = emptyMap(),
+    val prospectingReports:List<ProspectingReport> = emptyList()
 ) {
     init {
         require(materials.map{it.id}.distinct().size==materials.size)
@@ -98,11 +99,23 @@ data class MiningIndustrySnapshot(
         require(warehouses.map{it.id}.distinct().size==warehouses.size)
         require(shipments.map{it.id}.distinct().size==shipments.size)
         require(orders.map{it.id}.distinct().size==orders.size)
+        require(prospectingReports.map{it.surveyId}.distinct().size==prospectingReports.size)
     }
 }
 
 data class MiningReport(val mineId:String,val materialId:String,val units:Double,val wasteUnits:Double,
     val remainingUnits:Double,val depthMetres:Float)
+
+@Serializable
+data class ProspectingReport(val surveyId:String,val mineId:String,val surveyedHours:Float,
+    val estimatedReserveUnits:Double,val averageGrade:Float,val confidence:Float) {
+    init { require(surveyId.isNotBlank() && mineId.isNotBlank() && surveyedHours.isFinite() && surveyedHours>0f &&
+        estimatedReserveUnits.isFinite() && estimatedReserveUnits>=0.0 && averageGrade.isFinite() && averageGrade in 0f..1f &&
+        confidence.isFinite() && confidence in 0f..1f) }
+}
+
+data class CommercialInventoryReport(val warehouseId:String,val materialId:String,val quantity:Int,
+    val totalValue:Double,val transactionType:String,val remainingCash:Double)
 
 data class FactoryProductionReport(val lineId:String,val cycles:Int,val consumed:Map<String,Int>,
     val produced:Map<String,Int>,val energyUsedKwh:Float)
@@ -176,6 +189,18 @@ class MiningIndustrySystem(initial:MiningIndustrySnapshot=MiningIndustrySnapshot
         return MineSite(id,obj.id,name,depthMetres,deposits.toList()).also{mines[id]=it}
     }
 
+    /** Geological prospecting records an estimate and confidence without consuming the deposit. */
+    fun prospect(mineId:String,surveyId:String,surveyHours:Float):ProspectingReport {
+        require(surveyId.isNotBlank() && surveyId !in prospectingReports && surveyHours.isFinite() && surveyHours>0f)
+        val mine=mines[mineId]?:error("Mine does not exist.")
+        require(mine.active){"Mine is closed."}
+        val confidence=(1.0-kotlin.math.exp(-surveyHours.toDouble()/8.0)).toFloat().coerceIn(0f,0.99f)
+        val reserve=mine.deposits.sumOf{it.remainingUnits}*confidence
+        val grade=if(mine.deposits.isEmpty())0f else mine.deposits.map{it.grade}.average().toFloat()
+        return ProspectingReport(surveyId,mineId,surveyHours,reserve,grade,confidence)
+            .also{prospectingReports[surveyId]=it}
+    }
+
     /** Digging consumes work and advances the mine's measured excavation depth. */
     fun excavate(mineId:String,workHours:Float,excavatorPower:Float=1f):MineSite {
         require(workHours.isFinite() && workHours>0f && excavatorPower.isFinite() && excavatorPower>0f)
@@ -227,6 +252,52 @@ class MiningIndustrySystem(initial:MiningIndustrySnapshot=MiningIndustrySnapshot
         obj.material=MaterialComponent(Float3(0.28f,0.42f,0.52f),0.15f,0.65f)
         obj.collider=ColliderComponent(ColliderShape.BOX)
         return IndustrialWarehouse(id,obj.id,name,capacityKg).also{warehouses[id]=it}
+    }
+
+    fun fundWarehouse(warehouseId:String,amount:Double):IndustrialWarehouse {
+        require(amount.isFinite() && amount>0.0)
+        val warehouse=warehouses[warehouseId]?:error("Warehouse does not exist.")
+        return warehouse.copy(cashBalance=warehouse.cashBalance+amount).also{warehouses[warehouseId]=it}
+    }
+
+    fun setReorderPoint(warehouseId:String,materialId:String,minimumQuantity:Int):IndustrialWarehouse {
+        require(materialId in materials && minimumQuantity>=0)
+        val warehouse=warehouses[warehouseId]?:error("Warehouse does not exist.")
+        return warehouse.copy(reorderPoints=warehouse.reorderPoints+(materialId to minimumQuantity))
+            .also{warehouses[warehouseId]=it}
+    }
+
+    fun inventoryAlerts(warehouseId:String):Map<String,Int> {
+        val warehouse=warehouses[warehouseId]?:error("Warehouse does not exist.")
+        return warehouse.reorderPoints.mapNotNull{(id,minimum)->
+            val shortage=minimum-(warehouse.stock[id]?:0)
+            if(shortage>0)id to shortage else null
+        }.toMap()
+    }
+
+    fun sellStock(warehouseId:String,materialId:String,quantity:Int,unitPrice:Double):CommercialInventoryReport {
+        require(quantity>0 && unitPrice.isFinite() && unitPrice>=0.0)
+        val warehouse=warehouses[warehouseId]?:error("Warehouse does not exist.")
+        val current=warehouse.stock[materialId]?:0
+        require(current>=quantity){"Insufficient commercial stock."}
+        val value=quantity*unitPrice
+        val left=current-quantity
+        val next=warehouse.copy(stock=if(left==0)warehouse.stock-materialId else warehouse.stock+(materialId to left),
+            cashBalance=warehouse.cashBalance+value)
+        warehouses[warehouseId]=next
+        return CommercialInventoryReport(warehouseId,materialId,quantity,value,"SALE",next.cashBalance)
+    }
+
+    fun purchaseStock(warehouseId:String,materialId:String,quantity:Int,unitPrice:Double):CommercialInventoryReport {
+        require(quantity>0 && unitPrice.isFinite() && unitPrice>=0.0 && materialId in materials)
+        val warehouse=warehouses[warehouseId]?:error("Warehouse does not exist.")
+        val cost=quantity*unitPrice
+        require(warehouse.cashBalance+0.000001>=cost){"Insufficient commercial funds."}
+        val nextStock=warehouse.stock+(materialId to Math.addExact(warehouse.stock[materialId]?:0,quantity))
+        require(totalMass(nextStock)<=warehouse.capacityKg+0.001f){"Purchased stock exceeds warehouse capacity."}
+        val next=warehouse.copy(stock=nextStock,cashBalance=(warehouse.cashBalance-cost).coerceAtLeast(0.0))
+        warehouses[warehouseId]=next
+        return CommercialInventoryReport(warehouseId,materialId,quantity,cost,"PURCHASE",next.cashBalance)
     }
 
     fun receive(warehouseId:String,materialId:String,quantity:Int):IndustrialWarehouse {
@@ -394,7 +465,7 @@ class MiningIndustrySystem(initial:MiningIndustrySnapshot=MiningIndustrySnapshot
 
     fun snapshot()=MiningIndustrySnapshot(materials.values.toList(),mines.values.toList(),factories.values.toList(),
         recipes.values.toList(),lines.values.toList(),warehouses.values.toList(),shipments.values.toList(),
-        orders.values.toList(),extracted.toMap(),produced.toMap(),consumed.toMap())
+        orders.values.toList(),extracted.toMap(),produced.toMap(),consumed.toMap(),prospectingReports.values.toList())
 
     private fun totalMass(stock:Map<String,Int>):Float=stock.entries.sumOf{(id,q)->
         (materials[id]?:error("Unknown material in stock: $id")).unitMassKg.toDouble()*q

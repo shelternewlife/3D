@@ -11,6 +11,9 @@ class MiningIndustrySystemTest {
         system.createWarehouse(scene,"ore-yard","Ore Yard",Float3(20f,0f,0f),10000f)
         val mine=system.createMine(scene,"iron-pit","Iron Pit",Float3(0f,0f,0f),12f,
             listOf(MineralDeposit("iron_ore",ExtractableKind.METAL_ORE,100.0,0.9f,1f)))
+        val survey=system.prospect(mine.id,"survey-iron-1",6f)
+        assertTrue(survey.confidence>0f)
+        assertTrue(survey.estimatedReserveUnits>0.0)
         val extraction=system.extractToWarehouse(mine.id,"ore-yard","iron_ore",10,excavationWorkHours=20f)
         assertTrue(extraction.first.units>0.0)
         assertEquals(10,system.stock("ore-yard","iron_ore"))
@@ -48,6 +51,24 @@ class MiningIndustrySystemTest {
         assertEquals(FreightStatus.DELIVERED,system.shipment(shipment.id)!!.status)
         assertEquals(3,system.stock("target","iron_ingot"))
         assertEquals(2,system.stock("source","iron_ingot"))
+    }
+
+    @Test fun commercialInventoryTracksPurchasesSalesAndReorderAlerts() {
+        val scene=GameObjectScene()
+        val system=scene.miningIndustrySystem()
+        system.registerStandardIndustry()
+        system.createWarehouse(scene,"retail-stock","Retail Stock",Float3(),1000f)
+        system.fundWarehouse("retail-stock",100.0)
+        system.setReorderPoint("retail-stock","iron_ore",5)
+        val purchase=system.purchaseStock("retail-stock","iron_ore",4,10.0)
+        assertEquals("PURCHASE",purchase.transactionType)
+        assertEquals(60.0,purchase.remainingCash,0.001)
+        assertEquals(1,system.inventoryAlerts("retail-stock")["iron_ore"])
+        val sale=system.sellStock("retail-stock","iron_ore",2,15.0)
+        assertEquals("SALE",sale.transactionType)
+        assertEquals(90.0,sale.remainingCash,0.001)
+        assertEquals(2,system.stock("retail-stock","iron_ore"))
+        assertEquals(3,system.inventoryAlerts("retail-stock")["iron_ore"])
     }
 
     @Test fun sceneDocumentPersistsIndustrialState() {

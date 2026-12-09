@@ -29,7 +29,7 @@ data class MarineAdvanceReport(val elapsedSeconds:Double,val transferredWaterCub
 data class CleanupReport(val removedPollution:Float,val removedWasteKg:Float,val affectedSources:Int)
 data class WaterfallSprayParticle(val position:Float3,val velocity:Float3,val ageSeconds:Float,val lifetimeSeconds:Float)
 data class MiningReport(val depositId:String,val extractedOreKg:Float,val excavatedVolumeCubicMeters:Float,val terrainVerticesChanged:Int,val remainingOreKg:Float)
-data class SwimLimbPose(val leftArmRadians:Float,val rightArmRadians:Float,val leftLegRadians:Float,val rightLegRadians:Float,val strokePhaseRadians:Float)
+data class SwimLimbPose(val leftArmRadians:Float,val rightArmRadians:Float,val leftLegRadians:Float,val rightLegRadians:Float,val strokePhaseRadians:Float,val leftForearmRadians:Float=0f,val rightForearmRadians:Float=0f,val leftShinRadians:Float=0f,val rightShinRadians:Float=0f,val spinePitchRadians:Float=0f)
 private data class WaveSource(val id:String,val x:Float,val z:Float,val amplitude:Float,val wavelength:Float,val speed:Float,val heading:Float)
 private data class CurrentSource(val center:Float3,val radius:Float,val velocity:Float3)
 private data class RiverSource(val link:WaterLink,val inflow:Float)
@@ -44,7 +44,8 @@ class MarineHydrologyGeologySystem {
  private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>()
  private val linkDischarge=mutableMapOf<String,Float>(); private val groundwaterFlow=mutableMapOf<String,Float>()
  private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>(); private val swimPhases=mutableMapOf<String,Float>(); private val swimBaseBoneRotations=mutableMapOf<String,Float3>()
- private val sprayParticles=mutableListOf<WaterfallSprayParticle>(); private var sprayAccumulator=0f
+ private val sprayParticles=mutableListOf<WaterfallSprayParticle>(); private val sprayRenderObjectIds=mutableListOf<String>(); private var sprayAccumulator=0f
+ private var excavationSequence=0L
  private var tideAmplitude=0f; private var tidePeriod=44714f; private var tidePhase=0f
  var elapsedSeconds:Double=0.0; private set
  fun registerCell(cell:HydroCell){require(cells.putIfAbsent(cell.id,cell)==null)}
@@ -74,6 +75,21 @@ class MarineHydrologyGeologySystem {
   stack+=layer;stack.sortByDescending{it.topMeters}
  }
  fun rocks()=rocks.values.toList(); fun minerals()=minerals.values.toList(); fun strata(columnId:String)=layers[columnId]?.toList().orEmpty()
+ /** Removes a vertical geological interval and preserves the unexcavated upper/lower layer sections. */
+ fun excavateLayerInterval(columnId:String,topMeters:Float,bottomMeters:Float):List<GeologicalLayer>{
+  require(columnId.isNotBlank()&&topMeters.isFinite()&&bottomMeters.isFinite()&&topMeters>bottomMeters)
+  val stack=layers[columnId]?:return emptyList();val removed=mutableListOf<GeologicalLayer>();val kept=mutableListOf<GeologicalLayer>()
+  stack.forEach{layer->
+   if(layer.topMeters<=bottomMeters||layer.bottomMeters>=topMeters){kept+=layer}
+   else{
+    removed+=layer.copy(topMeters=min(layer.topMeters,topMeters),bottomMeters=max(layer.bottomMeters,bottomMeters))
+    if(layer.topMeters>topMeters){excavationSequence++;kept+=layer.copy(id=layer.id+"-upper-"+excavationSequence,bottomMeters=topMeters)}
+    if(layer.bottomMeters<bottomMeters){excavationSequence++;kept+=layer.copy(id=layer.id+"-lower-"+excavationSequence,topMeters=bottomMeters)}
+   }
+  }
+  layers[columnId]=kept.sortedByDescending{it.topMeters}
+  return removed
+ }
  fun waveHeight(x:Float,z:Float)=waves.values.sumOf{w->
   val k=2f*PI.toFloat()/w.wavelength
   val depth=cells.values.minByOrNull{(it.center.x-x).pow(2)+(it.center.z-z).pow(2)}?.waterDepthMeters?.coerceAtLeast(0.05f)?:10f
@@ -158,6 +174,24 @@ class MarineHydrologyGeologySystem {
   return MarineAdvanceReport(elapsedSeconds,transferred,infiltrated,events,cells.keys.map(::sample))
  }
  fun waterfallSpraySnapshot()=sprayParticles.toList()
+ /** Materializes spray as real scene-rendered water particles and updates/removes them each physics step. */
+ fun syncWaterfallSprayToScene(scene:GameObjectScene){
+  val particles=sprayParticles.toList()
+  while(sprayRenderObjectIds.size<particles.size){
+   val obj=GameObject(name="Waterfall Spray",type=GameObjectType.SPHERE,
+    transform=ObjectTransform(scale=Float3(0.045f,0.045f,0.045f)),
+    mesh=MeshComponent(GameObjectType.SPHERE,Float3(0.48f,0.78f,0.94f)),
+    meshFilter=MeshFilterComponent(GameObjectType.SPHERE),meshRenderer=MeshRendererComponent(),
+    material=MaterialComponent(Float3(0.48f,0.78f,0.94f),metallic=0.04f,roughness=0.12f))
+   scene.add(obj);sprayRenderObjectIds+=obj.id
+  }
+  particles.forEachIndexed{index,particle->
+   scene.all().firstOrNull{it.id==sprayRenderObjectIds[index]}?.let{obj->
+    obj.transform=ObjectTransform(position=particle.position,scale=Float3(0.035f,0.05f,0.035f))
+   }
+  }
+  while(sprayRenderObjectIds.size>particles.size){val id=sprayRenderObjectIds.removeAt(sprayRenderObjectIds.lastIndex);scene.remove(id)}
+ }
  /** Buoyancy and hydrodynamic drag act on rigid bodies; characters receive upward swim support and current drift. */
  fun applyToScene(scene:GameObjectScene,dt:Float){
   scene.all().filter{it.active}.forEach{o->
@@ -181,10 +215,15 @@ class MarineHydrologyGeologySystem {
        val left=n.contains("left")||n.endsWith(".l")||n.endsWith("_l")
        val right=n.contains("right")||n.endsWith(".r")||n.endsWith("_r")
        val delta=when {
-        left&&(n.contains("arm")||n.contains("shoulder")) -> pose.leftArmRadians
-        right&&(n.contains("arm")||n.contains("shoulder")) -> pose.rightArmRadians
-        left&&(n.contains("leg")||n.contains("thigh")) -> pose.leftLegRadians
-        right&&(n.contains("leg")||n.contains("thigh")) -> pose.rightLegRadians
+        left&&n.contains("forearm") -> pose.leftForearmRadians
+        right&&n.contains("forearm") -> pose.rightForearmRadians
+        left&&n.contains("shin") -> pose.leftShinRadians
+        right&&n.contains("shin") -> pose.rightShinRadians
+        left&&(n.contains("arm")||n.contains("shoulder")||n.contains("hand")) -> pose.leftArmRadians
+        right&&(n.contains("arm")||n.contains("shoulder")||n.contains("hand")) -> pose.rightArmRadians
+        left&&(n.contains("leg")||n.contains("thigh")||n.contains("foot")) -> pose.leftLegRadians
+        right&&(n.contains("leg")||n.contains("thigh")||n.contains("foot")) -> pose.rightLegRadians
+        n.contains("spine")||n.contains("chest") -> pose.spinePitchRadians
         else -> 0f
        }
        if(delta!=0f) {
@@ -196,10 +235,11 @@ class MarineHydrologyGeologySystem {
       o.autoRig=animated
      }
     }
+    val limbDrag=limbHydrodynamicDrag(o.autoRig,b.linearVelocity,state.velocity,b.mass,dt)
     o.rigidBody=b.copy(linearVelocity=Float3(
-     b.linearVelocity.x+state.velocity.x*0.65f*dt+direction.x*stroke*2.2f*dt,
-     b.linearVelocity.y+0.8f*dt+direction.y*stroke*2.2f*dt,
-     b.linearVelocity.z+state.velocity.z*0.65f*dt+direction.z*stroke*2.2f*dt))
+     b.linearVelocity.x+state.velocity.x*0.65f*dt+direction.x*stroke*2.2f*dt+limbDrag.x,
+     b.linearVelocity.y+0.8f*dt+direction.y*stroke*2.2f*dt+limbDrag.y,
+     b.linearVelocity.z+state.velocity.z*0.65f*dt+direction.z*stroke*2.2f*dt+limbDrag.z))
    }
   }
  }
@@ -217,9 +257,30 @@ class MarineHydrologyGeologySystem {
     o.rigidBody=o.rigidBody!!.copy(linearVelocity=Float3(o.rigidBody!!.linearVelocity.x+dx/d*f,o.rigidBody!!.linearVelocity.y+dy/d*f,o.rigidBody!!.linearVelocity.z+dz/d*f))}
   }
  }
+ private fun limbHydrodynamicDrag(rig:AutoRigComponent?,bodyVelocity:Float3,waterVelocity:Float3,mass:Float,dt:Float):Float3 {
+  if(rig==null)return Float3()
+  var fx=0f;var fy=0f;var fz=0f
+  rig.bones.forEachIndexed{index,bone->
+   val n=bone.name.lowercase()
+   if(listOf("upperarm","forearm","hand","thigh","shin","foot","head","chest").none{n.contains(it)})return@forEachIndexed
+   val a=AutoRigging.posedHead(rig,index);val b=AutoRigging.posedTail(rig,index)
+   val length=distance(a,b).coerceAtLeast(0.01f)
+   val width=when{n.contains("thigh")->0.14f;n.contains("chest")->0.28f;n.contains("head")->0.16f;n.contains("upperarm")->0.09f;n.contains("forearm")->0.075f;n.contains("shin")->0.085f;else->0.06f}
+   val area=length*width
+   val rx=bodyVelocity.x-waterVelocity.x;val ry=bodyVelocity.y-waterVelocity.y;val rz=bodyVelocity.z-waterVelocity.z
+   val speed=sqrt(rx*rx+ry*ry+rz*rz)
+   if(speed>0.0001f){
+    val force=0.5f*1000f*0.9f*area*speed*speed
+    val scale=force/mass*dt/speed
+    fx-=rx*scale;fy-=ry*scale;fz-=rz*scale
+   }
+  }
+  return Float3(fx,fy,fz)
+ }
  fun swimPose(id:String):SwimLimbPose {
   val strength=swimInputs[id]?.second?:0f;val phase=swimPhases[id]?:0f;val wave=if(strength>0f)sin(phase) else 0f
-  return SwimLimbPose(wave*0.9f*strength,-wave*0.9f*strength,-wave*0.65f*strength,wave*0.65f*strength,phase)
+  return SwimLimbPose(wave*0.9f*strength,-wave*0.9f*strength,-wave*0.65f*strength,wave*0.65f*strength,phase,
+   -wave*0.42f*strength,wave*0.42f*strength,wave*0.32f*strength,-wave*0.32f*strength,sin(phase*0.5f)*0.12f*strength)
  }
  fun advanceSwimAnimation(id:String,deltaSeconds:Float,frequencyHz:Float=0.8f):SwimLimbPose {
   require(deltaSeconds.isFinite()&&deltaSeconds>=0f&&frequencyHz.isFinite()&&frequencyHz in 0.1f..4f)

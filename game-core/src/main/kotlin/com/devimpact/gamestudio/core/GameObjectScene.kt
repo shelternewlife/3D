@@ -677,7 +677,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val dt = total / steps
         repeat(steps) {
             waterSimulation.advance(dt)
-            marineHydrology?.let { hydro -> hydro.advance(dt); hydro.applyToScene(this,dt) }
+            marineHydrology?.let { hydro -> hydro.advance(dt); hydro.applyToScene(this,dt); hydro.syncWaterfallSprayToScene(this) }
             advanceVehicleSimulations(dt)
             entries.values.filter { it.active && it.vehicle == null && it.rigidBody?.let { body -> !body.isKinematic } == true }
                 .forEach { bodyObject ->

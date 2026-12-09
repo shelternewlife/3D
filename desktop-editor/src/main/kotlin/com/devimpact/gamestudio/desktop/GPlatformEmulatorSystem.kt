@@ -376,14 +376,19 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                                 color = androidx.compose.ui.graphics.Color.Black
                             ) {}
                             Text(
-                                "SAFE AREA +\${selectedProfile.safeTop} pt",
+                                "SAFE AREA +${selectedProfile.safeTop} pt",
                                 modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 22.dp),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.72f)
                             )
                             Surface(
+                                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
+                                    .fillMaxWidth().height(frameHeight * (selectedProfile.safeTop.toFloat() / logicalHeight)),
+                                color = androidx.compose.ui.graphics.Color(0x553B82F6)
+                            ) {}
+                            Surface(
                                 modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter)
-                                    .fillMaxWidth().height((frameHeight / logicalHeight) * selectedProfile.safeBottom),
+                                    .fillMaxWidth().height(frameHeight * (selectedProfile.safeBottom.toFloat() / logicalHeight)),
                                 color = androidx.compose.ui.graphics.Color(0x553B82F6)
                             ) {}
                             Surface(
@@ -401,7 +406,7 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                     OutlinedButton(onClick = { commandSequence++; runCommand = Triple("RESTART", null, commandSequence); lifecycleStatus = "Foreground • Restarted" }) { Text("Restart") }
                     OutlinedButton(onClick = { commandSequence++; runCommand = Triple("STOP", null, commandSequence); activeTouches = emptySet(); lifecycleStatus = "Stopped" }) { Text("Stop") }
                     Spacer(Modifier.weight(1f))
-                    Text("FPS \${"%.0f".format(metrics.fps)}", style = MaterialTheme.typography.labelMedium)
+                    Text("FPS ${"%.0f".format(metrics.fps)}", style = MaterialTheme.typography.labelMedium)
                 }
                 Text("Multi-touch contact pad • select several contacts simultaneously", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -413,7 +418,7 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                         )
                     }
                     Spacer(Modifier.weight(1f))
-                    Text("\${activeTouches.size} active", style = MaterialTheme.typography.labelSmall)
+                    Text("${activeTouches.size} active", style = MaterialTheme.typography.labelSmall)
                 }
                 Text("Lifecycle / interruption simulation • $lifecycleStatus", style = MaterialTheme.typography.labelLarge)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

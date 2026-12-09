@@ -75,6 +75,17 @@ class InsectEvolutionSystemTest {
             s.individual(it.id).colonyRole == InsectColonyRole.DRONE })
     }
 
+    @Test fun namedStrainsAndHybridGenerationsAreTracked() {
+        val s = system()
+        val mother = s.createFounder("strain-a", "aphid", InsectSex.FEMALE, strainId = "amber")
+        val father = s.createFounder("strain-b", "aphid", InsectSex.MALE, strainId = "silver")
+        val child = s.mate(mother.id, father.id).first()
+        assertEquals("hybrid:amber+silver", child.genome.strainId)
+        val generation = s.evolutionSummary("aphid").single { it.generation == 1 }
+        assertEquals(3, generation.strainPopulations.values.sum())
+        assertEquals(3, generation.strainPopulations["hybrid:amber+silver"])
+    }
+
     @Test fun snapshotsPreserveGeneticsPregnancyAndColonies() {
         val s = system(InsectReproductionMode.VIVIPAROUS)
         val mother = s.createFounder("mother", "aphid", InsectSex.FEMALE)

@@ -106,7 +106,8 @@ class CriminalActivitySystem(private val scene:GameObjectScene,private val econo
     trace.transform=ObjectTransform(pos(next.actorId))
     trace.collider=trace.collider!!.copy(shape=ColliderShape.BOX)
     police.registerEvidenceTarget(society,"crime-scene-evidence:"+next.id,report.id,trace.id,"Physical trace recorded at the simulated offense location.",next.detectionRisk.coerceAtLeast(0.5f),reporter)
-    startPursuit(report.id)
+    val dispatched=police.dispatchVehicleToReport(society,report.id)
+    startPursuit(report.id,dispatched?.officerId)
     val pursuitOfficer=pursuits.values.firstOrNull{it.reportId==report.id}?.officerId
     val investigator=police.snapshot().officers.firstOrNull{it.characterId!=pursuitOfficer&&pursuits.values.none{p->p.officerId==it.characterId&&(p.status==CriminalPursuitStatus.ACTIVE||p.status==CriminalPursuitStatus.CONTACT)}}
     if(investigator!=null)police.startInvestigation(society,"auto-investigation:"+next.id,report.id,investigator.characterId)
@@ -125,11 +126,11 @@ class CriminalActivitySystem(private val scene:GameObjectScene,private val econo
    else if(distance(p.lastKnownPosition,suspect.transform.position)>1.5f||movement.agents().none{it.objectId==p.officerId&&it.moving}){movement.setDestination(p.officerId,suspect.transform.position,speed=2.8f);pursuits[p.id]=p.copy(status=CriminalPursuitStatus.ACTIVE,lastKnownPosition=suspect.transform.position)}
   }
  }
- private fun startPursuit(reportId:String) {
+ private fun startPursuit(reportId:String,excludedOfficerId:String?=null) {
   val report=society.crimeReport(reportId)?:return
   val suspect=scene.find(report.accusedId)?:return
   val assigned=pursuits.values.filter{it.status==CriminalPursuitStatus.ACTIVE||it.status==CriminalPursuitStatus.CONTACT}.map{it.officerId}.toSet()
-  val officer=police.snapshot().officers.filter{it.characterId !in assigned}.minByOrNull{distance(pos(it.characterId),suspect.transform.position)}?:return
+  val officer=police.snapshot().officers.filter{it.characterId !in assigned&&it.characterId!=excludedOfficerId}.minByOrNull{distance(pos(it.characterId),suspect.transform.position)}?:return
   if(movement.agents().none{it.objectId==officer.characterId})movement.registerResident(officer.characterId,speed=2.8f)
   movement.setDestination(officer.characterId,suspect.transform.position,speed=2.8f)
   val pursuit=CriminalPursuit("pursuit:"+reportId,reportId,suspect.id,officer.characterId,CriminalPursuitStatus.ACTIVE,suspect.transform.position)

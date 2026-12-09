@@ -225,6 +225,23 @@ class SocialOrganizationSystem(
         conflicts[conflictId]=next
         return next
     }
+    fun declareCeasefire(conflictId:String):SocialConflict {
+        val old=conflicts[conflictId]?:error("Conflict does not exist.")
+        check(old.status==SocialConflictStatus.ACTIVE)
+        return old.copy(status=SocialConflictStatus.CEASEFIRE).also{conflicts[conflictId]=it}
+    }
+    fun resumeConflict(conflictId:String):SocialConflict {
+        val old=conflicts[conflictId]?:error("Conflict does not exist.")
+        check(old.status==SocialConflictStatus.CEASEFIRE)
+        return old.copy(status=SocialConflictStatus.ACTIVE).also{conflicts[conflictId]=it}
+    }
+    fun settleConflict(conflictId:String):SocialConflict {
+        val old=conflicts[conflictId]?:error("Conflict does not exist.")
+        check(old.status==SocialConflictStatus.ACTIVE||old.status==SocialConflictStatus.CEASEFIRE)
+        val next=old.copy(status=SocialConflictStatus.RESOLVED,winnerOrganizationId=null)
+        conflicts[conflictId]=next
+        return next
+    }
     fun resolveConflict(conflictId:String):SocialConflict {
         val old=conflicts[conflictId]?:error("Conflict does not exist.")
         check(old.status==SocialConflictStatus.ACTIVE)

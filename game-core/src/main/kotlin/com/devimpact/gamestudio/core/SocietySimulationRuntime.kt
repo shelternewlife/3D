@@ -330,7 +330,8 @@ class SocietySimulationRuntime(
  private val criminalWorld:CriminalWorldExpansionSystem?=null,
  private val socialOrganizations:SocialOrganizationSystem?=null,
  private val socialConflictCombat:SocialConflictCombatSystem?=null,
- private val socialReactionBehavior:SocialReactionBehaviorSystem?=null
+ private val socialReactionBehavior:SocialReactionBehaviorSystem?=null,
+ private val civicGovernance:CivicGovernanceSystem?=null
 ) {
  private val communitySettlements=linkedMapOf<String,String>()
  private val treasuryWallets=linkedMapOf<String,String>()
@@ -356,6 +357,7 @@ class SocietySimulationRuntime(
   criminalWorld?.advance(deltaSeconds)
   criminalWorld?.snapshot()?.criminalEconomy?.gangs?.forEach { gang -> socialOrganizations?.synchronizeGang(gang) }
   socialOrganizations?.advance(deltaSeconds)
+  civicGovernance?.advance(deltaSeconds)
   if(socialOrganizations!=null) {
    socialConflictCombat?.advance(scene,movement,socialOrganizations,deltaSeconds)
    socialReactionBehavior?.advance(scene,movement,society,socialOrganizations,deltaSeconds)

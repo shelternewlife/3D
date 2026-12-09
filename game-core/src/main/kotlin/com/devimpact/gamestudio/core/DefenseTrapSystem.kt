@@ -64,7 +64,11 @@ object DefenseTrapSystem {
    val target=scene.all().firstOrNull { o ->
     if(!o.active || !teams.areHostile(t.rootObjectId,o.id)) return@firstOrNull false
     when(t.kind) {
-     DefenseTrapKind.PROXIMITY_MINE,DefenseTrapKind.PRESSURE_MINE -> dist(o.transform.position,t.position)<=t.triggerRadius
+     DefenseTrapKind.PROXIMITY_MINE -> dist(o.transform.position,t.position)<=t.triggerRadius
+     DefenseTrapKind.PRESSURE_MINE -> {
+      val dx=o.transform.position.x-t.position.x; val dz=o.transform.position.z-t.position.z
+      sqrt(dx*dx+dz*dz)<=t.triggerRadius && kotlin.math.abs(o.transform.position.y-t.position.y)<=0.65f
+     }
      DefenseTrapKind.TRIPWIRE -> previous[o.id]?.let { crosses(it,o.transform.position,t.position,requireNotNull(t.tripwireEnd)) } ?: false
     }
    } ?: return@map t

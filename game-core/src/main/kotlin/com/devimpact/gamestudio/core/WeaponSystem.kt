@@ -130,12 +130,14 @@ data class WeaponBattleState(
     val weapons: Map<String, WeaponInstance> = emptyMap(),
     val health: Map<String, WeaponHealth> = emptyMap(),
     val projectiles: List<WeaponProjectile> = emptyList(),
-    val sequence: Long = 0L
+    val sequence: Long = 0L,
+    val shields: Map<String, DefenseShieldState> = emptyMap()
 ) {
     init {
         require(sequence >= 0L)
         require(weapons.size <= 10000 && health.size <= 100000 && projectiles.size <= 100000)
         require(weapons.all { it.key == it.value.id })
+        require(shields.size <= 100000 && shields.all { it.key == it.value.targetId })
     }
 }
 
@@ -419,9 +421,14 @@ object WeaponSystem {
                 BodyRegion.LEFT_LEG, BodyRegion.RIGHT_LEG -> 0.8f
             }
             val rawDamage = damage * falloff
+            val shieldResult = ShieldSystem.absorb(next.shields[id], rawDamage, damageType)
+            if (shieldResult.state != null) {
+                next = next.copy(shields = next.shields + (id to shieldResult.state))
+                ShieldSystem.syncVisual(scene, shieldResult.state)
+            }
             val armorAbsorption = if (damageType == WeaponDamageType.MELEE) 0f else (1f - armorPiercing) * 0.65f
-            val absorbed = minOf(health.armor, rawDamage * armorAbsorption)
-            val healthDamage = ((rawDamage - absorbed) * multiplier).coerceAtLeast(0f)
+            val absorbed = minOf(health.armor, shieldResult.remainingDamage * armorAbsorption)
+            val healthDamage = ((shieldResult.remainingDamage - absorbed) * multiplier).coerceAtLeast(0f)
             val current = (health.current - healthDamage).coerceAtLeast(0f)
             val regional = health.regionHealth[region] ?: health.maximum
             val regionDamage = (regional - rawDamage * multiplier).coerceAtLeast(0f)
@@ -432,6 +439,22 @@ object WeaponSystem {
                 sourceId = sourceId, targetId = id, amount = healthDamage, position = position, bodyRegion = region)
         }
         return next to events
+    }
+
+    /** Applies a direct gameplay hit through the same shield -> armor -> health pipeline used by weapons. */
+    fun applyDamageForTesting(scene: GameObjectScene, state: WeaponBattleState, targetId: String,
+                              damage: Float, damageType: WeaponDamageType): WeaponBattleState {
+        require(damage.isFinite() && damage >= 0f)
+        val health = state.health[targetId] ?: error("Target health is not registered.")
+        if (health.eliminated) return state
+        val shieldResult = ShieldSystem.absorb(state.shields[targetId], damage, damageType)
+        var next = if (shieldResult.state != null) state.copy(shields = state.shields + (targetId to shieldResult.state)) else state
+        shieldResult.state?.let { ShieldSystem.syncVisual(scene, it) }
+        val absorbed = minOf(health.armor, shieldResult.remainingDamage * if (damageType == WeaponDamageType.MELEE) 0f else 0.65f)
+        val remaining = (shieldResult.remainingDamage - absorbed).coerceAtLeast(0f)
+        val updated = health.copy(current = (health.current - remaining).coerceAtLeast(0f),
+            armor = health.armor - absorbed, eliminated = health.current - remaining <= 0f)
+        return next.copy(health = next.health + (targetId to updated))
     }
 
     /** Maps a world-space impact point to an anatomical region of the target. */

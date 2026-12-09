@@ -14,11 +14,11 @@ import kotlin.math.atan2
 @Serializable enum class InfantryEquipmentRarity { COMMON, RARE, EPIC, LEGENDARY }
 
 val InfantryEquipmentKind.slot: InfantryEquipmentSlot get() = when(this) {
-    HELMET, EYE_PROTECTION, NIGHT_VISION, HEADLAMP, RESPIRATOR, BINOCULARS -> InfantryEquipmentSlot.HEAD
-    BODY_ARMOR, CAMOUFLAGE, BOOTS -> InfantryEquipmentSlot.BODY
-    GLOVES, MULTITOOL, REPAIR_KIT, BREACH_TOOL -> InfantryEquipmentSlot.HANDS
-    BACKPACK, RADIO, MAP_CASE, ROPE -> InfantryEquipmentSlot.BACK
-    RADIO_JAMMER, COMPASS, GPS, RANGEFINDER, MEDICAL_KIT, DETECTOR, CLIMBING_HARNESS -> InfantryEquipmentSlot.SPECIAL
+    InfantryEquipmentKind.HELMET, InfantryEquipmentKind.EYE_PROTECTION, InfantryEquipmentKind.NIGHT_VISION, InfantryEquipmentKind.HEADLAMP, InfantryEquipmentKind.RESPIRATOR, InfantryEquipmentKind.BINOCULARS -> InfantryEquipmentSlot.HEAD
+    InfantryEquipmentKind.BODY_ARMOR, InfantryEquipmentKind.CAMOUFLAGE, InfantryEquipmentKind.BOOTS -> InfantryEquipmentSlot.BODY
+    InfantryEquipmentKind.GLOVES, InfantryEquipmentKind.MULTITOOL, InfantryEquipmentKind.REPAIR_KIT, InfantryEquipmentKind.BREACH_TOOL -> InfantryEquipmentSlot.HANDS
+    InfantryEquipmentKind.BACKPACK, InfantryEquipmentKind.RADIO, InfantryEquipmentKind.MAP_CASE, InfantryEquipmentKind.ROPE -> InfantryEquipmentSlot.BACK
+    InfantryEquipmentKind.RADIO_JAMMER, InfantryEquipmentKind.COMPASS, InfantryEquipmentKind.GPS, InfantryEquipmentKind.RANGEFINDER, InfantryEquipmentKind.MEDICAL_KIT, InfantryEquipmentKind.DETECTOR, InfantryEquipmentKind.CLIMBING_HARNESS -> InfantryEquipmentSlot.SPECIAL
 }
 @Serializable data class InfantryEquipmentItem(
     val kind:InfantryEquipmentKind,

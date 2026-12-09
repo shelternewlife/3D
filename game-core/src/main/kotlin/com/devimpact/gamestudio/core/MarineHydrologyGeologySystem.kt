@@ -43,7 +43,7 @@ class MarineHydrologyGeologySystem {
  private val rocks=linkedMapOf<String,RockDeposit>(); private val minerals=linkedMapOf<String,MineralDeposit>()
  private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>()
  private val linkDischarge=mutableMapOf<String,Float>(); private val groundwaterFlow=mutableMapOf<String,Float>()
- private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>(); private val swimPhases=mutableMapOf<String,Float>()
+ private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>(); private val swimPhases=mutableMapOf<String,Float>(); private val swimBaseBoneRotations=mutableMapOf<String,Float3>()
  private val sprayParticles=mutableListOf<WaterfallSprayParticle>(); private var sprayAccumulator=0f
  private var tideAmplitude=0f; private var tidePeriod=44714f; private var tidePhase=0f
  var elapsedSeconds:Double=0.0; private set
@@ -178,15 +178,20 @@ class MarineHydrologyGeologySystem {
       var animated=rig
       rig.bones.forEachIndexed { index,bone ->
        val n=bone.name.lowercase()
+       val left=n.contains("left")||n.endsWith(".l")||n.endsWith("_l")
+       val right=n.contains("right")||n.endsWith(".r")||n.endsWith("_r")
        val delta=when {
-        n.contains("left")&&(n.contains("arm")||n.contains("shoulder")) -> pose.leftArmRadians
-        n.contains("right")&&(n.contains("arm")||n.contains("shoulder")) -> pose.rightArmRadians
-        n.contains("left")&&(n.contains("leg")||n.contains("thigh")) -> pose.leftLegRadians
-        n.contains("right")&&(n.contains("leg")||n.contains("thigh")) -> pose.rightLegRadians
+        left&&(n.contains("arm")||n.contains("shoulder")) -> pose.leftArmRadians
+        right&&(n.contains("arm")||n.contains("shoulder")) -> pose.rightArmRadians
+        left&&(n.contains("leg")||n.contains("thigh")) -> pose.leftLegRadians
+        right&&(n.contains("leg")||n.contains("thigh")) -> pose.rightLegRadians
         else -> 0f
        }
-       if(delta!=0f) animated=AutoRigging.setBoneRotation(animated,index,Float3(
-        bone.rotationDegrees.x+delta*57.29578f,bone.rotationDegrees.y,bone.rotationDegrees.z))
+       if(delta!=0f) {
+        val key=o.id+":"+index
+        val base=swimBaseBoneRotations.getOrPut(key){bone.rotationDegrees}
+        animated=AutoRigging.setBoneRotation(animated,index,Float3(base.x+delta*57.29578f,base.y,base.z))
+       }
       }
       o.autoRig=animated
      }

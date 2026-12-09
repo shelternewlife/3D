@@ -47,7 +47,9 @@ import kotlin.math.min
     val mutationRate: Float = 0.001f,
     val mutationMagnitude: Float = 0.08f,
     val maximumPopulation: Int = 100000,
-    val social: Boolean = false
+    val social: Boolean = false,
+    val preferredTemperatureC: Float = 25f,
+    val temperatureToleranceC: Float = 15f
 ) {
     init {
         require(speciesId.isNotBlank())
@@ -57,6 +59,8 @@ import kotlin.math.min
         require(dailyMortality.isFinite() && dailyMortality in 0f..1f)
         require(mutationRate.isFinite() && mutationRate in 0f..1f)
         require(mutationMagnitude.isFinite() && mutationMagnitude in 0f..1f && maximumPopulation > 0)
+        require(preferredTemperatureC.isFinite() && preferredTemperatureC in -20f..60f)
+        require(temperatureToleranceC.isFinite() && temperatureToleranceC > 0f && temperatureToleranceC <= 50f)
         require(reproductionMode != InsectReproductionMode.VIVIPAROUS || gestationDays > 0f)
     }
 }
@@ -236,7 +240,8 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
         require(mother.speciesId == father.speciesId && mother.stage == InsectLifeStage.ADULT && father.stage == InsectLifeStage.ADULT)
         require(mother.health > 0.25f && father.health > 0.25f && mother.pregnancy == null)
         val profile = species.getValue(mother.speciesId)
-        val count = offspringCount ?: profile.offspringPerBirth
+        val fecundity = 0.5f + mother.genome.trait(GeneticTrait.FECUNDITY)
+        val count = offspringCount ?: max(1, (profile.offspringPerBirth * fecundity).toInt())
         require(count in 1..profile.maximumPopulation)
         if (profile.reproductionMode == InsectReproductionMode.VIVIPAROUS) {
             individuals[motherId] = mother.copy(pregnancy = InsectPregnancy(fatherId, profile.gestationDays, count))
@@ -276,8 +281,9 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
     fun snapshot() = InsectSimulationSnapshot(elapsedDays = elapsedDays, randomState = randomState, nextId = nextId,
         species = species.values.toList(), individuals = individuals.values.toList(), colonies = colonies.values.toList())
 
-    fun advance(deltaDays: Float): InsectAdvanceReport {
+    fun advance(deltaDays: Float, ambientTemperatureC: Float = 25f): InsectAdvanceReport {
         require(deltaDays.isFinite() && deltaDays in 0f..365f)
+        require(ambientTemperatureC.isFinite() && ambientTemperatureC in -100f..100f)
         var eggs = 0
         var births = 0
         var deaths = 0
@@ -304,7 +310,7 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                     } else next = next.copy(pregnancy = pregnancy.copy(daysRemaining = left))
                 }
                 if (next.stage != InsectLifeStage.DEAD) {
-                    val rate = next.genome.trait(GeneticTrait.DEVELOPMENT_RATE).coerceIn(0.25f, 2f)
+                    val rate = 0.5f + next.genome.trait(GeneticTrait.DEVELOPMENT_RATE)
                     val developmentAge = next.ageDays * rate
                     val target = when (next.stage) {
                         InsectLifeStage.EGG -> if (developmentAge >= profile.eggDays) InsectLifeStage.LARVA else next.stage
@@ -318,11 +324,14 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
                         } else next.colonyRole); transitions++
                     }
                     if (next.stage == InsectLifeStage.ADULT && next.ageDays > profile.eggDays + profile.larvaDays + profile.pupaDays + profile.adultLifeDays *
-                        next.genome.trait(GeneticTrait.LONGEVITY).coerceIn(0.25f, 2f)) {
+                        (0.5f + next.genome.trait(GeneticTrait.LONGEVITY))) {
                         next = next.copy(stage = InsectLifeStage.DEAD, pregnancy = null)
                     } else {
                         val resistance = next.genome.trait(GeneticTrait.DISEASE_RESISTANCE)
-                        val mortality = (profile.dailyMortality * (1.5f - resistance)).coerceIn(0f, 1f)
+                        val coldLimit = profile.preferredTemperatureC - profile.temperatureToleranceC * (0.5f + next.genome.trait(GeneticTrait.COLD_TOLERANCE))
+                        val heatLimit = profile.preferredTemperatureC + profile.temperatureToleranceC * (0.5f + next.genome.trait(GeneticTrait.HEAT_TOLERANCE))
+                        val thermalStress = max(0f, max(coldLimit - ambientTemperatureC, ambientTemperatureC - heatLimit)) / 20f
+                        val mortality = (profile.dailyMortality * (1.5f - resistance) * (1.5f - next.health) + thermalStress * 0.01f).coerceIn(0f, 1f)
                         if (nextUnit() < mortality * dt) next = next.copy(stage = InsectLifeStage.DEAD, pregnancy = null)
                     }
                 }
@@ -332,7 +341,10 @@ class InsectEvolutionSystem(initial: InsectSimulationSnapshot = InsectSimulation
             for ((colonyId, colony) in colonies.toMap()) {
                 val living = colony.memberIds.mapNotNull(individuals::get).filter { it.stage != InsectLifeStage.DEAD }
                 val adults = living.count { it.stage == InsectLifeStage.ADULT }
-                val need = adults * species.getValue(colony.speciesId).dailyFoodKgPerAdult * dt
+                val profile = species.getValue(colony.speciesId)
+                val bodyFactor = if (adults == 0) 1f else living.filter { it.stage == InsectLifeStage.ADULT }.map { 0.5f + it.genome.trait(GeneticTrait.BODY_SIZE) }.average().toFloat()
+                val foragingFactor = if (adults == 0) 1f else living.filter { it.stage == InsectLifeStage.ADULT }.map { 0.5f + it.genome.trait(GeneticTrait.FORAGING_EFFICIENCY) }.average().toFloat()
+                val need = adults * profile.dailyFoodKgPerAdult * bodyFactor / foragingFactor * dt
                 val consumed = min(colony.foodKg, need)
                 val shortage = if (need <= 0f) 0f else 1f - consumed / need
                 val health = (colony.health - shortage * 0.025f * dt + (1f - shortage) * 0.002f * dt).coerceIn(0f, 1f)

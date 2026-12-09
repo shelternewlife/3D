@@ -8,7 +8,7 @@ android {
     compileSdk = providers.gradleProperty("devimpactCompileSdk").orElse("35").get().toInt()
     defaultConfig {
         manifestPlaceholders["devimpactAdMobAppId"] =
-            providers.gradleProperty("devimpactAdMobAppId").orElse("ca-app-pub-3940256099942544~3347511713").get()
+            providers.gradleProperty("devimpactAdMobAppId").orElse("").get().ifBlank { "ca-app-pub-3940256099942544~3347511713" }
         buildConfigField("boolean", "ADMOB_ENABLED", providers.gradleProperty("devimpactAdMobEnabled").orElse("false").get())
         buildConfigField("boolean", "ADMOB_TEST_MODE", providers.gradleProperty("devimpactAdMobTestMode").orElse("true").get())
         buildConfigField("String", "ADMOB_BANNER_UNIT_ID", "\"${providers.gradleProperty("devimpactAdMobBannerUnitId").orElse("").get()}\"")

@@ -59,7 +59,7 @@ class MainActivity : Activity() {
                         if (abs(dx) < threshold && abs(dy) < threshold) return true
                         queueEvent {
                             if (engine.snapshot().isGameOver) {
-                                if (::adMob.isInitialized) adMob.showInterstitial()
+                                if (::adMob.isInitialized) runOnUiThread { adMob.showInterstitial() }
                                 engine.reset()
                             } else if (abs(dx) > abs(dy)) {
                                 if (dx < 0f) engine.moveLeft() else engine.moveRight()
@@ -140,7 +140,7 @@ class MainActivity : Activity() {
         }
         bannerSlot = FrameLayout(this).apply { visibility = android.view.View.GONE }
         nativeAdSlot = FrameLayout(this).apply { visibility = android.view.View.GONE }
-        val privacyButton = Button(this).apply { text = "PRIVACY OPTIONS"; setOnClickListener { if (::adMob.isInitialized) adMob.showPrivacyOptions() } }
+        val privacyButton = Button(this).apply { text = "PRIVACY OPTIONS"; visibility = if (BuildConfig.ADMOB_ENABLED) android.view.View.VISIBLE else android.view.View.GONE; setOnClickListener { if (::adMob.isInitialized) adMob.showPrivacyOptions() } }
         val rewardedButton = Button(this).apply {
             text = "WATCH REWARDED AD"
             visibility = if (BuildConfig.ADMOB_ENABLED && BuildConfig.ADMOB_REWARDED_ENABLED) android.view.View.VISIBLE else android.view.View.GONE

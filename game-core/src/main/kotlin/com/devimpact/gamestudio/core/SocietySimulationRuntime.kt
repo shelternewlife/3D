@@ -3,7 +3,7 @@ package com.devimpact.gamestudio.core
 import kotlinx.serialization.Serializable
 import kotlin.math.sqrt
 
-@Serializable enum class PoliceCustodyStatus { MOVING_TO_CELL, DETAINED, ESCORTING_TO_COURT, AT_COURT, RELEASED }
+@Serializable enum class PoliceCustodyStatus { MOVING_TO_CELL, DETAINED, ESCORTING_TO_COURT, AT_COURT, RELEASING, RELEASED }
 @Serializable enum class PoliceResponseStatus { PATROL, EN_ROUTE, ON_SCENE }
 @Serializable enum class PoliceInvestigationStatus { AWAITING_LEADS, TRAVELLING, SEARCHING, COMPLETED }
 @Serializable data class PoliceWarrant(val id:String,val caseId:String,val accusedId:String,val issuedBy:String,val reason:String,val issuedAtDay:Long) {
@@ -107,7 +107,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  fun createPatrolVehicle(name:String,position:Float3,officerId:String,patrolRoute:List<Float3>):PolicePatrolVehicle {
   require(officerId in officers&&patrolRoute.isNotEmpty()&&patrolRoute.size<=128)
   val build=scene.createVehicle(VehicleKind.POLICE_SUV,name,position)
-  scene.setVehicleLighting(build.rootId,headlights=true,emergency=true)
+  scene.setVehicleLighting(build.rootId,headlights=true,emergency=false)
   scene.setVehicleSiren(build.rootId,false)
   scene.startVehicleAutopilot(build.rootId,patrolRoute,targetSpeed=11f,waypointRadius=3f)
   return PolicePatrolVehicle(build.rootId,officerId,patrolRoute).also{patrolVehicles[build.rootId]=it}
@@ -220,6 +220,15 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
     scene.startVehicleAutopilot(record.vehicleId,record.patrolRoute,targetSpeed=11f,waypointRadius=3f)
    }
   }
+  patrolVehicles.values.toList().filter{it.status==PoliceResponseStatus.ON_SCENE}.forEach{record->
+   val completed=society.snapshot().cases.none{it.reportId==record.activeCaseId&&it.status!=CourtCaseStatus.CLOSED}
+   if(completed) {
+    scene.setVehicleSiren(record.vehicleId,false)
+    scene.setVehicleLighting(record.vehicleId,headlights=true,emergency=false)
+    scene.startVehicleAutopilot(record.vehicleId,record.patrolRoute,targetSpeed=11f,waypointRadius=3f)
+    patrolVehicles[record.vehicleId]=record.copy(activeCaseId=null,status=PoliceResponseStatus.PATROL)
+   }
+  }
   advanceInvestigations(society)
   val assignedOfficers=investigations.values.filter{it.status!=PoliceInvestigationStatus.COMPLETED}.map{it.officerId}.toSet()
   officers.values.toList().filter{it.characterId !in assignedOfficers}.forEach{officer->
@@ -237,6 +246,9 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
      facility.cellDoorIds.getOrNull(record.cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=true)}}
      custody[record.characterId]=record.copy(status=PoliceCustodyStatus.DETAINED,courtPosition=null)
     }
+   } else if(record.status==PoliceCustodyStatus.RELEASING) {
+    val exit=record.releasedAt?:return@forEach
+    if(distance(obj.transform.position,exit)<=1.5f)custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED)
    } else if(record.status==PoliceCustodyStatus.ESCORTING_TO_COURT) {
     val destination=record.courtPosition?:return@forEach
     if(distance(obj.transform.position,destination)<=1.5f) custody[record.characterId]=record.copy(status=PoliceCustodyStatus.AT_COURT)
@@ -255,7 +267,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
       facility.cellDoorIds.getOrNull(record.cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=false)}}
       val release=Float3(root.transform.position.x+facility.releasePosition.x,root.transform.position.y+facility.releasePosition.y,root.transform.position.z+facility.releasePosition.z)
       movement.setDestination(record.characterId,release,speed=1.2f)
-      custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASED,releasedAt=release,courtPosition=null)
+      custody[record.characterId]=record.copy(status=PoliceCustodyStatus.RELEASING,releasedAt=release,courtPosition=null)
      }
     }
    }

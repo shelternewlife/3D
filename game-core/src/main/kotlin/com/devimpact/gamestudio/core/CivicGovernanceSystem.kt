@@ -6,6 +6,7 @@ import kotlinx.serialization.Serializable
 @Serializable enum class CivicRivalryStatus { ACTIVE, RECONCILED, ESCALATED }
 @Serializable enum class CivicWarStatus { ACTIVE, CEASEFIRE, PEACE, ENDED }
 @Serializable enum class CivicDecisionStatus { PROPOSED, APPROVED, REJECTED, EXECUTED }
+@Serializable enum class CivicDecisionAction { NONE, SET_TAX_RATE, ALLOCATE_BUDGET }
 @Serializable enum class CivicPolicyKind { TAX_RATE, BUDGET_ALLOCATION, PUBLIC_SERVICE_PRIORITY, PUBLIC_ORDER, DEVELOPMENT }
 @Serializable enum class CivicElectionStatus { REGISTRATION, CAMPAIGN, VOTING, CERTIFIED, CANCELLED }
 
@@ -27,8 +28,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class CivicWar(val id:String,val socialConflictId:String,val aggressorId:String,val defenderId:String,val declaredAtDay:Long,val status:CivicWarStatus=CivicWarStatus.ACTIVE,val casualties:Int=0) {
  init { require(listOf(id,socialConflictId,aggressorId,defenderId).all{it.isNotBlank()}&&aggressorId!=defenderId&&declaredAtDay>=0L&&casualties>=0) }
 }
-@Serializable data class CivicDecision(val id:String,val governmentId:String,val title:String,val description:String,val proposedBy:String,val status:CivicDecisionStatus=CivicDecisionStatus.PROPOSED,val votesFor:Int=0,val votesAgainst:Int=0,val executedAtDay:Long?=null) {
- init { require(listOf(id,governmentId,title,description,proposedBy).all{it.isNotBlank()}&&votesFor>=0&&votesAgainst>=0&&executedAtDay?.let{it>=0L}!=false) }
+@Serializable data class CivicDecision(val id:String,val governmentId:String,val title:String,val description:String,val proposedBy:String,val status:CivicDecisionStatus=CivicDecisionStatus.PROPOSED,val votesFor:Int=0,val votesAgainst:Int=0,val executedAtDay:Long?=null,val action:CivicDecisionAction=CivicDecisionAction.NONE,val target:String="",val numericValue:Long=0L) {
+ init { require(listOf(id,governmentId,title,description,proposedBy).all{it.isNotBlank()}&&votesFor>=0&&votesAgainst>=0&&executedAtDay?.let{it>=0L}!=false&&numericValue>=0L) }
 }
 @Serializable data class CivicPolicy(val id:String,val governmentId:String,val title:String,val kind:CivicPolicyKind,val numericValue:Long,val target:String,val active:Boolean=true,val enactedAtDay:Long=0L) {
  init { require(listOf(id,governmentId,title,target).all{it.isNotBlank()}&&enactedAtDay>=0L) }
@@ -75,6 +76,7 @@ class CivicGovernanceSystem(
  private val elections=linkedMapOf<String,CivicElection>().apply{initial.elections.forEach{put(it.id,it)}}
  private val transfers=initial.powerTransfers.toMutableList()
  private var currentDay=initial.currentDay
+ private var dayClockSeconds=initial.currentDay.toDouble()*86400.0
 
  fun snapshot()=CivicGovernanceSnapshot(governments.values.toList(),officials.values.toList(),negotiations.values.toList(),rivalries.values.toList(),tradeRelations.values.toList(),wars.values.toList(),decisions.values.toList(),policies.values.toList(),elections.values.toList(),transfers.toList(),currentDay)
  fun government(id:String)=governments[id]
@@ -188,11 +190,11 @@ class CivicGovernanceSystem(
   return old.copy(status=CivicWarStatus.PEACE).also{wars[warId]=it}
  }
 
- fun proposeDecision(id:String,governmentId:String,actorId:String,title:String,description:String):CivicDecision {
+ fun proposeDecision(id:String,governmentId:String,actorId:String,title:String,description:String,action:CivicDecisionAction=CivicDecisionAction.NONE,target:String="",numericValue:Long=0L):CivicDecision {
   val gov=governments[governmentId]?:error("Government missing.")
   require(actorId==gov.executiveId||officials.values.any{it.governmentId==governmentId&&it.characterId==actorId&&it.active})
   require(id !in decisions)
-  return CivicDecision(id,governmentId,title,description,actorId).also{decisions[id]=it}
+  return CivicDecision(id,governmentId,title,description,actorId,action=action,target=target,numericValue=numericValue).also{decisions[id]=it}
  }
  fun voteDecision(id:String,officialId:String,approve:Boolean):CivicDecision {
   val old=decisions[id]?:error("Decision missing.")
@@ -212,6 +214,16 @@ class CivicGovernanceSystem(
  fun executeDecision(id:String):CivicDecision {
   val old=decisions[id]?:error("Decision missing.")
   check(old.status==CivicDecisionStatus.APPROVED)
+  val gov=governments[old.governmentId]?:error("Government missing.")
+  val city=settlements.settlement(gov.settlementId)?:error("Settlement missing.")
+  when(old.action) {
+   CivicDecisionAction.NONE -> Unit
+   CivicDecisionAction.SET_TAX_RATE -> settlements.setTaxRate(city.id,old.numericValue.toInt().also{require(it in 0..3000)})
+   CivicDecisionAction.ALLOCATE_BUDGET -> {
+    val category=MunicipalBudgetCategory.valueOf(old.target)
+    finance.allocateBudget(economy,city,category,old.numericValue)
+   }
+  }
   return old.copy(status=CivicDecisionStatus.EXECUTED,executedAtDay=currentDay).also{decisions[id]=it}
  }
 
@@ -267,6 +279,16 @@ class CivicGovernanceSystem(
   elections[electionId]=old.copy(status=CivicElectionStatus.CAMPAIGN,campaignEvents=old.campaignEvents+event)
   return event
  }
+ fun spendCampaignBudget(electionId:String,candidateId:String,recipientWalletId:String,amountMinor:Long,description:String):CivicCampaignEvent {
+  val old=elections[electionId]?:error("Election missing.")
+  check(old.status==CivicElectionStatus.REGISTRATION||old.status==CivicElectionStatus.CAMPAIGN)
+  val candidate=old.candidates.firstOrNull{it.characterId==candidateId}?:error("Candidate missing.")
+  require(recipientWalletId.isNotBlank()&&amountMinor>0L&&description.isNotBlank())
+  economy.transfer(candidate.campaignWalletId,recipientWalletId,amountMinor)
+  val event=CivicCampaignEvent(electionId,candidateId,description,amountMinor,currentDay)
+  elections[electionId]=old.copy(status=CivicElectionStatus.CAMPAIGN,campaignEvents=old.campaignEvents+event)
+  return event
+ }
  fun startVoting(electionId:String):CivicElection {
   val old=elections[electionId]?:error("Election missing.")
   check(old.candidates.size>=2&&old.status in setOf(CivicElectionStatus.REGISTRATION,CivicElectionStatus.CAMPAIGN))
@@ -306,7 +328,8 @@ class CivicGovernanceSystem(
 
  fun advance(deltaSeconds:Float) {
   require(deltaSeconds.isFinite()&&deltaSeconds in 0f..2f)
-  currentDay+=0L
+  dayClockSeconds+=deltaSeconds.toDouble()
+  currentDay=kotlin.math.floor(dayClockSeconds/86400.0).toLong()
  }
  fun setWorldDay(day:Long){require(day>=currentDay);currentDay=day}
 }

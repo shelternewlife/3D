@@ -2,6 +2,7 @@ package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
 import kotlin.math.atan2
+import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.min
 
@@ -72,7 +73,10 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
  fun registerFacility(settlementId:String,id:String,districtId:String,name:String,service:CityServiceKind,sceneObjectId:String,capacity:Int,coverageRadius:Float):CityFacility {
   val city=requireSettlement(settlementId);require(city.districts.any{it.id==districtId}){"District does not exist."}
   require(id.isNotBlank() && city.facilities.none{it.id==id})
-  val building=scene.find(sceneObjectId)?:error("Facility building is missing from the scene.");require(building.active)
+  val building=scene.find(sceneObjectId)?:error("Facility building is missing from the scene.")
+  require(building.active && building.parentId==city.rootObjectId) { "Facility must be an active child of the settlement root." }
+  val local=building.transform.position
+  require(abs(local.x-district.center.x)<=district.width/2f && abs(local.z-district.center.z)<=district.depth/2f) { "Facility building must be placed inside its assigned district." }
   require(capacity in 1..1_000_000 && coverageRadius.isFinite() && coverageRadius in 1f..5000f)
   val f=CityFacility(id,districtId,name,service,sceneObjectId,capacity,coverageRadius)
   settlements[settlementId]=city.copy(districts=city.districts.map{if(it.id==districtId)it.copy(buildingIds=it.buildingIds+sceneObjectId)else it},facilities=city.facilities+f);return f
@@ -81,7 +85,12 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
  fun registerResident(settlementId:String,characterId:String,homeId:String):SettlementResident {
   val city=requireSettlement(settlementId);require(city.residents.none{it.characterId==characterId})
   val home=housing.home(homeId)?:error("Residence does not exist in HousingSystem.")
-  require(scene.find(home.sceneRootId)?.active==true){"Residence scene object is missing."}
+  val homeObject=scene.find(home.sceneRootId)?:error("Residence scene object is missing.")
+  require(homeObject.active){"Residence scene object is inactive."}
+  val cityOrigin=scene.find(city.rootObjectId)?.transform?.position?:error("Settlement root is missing.")
+  val homeX=homeObject.transform.position.x-cityOrigin.x
+  val homeZ=homeObject.transform.position.z-cityOrigin.z
+  require(city.districts.any{d->d.zone==CityZoneKind.RESIDENTIAL && abs(homeX-d.center.x)<=d.width/2f && abs(homeZ-d.center.z)<=d.depth/2f}) { "Resident home must be located inside a residential district." }
   housing.addOccupant(homeId,characterId,scene)
   if(population.agents().none{it.objectId==characterId})population.registerResident(characterId)
   val resident=SettlementResident(characterId,homeId,simulationTime);settlements[settlementId]=city.copy(residents=city.residents+resident);return resident

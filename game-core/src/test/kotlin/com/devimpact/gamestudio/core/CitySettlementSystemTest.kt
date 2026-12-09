@@ -33,6 +33,7 @@ class CitySettlementSystemTest {
         val economy=EconomyMarketSystem()
         val system=CitySettlementSystem(scene,housing,movement)
         val city=system.createSettlement(economy,"village","River Village",SettlementKind.VILLAGE,0L,taxBasisPoints=1000)
+        system.addDistrict(city.id,"residential","Residential Quarter",CityZoneKind.RESIDENTIAL,Float3(),60f,60f)
         val resident=scene.create(GameObjectType.CHARACTER,"Resident")
         val home=housing.createHome(scene,resident.id,"Resident Home")
         economy.openWallet(resident.id,2_000L)

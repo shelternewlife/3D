@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class MedicalAdvancedCareSystemTest {
+    @Test fun diseaseCatalogContainsSpecificProfilesAndCasesPersist() {
+        val system = MedicalAdvancedCareSystem()
+        assertTrue(MedicalDiseaseCatalog.all().size >= 20)
+        assertNotNull(MedicalDiseaseCatalog.get("cholera"))
+        assertEquals(DiseaseTransmission.WATERBORNE, MedicalDiseaseCatalog.get("cholera")!!.transmission)
+        val contracted = system.contractDisease(
+            HealthInjuryDiseaseSystem.create("patient"), "cholera", 60f
+        )
+        assertTrue(contracted.state.diseases.isNotEmpty())
+        assertEquals("cholera", system.diseaseCaseRecords("patient").single().profileId)
+        val restored = MedicalAdvancedCareSystem(system.snapshot())
+        assertEquals(60f, restored.diseaseCaseRecords("patient").single().severity, 0.001f)
+    }
+
+    @Test fun diseaseProfileCanCoexistWithAnotherProfileInSameClinicalFamily() {
+        val system = MedicalAdvancedCareSystem()
+        var health = system.contractDisease(HealthInjuryDiseaseSystem.create("patient"), "influenza-a", 40f).state
+        val second = system.contractDisease(health, "pneumonia", 30f)
+        assertEquals(health, second.state)
+        assertEquals(2, system.diseaseCaseRecords("patient").size)
+    }
+
     @Test fun pathogenSpecificVaccinationReducesInfectionSeverity() {
         val system = MedicalAdvancedCareSystem()
         system.vaccinate("patient", "respiratory-strain-a", 50f)

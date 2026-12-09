@@ -38,7 +38,7 @@ class MarineHydrologyGeologySystem {
  private val waves=linkedMapOf<String,WaveSource>(); private val currents=mutableListOf<CurrentSource>()
  private val rivers=mutableListOf<RiverSource>(); private val waterfalls=mutableListOf<WaterfallSource>()
  private val rocks=linkedMapOf<String,RockDeposit>(); private val minerals=linkedMapOf<String,MineralDeposit>()
- private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>()
+ private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>(); private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>()
  private var tideAmplitude=0f; private var tidePeriod=44714f; private var tidePhase=0f
  var elapsedSeconds:Double=0.0; private set
  fun registerCell(cell:HydroCell){require(cells.putIfAbsent(cell.id,cell)==null)}
@@ -134,10 +134,21 @@ class MarineHydrologyGeologySystem {
     o.rigidBody=b.copy(linearVelocity=Float3(b.linearVelocity.x+(state.velocity.x-b.linearVelocity.x)*drag*dt,
      b.linearVelocity.y+buoyancy*dt,b.linearVelocity.z+(state.velocity.z-b.linearVelocity.z)*drag*dt))
    }
-   if(o.type==GameObjectType.CHARACTER)o.rigidBody?.let{b->o.rigidBody=b.copy(linearVelocity=Float3(
-    b.linearVelocity.x+state.velocity.x*0.65f*dt,b.linearVelocity.y+0.8f*dt,b.linearVelocity.z+state.velocity.z*0.65f*dt))}
+   if(o.type==GameObjectType.CHARACTER)o.rigidBody?.let{b->
+    val swim=swimInputs[o.id];val direction=swim?.first?:Float3();val stroke=swim?.second?:0f
+    o.rigidBody=b.copy(linearVelocity=Float3(
+     b.linearVelocity.x+state.velocity.x*0.65f*dt+direction.x*stroke*2.2f*dt,
+     b.linearVelocity.y+0.8f*dt+direction.y*stroke*2.2f*dt,
+     b.linearVelocity.z+state.velocity.z*0.65f*dt+direction.z*stroke*2.2f*dt))
+   }
   }
  }
+ fun setSwimInput(characterObjectId:String,direction:Float3,strokeStrength:Float=1f){
+  require(characterObjectId.isNotBlank()&&strokeStrength.isFinite()&&strokeStrength in 0f..2f)
+  require(listOf(direction.x,direction.y,direction.z).all{it.isFinite()})
+  swimInputs[characterObjectId]=direction to strokeStrength
+ }
+ fun clearSwimInput(characterObjectId:String){swimInputs.remove(characterObjectId)}
  fun impactObjects(scene:GameObjectScene,center:Float3,radius:Float,impulse:Float){
   require(radius>0f&&impulse>=0f)
   scene.all().filter{it.active&&it.rigidBody!=null}.forEach{o->

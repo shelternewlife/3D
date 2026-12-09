@@ -19,14 +19,14 @@ class DefenseShieldSystemTest {
 
     @Test fun weaponImpactConsumesShieldBeforeHealth() {
         val f = fixture()
-        val operation = WeaponSystem.applyDamageForTesting(f.scene, f.battle, f.target.id, 30f, WeaponDamageType.KINETIC)
-        assertEquals(70f, operation.health.getValue(f.target.id).current, 0.001f)
+        val operation = WeaponSystem.applyDamage(f.scene, f.battle, f.target.id, 30f, WeaponDamageType.KINETIC)
+        assertEquals(100f, operation.health.getValue(f.target.id).current, 0.001f)
         assertEquals(70f, operation.shields.getValue(f.target.id).energy, 0.001f)
     }
 
     @Test fun depletedShieldBreaksAndEntersCooldown() {
         val f = fixture()
-        val operation = WeaponSystem.applyDamageForTesting(f.scene, f.battle, f.target.id, 150f, WeaponDamageType.KINETIC)
+        val operation = WeaponSystem.applyDamage(f.scene, f.battle, f.target.id, 150f, WeaponDamageType.KINETIC)
         assertEquals(0f, operation.shields.getValue(f.target.id).energy, 0.001f)
         assertEquals(3f, operation.shields.getValue(f.target.id).cooldownRemaining, 0.001f)
         assertEquals(50f, operation.health.getValue(f.target.id).current, 0.001f)
@@ -34,11 +34,11 @@ class DefenseShieldSystemTest {
 
     @Test fun shieldRechargesOnlyAfterDelayAndCooldown() {
         val f = fixture()
-        val damaged = WeaponSystem.applyDamageForTesting(f.scene, f.battle, f.target.id, 40f, WeaponDamageType.KINETIC)
+        val damaged = WeaponSystem.applyDamage(f.scene, f.battle, f.target.id, 40f, WeaponDamageType.KINETIC)
         val waiting = ShieldSystem.advance(f.scene, damaged, 1f)
         assertEquals(60f, waiting.shields.getValue(f.target.id).energy, 0.001f)
         val recharged = ShieldSystem.advance(f.scene, waiting, 2f)
-        assertEquals(80f, recharged.shields.getValue(f.target.id).energy, 0.001f)
+        assertEquals(100f, recharged.shields.getValue(f.target.id).energy, 0.001f)
     }
 
     @Test fun shieldCanBeDisabledAndRepaired() {

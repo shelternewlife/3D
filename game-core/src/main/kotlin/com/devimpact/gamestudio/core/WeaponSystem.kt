@@ -442,7 +442,7 @@ object WeaponSystem {
     }
 
     /** Applies a direct gameplay hit through the same shield -> armor -> health pipeline used by weapons. */
-    fun applyDamageForTesting(scene: GameObjectScene, state: WeaponBattleState, targetId: String,
+    fun applyDamage(scene: GameObjectScene, state: WeaponBattleState, targetId: String,
                               damage: Float, damageType: WeaponDamageType): WeaponBattleState {
         require(damage.isFinite() && damage >= 0f)
         val health = state.health[targetId] ?: error("Target health is not registered.")

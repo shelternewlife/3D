@@ -40,6 +40,7 @@ class VehicleAssetProfileTest {
         assertEquals(0, VehicleCatalog.spec(VehicleKind.MAIN_BATTLE_TANK).wheelCount)
         val roles = built.partIds.mapNotNull { scene.find(it)?.vehiclePart?.role }
         assertEquals(2, roles.count { it == VehiclePartRole.TRACK })
+        assertTrue(roles.count { it == VehiclePartRole.TRACK_LINK } >= 60)
         assertTrue(roles.count { it == VehiclePartRole.WHEEL } >= 16)
         assertTrue(roles.count { it == VehiclePartRole.TURRET } >= 2)
         val loadout = root.vehicle!!.weaponLoadout!!

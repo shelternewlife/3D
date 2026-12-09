@@ -19,7 +19,7 @@ import kotlinx.serialization.Serializable
     BOAT, SPEEDBOAT, SAILBOAT, YACHT, FERRY, CARGO_SHIP, CRUISE_SHIP, WARSHIP, PATROL_BOAT,
     SUBMARINE, HOVERCRAFT, ROCKET, SPACE_SHUTTLE, SATELLITE, SPACE_STATION
 }
-@Serializable enum class VehiclePartRole { BODY, CABIN, WHEEL, WING, TAIL, ROTOR, PROPELLER, ENGINE, DECK, FIN, TRACK, TURRET, SIREN, FRAME, HANDLEBAR, SOLAR_PANEL, NOSE, MAST, GONDOLA }
+@Serializable enum class VehiclePartRole { BODY, CABIN, WHEEL, WING, TAIL, ROTOR, PROPELLER, ENGINE, DECK, FIN, TRACK, TRACK_LINK, TURRET, SIREN, FRAME, HANDLEBAR, SOLAR_PANEL, NOSE, MAST, GONDOLA }
 @Serializable data class VehiclePartComponent(val role: VehiclePartRole)
 @Serializable data class VehicleInput(
     val throttle: Float = 0f, val steering: Float = 0f, val brake: Float = 0f,
@@ -286,6 +286,16 @@ object VehicleSystem {
                 repeat(2) { side ->
                     val x=if(side==0)-1f else 1f
                     part(VehiclePartRole.TRACK,GameObjectType.CUBE,Float3(x*s.width*0.43f,-s.height*0.30f,0f),Float3(s.width*0.13f,s.height*0.22f,s.length*0.46f),trackColor)
+                    repeat(12) { index ->
+                        val z=-s.length*0.36f+index*(s.length*0.72f/11f)
+                        part(VehiclePartRole.TRACK_LINK,GameObjectType.CUBE,Float3(x*s.width*0.43f,-s.height*0.18f,z),Float3(s.width*0.14f,s.height*0.025f,s.length*0.035f),Float3(0.18f,0.2f,0.16f))
+                        part(VehiclePartRole.TRACK_LINK,GameObjectType.CUBE,Float3(x*s.width*0.43f,-s.height*0.42f,z),Float3(s.width*0.14f,s.height*0.025f,s.length*0.035f),Float3(0.18f,0.2f,0.16f))
+                    }
+                    repeat(3) { index ->
+                        val y=-s.height*0.40f+index*s.height*0.10f
+                        part(VehiclePartRole.TRACK_LINK,GameObjectType.CUBE,Float3(x*s.width*0.43f,y,s.length*0.43f),Float3(s.width*0.14f,s.height*0.035f,s.length*0.025f),Float3(0.18f,0.2f,0.16f))
+                        part(VehiclePartRole.TRACK_LINK,GameObjectType.CUBE,Float3(x*s.width*0.43f,y,-s.length*0.43f),Float3(s.width*0.14f,s.height*0.035f,s.length*0.025f),Float3(0.18f,0.2f,0.16f))
+                    }
                     repeat(if(tank)7 else 6) { index ->
                         val z=-s.length*0.36f+index*(s.length*0.72f/(if(tank)6 else 5))
                         val roller=part(VehiclePartRole.WHEEL,GameObjectType.CYLINDER,Float3(x*s.width*0.43f,-s.height*0.30f,z),Float3(s.height*0.17f,s.height*0.17f,0.12f),Float3(0.22f,0.24f,0.21f),Float3(0f,0f,90f))

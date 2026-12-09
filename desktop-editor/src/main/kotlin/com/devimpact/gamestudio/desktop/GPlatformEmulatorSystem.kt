@@ -367,7 +367,8 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                                 showDebugOverlay = false,
                                 sceneOnly = false,
                                 editorCameraControls = false,
-                                touchControls = activeTouches
+                                touchControls = activeTouches,
+                                enableMultiTouchInput = true
                             )
                             Surface(
                                 modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
@@ -409,6 +410,7 @@ internal fun GPlatformIosWindowsSimulatorDialog(
                     Text("FPS ${"%.0f".format(metrics.fps)}", style = MaterialTheme.typography.labelMedium)
                 }
                 Text("Multi-touch contact pad • select several contacts simultaneously", style = MaterialTheme.typography.labelLarge)
+                Text("Real pointer input: drag left/right to change lanes, swipe up to jump, swipe down to slide. Each active pointer is tracked by its own ID and position; the chips below remain an alternate virtual control.", style = MaterialTheme.typography.bodySmall)
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("LEFT", "RIGHT", "JUMP", "SLIDE").forEach { control ->
                         FilterChip(

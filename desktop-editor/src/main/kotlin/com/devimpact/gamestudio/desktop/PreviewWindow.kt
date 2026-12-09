@@ -21,6 +21,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.awaitEachGesture
+import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.awt.SwingPanel
 import com.devimpact.gamestudio.core.*
 import org.lwjgl.opengl.GL
@@ -45,6 +48,7 @@ import javax.swing.JPanel
 import javax.swing.Timer
 import javax.swing.SwingUtilities
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicReference
 import javax.sound.sampled.AudioSystem
 import javax.sound.sampled.Clip
@@ -56,6 +60,9 @@ import kotlin.math.sqrt
 import kotlin.math.pow
 
 data class RenderGlError(val code: Int, val name: String, val count: Long)
+
+internal data class GPlatformTouchPointerEvent(val id: Long, val phase: String, val x: Float, val y: Float)
+private data class GPlatformTouchPointerState(val startX: Float, val startY: Float, var actionDispatched: Boolean = false)
 data class RenderDiagnosticsSnapshot(
     val capturedAt: String,
     val frameNumber: Long,
@@ -310,7 +317,7 @@ object AudioSettingsRuntime {
 
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
-fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false, selectedObjectId: String? = null, onSceneChange: (GameObjectSceneDocument) -> Unit = {}, onSelectObject: (String?) -> Unit = {}, touchControls: Set<String> = emptySet()) {
+fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false, selectedObjectId: String? = null, onSceneChange: (GameObjectSceneDocument) -> Unit = {}, onSelectObject: (String?) -> Unit = {}, touchControls: Set<String> = emptySet(), enableMultiTouchInput: Boolean = false) {
     val graphicsSettings = GraphicsSettingsRuntime.current
     val canvas = remember(sceneOnly, editorCameraControls, graphicsSettings) {
         EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
@@ -420,7 +427,35 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
         canvas.updateGraphicsSettings(graphicsSettings)
     }
     DisposableEffect(canvas) { onDispose { canvas.stop() } }
-    Box(Modifier.fillMaxSize()) {
+    val previewModifier = if (enableMultiTouchInput) Modifier.fillMaxSize().pointerInput(canvas) {
+        awaitEachGesture {
+            awaitPointerEventScope {
+                var tracking = true
+                while (tracking) {
+                    val event = awaitPointerEvent()
+                    event.changes.forEach { change ->
+                        val phase = when {
+                            change.pressed && !change.previousPressed -> "DOWN"
+                            change.pressed -> "MOVE"
+                            !change.pressed && change.previousPressed -> "UP"
+                            else -> null
+                        }
+                        if (phase != null) {
+                            val width = size.width.coerceAtLeast(1).toFloat()
+                            val height = size.height.coerceAtLeast(1).toFloat()
+                            canvas.enqueueTouchPointer(GPlatformTouchPointerEvent(
+                                change.id.value, phase,
+                                (change.position.x / width).coerceIn(0f, 1f),
+                                (change.position.y / height).coerceIn(0f, 1f)
+                            ))
+                        }
+                    }
+                    tracking = event.changes.any { it.pressed }
+                }
+            }
+        }
+    } else Modifier.fillMaxSize()
+    Box(previewModifier) {
         key(graphicsSettings) {
             SwingPanel(
                 factory = {
@@ -3056,6 +3091,8 @@ private class EmbeddedGameCanvas(
     private val latestRunCommand = AtomicReference<Triple<String, String?, Long>?>(null)
     private val latestTouchControls = AtomicReference<Set<String>>(emptySet())
     private val activeTouchControls = mutableSetOf<String>()
+    private val touchPointerEvents = ConcurrentLinkedQueue<GPlatformTouchPointerEvent>()
+    private val activeTouchPointers = mutableMapOf<Long, GPlatformTouchPointerState>()
     private val metricsListener = AtomicReference<(RuntimeMetrics) -> Unit>({})
     private var lastRunCommandSequence = -1L
     private val pressedGameKeys = mutableSetOf<Int>()
@@ -3181,6 +3218,7 @@ private class EmbeddedGameCanvas(
     fun updateViewportCommand(command: Triple<String, String?, Long>?) { latestViewportCommand.set(command) }
     fun updateRunCommand(command: Triple<String, String?, Long>?) { latestRunCommand.set(command) }
     fun updateTouchControls(controls: Set<String>) { latestTouchControls.set(controls.toSet()) }
+    fun enqueueTouchPointer(event: GPlatformTouchPointerEvent) { touchPointerEvents.add(event) }
     fun updateMetricsListener(listener: (RuntimeMetrics) -> Unit) { metricsListener.set(listener) }
     fun updateGraphicsSettings(settings: DesktopGraphicsSettings) {
         activeGraphicsSettings = settings
@@ -3211,6 +3249,36 @@ private class EmbeddedGameCanvas(
 
     private var resumeAfterBackground = false
     private var resumeAfterInterruption = false
+
+    private fun processTouchPointers() {
+        if (paused || runtimeStopped || !simulationEnabled) {
+            touchPointerEvents.clear()
+            activeTouchPointers.clear()
+            return
+        }
+        while (true) {
+            val event = touchPointerEvents.poll() ?: break
+            when (event.phase) {
+                "DOWN" -> activeTouchPointers[event.id] = GPlatformTouchPointerState(event.x, event.y)
+                "MOVE" -> {
+                    val state = activeTouchPointers[event.id] ?: continue
+                    if (!state.actionDispatched) {
+                        val dx = event.x - state.startX
+                        val dy = event.y - state.startY
+                        if (kotlin.math.max(kotlin.math.abs(dx), kotlin.math.abs(dy)) >= 0.075f) {
+                            if (kotlin.math.abs(dx) > kotlin.math.abs(dy)) {
+                                if (dx < 0f) engine.moveLeft() else engine.moveRight()
+                            } else {
+                                if (dy < 0f) engine.jump() else engine.slide()
+                            }
+                            state.actionDispatched = true
+                        }
+                    }
+                }
+                "UP", "CANCEL" -> activeTouchPointers.remove(event.id)
+            }
+        }
+    }
 
     private fun processTouchControls() {
         val next = latestTouchControls.get()
@@ -3395,6 +3463,7 @@ private class EmbeddedGameCanvas(
         }
         processRunCommand()
         processTouchControls()
+        processTouchPointers()
         pendingEnvironmentHdr.getAndSet(null)?.let { hdrFile ->
             runCatching { gltfRenderer.loadEnvironmentHdr(hdrFile) }
                 .onFailure { renderFailure.set("HDRI load failed: " + (it.message ?: it.javaClass.simpleName)) }

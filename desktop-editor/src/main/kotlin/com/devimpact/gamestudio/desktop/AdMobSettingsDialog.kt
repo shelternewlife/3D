@@ -17,7 +17,13 @@ private data class AdMobEditorSettings(
     val rewardedEnabled: Boolean = false, val rewardedId: String = "",
     val rewardedInterstitialEnabled: Boolean = false, val rewardedInterstitialId: String = "",
     val nativeEnabled: Boolean = false, val nativeId: String = "",
-    val appOpenEnabled: Boolean = false, val appOpenId: String = ""
+    val appOpenEnabled: Boolean = false, val appOpenId: String = "",
+    val iosEnabled: Boolean = false, val iosAppId: String = "",
+    val iosBannerEnabled: Boolean = false, val iosBannerId: String = "",
+    val iosInterstitialEnabled: Boolean = false, val iosInterstitialId: String = "",
+    val iosRewardedEnabled: Boolean = false, val iosRewardedId: String = "",
+    val iosRewardedInterstitialEnabled: Boolean = false, val iosRewardedInterstitialId: String = "",
+    val iosAppOpenEnabled: Boolean = false, val iosAppOpenId: String = ""
 )
 
 private object AdMobEditorSettingsStore {
@@ -34,7 +40,13 @@ private object AdMobEditorSettingsStore {
             b("admob.rewarded.enabled"), s("admob.rewarded.unitId"),
             b("admob.rewardedInterstitial.enabled"), s("admob.rewardedInterstitial.unitId"),
             b("admob.native.enabled"), s("admob.native.unitId"),
-            b("admob.appOpen.enabled"), s("admob.appOpen.unitId")
+            b("admob.appOpen.enabled"), s("admob.appOpen.unitId"),
+            b("admob.ios.enabled"), s("admob.ios.appId"),
+            b("admob.ios.banner.enabled"), s("admob.ios.banner.unitId"),
+            b("admob.ios.interstitial.enabled"), s("admob.ios.interstitial.unitId"),
+            b("admob.ios.rewarded.enabled"), s("admob.ios.rewarded.unitId"),
+            b("admob.ios.rewardedInterstitial.enabled"), s("admob.ios.rewardedInterstitial.unitId"),
+            b("admob.ios.appOpen.enabled"), s("admob.ios.appOpen.unitId")
         )
     }
 
@@ -51,6 +63,12 @@ private object AdMobEditorSettingsStore {
         p.setProperty("admob.rewardedInterstitial.enabled", value.rewardedInterstitialEnabled.toString()); p.setProperty("admob.rewardedInterstitial.unitId", value.rewardedInterstitialId.trim())
         p.setProperty("admob.native.enabled", value.nativeEnabled.toString()); p.setProperty("admob.native.unitId", value.nativeId.trim())
         p.setProperty("admob.appOpen.enabled", value.appOpenEnabled.toString()); p.setProperty("admob.appOpen.unitId", value.appOpenId.trim())
+        p.setProperty("admob.ios.enabled", value.iosEnabled.toString()); p.setProperty("admob.ios.appId", value.iosAppId.trim())
+        p.setProperty("admob.ios.banner.enabled", value.iosBannerEnabled.toString()); p.setProperty("admob.ios.banner.unitId", value.iosBannerId.trim())
+        p.setProperty("admob.ios.interstitial.enabled", value.iosInterstitialEnabled.toString()); p.setProperty("admob.ios.interstitial.unitId", value.iosInterstitialId.trim())
+        p.setProperty("admob.ios.rewarded.enabled", value.iosRewardedEnabled.toString()); p.setProperty("admob.ios.rewarded.unitId", value.iosRewardedId.trim())
+        p.setProperty("admob.ios.rewardedInterstitial.enabled", value.iosRewardedInterstitialEnabled.toString()); p.setProperty("admob.ios.rewardedInterstitial.unitId", value.iosRewardedInterstitialId.trim())
+        p.setProperty("admob.ios.appOpen.enabled", value.iosAppOpenEnabled.toString()); p.setProperty("admob.ios.appOpen.unitId", value.iosAppOpenId.trim())
         require(file.parentFile.exists() || file.parentFile.mkdirs()) { "Could not create project settings folder." }
         p.store(file.outputStream(), "GPlatform AdMob configuration")
     }
@@ -66,7 +84,7 @@ internal fun AdMobSettingsDialog(projectDirectory: File?, onDismiss: () -> Unit,
         title = { Text("AdMob settings") },
         text = {
             Column(Modifier.widthIn(min = 560.dp, max = 760.dp).heightIn(max = 620.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Configure Android ads for this project. Every format is disabled by default.")
+                Text("Configure Android and iOS AdMob separately for this game project. Both platforms are disabled by default.")
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Checkbox(settings.enabled, { update { s -> s.copy(enabled = it) } }); Text("Enable AdMob integration")
                 }
@@ -87,7 +105,19 @@ internal fun AdMobSettingsDialog(projectDirectory: File?, onDismiss: () -> Unit,
                 adRow("Rewarded interstitial", settings.rewardedInterstitialEnabled, settings.rewardedInterstitialId, { v -> update { it.copy(rewardedInterstitialEnabled = v) } }, { v -> update { it.copy(rewardedInterstitialId = v) } })
                 adRow("Native", settings.nativeEnabled, settings.nativeId, { v -> update { it.copy(nativeEnabled = v) } }, { v -> update { it.copy(nativeId = v) } })
                 adRow("App open", settings.appOpenEnabled, settings.appOpenId, { v -> update { it.copy(appOpenEnabled = v) } }, { v -> update { it.copy(appOpenId = v) } })
-                Text("The Android runtime uses UMP consent gating, test inventory by default, privacy choices, and interstitial frequency limits.", style = MaterialTheme.typography.bodySmall)
+                HorizontalDivider()
+                Text("iOS — native Google Mobile Ads SDK + UMP", style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Checkbox(settings.iosEnabled, { update { s -> s.copy(iosEnabled = it) } }); Text("Enable AdMob on iOS")
+                }
+                OutlinedTextField(settings.iosAppId, { update { s -> s.copy(iosAppId = it) } }, Modifier.fillMaxWidth(), label = { Text("iOS AdMob App ID") }, placeholder = { Text("ca-app-pub-...~...") }, singleLine = true)
+                adRow("iOS Banner / adaptive", settings.iosBannerEnabled, settings.iosBannerId, { v -> update { it.copy(iosBannerEnabled = v) } }, { v -> update { it.copy(iosBannerId = v) } })
+                adRow("iOS Interstitial", settings.iosInterstitialEnabled, settings.iosInterstitialId, { v -> update { it.copy(iosInterstitialEnabled = v) } }, { v -> update { it.copy(iosInterstitialId = v) } })
+                adRow("iOS Rewarded", settings.iosRewardedEnabled, settings.iosRewardedId, { v -> update { it.copy(iosRewardedEnabled = v) } }, { v -> update { it.copy(iosRewardedId = v) } })
+                adRow("iOS Rewarded interstitial", settings.iosRewardedInterstitialEnabled, settings.iosRewardedInterstitialId, { v -> update { it.copy(iosRewardedInterstitialEnabled = v) } }, { v -> update { it.copy(iosRewardedInterstitialId = v) } })
+                adRow("iOS App open", settings.iosAppOpenEnabled, settings.iosAppOpenId, { v -> update { it.copy(iosAppOpenEnabled = v) } }, { v -> update { it.copy(iosAppOpenId = v) } })
+                Text("Both native runtimes use Google's UMP consent flow. iOS export adds Google Mobile Ads and UMP through Swift Package Manager; iOS supports banner, interstitial, rewarded, rewarded interstitial and app-open placements in this release.", style = MaterialTheme.typography.bodySmall)
+                Text("You must still configure audience/child-directed settings in AdMob and the relevant stores, publish a privacy policy, complete Data safety / App Privacy accurately, configure messages under AdMob Privacy & messaging, and verify country-specific requirements. This editor cannot certify legal compliance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 Text("You must still configure audience/child-directed settings in AdMob and Play Console, publish a privacy policy, complete Data safety accurately, and verify country-specific requirements. This editor cannot certify legal compliance.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (projectDirectory == null) Text("Open or save a game project before saving these settings.", color = MaterialTheme.colorScheme.error)
@@ -100,9 +130,13 @@ internal fun AdMobSettingsDialog(projectDirectory: File?, onDismiss: () -> Unit,
                     require(s.appId.isBlank() || s.appId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "AdMob App ID format is invalid." }
                     require(!s.enabled || s.testMode || s.appId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "Enter a valid AdMob App ID before enabling production ads." }
                     val units = listOf(s.bannerEnabled to s.bannerId, s.interstitialEnabled to s.interstitialId, s.rewardedEnabled to s.rewardedId, s.rewardedInterstitialEnabled to s.rewardedInterstitialId, s.nativeEnabled to s.nativeId, s.appOpenEnabled to s.appOpenId)
-                    require(!s.enabled || s.testMode || units.all { !it.first || it.second.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) }) { "Every enabled production format needs a valid AdMob ad unit ID." }
+                    require(!s.enabled || s.testMode || units.all { !it.first || it.second.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) }) { "Every enabled Android production format needs a valid AdMob ad unit ID." }
+                    require(s.iosAppId.isBlank() || s.iosAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "iOS AdMob App ID format is invalid." }
+                    require(!s.iosEnabled || s.testMode || s.iosAppId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "Enter a valid iOS AdMob App ID before enabling production iOS ads." }
+                    val iosUnits = listOf(s.iosBannerEnabled to s.iosBannerId, s.iosInterstitialEnabled to s.iosInterstitialId, s.iosRewardedEnabled to s.iosRewardedId, s.iosRewardedInterstitialEnabled to s.iosRewardedInterstitialId, s.iosAppOpenEnabled to s.iosAppOpenId)
+                    require(!s.iosEnabled || s.testMode || iosUnits.all { !it.first || it.second.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) }) { "Every enabled iOS production format needs a valid AdMob ad unit ID." }
                     AdMobEditorSettingsStore.save(requireNotNull(projectDirectory), s)
-                    onSaved("AdMob settings saved. Run Build for Android to apply them to the Android target.")
+                    onSaved("AdMob settings saved. Android Build and iOS Xcode Export will apply their platform-specific configuration.")
                     onDismiss()
                 } catch (e: Exception) { error = e.message ?: "Could not save AdMob settings." }
             }) { Text("Save settings") }

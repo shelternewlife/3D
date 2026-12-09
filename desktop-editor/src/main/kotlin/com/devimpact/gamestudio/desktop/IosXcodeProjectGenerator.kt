@@ -28,6 +28,10 @@ object IosXcodeProjectGenerator {
         val dest = output.canonicalFile
         require(dest.toPath().startsWith(root.toPath()) && dest != root) { "Xcode output must be inside the selected game project." }
         if (iconSource != null) require(iconSource.isFile && iconSource.extension.lowercase() in setOf("png", "jpg", "jpeg") && ImageIO.read(iconSource) != null) { "App icon must be a readable PNG or JPEG image." }
+        val adMobSettings = Properties().apply {
+            val settingsFile = File(root, ".devimpact/settings.properties")
+            if (settingsFile.isFile) settingsFile.inputStream().use { load(it) }
+        }
         val repo = BuildManager.locateSourceRoot() ?: error("GPlatform source repository not found.")
         val runtime = File(repo, "ios-runtime/NativeRuntime/Sources/DevImpactNativeRuntime/DevImpactSceneRuntime.swift")
         val nativePackage = File(repo, "ios-runtime/NativeRuntime")
@@ -49,7 +53,7 @@ object IosXcodeProjectGenerator {
         File(src, "App.swift").writeText(appSwift(), Charsets.UTF_8)
         File(src, "ContentView.swift").writeText(contentSwift(), Charsets.UTF_8)
         copyTree(nativePackage, File(appDir, "Packages/DevImpactNativeRuntime"))
-        File(src, "Info.plist").writeText(infoPlist(displayName, orientation, version), Charsets.UTF_8)
+        File(src, "Info.plist").writeText(infoPlist(displayName, orientation, version, adMobSettings), Charsets.UTF_8)
         val icon = File(iconSet, "AppIcon-1024.png")
         createIcon(iconSource, displayName, icon)
         createIconSet(iconSet, icon)
@@ -286,24 +290,46 @@ import DevImpactNativeRuntime
 import DevImpactSharedEngine
 struct GameRootView: View {
     @Environment(\.scenePhase) private var scenePhase
+    @StateObject private var ads = DevImpactAdsManager.shared
     @State private var runtime: DevImpactSceneRuntime?
     @State private var score = 0
     @State private var coins = 0
     @State private var speed: Float = 0
     @State private var gameOver = false
+    @State private var rewardCount = 0
     var body: some View {
         ZStack(alignment: .top) {
             NativeGameView(runtime: $runtime, score: $score, coins: $coins, speed: $speed, gameOver: $gameOver).ignoresSafeArea()
-            HStack(spacing: 18) {
-                Label("Score: \(score)", systemImage: "star.fill")
-                Label("Coins: \(coins)", systemImage: "circle.fill")
-                Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
-                if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
-            }
-            .font(.caption.bold()).padding(12)
-            .background(.ultraThinMaterial, in: Capsule()).padding(.top, 12)
+            VStack(spacing: 10) {
+                HStack(spacing: 18) {
+                    Label("Score: \(score)", systemImage: "star.fill")
+                    Label("Coins: \(coins)", systemImage: "circle.fill")
+                    Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                    if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
+                }
+                .font(.caption.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if ads.rewardedEnabled && ads.isReady {
+                    Button("Watch ad for reward (+1)") { ads.showRewarded { rewardCount += 1 } }.buttonStyle(.borderedProminent)
+                }
+                if ads.rewardedInterstitialEnabled && ads.isReady {
+                    Button("Watch rewarded interstitial") { ads.showRewardedInterstitial { rewardCount += 1 } }.buttonStyle(.bordered)
+                }
+                if ads.privacyOptionsRequired {
+                    Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
+                }
+                if ads.bannerEnabled && ads.isReady {
+                    DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
+                }
+                if rewardCount > 0 { Text("Ad rewards earned: \(rewardCount)").font(.caption2) }
+            }.padding(.top, 12).padding(.bottom, 4)
         }
-        .onChange(of: scenePhase) { phase in runtime?.setApplicationActive(phase == .active) }
+        .task { ads.start() }
+        .onChange(of: scenePhase) { phase in
+            runtime?.setApplicationActive(phase == .active)
+            if phase == .active { ads.showAppOpenIfAvailable() }
+        }
+        .onChange(of: gameOver) { ended in if ended { ads.showInterstitial() } }
     }
 }
 struct NativeGameView: UIViewRepresentable {
@@ -353,7 +379,28 @@ struct NativeGameView: UIViewRepresentable {
 }
 """.trimIndent()
 
-    private fun infoPlist(title: String, orientation: String, version: String): String {
+    private fun infoPlist(title: String, orientation: String, version: String, adMob: Properties): String {
+        val adsEnabled = adMob.getProperty("admob.ios.enabled", "false").toBoolean()
+        val testMode = adMob.getProperty("admob.testMode", "true").toBoolean()
+        val appId = adMob.getProperty("admob.ios.appId", "").trim().ifBlank { "ca-app-pub-3940256099942544~1458002511" }
+        fun enabled(key: String) = adMob.getProperty("admob.ios.$key.enabled", "false").toBoolean()
+        fun unit(key: String, testId: String): String = if (testMode) testId else adMob.getProperty("admob.ios.$key.unitId", "").trim()
+        val adsPlist = """
+<key>GADApplicationIdentifier</key><string>${xml(if (adsEnabled && !testMode) appId else "ca-app-pub-3940256099942544~1458002511")}</string>
+<key>DevImpactAdMobEnabled</key><${if (adsEnabled) "true" else "false"}/>
+<key>DevImpactAdMobTestMode</key><${if (testMode) "true" else "false"}/>
+<key>DevImpactAdMobBannerEnabled</key><${if (enabled("banner")) "true" else "false"}/>
+<key>DevImpactAdMobBannerUnitId</key><string>${xml(unit("banner", "ca-app-pub-3940256099942544/2435281174"))}</string>
+<key>DevImpactAdMobInterstitialEnabled</key><${if (enabled("interstitial")) "true" else "false"}/>
+<key>DevImpactAdMobInterstitialUnitId</key><string>${xml(unit("interstitial", "ca-app-pub-3940256099942544/4411468910"))}</string>
+<key>DevImpactAdMobRewardedEnabled</key><${if (enabled("rewarded")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedUnitId</key><string>${xml(unit("rewarded", "ca-app-pub-3940256099942544/1712485313"))}</string>
+<key>DevImpactAdMobRewardedInterstitialEnabled</key><${if (enabled("rewardedInterstitial")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
+<key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
+<key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
+""".trimIndent()
         val phone = when(orientation) {
             "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
             "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
@@ -375,6 +422,7 @@ struct NativeGameView: UIViewRepresentable {
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>$version</string>
 <key>CFBundleVersion</key><string>1</string>
+$adsPlist
 <key>LSRequiresIPhoneOS</key><true/>
 <key>MinimumOSVersion</key><string>15.0</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>

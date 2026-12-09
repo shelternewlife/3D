@@ -8,10 +8,10 @@ Add this local Swift Package to the generated iOS Xcode app target: `ios-runtime
 
 Host example:
 
-Kotlin shared source creates the manifest from the same scene graph used by Android/Desktop:
+Kotlin shared source creates the manifest from the same scene graph used by Android/Desktop. The iOS bridge also forwards native touch actions to the existing shared endless-runner controller:
 
 ```kotlin
-val manifestJson = scene.exportNativeManifestJson()
+val manifestJson = IosSceneBridge().exportSceneManifest(scene)
 ```
 
 Pass that string to the native runtime; copy any referenced audio/model files into the supplied asset root:

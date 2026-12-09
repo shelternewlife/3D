@@ -154,6 +154,7 @@ class MedicalEmergencySystem(
     private val transport = VehicleTransportLogisticsSystem(initial.transport)
     private val medications = linkedMapOf<String, MedicationDefinition>()
     private val advancedCare = MedicalAdvancedCareSystem(initial.advancedCare)
+    private val surgicalAnatomy = MedicalSurgicalAnatomyRuntime()
     private var elapsedHours = initial.elapsedHours
     private var nextId = ((initial.ambulances.mapNotNull { it.id.substringAfterLast('-').toLongOrNull() } +
         initial.procedures.mapNotNull { it.id.substringAfterLast('-').toLongOrNull() }).maxOrNull() ?: 0L) + 1L
@@ -284,6 +285,15 @@ class MedicalEmergencySystem(
         require(stock > 0) { "Required surgical supply is unavailable: $stockItem." }
         val procedure = advancedCare.startOrganProcedure(patientId, hospitalId, organ, type, durationSeconds)
         hospitals[hospitalId] = hospital.copy(stock = hospital.stock + (stockItem to stock - 1))
+        return procedure
+    }
+
+    fun startOrganProcedure(
+        scene: GameObjectScene, survival: SurvivalGameplayRuntime, patientId: String, hospitalId: String,
+        organ: MedicalOrgan, type: OrganProcedureType, durationSeconds: Float = 90f
+    ): OrganProcedure {
+        val procedure = startOrganProcedure(survival, patientId, hospitalId, organ, type, durationSeconds)
+        surgicalAnatomy.begin(scene, procedure)
         return procedure
     }
 
@@ -543,6 +553,7 @@ class MedicalEmergencySystem(
         if (deltaSeconds == 0f) return MedicalEmergencyUpdate(snapshot(), emptyList())
         val events = mutableListOf<String>()
         events += advancedCare.advance(deltaSeconds, survival)
+        advancedCare.organProcedures().forEach { surgicalAnatomy.advance(scene, it) }
         elapsedHours += deltaSeconds / 3600f
         val active = scene.all().filter { it.active && it.type == GameObjectType.CHARACTER && it.character != null }
         active.forEach { character ->

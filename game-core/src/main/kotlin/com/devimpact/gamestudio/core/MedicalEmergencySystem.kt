@@ -118,6 +118,7 @@ data class MedicalEmergencySnapshot(
     val hospitals: List<HospitalFacility> = emptyList(),
     val procedures: List<SurgicalProcedure> = emptyList(),
     val ambulances: List<AmbulanceMission> = emptyList(),
+    val transport: VehicleTransportSnapshot = VehicleTransportSnapshot(),
     val elapsedHours: Float = 0f
 ) {
     init {
@@ -148,10 +149,11 @@ class MedicalEmergencySystem(
     private val procedures = linkedMapOf<String, SurgicalProcedure>().apply { initial.procedures.forEach { put(it.id, it) } }
     private val missions = linkedMapOf<String, AmbulanceMission>().apply { initial.ambulances.forEach { put(it.id, it) } }
     private val exposureHours = linkedMapOf<Pair<String, DiseaseType>, Float>()
-    private val transport = VehicleTransportLogisticsSystem()
+    private val transport = VehicleTransportLogisticsSystem(initial.transport)
     private val medications = linkedMapOf<String, MedicationDefinition>()
     private var elapsedHours = initial.elapsedHours
-    private var nextId = 1L
+    private var nextId = ((initial.ambulances.mapNotNull { it.id.substringAfterLast('-').toLongOrNull() } +
+        initial.procedures.mapNotNull { it.id.substringAfterLast('-').toLongOrNull() }).maxOrNull() ?: 0L) + 1L
 
     init {
         val catalog = listOf(
@@ -614,7 +616,7 @@ class MedicalEmergencySystem(
 
     private fun symptomsFromHealth(health: CharacterHealthState): Set<MedicalSymptom> = deriveSymptoms(health, emptyList()).map { it.type }.toSet()
 
-    fun snapshot() = MedicalEmergencySnapshot(records.values.toList(), hospitals.values.toList(), procedures.values.toList(), missions.values.toList(), elapsedHours)
+    fun snapshot() = MedicalEmergencySnapshot(records.values.toList(), hospitals.values.toList(), procedures.values.toList(), missions.values.toList(), transport.snapshot(), elapsedHours)
 
     private fun distance(a: Float3, b: Float3): Float {
         val x = a.x - b.x; val y = a.y - b.y; val z = a.z - b.z

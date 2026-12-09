@@ -35,3 +35,12 @@ Open this repository in Android Studio or IntelliJ IDEA with JDK 17. Useful task
 - `gradle :android-game:bundleRelease`
 
 No paid hosting, external asset service or paid engine dependency is required.
+
+
+## AdMob integration (Android)
+
+The desktop editor has a direct **AdMob** menu entry. Its settings are saved in the selected project's `.devimpact/settings.properties` and are passed to Android Gradle builds. Supported formats in the Android runtime are adaptive banner, interstitial, rewarded, rewarded interstitial, native, and app-open ads. Each format is independently selectable. All formats are off by default; test mode uses Google's published test ad unit IDs.
+
+The Android target includes Google Mobile Ads SDK 25.5.0 and User Messaging Platform 4.0.0. The runtime requests UMP consent information on launch, displays any required consent form before requesting ads, provides a privacy-options entry point, limits interstitial frequency, only awards rewards through the SDK reward callback, caps app-open display frequency, and applies a maximum ad content rating of G.
+
+Before production release, the publisher must enter their own AdMob App ID and enabled ad-unit IDs, configure the correct audience and age treatment in AdMob/Play Console, publish and link a privacy policy, configure the consent messages and vendor choices applicable to their distribution regions, and complete Google Play Data safety disclosures accurately. UMP and SDK settings are compliance aids, not a legal certification or a guarantee of compliance in every country. Test mode must remain enabled until production IDs and account configuration have been verified. No production ad units are embedded in source control.

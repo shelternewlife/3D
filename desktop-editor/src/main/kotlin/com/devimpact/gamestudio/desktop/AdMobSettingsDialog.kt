@@ -97,6 +97,7 @@ internal fun AdMobSettingsDialog(projectDirectory: File?, onDismiss: () -> Unit,
             TextButton(enabled = projectDirectory != null, onClick = {
                 try {
                     val s = settings
+                    require(s.appId.isBlank() || s.appId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "AdMob App ID format is invalid." }
                     require(!s.enabled || s.testMode || s.appId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) { "Enter a valid AdMob App ID before enabling production ads." }
                     val units = listOf(s.bannerEnabled to s.bannerId, s.interstitialEnabled to s.interstitialId, s.rewardedEnabled to s.rewardedId, s.rewardedInterstitialEnabled to s.rewardedInterstitialId, s.nativeEnabled to s.nativeId, s.appOpenEnabled to s.appOpenId)
                     require(!s.enabled || s.testMode || units.all { !it.first || it.second.matches(Regex("ca-app-pub-[0-9]{16}/[0-9]{10}")) }) { "Every enabled production format needs a valid AdMob ad unit ID." }

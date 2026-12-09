@@ -29,6 +29,13 @@ object MorphTargets {
     private val body = setOf("skin", "clothing", "garment-details")
 
     val definitions: List<Definition> = listOf(
+        // Age-related, spatially localized facial folds and soft-tissue changes.
+        Definition("age_forehead_folds", "Forehead age folds", Vec3(0f, 0.968f, 0.17f), Vec3(0.19f, 0.018f, 0.08f), Vec3(0f, -0.010f, 0f), face, "Age", Direction.VERTICAL),
+        Definition("age_crows_feet_left", "Left crow's feet", Vec3(0.22f, 0.925f, 0.17f), Vec3(0.07f, 0.025f, 0.06f), Vec3(0.010f, -0.006f, 0f), face, "Age", Direction.OUTWARD, -1),
+        Definition("age_crows_feet_right", "Right crow's feet", Vec3(0.22f, 0.925f, 0.17f), Vec3(0.07f, 0.025f, 0.06f), Vec3(0.010f, -0.006f, 0f), face, "Age", Direction.OUTWARD, 1),
+        Definition("age_nasolabial_left", "Left nasolabial fold", Vec3(0.13f, 0.875f, 0.14f), Vec3(0.055f, 0.065f, 0.055f), Vec3(0.006f, -0.010f, 0f), face, "Age", Direction.VERTICAL, -1),
+        Definition("age_nasolabial_right", "Right nasolabial fold", Vec3(0.13f, 0.875f, 0.14f), Vec3(0.055f, 0.065f, 0.055f), Vec3(0.006f, -0.010f, 0f), face, "Age", Direction.VERTICAL, 1),
+        Definition("age_jowl_softening", "Jawline softening", Vec3(0.16f, 0.835f, 0.18f), Vec3(0.11f, 0.045f, 0.08f), Vec3(0.012f, -0.008f, 0f), face, "Age", Direction.OUTWARD),
         Definition("jaw_width", "Jaw width", Vec3(0f, 0.82f, 0.20f), Vec3(0.16f, 0.055f, 0.12f), Vec3(0.035f, 0f, 0f), face, "Face", Direction.OUTWARD),
         Definition("cheek_fullness", "Cheek fullness", Vec3(0.17f, 0.895f, 0.18f), Vec3(0.10f, 0.045f, 0.10f), Vec3(0.018f, 0f, 0.025f), face, "Face", Direction.OUTWARD),
         Definition("cheekbone_prominence", "Cheekbone prominence", Vec3(0.18f, 0.905f, 0.18f), Vec3(0.09f, 0.035f, 0.09f), Vec3(0.025f, 0.006f, 0.018f), face, "Face", Direction.OUTWARD),

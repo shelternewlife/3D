@@ -169,7 +169,15 @@ class MarineFishSystem(initial: MarineFishSnapshot = MarineFishSnapshot()) {
         require(habitat.fishBiomassKg.keys.all { it in species }) { "Habitat contains an unknown fish species." }
         require(habitat.fishBiomassKg.values.sum() <= habitat.carryingCapacityKg + EPS)
         habitats[habitat.habitatId] = habitat
-        validateHabitatConnections()
+    }
+
+    /** Adds a one-way corridor; call in both directions for bidirectional migration. */
+    fun connectHabitats(fromHabitatId: String, toHabitatId: String) {
+        require(fromHabitatId != toHabitatId) { "A habitat cannot connect to itself." }
+        val from = habitats[fromHabitatId] ?: error("Unknown source marine habitat.")
+        require(toHabitatId in habitats) { "Unknown destination marine habitat." }
+        require(toHabitatId !in from.connectedHabitatIds) { "Habitat corridor already exists." }
+        habitats[fromHabitatId] = from.copy(connectedHabitatIds = from.connectedHabitatIds + toHabitatId)
     }
 
     fun updateWaterConditions(
@@ -237,6 +245,7 @@ class MarineFishSystem(initial: MarineFishSnapshot = MarineFishSnapshot()) {
             val dt = min(remaining, 0.25f)
             for ((id, original) in habitats.toMap()) {
                 val biomass = original.fishBiomassKg.toMutableMap()
+                var planktonConsumed = 0f
                 val requests = links.mapNotNull { link ->
                     val consumer = biomass[link.consumerSpeciesId] ?: 0f
                     if (consumer <= EPS) null else Triple(
@@ -275,6 +284,7 @@ class MarineFishSystem(initial: MarineFishSnapshot = MarineFishSnapshot()) {
                         profile.guild == MarineFishGuild.OMNIVORE) {
                         min(original.planktonBiomassKg, current * profile.foodIntakePerBiomassPerDay * dt)
                     } else 0f
+                    planktonConsumed += planktonFood
                     val foodGrowth = planktonFood * profile.assimilationEfficiency
                     val potential = current * profile.dailyGrowthRate * fit * densityLimit * dt
                     val growth = min(profile.maximumBiomassKg - current, max(foodGrowth, potential)).coerceAtLeast(0f)
@@ -298,8 +308,7 @@ class MarineFishSystem(initial: MarineFishSnapshot = MarineFishSnapshot()) {
                 }
                 habitats[id] = original.copy(
                     fishBiomassKg = biomass,
-                    planktonBiomassKg = (original.planktonBiomassKg -
-                        requests.filter { false }.sumOf { it.second.toDouble() }.toFloat()).coerceAtLeast(0f)
+                    planktonBiomassKg = (original.planktonBiomassKg - planktonConsumed).coerceAtLeast(0f)
                 )
             }
             migrated += migrate(dt)

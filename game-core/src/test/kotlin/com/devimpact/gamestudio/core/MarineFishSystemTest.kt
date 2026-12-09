@@ -62,10 +62,10 @@ class MarineFishSystemTest {
             oxygenMinimumMgL = 3f, depthMinMetres = 0f, depthMaxMetres = 100f
         ))
         fish.addHabitat(MarineFishHabitat("hot", 20f, 31f, 35f, 7f,
-            carryingCapacityKg = 1000f, connectedHabitatIds = listOf("reef"),
-            fishBiomassKg = mapOf("reef_fish" to 100f)))
+            carryingCapacityKg = 1000f, fishBiomassKg = mapOf("reef_fish" to 100f)))
         fish.addHabitat(MarineFishHabitat("reef", 20f, 24f, 35f, 7f,
-            carryingCapacityKg = 1000f, connectedHabitatIds = listOf("hot")))
+            carryingCapacityKg = 1000f))
+        fish.connectHabitats("hot", "reef")
         val report = fish.advance(5f)
         assertTrue(report.migratedBiomassKg > 0f)
         assertTrue(fish.snapshot().habitats.first { it.habitatId == "reef" }

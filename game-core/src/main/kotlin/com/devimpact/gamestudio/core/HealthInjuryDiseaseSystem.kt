@@ -106,7 +106,7 @@ object HealthInjuryDiseaseSystem {
     fun applyCombatEvents(state: CharacterHealthState, events: List<WeaponEvent>): HealthUpdate {
         var current = state
         val output = mutableListOf<HealthEvent>()
-        events.filter { it.type == WeaponEventType.HIT && it.targetId == state.characterId && it.amount > 0f }
+        events.filter { it.type in setOf(WeaponEventType.HIT, WeaponEventType.DESTROYED) && it.targetId == state.characterId && it.amount > 0f }
             .forEach { hit ->
                 if (current.alive) {
                     val result = applyDamage(current, hit.amount, hit.bodyRegion ?: BodyRegion.TORSO)

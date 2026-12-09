@@ -23,6 +23,14 @@ class HealthInjuryDiseaseSystemTest {
         assertEquals(BodyRegion.RIGHT_ARM, result.state.injuries.single().region)
     }
 
+    @Test fun lethalCombatEventIsNotDropped() {
+        val initial = HealthInjuryDiseaseSystem.create("victim")
+        val event = WeaponEvent(WeaponEventType.DESTROYED, targetId = "victim", amount = 100f, bodyRegion = BodyRegion.HEAD)
+        val result = HealthInjuryDiseaseSystem.applyCombatEvents(initial, listOf(event))
+        assertEquals(0f, result.state.health, 0.001f)
+        assertFalse(result.state.alive)
+    }
+
     @Test fun injuryTreatmentStopsBleedingAndHealingImprovesDuringSleep() {
         val injured = HealthInjuryDiseaseSystem.applyDamage(
             HealthInjuryDiseaseSystem.create("patient"), 20f, BodyRegion.TORSO

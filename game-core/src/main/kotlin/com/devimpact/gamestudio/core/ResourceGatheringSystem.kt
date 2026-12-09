@@ -81,6 +81,32 @@ class ResourceGatheringSystem(initial: GatheringSnapshot = GatheringSnapshot()) 
     fun nodes(): List<ResourceNode> = nodes.values.toList()
     fun inventory(characterId: String): GatheringInventory = inventories[characterId] ?: GatheringInventory(characterId)
 
+    /** Add externally purchased items to the same inventory used by harvesting. */
+    fun addItems(characterId: String, items: Map<String, Int>): GatheringInventory {
+        require(characterId.isNotBlank() && items.isNotEmpty())
+        require(items.all { it.key.isNotBlank() && it.value > 0 })
+        val old = inventory(characterId)
+        val nextItems = old.items.toMutableMap()
+        items.forEach { (id, amount) -> nextItems[id] = Math.addExact(nextItems[id] ?: 0, amount) }
+        return old.copy(items = nextItems).also { inventories[characterId] = it }
+    }
+
+    /** Remove items only after validating the complete request; failed sales leave inventory unchanged. */
+    fun removeItems(characterId: String, items: Map<String, Int>): GatheringInventory {
+        require(characterId.isNotBlank() && items.isNotEmpty())
+        require(items.all { it.key.isNotBlank() && it.value > 0 })
+        val old = inventory(characterId)
+        items.forEach { (id, amount) ->
+            require((old.items[id] ?: 0) >= amount) { "Insufficient gathered item: $id." }
+        }
+        val nextItems = old.items.toMutableMap()
+        items.forEach { (id, amount) ->
+            val remaining = nextItems.getValue(id) - amount
+            if (remaining == 0) nextItems.remove(id) else nextItems[id] = remaining
+        }
+        return old.copy(items = nextItems).also { inventories[characterId] = it }
+    }
+
     fun spawn(scene: GameObjectScene, id: String, kind: NaturalResourceKind, position: Float3,
         scale: Float = 1f): ResourceNode {
         require(id.isNotBlank() && id !in nodes && scale.isFinite() && scale in 0.25f..10f)

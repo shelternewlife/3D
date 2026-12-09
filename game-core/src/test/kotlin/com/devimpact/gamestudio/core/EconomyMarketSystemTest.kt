@@ -45,6 +45,36 @@ class EconomyMarketSystemTest {
         assertEquals(1,economy.tradeHistory(person).size)
     }
 
+    @Test fun marketPurchasesAndSalesUseTheRealGatheringInventory() {
+        val (scene,economy,person)=fixture()
+        val gathering=ResourceGatheringSystem()
+        val bought=economy.buyGathered(scene,gathering,person,"town","wood",2)
+        assertEquals(2,gathering.inventory(person).items["wood"])
+        assertEquals(2,bought.inventory.quantities["wood"])
+        assertEquals(3,bought.market.stock.first { it.goodId=="wood" }.quantity)
+
+        val before=economy.wallet(person).balanceMinor
+        val sold=economy.sellGathered(scene,gathering,person,"town","wood",1)
+        assertEquals(1,gathering.inventory(person).items["wood"])
+        assertEquals(1,sold.inventory.quantities["wood"])
+        assertTrue(sold.wallet.balanceMinor>before)
+        assertEquals("SELL",sold.trade.side)
+        assertEquals(2,economy.tradeHistory(person).size)
+    }
+
+    @Test fun failedGatheredSaleDoesNotChangeInventoryOrWallet() {
+        val (scene,economy,person)=fixture()
+        val gathering=ResourceGatheringSystem()
+        gathering.addItems(person,mapOf("wood" to 1))
+        val beforeWallet=economy.wallet(person)
+        assertThrows(IllegalArgumentException::class.java) {
+            economy.sellGathered(scene,gathering,person,"town","wood",2)
+        }
+        assertEquals(1,gathering.inventory(person).items["wood"])
+        assertEquals(beforeWallet,economy.wallet(person))
+        assertTrue(economy.tradeHistory(person).isEmpty())
+    }
+
     @Test fun fundedTransfersCanPayWagesAndRejectOverdraft() {
         val (_,economy,person)=fixture()
         economy.openWallet("employer",5000L)

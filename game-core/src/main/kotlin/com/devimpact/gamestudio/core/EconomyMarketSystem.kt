@@ -209,6 +209,77 @@ class EconomyMarketSystem(initial: EconomyMarketSnapshot = EconomyMarketSnapshot
         return EconomyTradeResult(nextWallet,nextInventory,nextMarket,trade)
     }
 
+    /**
+     * Purchase goods directly into the resident's real gathering inventory.
+     * EconomyGood.id must match the gathered item id (for example, "wood" or "stone").
+     */
+    fun buyGathered(
+        scene: GameObjectScene, gathering: ResourceGatheringSystem, ownerId: String,
+        marketId: String, goodId: String, quantity: Int, interactionRadius: Float = 4f
+    ): EconomyTradeResult {
+        require(quantity in 1..10000)
+        val market = nearbyMarket(scene, marketId, ownerId, interactionRadius)
+        val stock = market.stock.firstOrNull { it.goodId == goodId } ?: error("Market does not sell this good.")
+        require(stock.quantity >= quantity) { "Market stock is insufficient." }
+        val unit = quote(marketId, goodId)
+        val subtotal = Math.multiplyExact(unit, quantity.toLong())
+        val tax = (subtotal * market.taxRate).toLong()
+        val total = Math.addExact(subtotal, tax)
+        val oldWallet = wallet(ownerId)
+        require(oldWallet.balanceMinor >= total) { "Insufficient funds." }
+        val gathered = gathering.addItems(ownerId, mapOf(goodId to quantity))
+        val nextInventory = EconomyInventory(ownerId, gathered.items)
+        val nextWallet = oldWallet.copy(
+            balanceMinor = oldWallet.balanceMinor - total,
+            lifetimeSpentMinor = Math.addExact(oldWallet.lifetimeSpentMinor, total)
+        )
+        val nextMarket = market.copy(
+            stock = market.stock.map { if (it.goodId == goodId) it.copy(quantity = it.quantity - quantity) else it },
+            treasuryMinor = Math.addExact(market.treasuryMinor, subtotal)
+        )
+        val trade = EconomyTrade(nextTradeId++, ownerId, marketId, goodId, quantity, unit, tax, total, "BUY", timeIndex)
+        wallets[ownerId] = nextWallet
+        markets[marketId] = nextMarket
+        inventories[ownerId] = nextInventory
+        trades += trade
+        return EconomyTradeResult(nextWallet, nextInventory, nextMarket, trade)
+    }
+
+    /** Sell gathered resources from the actual harvesting inventory into a funded market. */
+    fun sellGathered(
+        scene: GameObjectScene, gathering: ResourceGatheringSystem, ownerId: String,
+        marketId: String, goodId: String, quantity: Int, interactionRadius: Float = 4f
+    ): EconomyTradeResult {
+        require(quantity in 1..10000)
+        val market = nearbyMarket(scene, marketId, ownerId, interactionRadius)
+        require(market.stock.any { it.goodId == goodId }) { "Market does not buy this good." }
+        val oldGathered = gathering.inventory(ownerId)
+        require((oldGathered.items[goodId] ?: 0) >= quantity) { "Insufficient gathered goods." }
+        val unit = (quote(marketId, goodId) * market.buybackMultiplier)
+            .toLong().coerceAtLeast(goods.getValue(goodId).minimumPriceMinor)
+        val subtotal = Math.multiplyExact(unit, quantity.toLong())
+        val tax = (subtotal * market.taxRate).toLong()
+        val payout = subtotal - tax
+        require(market.treasuryMinor >= payout) { "Market treasury cannot afford this purchase." }
+        val oldWallet = wallet(ownerId)
+        val nextWallet = oldWallet.copy(
+            balanceMinor = Math.addExact(oldWallet.balanceMinor, payout),
+            lifetimeEarnedMinor = Math.addExact(oldWallet.lifetimeEarnedMinor, payout)
+        )
+        val gathered = gathering.removeItems(ownerId, mapOf(goodId to quantity))
+        val nextInventory = EconomyInventory(ownerId, gathered.items)
+        val nextMarket = market.copy(
+            stock = market.stock.map { if (it.goodId == goodId) it.copy(quantity = Math.addExact(it.quantity, quantity)) else it },
+            treasuryMinor = market.treasuryMinor - payout
+        )
+        val trade = EconomyTrade(nextTradeId++, ownerId, marketId, goodId, quantity, unit, tax, payout, "SELL", timeIndex)
+        wallets[ownerId] = nextWallet
+        markets[marketId] = nextMarket
+        inventories[ownerId] = nextInventory
+        trades += trade
+        return EconomyTradeResult(nextWallet, nextInventory, nextMarket, trade)
+    }
+
     /** Pay wages, pensions or contracts from a funded payer account to a recipient. */
     fun transfer(payerId: String, recipientId: String, amountMinor: Long): Pair<EconomyWallet,EconomyWallet> {
         require(payerId.isNotBlank() && recipientId.isNotBlank() && payerId!=recipientId && amountMinor>0L)

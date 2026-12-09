@@ -369,7 +369,7 @@ class SocietySimulationRuntime(
    socialConflictCombat?.advance(scene,movement,socialOrganizations,deltaSeconds)
    socialReactionBehavior?.advance(scene,movement,society,socialOrganizations,deltaSeconds)
   }
-  militaryTheater?.advance(deltaSeconds.coerceAtMost(0.25f))
+  militaryTheater?.let { theater -> var remaining=deltaSeconds; while(remaining>0f){val step=remaining.coerceAtMost(0.25f);theater.advance(step);remaining-=step} }
   elapsedSeconds+=deltaSeconds.toDouble()
   val update=society.advance((elapsedSeconds/86400.0).toLong(),deltaSeconds,economy,treasuryWallets)
   metricsAccumulator+=deltaSeconds

@@ -281,7 +281,7 @@ class SurvivalGameplayRuntime(
                 autonomousRoute = responseState.autonomousRoute,
                 autonomousRouteIndex = responseState.autonomousRouteIndex,
                 autonomousStatus = responseState.autonomousStatus)
-            val emergency = assessEmergency(next, shelter?.id)
+            val emergency = assessEmergency(next, shelter?.id, hazardPressure.events)
             val completed = next.copy(emergency = emergency.level)
             states[character.id] = completed
             val needsSpeed = SurvivalNeedsSystem.effects(needs).movementSpeedMultiplier
@@ -298,9 +298,14 @@ class SurvivalGameplayRuntime(
 
     fun emergency(characterId: String): SurvivalEmergency? = states[characterId]?.let { assessEmergency(it, it.shelterTargetAssetId) }
 
-    private fun assessEmergency(state: SurvivalCharacterRuntimeState, shelterId: String?): SurvivalEmergency {
+    private fun assessEmergency(state: SurvivalCharacterRuntimeState, shelterId: String?, hazardEvents: List<String> = emptyList()): SurvivalEmergency {
         val causes = mutableListOf<String>()
         val actions = mutableListOf<String>()
+        if (hazardEvents.isNotEmpty()) {
+            causes += hazardEvents.map { it.substringBefore(":") }
+            actions += "EVACUATE_AREA"
+            if (shelterId != null) actions += "SEEK_SHELTER"
+        }
         val n = state.needs; val d = state.daily; val h = state.health
         if (n.hunger <= 10f) { causes += "STARVATION_RISK"; actions += "CONSUME_FOOD" }
         if (n.thirst <= 10f) { causes += "DEHYDRATION_RISK"; actions += "DRINK_WATER" }
@@ -313,6 +318,8 @@ class SurvivalGameplayRuntime(
         if (!h.alive || !n.alive) { causes += "LIFE_THREATENING"; actions += "EMERGENCY_MEDICAL_RESPONSE" }
         val level = when {
             !h.alive || !n.alive -> SurvivalEmergencyLevel.FATAL
+            hazardEvents.isNotEmpty() && hazardEvents.any { it.startsWith("DISASTER_EXPOSURE") } -> SurvivalEmergencyLevel.CRITICAL
+            hazardEvents.isNotEmpty() -> SurvivalEmergencyLevel.WARNING
             d.bodyTemperatureC < 33f || d.bodyTemperatureC > 41f || h.health < 15f ||
                 n.thirst <= 2f || n.hunger <= 2f -> SurvivalEmergencyLevel.CRITICAL
             causes.isNotEmpty() -> SurvivalEmergencyLevel.WARNING
@@ -380,7 +387,7 @@ class SurvivalGameplayRuntime(
             current = drinkWater(character.id, waterQuality)
             events += "AUTOMATIC_WATER_CONSUMPTION:${waterQuality.quality.name}"
         }
-        val emergency = assessEmergency(current, shelter?.id)
+        val emergency = assessEmergency(current, shelter?.id, exposure.events)
         if (current.health.alive && current.health.bleeding && (inventory.inventory(character.id).items["first_aid"] ?: 0) > 0) {
             val injury = current.health.injuries.firstOrNull { !it.resolved && it.bleedingPerHour > 0f }
             if (injury != null) {

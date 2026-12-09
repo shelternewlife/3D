@@ -545,8 +545,21 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             .forEach { runtime.registerCharacter(this, it.id) }
     }
     fun survivalGameplayRuntime(): SurvivalGameplayRuntime? = survivalGameplayRuntime
-    fun bindMedicalEmergency(system: MedicalEmergencySystem) {
+    fun bindMedicalEmergency(
+        system: MedicalEmergencySystem,
+        createDefaultInfrastructure: Boolean = true,
+        center: Float3 = Float3()
+    ) {
         require(survivalGameplayRuntime != null) { "Bind survival gameplay before medical emergency simulation." }
+        if (createDefaultInfrastructure && system.snapshot().hospitals.isEmpty()) {
+            system.createHospital(this, "auto-medical-center", "Medical Center", center)
+        }
+        if (createDefaultInfrastructure && all().none { it.vehicle?.kind == VehicleKind.AMBULANCE }) {
+            val ambulanceId = system.createAmbulance(
+                this, "Emergency Ambulance", Float3(center.x + 5f, center.y, center.z + 7f)
+            )
+            system.configureAmbulanceCrew(ambulanceId, paramedics = 2, firstAidKits = 3, bandages = 6, oxygenUnits = 2)
+        }
         medicalEmergencyRuntime = system
     }
 
@@ -568,7 +581,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             system.configureAmbulanceCrew(ambulanceId, 2, 3, 6, 2)
             ambulanceId
         }
-        bindMedicalEmergency(system)
+        bindMedicalEmergency(system, createDefaultInfrastructure = false)
         return MedicalInfrastructure(hospital.id, ambulances)
     }
     fun medicalEmergencySystem(): MedicalEmergencySystem? = medicalEmergencyRuntime

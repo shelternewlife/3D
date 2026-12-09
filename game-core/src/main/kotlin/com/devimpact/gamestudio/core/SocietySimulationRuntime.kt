@@ -357,7 +357,7 @@ class SocietySimulationRuntime(
   criminalWorld?.advance(deltaSeconds)
   criminalWorld?.snapshot()?.criminalEconomy?.gangs?.forEach { gang -> socialOrganizations?.synchronizeGang(gang) }
   socialOrganizations?.advance(deltaSeconds)
-  civicGovernance?.advance(deltaSeconds)\n  culturalHeritage?.advance(deltaSeconds)\n  militaryCommand?.advance(deltaSeconds)
+  civicGovernance?.advance(deltaSeconds)\n  culturalHeritage?.attachMovement(movement)\n  culturalHeritage?.advance(deltaSeconds)\n  militaryCommand?.bindCombat(socialOrganizations,socialConflictCombat)\n  militaryCommand?.advance(deltaSeconds)
   if(socialOrganizations!=null) {
    socialConflictCombat?.advance(scene,movement,socialOrganizations,deltaSeconds)
    socialReactionBehavior?.advance(scene,movement,society,socialOrganizations,deltaSeconds)

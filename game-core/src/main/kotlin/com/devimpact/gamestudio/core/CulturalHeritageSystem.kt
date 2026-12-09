@@ -29,7 +29,7 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
  private val events=linkedMapOf<String,CulturalEvent>().apply{initial.events.forEach{put(it.id,it)}}
  private val arts=linkedMapOf<String,FolkArtRecord>().apply{initial.folkArts.forEach{put(it.id,it)}}
  private val monuments=linkedMapOf<String,HeritageMonument>().apply{initial.monuments.forEach{put(it.id,it)}}
- private val performerOrigins=linkedMapOf<String,Float3>()
+ private val performerOrigins=linkedMapOf<String,Float3>()\n fun attachMovement(value:PopulationMovementSystem){movementRef=value}\n private var movementRef:PopulationMovementSystem?=movement
  private var day=initial.currentDay
  private var elapsed=initial.elapsedSeconds
  fun snapshot()=CulturalHeritageSnapshot(customs.values.toList(),events.values.toList(),arts.values.toList(),monuments.values.toList(),day,elapsed)
@@ -56,7 +56,7 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
  }
  fun cancelCelebration(id:String):CulturalEvent {
   val old=events[id]?:error("Cultural event missing.");require(old.status==CulturalEventStatus.SCHEDULED||old.status==CulturalEventStatus.ACTIVE)
-  old.participants.forEach{p->movement?.agents()?.firstOrNull{it.objectId==p}?.let{movement.clearDestination(p)}}
+  old.participants.forEach{p->movementRef?.agents()?.firstOrNull{it.objectId==p}?.let{movementRef?.clearDestination(p)}}
   old.sceneObjectIds.forEach{scene.find(it)?.active=false}
   return old.copy(status=CulturalEventStatus.CANCELLED).also{events[id]=it}
  }
@@ -67,7 +67,7 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
   val next=old.copy(status=CulturalEventStatus.ACTIVE,participants=old.participants+characterId,attendance=(old.participants+characterId).size)
   events[id]=next
   val actor=scene.find(characterId)
-  if(actor!=null&&actor.active&&movement!=null){if(movement.agents().none{it.objectId==characterId})movement.registerResident(characterId,1.8f);val index=next.participants.indexOf(characterId);movement.setDestination(characterId,Float3(old.venue.x+(index%5-2)*1.8f,old.venue.y,old.venue.z+(index/5)*1.8f))}
+  if(actor!=null&&actor.active&&movementRef!=null){if(movementRef!!.agents().none{it.objectId==characterId})movementRef!!.registerResident(characterId,1.8f);val index=next.participants.indexOf(characterId);movementRef!!.setDestination(characterId,Float3(old.venue.x+(index%5-2)*1.8f,old.venue.y,old.venue.z+(index/5)*1.8f))}
   return next
  }
  fun registerFolkArt(id:String,communityId:String,name:String,medium:String,description:String,practitioners:Set<String>):FolkArtRecord {
@@ -139,7 +139,7 @@ class CulturalHeritageSystem(private val scene:GameObjectScene,private val socie
   events.values.toList().forEach{e->
    var current=e
    val status=when{e.status==CulturalEventStatus.CANCELLED||e.status==CulturalEventStatus.COMPLETED->e.status;day>=e.startDay+e.durationDays->CulturalEventStatus.COMPLETED;day>=e.startDay->CulturalEventStatus.ACTIVE;else->CulturalEventStatus.SCHEDULED}
-   if(status!=e.status){current=e.copy(status=status);if(status==CulturalEventStatus.ACTIVE){current=current.copy(sceneObjectIds=buildCelebrationStage(e));val community=society.community(e.communityId);community?.members?.forEach{member->if(scene.find(member.characterId)?.active==true)runCatching{attendCelebration(e.id,member.characterId)}}};if(status==CulturalEventStatus.COMPLETED){e.sceneObjectIds.forEach{scene.find(it)?.active=false};e.participants.forEach{p->movement?.agents()?.firstOrNull{it.objectId==p}?.let{movement.clearDestination(p)}}};emitted+="${e.id}:${status.name}"}
+   if(status!=e.status){current=e.copy(status=status);if(status==CulturalEventStatus.ACTIVE){current=current.copy(sceneObjectIds=buildCelebrationStage(e));val community=society.community(e.communityId);community?.members?.forEach{member->if(scene.find(member.characterId)?.active==true)runCatching{attendCelebration(e.id,member.characterId)}};current=events[e.id]?:current};if(status==CulturalEventStatus.COMPLETED){e.sceneObjectIds.forEach{scene.find(it)?.active=false};e.participants.forEach{p->movement?.agents()?.firstOrNull{it.objectId==p}?.let{movement.clearDestination(p)}}};emitted+="${e.id}:${status.name}"}
    if(current!=e)events[e.id]=current
   }
   arts.values.toList().forEach{art->

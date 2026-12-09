@@ -39,6 +39,8 @@ data class SurvivalNeedsState(
         require(fatigue in 0f..100f && health in 0f..100f && elapsedSeconds >= 0f && lastSpeed >= 0f)
         require(!(sleeping && resting))
     }
+    /** Available physical energy is the inverse of accumulated fatigue. */
+    val energy: Float get() = (100f - fatigue).coerceIn(0f, 100f)
     val alive: Boolean get() = health > 0f
 }
 

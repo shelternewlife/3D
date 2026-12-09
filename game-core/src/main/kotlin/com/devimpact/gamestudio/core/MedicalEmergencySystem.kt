@@ -464,7 +464,7 @@ class MedicalEmergencySystem(
         if (hospitals.isNotEmpty()) {
             active.filter { character ->
                 val record = records[character.id]
-                record?.triage in setOf(MedicalTriageLevel.IMMEDIATE, MedicalTriageLevel.EMERGENCY) &&
+                record != null && record.triage in setOf(MedicalTriageLevel.IMMEDIATE, MedicalTriageLevel.EMERGENCY) &&
                     record.admittedHospitalId == null &&
                     missions.values.none { it.patientId == character.id && it.status !in setOf(
                         AmbulanceMissionStatus.FAILED, AmbulanceMissionStatus.CANCELLED) }

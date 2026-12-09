@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 @Serializable data class CriminalDocument(val id:String,val kind:CriminalDocumentKind,val bearerId:String,val issuer:String,val forgedBy:String?,val signature:String,val status:CriminalDocumentStatus,val createdAtSeconds:Float) {
  init { require(listOf(id,bearerId,issuer,signature).all{it.isNotBlank()}&&(forgedBy==null||forgedBy.isNotBlank())&&createdAtSeconds.isFinite()&&createdAtSeconds>=0f) }
 }
-@Serializable data class CriminalDeception(val id:String,val documentId:String,val actorId:String,val targetId:String,val claimedIdentity:String,val trustBefore:Float,val trustAfter:Float,val exposed:Boolean=false) {
+@Serializable data class CriminalDeception(val id:String,val documentId:String,val actorId:String,val targetId:String,val claimedIdentity:String,val trustBefore:Float,val trustAfter:Float,val exposed:Boolean=false,val reportId:String?=null) {
  init { require(listOf(id,documentId,actorId,targetId,claimedIdentity).all{it.isNotBlank()}&&trustBefore.isFinite()&&trustBefore in 0f..100f&&trustAfter.isFinite()&&trustAfter in 0f..100f) }
 }
 @Serializable data class CriminalGangConflict(val id:String,val attackerGangId:String,val defenderGangId:String,val territoryCenter:Float3,val startedAtSeconds:Float,val durationSeconds:Float,val progress:Float=0f,val status:CriminalConflictStatus=CriminalConflictStatus.ACTIVE) {
@@ -143,6 +143,8 @@ class CriminalWorldExpansionSystem(
    }
   }
  }
+ fun createGang(id:String,communityId:String,name:String,leaderId:String,members:Set<String>,territoryCenter:Float3,territoryRadius:Float=30f):CriminalGang = criminalActivities.createGang(id,communityId,name,leaderId,members,territoryCenter,territoryRadius)
+ fun recruitGangMember(gangId:String,characterId:String):CriminalGang = criminalActivities.recruit(gangId,characterId)
  fun issueForgedDocument(id:String,kind:CriminalDocumentKind,bearerId:String,issuer:String,forgerId:String):CriminalDocument {
   require(id.isNotBlank()&&id !in documents&&scene.find(bearerId)?.active==true&&scene.find(forgerId)?.active==true&&issuer.isNotBlank())
   val signature="SIG-"+(id+issuer+forgerId).hashCode().toUInt().toString(16)
@@ -155,12 +157,29 @@ class CriminalWorldExpansionSystem(
  fun presentDocument(id:String,actorId:String,targetId:String,claimedIdentity:String,trust:Float=50f):CriminalDeception {
   require(id !in deceptions&&trust.isFinite()&&trust in 0f..100f&&scene.find(actorId)?.active==true&&scene.find(targetId)?.active==true)
   val doc=documents.values.firstOrNull{it.bearerId==actorId&&it.kind.name.contains("IDENTITY")}?:error("No identity document carried by actor.")
-  val exposed=doc.status!=CriminalDocumentStatus.VALID||doc.signature.isBlank()
+  val verification=((doc.signature.hashCode() xor targetId.hashCode()) and Int.MAX_VALUE)%100
+  val exposed=doc.status==CriminalDocumentStatus.EXPOSED||verification<25
   val next=(trust+if(exposed)-35f else 18f).coerceIn(0f,100f)
   val result=CriminalDeception(id,doc.id,actorId,targetId,claimedIdentity,trust,next,exposed)
   deceptions[id]=result
   if(exposed)documents[doc.id]=doc.copy(status=CriminalDocumentStatus.EXPOSED)
   return result
+ }
+ /** Completes a successful forged-document confidence scam with an actual wallet transfer and police report. */
+ fun executeDocumentFraud(deceptionId:String,amountMinor:Long):CriminalDeception {
+  require(amountMinor>0L)
+  val deception=deceptions[deceptionId]?:error("Deception interaction missing.")
+  require(!deception.exposed&&deception.trustAfter>=60f){"Target did not trust the forged claim."}
+  require(society.memberOf(deception.targetId)!=null&&society.memberOf(deception.actorId)?.id==society.memberOf(deception.targetId)?.id)
+  require(economy.wallet(deception.targetId).balanceMinor>=amountMinor)
+  economy.transfer(deception.targetId,deception.actorId,amountMinor)
+  val communityId=society.memberOf(deception.actorId)!!.id
+  val lawId="forged-document-fraud"
+  if(society.law(lawId)==null)society.defineLaw(CommunityLaw(lawId,"Forged document fraud","Obtaining funds through deceptive identity documents.",CrimeSeverity.SERIOUS,amountMinor.coerceAtMost(100_000L).toFloat(),2,0f))
+  val report=society.fileCrime(scene,"document-fraud:"+deception.id,communityId,lawId,deception.actorId,deception.targetId,deception.targetId,0L,listOf(CrimeEvidence("document-fraud-evidence:"+deception.id,"Forged document "+deception.documentId+" used to obtain funds.",0.9f,deception.targetId)))
+  val updated=deception.copy(reportId=report.id)
+  deceptions[deceptionId]=updated
+  return updated
  }
  fun beginExtortion(id:String,gangId:String,victimId:String,payerId:String,amountMinor:Long,dueSeconds:Float):CriminalExtortion {
   require(id.isNotBlank()&&id !in extortions&&amountMinor>0L&&scene.find(victimId)?.active==true&&economy.wallet(payerId).balanceMinor>=amountMinor)
@@ -273,13 +292,15 @@ class CriminalWorldExpansionSystem(
    else pursuits[p.id]=p.copy(status=CriminalVehiclePursuitStatus.ROADBLOCK_DEPLOYED,lastKnownPosition=suspect.transform.position)
   }
  }
- fun collectForensicSample(id:String,sceneObjectId:String,sourceCharacterId:String,collectorId:String,contamination:Float=0f):CriminalForensicSample {
+ fun collectForensicSample(id:String,sceneObjectId:String,sourceCharacterId:String,collectorId:String,contamination:Float=0f,reportId:String?=null):CriminalForensicSample {
   require(id.isNotBlank()&&id !in samples&&contamination.isFinite()&&contamination in 0f..1f)
   val obj=scene.find(sceneObjectId)?:error("Physical evidence object missing.")
   require(obj.active&&obj.collider?.let{it.enabled&&!it.isTrigger}==true&&scene.find(sourceCharacterId)?.active==true&&scene.find(collectorId)?.active==true)
   val source=profileFor(sourceCharacterId)
   val sample=CriminalForensicSample(id,obj.id,source.fingerprintCode,source.dnaProfile,sourceCharacterId,listOf("COLLECTED:"+collectorId,"SEALED:"+id),contamination)
-  samples[id]=sample;return sample
+  samples[id]=sample
+  if(reportId!=null)police.registerEvidenceTarget(society,"forensic-sample:"+id,reportId,obj.id,"Collected simulated fingerprint and DNA profile; chain of custody sealed.",(1f-contamination).coerceAtLeast(0.1f),collectorId)
+  return sample
  }
  fun matchForensicSample(sampleId:String,characterId:String):Float {
   val sample=samples[sampleId]?:error("Forensic sample missing.")

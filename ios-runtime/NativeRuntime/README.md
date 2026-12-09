@@ -1,0 +1,66 @@
+# Native iOS Scene Runtime
+
+A native iPhone/iPad rendering and media layer using SceneKit, its Metal-backed renderer and physics engine, and SceneKit audio backed by AVFoundation.
+
+## Xcode integration
+
+Add this local Swift Package to the generated iOS Xcode app target: `ios-runtime/NativeRuntime`. Link `DevImpactNativeRuntime` and the KMP framework `DevImpactSharedEngine`. Requires Xcode and the iOS SDK; no paid service or third-party package is required.
+
+Host example:
+
+```swift
+let runtime = DevImpactSceneRuntime(frame: view.bounds)
+view.addSubview(runtime.view)
+try runtime.loadManifest(at: projectDirectory.appendingPathComponent("scene.json"))
+runtime.onAction = { action in
+    // Forward moveLeft/moveRight/jump/slide to the shared gameplay controller.
+}
+runtime.onCollision = { first, second, trigger in
+    // Forward contact/trigger events to gameplay systems.
+}
+runtime.playAnimation(nodeId: "player")
+runtime.playAudio(cue: "jump", on: "player")
+```
+
+## Scene manifest
+
+All paths are relative to the manifest. Imported native scene formats: SCN, DAE, USDZ and OBJ. Procedural primitives: cube, sphere, plane, capsule, cylinder. Materials use linear RGB arrays. Physics types: static, dynamic, kinematic. Keyframes interpolate position, Euler rotation in degrees, and scale. Audio is decoded by SceneKit/AVFoundation.
+
+```json
+{
+  "gravity": [0, -9.81, 0],
+  "assets": [
+    {"id":"floorMesh","primitive":"cube","bounds":[12,0.3,12],
+     "material":{"baseColor":[0.12,0.16,0.23],"metallic":0.05,"roughness":0.8}},
+    {"id":"hero","file":"Assets/hero.usdz"}
+  ],
+  "nodes": [
+    {"id":"floor","assetId":"floorMesh","transform":{"position":[0,-0.2,0]},
+     "physics":{"type":"static"}},
+    {"id":"player","assetId":"hero","transform":{"position":[0,1,0]},
+     "physics":{"type":"dynamic","mass":1,"usesGravity":true},
+     "animation":{"duration":1,"loop":true,"keyframes":[
+       {"time":0,"position":[0,1,0]},
+       {"time":0.5,"position":[0,1.15,0]},
+       {"time":1,"position":[0,1,0]}
+     ]}}
+  ],
+  "audio": [{"id":"jump","file":"Audio/jump.m4a","gain":0.8,"loop":false}]
+}
+```
+
+## Implemented
+
+- SceneKit GPU rendering, camera, directional and ambient lights.
+- Loading SceneKit-compatible scene assets and creating procedural meshes.
+- Physically based base-color, metalness, roughness and emissive materials.
+- Node hierarchy, transforms and visibility.
+- Keyframed transform animation, looping and one-shot playback.
+- Rigid-body physics, gravity, collision masks and trigger/contact callbacks.
+- Spatial/non-spatial audio cues, gain and looping.
+- Gesture mapping to move-left, move-right, jump and slide callbacks.
+- Runtime transform/visibility changes, pause/resume and explicit errors.
+
+## Boundaries
+
+This package does not decode glTF/GLB directly. The existing desktop glTF importer is JVM/LWJGL-specific and is not linked here. Direct glTF/GLB import still needs a shared decoder and native Metal material/skin/morph integration. The JSON manifest is the implemented native interchange format. Kotlin shared gameplay controllers are compiled in the KMP framework, but the Xcode host still needs to wire their exported APIs to this package's action and collision callbacks. This is not yet a complete App Store export pipeline.

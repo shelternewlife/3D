@@ -84,12 +84,14 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
    val obj=scene.create(GameObjectType.CUBE,label,root.id)
    obj.transform=ObjectTransform(at,scale=size)
    obj.material=MaterialComponent(color=color,roughness=0.82f)
-   if(collidable)obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX)
+   if(collidable)obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX) else obj.collider=obj.collider?.copy(enabled=false)
    return obj
   }
   val wall=Float3(0.72f,0.72f,0.68f);val trim=Float3(0.28f,0.32f,0.38f);val roof=Float3(0.24f,0.28f,0.34f)
   part(name+" foundation",Float3(0f,0.15f,0f),Float3(15f,0.3f,13f),trim)
-  part(name+" ground floor",Float3(0f,1.8f,-6.2f),Float3(15f,3.6f,0.35f),wall)
+  part(name+" front wall west",Float3(-4.5f,1.8f,-6.2f),Float3(6f,3.6f,0.35f),wall)
+  part(name+" front wall east",Float3(4.5f,1.8f,-6.2f),Float3(6f,3.6f,0.35f),wall)
+  part(name+" entrance lintel",Float3(0f,3.35f,-6.2f),Float3(3f,0.5f,0.35f),wall)
   part(name+" rear wall",Float3(0f,1.8f,6.2f),Float3(15f,3.6f,0.35f),wall)
   part(name+" left wall",Float3(-7.3f,1.8f,0f),Float3(0.35f,3.6f,12.5f),wall)
   part(name+" right wall",Float3(7.3f,1.8f,0f),Float3(0.35f,3.6f,12.5f),wall)
@@ -115,12 +117,14 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
   val root=scene.create(GameObjectType.EMPTY_PARENT,name,city.rootObjectId);root.transform=ObjectTransform(center)
   fun part(label:String,at:Float3,size:Float3,color:Float3,solid:Boolean=true) {
    val obj=scene.create(GameObjectType.CUBE,label,root.id);obj.transform=ObjectTransform(at,scale=size);obj.material=MaterialComponent(color=color,roughness=0.88f)
-   if(solid)obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX)
+   if(solid)obj.collider=obj.collider!!.copy(shape=ColliderShape.BOX) else obj.collider=obj.collider?.copy(enabled=false)
   }
   val facade=Float3(0.76f,0.68f,0.55f);val trim=Float3(0.32f,0.25f,0.19f)
   part(name+" foundation",Float3(0f,0.15f,0f),Float3(16f,0.3f,13f),trim)
   part(name+" rear wall",Float3(0f,4.0f,-6f),Float3(16f,8f,0.3f),facade)
-  part(name+" front wall",Float3(0f,4.0f,6f),Float3(16f,8f,0.3f),facade)
+  part(name+" front wall west",Float3(-4.8f,4.0f,6f),Float3(6.4f,8f,0.3f),facade)
+  part(name+" front wall east",Float3(4.8f,4.0f,6f),Float3(6.4f,8f,0.3f),facade)
+  part(name+" entrance lintel",Float3(0f,7.0f,6f),Float3(3.2f,2f,0.3f),facade)
   part(name+" side wall",Float3(-8f,4.0f,0f),Float3(0.3f,8f,12f),facade)
   part(name+" side wall",Float3(8f,4.0f,0f),Float3(0.3f,8f,12f),facade)
   part(name+" roof",Float3(0f,8.15f,0f),Float3(16.5f,0.35f,13f),trim)

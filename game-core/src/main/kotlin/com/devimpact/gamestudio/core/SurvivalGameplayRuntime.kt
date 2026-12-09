@@ -93,6 +93,8 @@ class SurvivalGameplayRuntime(
     /** Consumes one carried food item and applies its nutrition value. */
     fun eat(characterId: String, nutrition: Float = 35f): SurvivalCharacterRuntimeState {
         val current = states[characterId] ?: error("Character survival state is not registered.")
+        require(nutrition.isFinite() && nutrition > 0f)
+        require(current.needs.alive) { "A dead character cannot eat." }
         inventory.remove(characterId, foodItemId, 1)
         val result = SurvivalNeedsSystem.eat(current.needs, nutrition)
         return current.copy(needs = result.state).also { states[characterId] = it }
@@ -101,6 +103,8 @@ class SurvivalGameplayRuntime(
     /** Consumes one carried water item and applies its hydration value. */
     fun drink(characterId: String, hydration: Float = 45f): SurvivalCharacterRuntimeState {
         val current = states[characterId] ?: error("Character survival state is not registered.")
+        require(hydration.isFinite() && hydration > 0f)
+        require(current.needs.alive) { "A dead character cannot drink." }
         inventory.remove(characterId, waterItemId, 1)
         val result = SurvivalNeedsSystem.drink(current.needs, hydration)
         return current.copy(needs = result.state).also { states[characterId] = it }
@@ -120,6 +124,8 @@ class SurvivalGameplayRuntime(
 
     fun wash(characterId: String, waterLiters: Float, cleanliness: Float = 45f): SurvivalCharacterRuntimeState {
         val current = states[characterId] ?: error("Character survival state is not registered.")
+        require(waterLiters.isFinite() && waterLiters > 0f)
+        require(cleanliness.isFinite() && cleanliness in 0.1f..100f)
         val waterUnits = kotlin.math.ceil(waterLiters / 5f).toInt().coerceAtLeast(1)
         inventory.remove(characterId, waterItemId, waterUnits)
         val result = HygieneDailyNeedsSystem.wash(current.daily, waterLiters, cleanliness)

@@ -1,6 +1,7 @@
 package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -2759,6 +2760,61 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     }
                 }
                 else -> status = command + ": this command is not implemented yet."
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.width(142.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("TOP 3 GAMES", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                    Text("PLAY ON GOOGLE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                val featuredGames = listOf(
+                    Triple("🥇", "Game One", "https://play.google.com/store/apps/details?id=com.devimpact.placeholder.game1"),
+                    Triple("🥈", "Game Two", "https://play.google.com/store/apps/details?id=com.devimpact.placeholder.game2"),
+                    Triple("🥉", "Game Three", "https://play.google.com/store/apps/details?id=com.devimpact.placeholder.game3")
+                )
+                featuredGames.forEach { (medal, gameName, storeUrl) ->
+                    Surface(
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                            .clickable {
+                                runCatching {
+                                    require(java.awt.Desktop.isDesktopSupported()) { "Opening web links is not supported on this computer." }
+                                    val desktop = java.awt.Desktop.getDesktop()
+                                    require(desktop.isSupported(java.awt.Desktop.Action.BROWSE)) { "This computer does not provide a browser action." }
+                                    desktop.browse(java.net.URI(storeUrl))
+                                }.onSuccess {
+                                    status = "Opening $gameName on Google Play. Replace its placeholder store URL when the game is ready."
+                                }.onFailure { failure ->
+                                    status = "Could not open $gameName store link: ${failure.message ?: failure.javaClass.simpleName}"
+                                }
+                            },
+                        shape = MaterialTheme.shapes.medium,
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(medal, style = MaterialTheme.typography.titleLarge)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text(gameName, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                                Text("Google Play ↗", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -28,7 +28,7 @@ class TerrestrialInvertebrateSystemTest {
     @Test fun butterfliesProgressThroughLifeStagesAndPollinateAsAdults(){
         val s=TerrestrialInvertebrateSystem()
         s.registerSpecies(InvertebrateSpeciesProfile("monarch",InvertebrateKind.BUTTERFLY,
-            adultAgeDays=30f,dailyFoodNeed=0.01f,pollinationPerAdultPerDay=1f,dailyReproduction=0f))
+            eggDurationDays=5f,larvalDurationDays=10f,pupaDurationDays=10f,dailyFoodNeed=0.01f,pollinationPerAdultPerDay=1f,dailyReproduction=0f))
         s.addHabitat(InvertebrateHabitat("garden",100f,100f,100f,0f,0f,0f))
         s.setPopulation("garden","monarch",listOf(InvertebrateCohort(0f,10,butterflyStage=ButterflyLifeStage.EGG)))
         s.advance(30f)

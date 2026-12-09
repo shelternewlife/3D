@@ -12,7 +12,9 @@ enum class ButterflyLifeStage { EGG, LARVA, PUPA, ADULT }
 data class InvertebrateSpeciesProfile(
     val speciesId:String,
     val kind:InvertebrateKind,
-    val eggDurationDays:Float=4f,\n    val larvalDurationDays:Float=14f,\n    val pupaDurationDays:Float=10f,
+    val eggDurationDays:Float=4f,
+    val larvalDurationDays:Float=14f,
+    val pupaDurationDays:Float=10f,
     val dailyFoodNeed:Float=0.01f,
     val dailyMortality:Float=0.002f,
     val dailyReproduction:Float=0.01f,
@@ -146,7 +148,8 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
                 var nectar=old.nectarUnits;var pollen=old.pollenUnits;var flowers=old.floweringPlantUnits;var detritus=old.detritusKg
                 var soilOrganic=old.soilOrganicMatterKg;var prey=old.preyBiomassKg;var nutrients=old.soilNutrientsKg
                 var soilAir=old.soilAeration
-                val groups=old.populations.toMutableMap()\n                var habitatPollination=0f;var habitatPrey=0f;var habitatDetritus=0f;var habitatSoil=0f;var habitatNutrients=0f;var habitatAeration=0f
+                val groups=old.populations.toMutableMap()
+                var habitatPollination=0f;var habitatPrey=0f;var habitatDetritus=0f;var habitatSoil=0f;var habitatNutrients=0f;var habitatAeration=0f
                 for((sid,cohorts) in old.populations){
                     val p=species.getValue(sid);val next=mutableListOf<InvertebrateCohort>()
                     for(c in cohorts){
@@ -225,7 +228,9 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
                 habitats[id]=old.copy(nectarUnits=nectar,pollenUnits=pollen,detritusKg=detritus,
                     floweringPlantUnits=flowers,soilOrganicMatterKg=soilOrganic,preyBiomassKg=prey,soilNutrientsKg=nutrients,
                     soilAeration=soilAir,populations=groups)
-                val previous=perHabitat[id]?:FloatArray(6)\n                val current=floatArrayOf(habitatPollination,habitatPrey,habitatDetritus,habitatSoil,habitatNutrients,habitatAeration)\n                perHabitat[id]=FloatArray(6){previous[it]+current[it]}
+                val previous=perHabitat[id]?:FloatArray(6)
+                val current=floatArrayOf(habitatPollination,habitatPrey,habitatDetritus,habitatSoil,habitatNutrients,habitatAeration)
+                perHabitat[id]=FloatArray(6){previous[it]+current[it]}
             }
             elapsedDays+=dt;left-=dt
         }

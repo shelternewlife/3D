@@ -29,7 +29,8 @@ import kotlin.math.sqrt
  val facilities:List<PoliceHoldingFacility> = emptyList(),
  val patrolVehicles:List<PolicePatrolVehicle> = emptyList(),
  val evidenceTargets:List<PoliceEvidenceTarget> = emptyList(),
- val investigations:List<PoliceInvestigation> = emptyList()
+ val investigations:List<PoliceInvestigation> = emptyList(),
+ val transport:VehicleTransportSnapshot = VehicleTransportSnapshot()
 ) {
  init { require(officers.map{it.characterId}.distinct().size==officers.size&&warrants.map{it.id}.distinct().size==warrants.size&&custody.map{it.characterId}.distinct().size==custody.size&&facilities.map{it.id}.distinct().size==facilities.size&&patrolVehicles.map{it.vehicleId}.distinct().size==patrolVehicles.size&&evidenceTargets.map{it.id}.distinct().size==evidenceTargets.size&&investigations.map{it.id}.distinct().size==investigations.size) }
 }
@@ -46,8 +47,8 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
  private val patrolVehicles=linkedMapOf<String,PolicePatrolVehicle>().apply{initial.patrolVehicles.forEach{put(it.vehicleId,it)}}
  private val evidenceTargets=linkedMapOf<String,PoliceEvidenceTarget>().apply{initial.evidenceTargets.forEach{put(it.id,it)}}
  private val investigations=linkedMapOf<String,PoliceInvestigation>().apply{initial.investigations.forEach{put(it.id,it)}}
- private val transport=VehicleTransportLogisticsSystem()
- fun snapshot()=PoliceSnapshot(officers.values.toList(),warrants.values.toList(),custody.values.toList(),facilities.values.toList(),patrolVehicles.values.toList(),evidenceTargets.values.toList(),investigations.values.toList())
+ private val transport=VehicleTransportLogisticsSystem(initial.transport)
+ fun snapshot()=PoliceSnapshot(officers.values.toList(),warrants.values.toList(),custody.values.toList(),facilities.values.toList(),patrolVehicles.values.toList(),evidenceTargets.values.toList(),investigations.values.toList(),transport.snapshot())
  fun custodyOf(characterId:String)=custody[characterId]
  fun warrant(id:String)=warrants[id]
 

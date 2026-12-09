@@ -656,6 +656,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun children(parentId: String): List<GameObject> = entries.values.filter { it.parentId == parentId }
 
     /** Registers the actual collision volumes produced for roads, sidewalks and buildings. */
+    fun environmentPhysicsAssets(): List<EnvironmentAsset> = environmentPhysicsAssets.toList()
+
     fun setEnvironmentCollisionAssets(assets: List<EnvironmentAsset>) {
         environmentPhysicsAssets = assets.toList()
         environmentPhysicsColliders = assets.filter { it.kind != EnvironmentAssetKind.TERRAIN && it.kind != EnvironmentAssetKind.MOUNTAIN }

@@ -263,7 +263,7 @@ class SurvivalGameplayRuntime(
                 wetness = old.daily.wetness,
                 elapsedSeconds = old.daily.elapsedSeconds
             )
-            val weatherUpdate = weather.updateCharacter(scene, world, dailyForWeather, old.health,
+            val weatherUpdate = weather.updateCharacter(scene, world, dailyForWeather, responseState.health,
                 deltaSeconds, shelterProtection, activityLevel = activity)
             var health = weatherUpdate.health.copy(injuries = responseState.health.injuries, diseases = responseState.health.diseases,
                 health = minOf(weatherUpdate.health.health, responseState.health.health))
@@ -365,8 +365,21 @@ class SurvivalGameplayRuntime(
         shelter: EnvironmentAsset?, exposure: HazardExposure, dt: Float): Triple<SurvivalCharacterRuntimeState, Boolean, List<String>> {
         var current = state
         val events = mutableListOf<String>()
+        if (current.needs.hunger <= 12f && current.health.alive) {
+            val availableFood = foods.values.filter { (inventory.inventory(character.id).items[it.itemId] ?: 0) > 0 }
+                .maxByOrNull { it.satiation * it.freshness }
+            if (availableFood != null) {
+                val fed = eatFood(character.id, availableFood.itemId)
+                current = fed
+                events += "AUTOMATIC_FOOD_CONSUMPTION:${availableFood.itemId}"
+            }
+        }
+        if (current.needs.thirst <= 12f && current.health.alive && (inventory.inventory(character.id).items[waterItemId] ?: 0) > 0) {
+            current = drinkWater(character.id, waterQuality)
+            events += "AUTOMATIC_WATER_CONSUMPTION:${waterQuality.quality.name}"
+        }
         val emergency = assessEmergency(current, shelter?.id)
-        if (current.health.alive && current.health.bleeding && current.needs.hunger > 0f && inventory.inventory(character.id).items["first_aid"] ?: 0 > 0) {
+        if (current.health.alive && current.health.bleeding && current.needs.hunger > 0f && (inventory.inventory(character.id).items["first_aid"] ?: 0) > 0) {
             val injury = current.health.injuries.firstOrNull { !it.resolved && it.bleedingPerHour > 0f }
             if (injury != null) {
                 val treated = HealthInjuryDiseaseSystem.treatInjury(current.health, injury.id, 35f).state

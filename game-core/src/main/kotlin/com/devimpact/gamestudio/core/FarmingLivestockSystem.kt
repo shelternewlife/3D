@@ -27,11 +27,14 @@ data class CropDefinition(
 data class FarmPlot(
     val id: String, val ownerCharacterId: String, val position: Float3, val soilObjectId: String,
     val cropObjectId: String = "", val crop: FarmCropKind? = null, val growth: Float = 0f,
-    val moisture: Float = 0f, val fertilized: Boolean = false, val tilled: Boolean = false
+    val moisture: Float = 0f, val fertilized: Boolean = false, val tilled: Boolean = false,
+    val soilNutrientsKg: Float = 6f, val areaSquareMetres: Float = 4f, val furrowObjectIds: List<String> = emptyList()
 ) {
     init {
         require(id.isNotBlank() && ownerCharacterId.isNotBlank() && soilObjectId.isNotBlank())
         require(growth.isFinite() && growth in 0f..1f && moisture.isFinite() && moisture in 0f..100f)
+        require(soilNutrientsKg.isFinite() && soilNutrientsKg in 0f..20f && areaSquareMetres.isFinite() && areaSquareMetres > 0f)
+        require(furrowObjectIds.distinct().size == furrowObjectIds.size)
     }
 }
 @Serializable
@@ -63,10 +66,16 @@ data class FarmInventory(val characterId: String, val items: Map<String,Int> = e
     init { require(characterId.isNotBlank() && items.all { it.key.isNotBlank() && it.value > 0 }) }
 }
 @Serializable
+data class FarmStorage(
+    val id: String, val ownerCharacterId: String, val sceneObjectId: String, val items: Map<String, Int> = emptyMap()
+) {
+    init { require(id.isNotBlank() && ownerCharacterId.isNotBlank() && sceneObjectId.isNotBlank() && items.all { it.key.isNotBlank() && it.value > 0 }) }
+}
+@Serializable
 data class FarmingSnapshot(
     val crops: List<CropDefinition> = emptyList(), val plots: List<FarmPlot> = emptyList(),
     val animals: List<FarmAnimalDefinition> = emptyList(), val livestock: List<FarmAnimal> = emptyList(),
-    val inventories: List<FarmInventory> = emptyList()
+    val inventories: List<FarmInventory> = emptyList(), val storages: List<FarmStorage> = emptyList()
 ) {
     init {
         require(crops.map { it.kind }.distinct().size == crops.size)
@@ -74,6 +83,7 @@ data class FarmingSnapshot(
         require(animals.map { it.kind }.distinct().size == animals.size)
         require(livestock.map { it.id }.distinct().size == livestock.size)
         require(inventories.map { it.characterId }.distinct().size == inventories.size)
+        require(storages.map { it.id }.distinct().size == storages.size)
         require(plots.all { p -> p.crop == null || crops.any { it.kind == p.crop } })
         require(livestock.all { a -> animals.any { it.kind == a.kind } })
     }
@@ -87,11 +97,13 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
     private val animalDefinitions = linkedMapOf<FarmAnimalKind,FarmAnimalDefinition>().apply { initial.animals.forEach { put(it.kind,it) } }
     private val livestock = linkedMapOf<String,FarmAnimal>().apply { initial.livestock.forEach { put(it.id,it) } }
     private val inventories = linkedMapOf<String,FarmInventory>().apply { initial.inventories.forEach { put(it.characterId,it) } }
+    private val storages = linkedMapOf<String,FarmStorage>().apply { initial.storages.forEach { put(it.id,it) } }
 
     fun defineCrop(definition: CropDefinition) { require(definition.kind !in cropDefinitions); cropDefinitions[definition.kind]=definition }
     fun defineAnimal(definition: FarmAnimalDefinition) { require(definition.kind !in animalDefinitions); animalDefinitions[definition.kind]=definition }
     fun plots(): List<FarmPlot> = plots.values.toList()
     fun animals(): List<FarmAnimal> = livestock.values.toList()
+    fun storages(): List<FarmStorage> = storages.values.toList()
     fun inventory(characterId: String): FarmInventory = inventories[characterId] ?: FarmInventory(characterId)
 
     fun addItems(characterId: String, itemId: String, quantity: Int): FarmInventory {
@@ -109,16 +121,24 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         soil.transform=ObjectTransform(position=position,scale=Float3(size,0.12f,size))
         soil.material=MaterialComponent(Float3(0.34f,0.22f,0.12f),roughness=1f)
         soil.collider=ColliderComponent()
-        return FarmPlot(id,ownerCharacterId,position,soil.id).also { plots[id]=it }
+        return FarmPlot(id,ownerCharacterId,position,soil.id,areaSquareMetres=size*size).also { plots[id]=it }
     }
 
     fun till(scene: GameObjectScene, plotId: String, characterId: String, radius: Float = 3f): FarmOperationResult {
         val plot=ownedPlot(scene,plotId,characterId,radius)
         require(plot.crop==null) { "Harvest or remove the current crop before tilling." }
-        val next=plot.copy(tilled=true)
+        val soil=scene.find(plot.soilObjectId) ?: error("Farm soil object is missing.")
+        val furrows=if(plot.furrowObjectIds.isNotEmpty()) plot.furrowObjectIds else (0 until 7).map { row ->
+            val groove=scene.create(GameObjectType.CUBE,"Furrow "+plot.id+"-"+row,soil.id)
+            groove.transform=ObjectTransform(position=Float3(0f,0.085f,(row-3)*0.105f),scale=Float3(0.88f,0.018f,0.025f))
+            groove.material=MaterialComponent(Float3(0.16f,0.095f,0.045f),roughness=1f)
+            groove.collider=null
+            groove.id
+        }
+        val next=plot.copy(tilled=true,furrowObjectIds=furrows)
         plots[plotId]=next
-        scene.find(plot.soilObjectId)?.material=MaterialComponent(Float3(0.24f,0.14f,0.07f),roughness=1f)
-        return FarmOperationResult(plot=next,message="Soil tilled.")
+        soil.material=MaterialComponent(Float3(0.24f,0.14f,0.07f),roughness=1f)
+        return FarmOperationResult(plot=next,message="Soil tilled into seven furrows.")
     }
 
     fun plant(scene: GameObjectScene, plotId: String, characterId: String, kind: FarmCropKind, radius: Float = 3f): FarmOperationResult {
@@ -128,10 +148,46 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         val inv=inventory(characterId)
         require((inv.items[definition.seedItemId]?:0)>0) { "No seeds available." }
         val nextInventory=inv.copy(items=consume(inv.items,definition.seedItemId,1))
-        val cropObject=scene.create(GameObjectType.SPHERE,"Crop: \${kind.name}")
-        cropObject.transform=ObjectTransform(position=plot.position.copy(y=plot.position.y+0.2f),scale=Float3(0.25f,0.25f,0.25f))
-        cropObject.material=MaterialComponent(Float3(0.22f,0.48f,0.16f))
-        cropObject.collider=ColliderComponent(shape=ColliderShape.SPHERE,radius=0.25f,height=0.5f,isTrigger=true)
+        val cropObject=scene.create(GameObjectType.EMPTY_PARENT,"Crop: "+kind.name,plot.soilObjectId)
+        cropObject.transform=ObjectTransform(position=Float3(0f,0.12f,0f))
+        val foliageColor=when(kind) {
+            FarmCropKind.WHEAT,FarmCropKind.CORN -> Float3(0.42f,0.58f,0.16f)
+            FarmCropKind.POTATO,FarmCropKind.CARROT -> Float3(0.20f,0.48f,0.13f)
+            FarmCropKind.TOMATO -> Float3(0.16f,0.52f,0.18f)
+            FarmCropKind.COTTON -> Float3(0.20f,0.48f,0.20f)
+        }
+        val stalkCount=if(kind==FarmCropKind.WHEAT || kind==FarmCropKind.CORN) 3 else 2
+        repeat(stalkCount) { index ->
+            val stem=scene.create(GameObjectType.CYLINDER,kind.name+" stem "+index,cropObject.id)
+            stem.transform=ObjectTransform(position=Float3((index-(stalkCount-1)/2f)*0.09f,0.18f,0f),scale=Float3(0.025f,0.18f,0.025f))
+            stem.material=MaterialComponent(Float3(0.24f,0.38f,0.12f),roughness=0.9f)
+            stem.collider=null
+            repeat(2) { side ->
+                val leaf=scene.create(GameObjectType.SPHERE,kind.name+" leaf "+index+"-"+side,cropObject.id)
+                val sideX=if(side==0) -0.07f else 0.07f
+                val sideRotation=if(side==0) -28f else 28f
+                leaf.transform=ObjectTransform(position=Float3((index-(stalkCount-1)/2f)*0.09f+sideX,0.16f+side*0.10f,0f),
+                    rotationDegrees=Float3(0f,0f,sideRotation),scale=Float3(0.11f,0.035f,0.045f))
+                leaf.material=MaterialComponent(foliageColor,roughness=0.86f)
+                leaf.collider=null
+            }
+        }
+        val fruitColor=when(kind) {
+            FarmCropKind.TOMATO -> Float3(0.78f,0.08f,0.045f)
+            FarmCropKind.COTTON -> Float3(0.9f,0.88f,0.78f)
+            FarmCropKind.CORN -> Float3(0.88f,0.68f,0.12f)
+            FarmCropKind.WHEAT -> Float3(0.82f,0.68f,0.28f)
+            FarmCropKind.POTATO -> Float3(0.55f,0.36f,0.19f)
+            FarmCropKind.CARROT -> Float3(0.92f,0.36f,0.06f)
+        }
+        repeat(3) { index ->
+            val produce=scene.create(GameObjectType.SPHERE,kind.name+" produce "+index,cropObject.id)
+            produce.transform=ObjectTransform(position=Float3((index-1)*0.075f,0.32f+(index%2)*0.07f,-0.035f),scale=Float3(0.055f,0.055f,0.055f))
+            produce.material=MaterialComponent(fruitColor)
+            produce.collider=null
+            produce.active=false
+        }
+        cropObject.collider=ColliderComponent(shape=ColliderShape.BOX,radius=0.35f,height=0.8f,isTrigger=true)
         val next=plot.copy(crop=kind,growth=0f,moisture=35f,cropObjectId=cropObject.id,fertilized=false)
         plots[plotId]=next;inventories[characterId]=nextInventory
         return FarmOperationResult(plot=next,inventory=nextInventory,message="Seeds planted.")
@@ -146,13 +202,30 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         return FarmOperationResult(plot=next,message="Crop watered.")
     }
 
+    /** Irrigation consumes water units from the farm inventory; one unit represents one litre. */
+    fun irrigate(scene: GameObjectScene, plotId: String, characterId: String, litres: Float,
+                 waterItemId: String = "water", radius: Float = 3f): FarmOperationResult {
+        require(litres.isFinite() && litres in 1f..10000f)
+        val plot=ownedPlot(scene,plotId,characterId,radius)
+        require(plot.crop!=null) { "There is no crop to irrigate." }
+        val units=kotlin.math.ceil(litres).toInt()
+        val inv=inventory(characterId)
+        require((inv.items[waterItemId]?:0)>=units) { "Not enough stored irrigation water." }
+        val updated=inv.copy(items=consume(inv.items,waterItemId,units))
+        val moistureGain=(litres/plot.areaSquareMetres*10f).coerceAtMost(100f)
+        val next=plot.copy(moisture=(plot.moisture+moistureGain).coerceAtMost(100f))
+        inventories[characterId]=updated
+        plots[plotId]=next
+        return FarmOperationResult(plot=next,inventory=updated,message="Irrigated with "+litres+" litres.")
+    }
+
     fun fertilize(scene: GameObjectScene, plotId: String, characterId: String, fertilizerItemId: String = "fertilizer", radius: Float = 3f): FarmOperationResult {
         val plot=ownedPlot(scene,plotId,characterId,radius)
         require(plot.crop!=null && !plot.fertilized) { "Only an unfertilized growing crop can be fertilized." }
         val inv=inventory(characterId)
         require((inv.items[fertilizerItemId]?:0)>0) { "No fertilizer available." }
         val nextInventory=inv.copy(items=consume(inv.items,fertilizerItemId,1))
-        val next=plot.copy(fertilized=true)
+        val next=plot.copy(fertilized=true,soilNutrientsKg=(plot.soilNutrientsKg+1.5f).coerceAtMost(20f))
         plots[plotId]=next;inventories[characterId]=nextInventory
         return FarmOperationResult(plot=next,inventory=nextInventory,message="Fertilizer applied.")
     }
@@ -162,10 +235,12 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         val kind=plot.crop ?: error("There is no crop to harvest.")
         require(plot.growth>=1f) { "Crop is not mature." }
         val definition=cropDefinitions.getValue(kind)
-        val yield=definition.yieldMin+((definition.yieldMax-definition.yieldMin)*plot.moisture/100f).toInt()
+        val moistureFactor=(plot.moisture/100f).coerceIn(0f,1f)
+        val nutrientFactor=(plot.soilNutrientsKg/6f).coerceIn(0.25f,1f)
+        val yield=(definition.yieldMin+((definition.yieldMax-definition.yieldMin)*moistureFactor*nutrientFactor).toInt()).coerceAtLeast(1)
         val inv=addItems(characterId,definition.produceItemId,yield)
         plot.cropObjectId.takeIf { it.isNotBlank() }?.let(scene::remove)
-        val next=plot.copy(crop=null,growth=0f,moisture=0f,fertilized=false,cropObjectId="")
+        val next=plot.copy(crop=null,growth=0f,moisture=0f,fertilized=false,cropObjectId="",soilNutrientsKg=(plot.soilNutrientsKg-0.8f).coerceAtLeast(0f))
         plots[plotId]=next
         return FarmOperationResult(plot=next,inventory=inv,produced=yield,message="Crop harvested.")
     }
@@ -233,13 +308,21 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
             val definition=cropDefinitions.getValue(kind)
             val waterUsed=(definition.waterPerSecond*deltaSeconds).coerceAtMost(plot.moisture)
             val moisture=plot.moisture-waterUsed
-            val growthGain=if(moisture>0f) deltaSeconds/definition.growthSeconds*(if(plot.fertilized) 1f+definition.fertilizerGrowthBonus else 1f) else 0f
-            val next=plot.copy(growth=(plot.growth+growthGain).coerceAtMost(1f),moisture=moisture)
+            val nutrientFactor=(plot.soilNutrientsKg/6f).coerceIn(0f,1f)
+            val growthGain=if(moisture>0f && nutrientFactor>0.02f)
+                deltaSeconds/definition.growthSeconds*nutrientFactor*(if(plot.fertilized) 1f+definition.fertilizerGrowthBonus else 1f)
+                else 0f
+            val nutrientUse=if(growthGain>0f) growthGain*0.65f else 0f
+            val next=plot.copy(growth=(plot.growth+growthGain).coerceAtMost(1f),moisture=moisture,
+                soilNutrientsKg=(plot.soilNutrientsKg-nutrientUse).coerceAtLeast(0f))
             plots[plot.id]=next
             scene.find(plot.cropObjectId)?.let { obj ->
-                val scale=0.25f+0.8f*next.growth
+                val scale=0.35f+0.9f*next.growth
                 obj.transform=obj.transform.copy(scale=Float3(scale,scale,scale))
-                obj.material=MaterialComponent(if(next.growth>=1f) Float3(0.86f,0.72f,0.24f) else Float3(0.22f+0.25f*next.growth,0.48f,0.16f))
+                scene.children(obj.id).forEach { part ->
+                    val fruit=part.name.contains("produce")
+                    part.active=!fruit || next.growth>=0.58f
+                }
             }
         }
         livestock.values.toList().forEach { animal ->
@@ -266,8 +349,44 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         return changed
     }
 
+    /** Creates a real, collidable farm storage crate with a persistent item ledger. */
+    fun createStorage(scene: GameObjectScene, id: String, ownerCharacterId: String, position: Float3): FarmStorage {
+        require(id.isNotBlank() && id !in storages && listOf(position.x,position.y,position.z).all { it.isFinite() })
+        requireCharacter(scene,ownerCharacterId)
+        val box=scene.create(GameObjectType.CUBE,"Farm storage: "+id)
+        box.transform=ObjectTransform(position=position,scale=Float3(0.85f,0.65f,0.65f))
+        box.material=MaterialComponent(Float3(0.42f,0.25f,0.12f),metallic=0.08f,roughness=0.82f)
+        box.collider=ColliderComponent(shape=ColliderShape.BOX,radius=0.5f,height=0.65f)
+        return FarmStorage(id,ownerCharacterId,box.id).also { storages[id]=it }
+    }
+
+    fun storeItems(scene: GameObjectScene, storageId: String, characterId: String, itemId: String,
+                   quantity: Int, radius: Float = 3f): FarmStorage {
+        require(quantity>0 && itemId.isNotBlank())
+        val storage=ownedStorage(scene,storageId,characterId,radius)
+        val inv=inventory(characterId)
+        val nextInv=inv.copy(items=consume(inv.items,itemId,quantity))
+        val nextStorage=storage.copy(items=storage.items+(itemId to ((storage.items[itemId]?:0)+quantity)))
+        inventories[characterId]=nextInv
+        storages[storageId]=nextStorage
+        return nextStorage
+    }
+
+    fun withdrawItems(scene: GameObjectScene, storageId: String, characterId: String, itemId: String,
+                       quantity: Int, radius: Float = 3f): FarmInventory {
+        require(quantity>0 && itemId.isNotBlank())
+        val storage=ownedStorage(scene,storageId,characterId,radius)
+        val nextStorage=storage.copy(items=consume(storage.items,itemId,quantity))
+        val nextInventory=inventory(characterId).let {
+            it.copy(items=it.items+(itemId to ((it.items[itemId]?:0)+quantity)))
+        }
+        storages[storageId]=nextStorage
+        inventories[characterId]=nextInventory
+        return nextInventory
+    }
+
     fun snapshot(): FarmingSnapshot = FarmingSnapshot(cropDefinitions.values.toList(),plots.values.toList(),
-        animalDefinitions.values.toList(),livestock.values.toList(),inventories.values.toList())
+        animalDefinitions.values.toList(),livestock.values.toList(),inventories.values.toList(),storages.values.toList())
 
     private fun ownedPlot(scene: GameObjectScene,id:String,characterId:String,radius:Float):FarmPlot {
         val plot=plots[id] ?: error("Farm plot does not exist.")
@@ -277,6 +396,17 @@ class FarmingLivestockSystem(initial: FarmingSnapshot = FarmingSnapshot()) {
         require(distanceSquared(scene.find(characterId)!!.transform.position,plot.position)<=radius*radius) { "Character must be near the plot." }
         require(scene.find(plot.soilObjectId)!=null) { "Farm soil object is missing." }
         return plot
+    }
+    private fun ownedStorage(scene:GameObjectScene,id:String,characterId:String,radius:Float):FarmStorage {
+        val storage=storages[id] ?: error("Farm storage does not exist.")
+        require(storage.ownerCharacterId==characterId) { "Only the storage owner can access this crate." }
+        requireCharacter(scene,characterId)
+        val box=scene.find(storage.sceneObjectId) ?: error("Farm storage object is missing.")
+        require(box.active && radius.isFinite() && radius>0f)
+        require(distanceSquared(scene.find(characterId)!!.transform.position,box.transform.position)<=radius*radius) {
+            "Character must be near the storage crate."
+        }
+        return storage
     }
     private fun ownedAnimal(scene:GameObjectScene,id:String,characterId:String,radius:Float):FarmAnimal {
         val animal=livestock[id] ?: error("Animal does not exist.")

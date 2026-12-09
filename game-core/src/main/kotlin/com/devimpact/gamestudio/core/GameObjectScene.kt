@@ -447,6 +447,16 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     var farmingSnapshot: FarmingSnapshot = initial.farming
     var fieldOperationsSnapshot: FieldOperationsSnapshot = initial.fieldOperations
     private var societySimulationRuntime: SocietySimulationRuntime? = null
+    private var farmingSimulationRuntime: FarmingLivestockSystem? = FarmingLivestockSystem(initial.farming)
+    fun bindFarmingSimulation(runtime: FarmingLivestockSystem = FarmingLivestockSystem(farmingSnapshot)) {
+        farmingSimulationRuntime = runtime
+        farmingSnapshot = runtime.snapshot()
+    }
+    fun farmingLivestockSystem(): FarmingLivestockSystem? = farmingSimulationRuntime
+    fun unbindFarmingSimulation() {
+        farmingSimulationRuntime?.let { farmingSnapshot = it.snapshot() }
+        farmingSimulationRuntime = null
+    }
 
     /** Binds society, police, fines, population and civilization growth to fixed world-physics ticks. */
     fun bindSocietySimulation(runtime: SocietySimulationRuntime) { societySimulationRuntime = runtime }
@@ -849,6 +859,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val dt = total / steps
         repeat(steps) {
             societySimulationRuntime?.advance(dt)
+            farmingSimulationRuntime?.let { farm ->
+                farm.advance(this,dt)
+                farmingSnapshot = farm.snapshot()
+            }
             waterSimulation.advance(dt)
             fluidSimulation?.advance(dt)
             multiphaseMaterialSimulation?.let { materials ->
@@ -1170,6 +1184,32 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         reshapeGarment(garmentId, report.fittedPattern, currentShape)
         garment.garmentFitReport = report
         return report
+    }
+
+    /** Creates, fits, skeleton-binds and enables a real simulated garment on a character. */
+    fun equipSimulatedGarment(
+        characterId: String,
+        pattern: GarmentPattern,
+        shape: GarmentShape = GarmentShape(),
+        settings: ClothSimulationSettings = ClothSimulationSettings()
+    ): GameObject {
+        val character = entries[characterId] ?: error("Character object does not exist.")
+        require(character.type == GameObjectType.CHARACTER && character.autoRig != null) {
+            "Generate the character skeleton before equipping simulated clothing."
+        }
+        val garment = createGarment(pattern,shape,parentId=null)
+        fitGarmentToCharacter(garment.id,characterId)
+        bindGarmentToCharacter(garment.id,characterId)
+        setClothSimulation(garment.id,ClothSimulationComponent(enabled=true,settings=settings))
+        return garment
+    }
+
+    /** Changes the live wind force applied to an equipped garment's cloth particles. */
+    fun setGarmentWind(garmentId: String, wind: Float3) {
+        require(listOf(wind.x,wind.y,wind.z).all { it.isFinite() })
+        val garment=entries[garmentId] ?: error("Garment object does not exist.")
+        val cloth=garment.clothSimulation ?: error("The selected garment has no cloth simulation.")
+        setClothSimulation(garmentId,cloth.copy(settings=cloth.settings.copy(wind=wind)))
     }
 
     /** Creates a real editable accessory mesh and parents it to a named character bone. */

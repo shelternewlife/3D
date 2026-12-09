@@ -9,6 +9,9 @@ import kotlin.math.sqrt
  * Builds a usable, multi-material humanoid asset. Hair and garment details are actual
  * indexed triangle geometry in separate glTF primitives, not viewport-only decoration.
  */
+enum class CharacterFacialShape { OVAL, ROUND, SQUARE, HEART, DIAMOND, LONG }
+enum class CharacterBeardStyle { NONE, STUBBLE, MUSTACHE, GOATEE, SHORT_BOXED, FULL }
+
 object ProceduralCharacterGenerator {
     private data class Surface(val vertices: MutableList<GltfVertex> = mutableListOf(), val indices: MutableList<Int> = mutableListOf(), val quadFaces: MutableList<List<Int>> = mutableListOf(), val quadFeatureLoops: MutableMap<String, List<Int>> = mutableMapOf())
     private data class Slot(val name: String, val color: Vec3, val metallic: Float = 0f, val roughness: Float = 0.72f)
@@ -21,8 +24,17 @@ object ProceduralCharacterGenerator {
         hairColor: CharacterHairColor = CharacterHairColor.BLACK,
         outfitStyle: CharacterOutfitStyle = CharacterOutfitStyle.CASUAL,
         bodyProportions: HumanBodyProportions = HumanBodyProportions(),
-        morphWeights: Map<String, Float> = emptyMap()
+        morphWeights: Map<String, Float> = emptyMap(),
+        facialShape: CharacterFacialShape = CharacterFacialShape.OVAL,
+        beardStyle: CharacterBeardStyle = CharacterBeardStyle.NONE,
+        skinColor: Vec3? = null,
+        eyeColor: Vec3 = Vec3(0.12f, 0.07f, 0.035f),
+        beardColor: Vec3? = null
     ): GltfModel {
+        listOfNotNull(skinColor, beardColor).forEach { color ->
+            require(listOf(color.x, color.y, color.z).all { it.isFinite() && it in 0f..1f })
+        }
+        require(listOf(eyeColor.x, eyeColor.y, eyeColor.z).all { it.isFinite() && it in 0f..1f })
         val cartoon = style == CharacterStyle.CARTOON
         val bodyHeightScale = bodyProportions.height / 1.8f
         val headScale = (if (cartoon) 1.2f else 1f) * bodyHeightScale
@@ -35,6 +47,7 @@ object ProceduralCharacterGenerator {
             CharacterSkinTone.MEDIUM -> Vec3(0.63f, 0.39f, 0.25f)
             CharacterSkinTone.DARK -> Vec3(0.29f, 0.15f, 0.09f)
         }
+        val finalSkin = skinColor ?: skin
         val outfit = when (clothing) {
             CharacterClothing.RED -> Vec3(0.78f, 0.035f, 0.055f)
             CharacterClothing.BLACK -> Vec3(0.035f, 0.045f, 0.065f)
@@ -49,6 +62,7 @@ object ProceduralCharacterGenerator {
             CharacterHairColor.RED -> Vec3(0.48f, 0.075f, 0.025f)
             CharacterHairColor.SILVER -> Vec3(0.48f, 0.50f, 0.53f)
         }
+        val finalBeard = beardColor ?: hair
         val trim = when (outfitStyle) {
             CharacterOutfitStyle.SUIT -> Vec3(0.82f, 0.68f, 0.28f)
             CharacterOutfitStyle.HOODIE -> Vec3(0.12f, 0.12f, 0.15f)
@@ -67,7 +81,7 @@ object ProceduralCharacterGenerator {
             CharacterSkinTone.DARK -> Vec3(0.25f, 0.075f, 0.065f)
         }
         val slots = listOf(
-            Slot("skin", skin, roughness = 0.48f),
+            Slot("skin", finalSkin, roughness = 0.48f),
             Slot("skin-details", skinDetail, roughness = 0.58f),
             Slot("lips", lipColor, roughness = 0.42f),
             Slot("clothing", outfit, roughness = 0.62f),
@@ -76,7 +90,9 @@ object ProceduralCharacterGenerator {
             Slot("pupil", Vec3(0.025f, 0.018f, 0.015f), roughness = 0.16f),
             Slot("shoes", Vec3(0.045f, 0.05f, 0.065f), metallic = 0.05f, roughness = 0.48f),
             Slot("garment-details", trim, roughness = 0.58f),
-            Slot("hair-strands", hair * 0.78f, roughness = 0.82f)
+            Slot("hair-strands", hair * 0.78f, roughness = 0.82f),
+            Slot("beard", finalBeard, roughness = 0.88f),
+            Slot("iris", eyeColor, roughness = 0.2f)
         )
         val surfaces = slots.map { Surface() }
         val skinMesh = surfaces[0]
@@ -89,7 +105,8 @@ object ProceduralCharacterGenerator {
         val shoesMesh = surfaces[7]
         val detailMesh = surfaces[8]
         val strandMesh = surfaces[9]
-
+        val beardMesh = surfaces[10]
+        val irisMesh = surfaces[11]
         fun sphere(mesh: Surface, x: Float, y: Float, z: Float, rx: Float, ry: Float, rz: Float) =
             ellipsoid(mesh, Vec3(x, y, z), Vec3(rx, ry, rz))
         fun limb(mesh: Surface, start: Vec3, end: Vec3, radius: Float) {
@@ -317,6 +334,42 @@ object ProceduralCharacterGenerator {
         sphere(skinMesh, 0f, 1.625f * headScale, -0.135f * headScale, 0.023f, 0.032f, 0.028f)
         sphere(hairMesh, 0f, 1.575f * headScale, -0.126f * headScale, 0.036f, 0.006f, 0.008f)
 
+        // Facial hair is generated as real tapered/ellipsoid geometry, not a texture decal.
+        val beardScale = headScale
+        when (beardStyle) {
+            CharacterBeardStyle.NONE -> Unit
+            CharacterBeardStyle.STUBBLE -> {
+                sphere(beardMesh, 0f, 1.555f * beardScale, -0.116f * beardScale, 0.074f * beardScale, 0.035f * beardScale, 0.014f * beardScale)
+                for (side in listOf(-1f, 1f)) sphere(beardMesh, side * 0.071f * beardScale, 1.59f * beardScale, -0.103f * beardScale, 0.018f * beardScale, 0.042f * beardScale, 0.012f * beardScale)
+            }
+            CharacterBeardStyle.MUSTACHE -> for (side in listOf(-1f, 1f)) {
+                limb(beardMesh, Vec3(0f, 1.594f * beardScale, -0.145f * beardScale),
+                    Vec3(side * 0.047f * beardScale, 1.586f * beardScale, -0.139f * beardScale), 0.009f * beardScale)
+            }
+            CharacterBeardStyle.GOATEE -> {
+                sphere(beardMesh, 0f, 1.548f * beardScale, -0.128f * beardScale, 0.033f * beardScale, 0.044f * beardScale, 0.014f * beardScale)
+                for (side in listOf(-1f, 1f)) limb(beardMesh, Vec3(side * 0.012f, 1.59f * beardScale, -0.14f * beardScale),
+                    Vec3(side * 0.035f, 1.585f * beardScale, -0.136f * beardScale), 0.008f * beardScale)
+            }
+            CharacterBeardStyle.SHORT_BOXED, CharacterBeardStyle.FULL -> {
+                val fullness = if (beardStyle == CharacterBeardStyle.FULL) 1.18f else 1f
+                sphere(beardMesh, 0f, 1.548f * beardScale, -0.115f * beardScale, 0.078f * beardScale, 0.05f * fullness * beardScale, 0.022f * beardScale)
+                for (side in listOf(-1f, 1f)) {
+                    sphere(beardMesh, side * 0.073f * beardScale, 1.592f * beardScale, -0.096f * beardScale,
+                        0.023f * beardScale, 0.063f * fullness * beardScale, 0.018f * beardScale)
+                    limb(beardMesh, Vec3(side * 0.018f, 1.596f * beardScale, -0.145f * beardScale),
+                        Vec3(side * 0.052f * beardScale, 1.586f * beardScale, -0.137f * beardScale), 0.009f * beardScale)
+                }
+            }
+        }
+        // Independent iris geometry gives each eye a selectable real material colour.
+        for (side in listOf(-1f, 1f)) {
+            sphere(irisMesh, side * 0.052f * headScale, 1.665f * headScale, -0.128f * headScale,
+                0.0115f * headScale, 0.0125f * headScale, 0.0045f * headScale)
+            sphere(pupilsMesh, side * 0.052f * headScale, 1.665f * headScale, -0.133f * headScale,
+                0.0048f * headScale, 0.006f * headScale, 0.003f * headScale)
+        }
+
         // Scale the actual head accessory and facial meshes around the skull center.
         // Long hair below the skull keeps its length while the cap follows head height.
         val headCenter = Vec3(0f, 1.64f * headScale, 0f)
@@ -343,8 +396,39 @@ object ProceduralCharacterGenerator {
                 surface.vertices[vertexIndex] = vertex.copy(position = position, normal = normal)
             }
         }
-        listOf(skinDetailMesh, lipMesh, whitesMesh, pupilsMesh).forEach { deformHeadSurface(it, true) }
+        listOf(skinDetailMesh, lipMesh, whitesMesh, pupilsMesh, irisMesh, beardMesh).forEach { deformHeadSurface(it, true) }
         listOf(hairMesh, strandMesh).forEach { deformHeadSurface(it, false) }
+
+        // Face-shape presets deform the actual skull/face vertex positions and facial features.
+        fun faceFactors(y: Float): Pair<Float, Float> {
+            val t = ((y / headScale - 1.47f) / 0.29f).coerceIn(0f, 1f)
+            val jaw = when (facialShape) {
+                CharacterFacialShape.OVAL -> 0.92f + 0.08f * t
+                CharacterFacialShape.ROUND -> 1.04f - 0.02f * t
+                CharacterFacialShape.SQUARE -> 1.08f - 0.02f * t
+                CharacterFacialShape.HEART -> 0.78f + 0.28f * t
+                CharacterFacialShape.DIAMOND -> 0.82f + 0.20f * kotlin.math.sin(t * PI).toFloat()
+                CharacterFacialShape.LONG -> 0.91f
+            }
+            val height = when (facialShape) {
+                CharacterFacialShape.ROUND -> 0.94f
+                CharacterFacialShape.LONG -> 1.10f
+                else -> 1f
+            }
+            return jaw to height
+        }
+        fun shapeFace(surface: Surface, onlyHead: Boolean) {
+            surface.vertices.indices.forEach { index ->
+                val vertex = surface.vertices[index]
+                if (onlyHead && vertex.position.y < 1.43f * headScale) return@forEach
+                val (width, height) = faceFactors(vertex.position.y)
+                val centerY = 1.64f * headScale
+                val position = Vec3(vertex.position.x * width, centerY + (vertex.position.y - centerY) * height, vertex.position.z)
+                surface.vertices[index] = vertex.copy(position = position)
+            }
+        }
+        shapeFace(skinMesh, true)
+        listOf(skinDetailMesh, lipMesh, whitesMesh, pupilsMesh, irisMesh, beardMesh).forEach { shapeFace(it, false) }
 
         val primitives = surfaces.mapIndexed { index, surface ->
             GltfPrimitive(

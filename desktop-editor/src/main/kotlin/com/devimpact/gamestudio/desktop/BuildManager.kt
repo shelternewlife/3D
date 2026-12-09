@@ -3,6 +3,10 @@ package com.devimpact.gamestudio.desktop
 import java.io.File
 import java.time.Instant
 import java.util.Properties
+import java.security.KeyStore
+import java.security.PrivateKey
+import javax.naming.ldap.Rdn
+import javax.security.auth.x500.X500Principal
 import javax.swing.JFileChooser
 import javax.swing.SwingUtilities
 
@@ -34,6 +38,13 @@ data class BuildResult(
     val log: String,
     val reportFile: File?
 )
+
+data class AndroidSigningProfile(
+ val storeFile:String="", val keyAlias:String="release", val validityYears:Int=25,
+ val developerName:String="", val organizationalUnit:String="", val organization:String="",
+ val city:String="", val state:String="", val countryCode:String=""
+)
+data class AndroidSigningCredentials(val profile:AndroidSigningProfile,val storePassword:String,val keyPassword:String)
 
 object BuildManager {
     fun locateSourceRoot(): File? {
@@ -128,11 +139,80 @@ object BuildManager {
         settings.store(settingsFile.outputStream(), "GPlatform project configuration")
     }
 
+    fun loadSigningProfile(projectDirectory: File?): AndroidSigningProfile {
+        if (projectDirectory == null) return AndroidSigningProfile()
+        val s = readProjectSettings(projectDirectory)
+        return AndroidSigningProfile(s.getProperty("android.signing.storeFile",""),s.getProperty("android.signing.keyAlias","release"),s.getProperty("android.signing.validityYears","25").toIntOrNull() ?: 25,s.getProperty("android.signing.developerName",""),s.getProperty("android.signing.organizationalUnit",""),s.getProperty("android.signing.organization",""),s.getProperty("android.signing.city",""),s.getProperty("android.signing.state",""),s.getProperty("android.signing.countryCode",""))
+    }
+
+    fun saveSigningProfile(projectDirectory: File?, profile: AndroidSigningProfile) {
+        requireNotNull(projectDirectory) { "Open a game project before configuring Android signing." }
+        validateSigningProfile(profile)
+        val file=File(projectDirectory,".devimpact/settings.properties")
+        val s=readProjectSettings(projectDirectory)
+        s.setProperty("android.signing.storeFile",File(profile.storeFile).absoluteFile.normalize().path)
+        s.setProperty("android.signing.keyAlias",profile.keyAlias)
+        s.setProperty("android.signing.validityYears",profile.validityYears.toString())
+        s.setProperty("android.signing.developerName",profile.developerName.trim())
+        s.setProperty("android.signing.organizationalUnit",profile.organizationalUnit.trim())
+        s.setProperty("android.signing.organization",profile.organization.trim())
+        s.setProperty("android.signing.city",profile.city.trim())
+        s.setProperty("android.signing.state",profile.state.trim())
+        s.setProperty("android.signing.countryCode",profile.countryCode.trim().uppercase())
+        require(file.parentFile.exists() || file.parentFile.mkdirs()) { "Cannot create project settings folder." }
+        s.store(file.outputStream(),"Project settings; signing passwords are never stored")
+    }
+
+    private fun validateSigningProfile(p: AndroidSigningProfile) {
+        require(p.storeFile.isNotBlank() && p.storeFile.lowercase().endsWith(".jks")) { "Choose a keystore file ending in .jks." }
+        require(p.keyAlias.matches(Regex("[A-Za-z0-9_.-]{1,64}"))) { "Key alias must contain 1–64 letters, numbers, dots, underscores or hyphens." }
+        require(p.validityYears in 25..100) { "Certificate validity must be 25–100 years for long-term Android app signing." }
+        require(p.developerName.isNotBlank()) { "Developer / certificate owner name is required." }
+        require(p.countryCode.matches(Regex("[A-Za-z]{2}"))) { "Country must be a two-letter ISO country code, such as TN or US." }
+    }
+
+    fun createAndroidKeystore(p: AndroidSigningProfile, storePassword: String, keyPassword: String): String {
+        validateSigningProfile(p)
+        require(storePassword.length >= 6 && keyPassword.length >= 6) { "Both passwords must contain at least 6 characters." }
+        val target=File(p.storeFile).absoluteFile.normalize()
+        require(!target.exists()) { "This keystore already exists. Choose another file; existing signing keys are never overwritten." }
+        require(target.parentFile.exists() || target.parentFile.mkdirs()) { "Cannot create keystore directory." }
+        val bin=File(System.getProperty("java.home"),"bin")
+        val keytool=File(bin,if(System.getProperty("os.name").startsWith("Windows",true)) "keytool.exe" else "keytool")
+        val dn=mutableListOf("CN="+Rdn.escapeValue(p.developerName.trim()))
+        if(p.organizationalUnit.isNotBlank()) dn += "OU="+Rdn.escapeValue(p.organizationalUnit.trim())
+        if(p.organization.isNotBlank()) dn += "O="+Rdn.escapeValue(p.organization.trim())
+        if(p.city.isNotBlank()) dn += "L="+Rdn.escapeValue(p.city.trim())
+        if(p.state.isNotBlank()) dn += "ST="+Rdn.escapeValue(p.state.trim())
+        dn += "C="+p.countryCode.uppercase()
+        val command=listOf(if(keytool.isFile) keytool.absolutePath else "keytool","-genkeypair","-v","-keystore",target.absolutePath,"-storetype","JKS","-alias",p.keyAlias,"-keyalg","RSA","-keysize","2048","-validity",(p.validityYears*365).toString(),"-dname",X500Principal(dn.joinToString(", ")).name,"-storepass:env","DEVIMPACT_KEYSTORE_STORE_PASSWORD","-keypass:env","DEVIMPACT_KEYSTORE_KEY_PASSWORD")
+        val builder=ProcessBuilder(command).redirectErrorStream(true)
+        builder.environment()["DEVIMPACT_KEYSTORE_STORE_PASSWORD"]=storePassword
+        builder.environment()["DEVIMPACT_KEYSTORE_KEY_PASSWORD"]=keyPassword
+        val process=builder.start()
+        val output=process.inputStream.bufferedReader().use { it.readText() }
+        val exit=process.waitFor()
+        require(exit==0 && target.isFile) { target.delete(); "keytool failed (exit $exit): $output" }
+        verifyAndroidKeystore(AndroidSigningCredentials(p,storePassword,keyPassword))
+        return target.absolutePath
+    }
+
+    private fun verifyAndroidKeystore(c: AndroidSigningCredentials) {
+        val f=File(c.profile.storeFile).absoluteFile
+        require(f.isFile) { "Signing keystore does not exist: ${f.absolutePath}" }
+        val ks=KeyStore.getInstance("JKS")
+        f.inputStream().use { ks.load(it,c.storePassword.toCharArray()) }
+        require(ks.containsAlias(c.profile.keyAlias) && ks.isKeyEntry(c.profile.keyAlias)) { "Keystore does not contain the configured private-key alias." }
+        require(ks.getKey(c.profile.keyAlias,c.keyPassword.toCharArray()) is PrivateKey) { "Incorrect key password or alias is not a private key." }
+        ks.getCertificate(c.profile.keyAlias).checkValidity()
+    }
+
     fun execute(
         projectDirectory: File?,
         configuration: BuildConfiguration,
         action: String,
-        onOutput: (String) -> Unit = {}
+        onOutput: (String) -> Unit = {},
+        signingCredentials: AndroidSigningCredentials? = null
     ): BuildResult {
         if (action == "Build Report") {
             val baseDirectory = projectDirectory ?: File(System.getProperty("user.dir"))
@@ -233,7 +313,14 @@ object BuildManager {
                 report(project, action, false, "Web export failed: ${e.message}", e.stackTraceToString())
             }
         }
-        val androidVariant = if (action == "Export AAB") "release" else configuration.variant
+        val androidVariant = if (action == "Export APK" || action == "Export AAB") "release" else configuration.variant
+        val requiresReleaseSigning = target == BuildTarget.ANDROID && androidVariant == "release"
+        if (requiresReleaseSigning) {
+            val credentials = signingCredentials ?: return report(projectDirectory,action,false,"Release signing is required. Configure a .jks keystore and both passwords.")
+            try { verifyAndroidKeystore(credentials) } catch (e: Exception) {
+                return report(projectDirectory,action,false,"Release signing validation failed: ${e.message}")
+            }
+        }
         val tasks = when (action) {
             "Rebuild Project" -> tasksFor(target, androidVariant)
             "Build for Windows" -> tasksFor(BuildTarget.WINDOWS)
@@ -264,7 +351,15 @@ object BuildManager {
                     "-PdevimpactInputDeadZone=" + configuration.inputDeadZone
                 ) + adMobGradleArguments(projectDirectory) + listOf(task)
                 onOutput("> " + command.joinToString(" "))
-                val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
+                val processBuilder = ProcessBuilder(command).directory(root).redirectErrorStream(true)
+                if (requiresReleaseSigning && signingCredentials != null) {
+                    processBuilder.environment()["ORG_GRADLE_PROJECT_devimpactSigningStoreFile"] = File(signingCredentials.profile.storeFile).absolutePath
+                    processBuilder.environment()["ORG_GRADLE_PROJECT_devimpactSigningStorePassword"] = signingCredentials.storePassword
+                    processBuilder.environment()["ORG_GRADLE_PROJECT_devimpactSigningKeyAlias"] = signingCredentials.profile.keyAlias
+                    processBuilder.environment()["ORG_GRADLE_PROJECT_devimpactSigningKeyPassword"] = signingCredentials.keyPassword
+                    processBuilder.command().add("--no-daemon")
+                }
+                val process = processBuilder.start()
                 process.inputStream.bufferedReader().useLines { lines ->
                     lines.forEach { line -> log.appendLine(line); onOutput(line) }
                 }

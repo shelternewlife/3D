@@ -324,7 +324,9 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
                         eaten += actual
                     }
                     consumed += eaten
-                    val foodCoverage = if (dailyDemand <= EPS) 1f else (eaten / dailyDemand).coerceIn(0f, 1f)
+                    val assimilatedFood = eaten * profile.foodAssimilationEfficiency
+                    val foodCoverage = if (dailyDemand <= EPS) 1f else
+                        (assimilatedFood / dailyDemand).coerceIn(0f, 1f)
                     val diveStress = (if (original.depthMetres > profile.maximumForagingDepthMetres) 0.35f else 0f) +
                         (if (original.typicalDiveDurationMinutes > profile.maximumDiveDurationMinutes) 0.2f else 0f)
                     val oxygenStress = if (original.dissolvedOxygenMgL < profile.oxygenMinimumMgL) 0.25f else 0f
@@ -356,7 +358,6 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
                         juvenilesAfterDeath * dt / profile.juvenileMaturationDays)
                     val dependentCalvesMatured = min(calvesAfterDeath,
                         calvesAfterDeath * dt / max(1f, profile.calfDependencyDays))
-                    val newJuveniles = matured + dependentCalvesMatured
                     val remainingJuveniles = (juvenilesAfterDeath - matured).coerceAtLeast(0f)
                     val remainingCalves = (calvesAfterDeath - dependentCalvesMatured).coerceAtLeast(0f)
                     val eligibleFemales = adults * profile.femaleFraction
@@ -397,57 +398,70 @@ class MarineMammalSystem(initial: MarineMammalSnapshot = MarineMammalSnapshot())
     }
 
     private fun migrate(dt: Float): Float {
-        val moves = mutableListOf<Triple<String, String, Map<String, MarineMammalPopulation>>>()
-        for ((sourceId, source) in habitats) {
+        var moved = 0f
+        // Apply each corridor transfer immediately so later sources see the updated target capacity.
+        for (sourceId in habitats.keys.toList()) {
+            val source = habitats[sourceId] ?: continue
             val target = source.connectedHabitatIds.mapNotNull { habitats[it] }
                 .maxByOrNull { candidate ->
-                    species.values.sumOf { profile ->
-                        (suitability(profile, candidate) *
-                            (1f - candidate.populations.values.sumOf { it.totalIndividuals.toDouble() }.toFloat() /
-                                candidate.carryingCapacityIndividuals).coerceIn(0f, 1f)).toDouble()
+                    source.populations.keys.sumOf { speciesId ->
+                        val profile = species.getValue(speciesId)
+                        val occupancy = candidate.populations.values.sumOf {
+                            it.totalIndividuals.toDouble()
+                        }.toFloat() / candidate.carryingCapacityIndividuals
+                        (suitability(profile, candidate) * (1f - occupancy).coerceIn(0f, 1f)).toDouble()
                     }
                 } ?: continue
-            val transfers = mutableMapOf<String, MarineMammalPopulation>()
+            var sourcePops = source.populations
+            var targetPops = target.populations
             for ((speciesId, pop) in source.populations) {
                 val profile = species.getValue(speciesId)
-                if (suitability(profile, target) <= suitability(profile, source) + 0.05f) continue
-                val free = (target.carryingCapacityIndividuals -
-                    target.populations.values.sumOf { it.totalIndividuals.toDouble() }.toFloat() -
-                    transfers.values.sumOf { it.totalIndividuals.toDouble() }.toFloat()).coerceAtLeast(0f)
-                val amount = min(pop.totalIndividuals * profile.migrationRatePerDay * dt, free)
-                if (amount <= EPS || pop.totalIndividuals <= EPS) continue
-                val ratio = amount / pop.totalIndividuals
-                transfers[speciesId] = MarineMammalPopulation(
-                    pop.adults * ratio, pop.juveniles * ratio, pop.calves * ratio,
-                    pop.averageBodyCondition, pop.meanAgeYears
+                if (suitability(profile, target) <= suitability(profile, source) + 0.05f ||
+                    pop.totalIndividuals <= EPS) continue
+                val targetTotal = targetPops.values.sumOf { it.totalIndividuals.toDouble() }.toFloat()
+                val globalFree = (target.carryingCapacityIndividuals - targetTotal).coerceAtLeast(0f)
+                val targetSpeciesCount = targetPops[speciesId]?.totalIndividuals ?: 0f
+                val speciesFree = (profile.maximumPopulation - targetSpeciesCount).coerceAtLeast(0f)
+                val amount = min(
+                    pop.totalIndividuals * profile.migrationRatePerDay * dt,
+                    min(globalFree, speciesFree)
                 )
-            }
-            if (transfers.isNotEmpty()) moves += Triple(sourceId, target.habitatId, transfers)
-        }
-        var moved = 0f
-        for ((fromId, toId, populations) in moves) {
-            val from = habitats.getValue(fromId)
-            val to = habitats.getValue(toId)
-            var sourcePops = from.populations
-            var targetPops = to.populations
-            for ((speciesId, amount) in populations) {
-                val oldSource = sourcePops.getValue(speciesId)
-                val oldTarget = targetPops[speciesId] ?: MarineMammalPopulation(0f,
-                    averageBodyCondition = amount.averageBodyCondition, meanAgeYears = amount.meanAgeYears)
-                sourcePops = sourcePops + (speciesId to oldSource.copy(
-                    adults = (oldSource.adults - amount.adults).coerceAtLeast(0f),
-                    juveniles = (oldSource.juveniles - amount.juveniles).coerceAtLeast(0f),
-                    calves = (oldSource.calves - amount.calves).coerceAtLeast(0f)
+                if (amount <= EPS) continue
+                val ratio = amount / pop.totalIndividuals
+                val transfer = MarineMammalPopulation(
+                    adults = pop.adults * ratio,
+                    juveniles = pop.juveniles * ratio,
+                    calves = pop.calves * ratio,
+                    averageBodyCondition = pop.averageBodyCondition,
+                    meanAgeYears = pop.meanAgeYears
+                )
+                sourcePops = sourcePops + (speciesId to pop.copy(
+                    adults = (pop.adults - transfer.adults).coerceAtLeast(0f),
+                    juveniles = (pop.juveniles - transfer.juveniles).coerceAtLeast(0f),
+                    calves = (pop.calves - transfer.calves).coerceAtLeast(0f)
                 ))
-                targetPops = targetPops + (speciesId to oldTarget.copy(
-                    adults = oldTarget.adults + amount.adults,
-                    juveniles = oldTarget.juveniles + amount.juveniles,
-                    calves = oldTarget.calves + amount.calves
+                val existing = targetPops[speciesId] ?: MarineMammalPopulation(
+                    adults = 0f, averageBodyCondition = transfer.averageBodyCondition,
+                    meanAgeYears = transfer.meanAgeYears
+                )
+                val combined = existing.totalIndividuals + transfer.totalIndividuals
+                val weightedCondition = if (combined <= EPS) existing.averageBodyCondition else
+                    (existing.averageBodyCondition * existing.totalIndividuals +
+                        transfer.averageBodyCondition * transfer.totalIndividuals) / combined
+                val weightedAge = if (combined <= EPS) existing.meanAgeYears else
+                    (existing.meanAgeYears * existing.totalIndividuals +
+                        transfer.meanAgeYears * transfer.totalIndividuals) / combined
+                targetPops = targetPops + (speciesId to existing.copy(
+                    adults = existing.adults + transfer.adults,
+                    juveniles = existing.juveniles + transfer.juveniles,
+                    calves = existing.calves + transfer.calves,
+                    averageBodyCondition = weightedCondition,
+                    meanAgeYears = weightedAge
                 ))
-                moved += amount.totalIndividuals
+                moved += amount
             }
-            habitats[fromId] = from.copy(populations = sourcePops)
-            habitats[toId] = to.copy(populations = targetPops)
+            habitats[sourceId] = source.copy(populations = sourcePops)
+            habitats[target.habitatId] = target.copy(populations = targetPops)
         }
         return moved
     }

@@ -115,4 +115,43 @@ class MarineMammalSystemTest {
             fail("Unknown marine mammal species must be rejected.")
         } catch (_: IllegalStateException) { }
     }
+    @Test fun lowAssimilationEfficiencyReducesBodyConditionDespitePreyConsumption() {
+        val mammals = MarineMammalSystem()
+        mammals.registerSpecies(MarineMammalSpeciesProfile(
+            "low_assimilation", MarineMammalGroup.CETACEAN, MarineMammalFeedingGuild.FISH_EATER,
+            200f, 5f, 100f, foodAssimilationEfficiency = 0.1f,
+            temperatureMinC = 0f, temperatureOptimalC = 20f, temperatureMaxC = 30f,
+            salinityMinPsu = 10f, salinityOptimalPsu = 35f, salinityMaxPsu = 42f
+        ))
+        mammals.addFeedingLink(MarineMammalFeedingLink("low_assimilation", "fish", 10f))
+        mammals.addHabitat(MarineMammalHabitat("bay", 20f, 35f, 7f, 20f,
+            mapOf("fish" to 10000f), 100f,
+            populations = mapOf("low_assimilation" to MarineMammalPopulation(20f, averageBodyCondition = 0.8f))))
+        val report = mammals.advance(10f)
+        val condition = mammals.snapshot().habitats.single().populations.getValue("low_assimilation").averageBodyCondition
+        assertTrue(report.preyConsumedKg > 0f)
+        assertTrue(condition < 0.8f)
+    }
+
+    @Test fun multipleSourcesCannotOverfillOneMigrationTarget() {
+        val mammals = MarineMammalSystem()
+        mammals.registerSpecies(MarineMammalSpeciesProfile(
+            "seal", MarineMammalGroup.PINNIPED, MarineMammalFeedingGuild.FISH_EATER,
+            100f, 0f, 100f, migrationRatePerDay = 1f,
+            temperatureMinC = -2f, temperatureOptimalC = 8f, temperatureMaxC = 22f,
+            salinityMinPsu = 10f, salinityOptimalPsu = 35f, salinityMaxPsu = 42f
+        ))
+        for (id in listOf("warm_a", "warm_b")) mammals.addHabitat(
+            MarineMammalHabitat(id, 20f, 35f, 7f, 20f, emptyMap(), 100f,
+                populations = mapOf("seal" to MarineMammalPopulation(80f)))
+        )
+        mammals.addHabitat(MarineMammalHabitat("cool", 8f, 35f, 7f, 20f, emptyMap(), 100f))
+        mammals.connectHabitats("warm_a", "cool")
+        mammals.connectHabitats("warm_b", "cool")
+        mammals.advance(1f)
+        val target = mammals.snapshot().habitats.first { it.habitatId == "cool" }
+        assertTrue(target.populations.values.sumOf { it.totalIndividuals.toDouble() } <= 100.0001)
+        assertTrue(target.populations["seal"]?.totalIndividuals ?: 0f <= 100.0001f)
+    }
+
 }

@@ -3,6 +3,7 @@ package com.devimpact.gamestudio.core
 import kotlinx.serialization.Serializable
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToLong
 
 @Serializable
 data class EconomyGood(

@@ -327,7 +327,8 @@ class SocietySimulationRuntime(
  private val advancePopulation:Boolean=true,
  private val autoConstruction:Boolean=true,
  private val criminalActivities:CriminalActivitySystem?=null,
- private val criminalWorld:CriminalWorldExpansionSystem?=null
+ private val criminalWorld:CriminalWorldExpansionSystem?=null,
+ private val socialOrganizations:SocialOrganizationSystem?=null
 ) {
  private val communitySettlements=linkedMapOf<String,String>()
  private val treasuryWallets=linkedMapOf<String,String>()
@@ -351,6 +352,8 @@ class SocietySimulationRuntime(
   police.advance(society,deltaSeconds)
   criminalActivities?.advance(deltaSeconds)
   criminalWorld?.advance(deltaSeconds)
+  criminalWorld?.snapshot()?.criminalEconomy?.gangs?.forEach { gang -> socialOrganizations?.synchronizeGang(gang) }
+  socialOrganizations?.advance(deltaSeconds)
   elapsedSeconds+=deltaSeconds.toDouble()
   val update=society.advance((elapsedSeconds/86400.0).toLong(),deltaSeconds,economy,treasuryWallets)
   metricsAccumulator+=deltaSeconds

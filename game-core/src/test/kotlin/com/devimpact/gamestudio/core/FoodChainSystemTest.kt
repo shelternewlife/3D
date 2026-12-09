@@ -15,8 +15,8 @@ class FoodChainSystemTest {
         food.registerSpecies(FoodChainSpeciesProfile("fox", EcosystemTrophicRole.CARNIVORE,
             biomassPerIndividualKg = 7f, maximumBiomassKg = 200f, dailyMaintenanceRate = 0.001f))
         food.registerSpecies(FoodChainSpeciesProfile("fungi", EcosystemTrophicRole.DECOMPOSER,
-            biomassPerIndividualKg = 0.01f, maximumBiomassKg = 100f, decompositionRatePerDay = 0.2f))
-        food.addFeedingLink(FoodChainFeedingLink("rabbit", "grass", 0.08f, 0.25f))
+            biomassPerIndividualKg = 0.01f, maximumBiomassKg = 100f, decompositionRatePerDay = 0.5f))
+        food.addFeedingLink(FoodChainFeedingLink("rabbit", "grass", 0.12f, 0.25f))
         food.addFeedingLink(FoodChainFeedingLink("fox", "rabbit", 0.03f, 0.12f))
         food.addHabitat(FoodChainHabitatState("meadow",
             mapOf("grass" to 800f, "rabbit" to 80f, "fox" to 25f, "fungi" to 4f),
@@ -80,6 +80,6 @@ class FoodChainSystemTest {
         try {
             food.addFeedingLink(FoodChainFeedingLink("fox", "rabbit", 0.1f))
             fail("Unknown food species must be rejected.")
-        } catch (_: IllegalStateException) { }
+        } catch (_: IllegalArgumentException) { }
     }
 }

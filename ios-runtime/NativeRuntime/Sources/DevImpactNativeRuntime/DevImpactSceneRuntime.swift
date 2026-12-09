@@ -155,7 +155,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
             do {
                 try self.applyEngineSnapshot(json: provider(Float(delta)))
             } catch {
-                self.onRuntimeError?("Engine snapshot update failed: \\(error)")
+                self.onRuntimeError?("Engine snapshot update failed: \(error)")
                 self.stopEngineLoop()
             }
         }
@@ -187,7 +187,8 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
         playerNode.position = SCNVector3(playerPosition[0].floatValue,
                                          playerPosition[1].floatValue + 0.85,
                                          playerPosition[2].floatValue)
-        playerNode.scale.y = (player["sliding"] as? Bool == true) ? 0.62 : 1
+        let playerScaleY: Float = (player["sliding"] as? Bool == true) ? 0.62 : 1
+        playerNode.scale = SCNVector3(1, playerScaleY, 1)
         playerNode.eulerAngles.x = (player["jumping"] as? Bool == true) ? -0.08 : 0
 
         var currentNames = Set<String>()
@@ -199,7 +200,7 @@ public final class DevImpactSceneRuntime: NSObject, SCNSceneRendererDelegate, SC
                   let width = entity["width"] as? NSNumber,
                   let height = entity["height"] as? NSNumber,
                   let depth = entity["depth"] as? NSNumber else { continue }
-            let name = "DevImpact.Runner.Entity.\\(id.stringValue)"
+            let name = "DevImpact.Runner.Entity.\(id.stringValue)"
             currentNames.insert(name)
             let node = nodes[name] ?? {
                 let geometry: SCNGeometry = type == "coin"

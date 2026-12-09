@@ -154,7 +154,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
   val suspect=scene.find(warrant.accusedId)?:error("Accused character missing.")
   require(officer.active&&suspect.active&&suspect.type==GameObjectType.CHARACTER&&suspect.character!=null)
   require(interactionRadius.isFinite()&&interactionRadius>0f&&distance(officer.transform.position,suspect.transform.position)<=interactionRadius)
-  require(custody[warrant.accusedId]?.status!=PoliceCustodyStatus.DETAINED)
+  require(custody[warrant.accusedId]?.status==null||custody[warrant.accusedId]?.status==PoliceCustodyStatus.RELEASED)
   if(movement.agents().none{it.objectId==suspect.id})movement.registerResident(suspect.id)
   val root=scene.find(facility.rootObjectId)?:error("Holding facility scene object missing.")
   val occupied=custody.values.filter{it.holdingFacilityId==holdingFacilityId&&it.status!=PoliceCustodyStatus.RELEASED}.map{it.cellIndex}.toSet()
@@ -207,7 +207,7 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
    if(evidenceTargets.values.any{it.reportId==report.id&&!it.collected}&&investigations.values.none{it.reportId==report.id&&it.status!=PoliceInvestigationStatus.COMPLETED}) {
     val assigned=investigations.values.map{it.officerId}.toSet()
     val investigator=officers.values.firstOrNull{it.characterId !in assigned}
-    if(investigator!=null)startInvestigation(society,"auto-investigation:"+report.id,report.id,investigator.characterId)
+    if(investigator!=null)startInvestigation(society,"auto-investigation:"+report.id+":"+investigations.size,report.id,investigator.characterId)
    }
   }
   patrolVehicles.values.toList().forEach{record->
@@ -230,7 +230,8 @@ class PoliceSystem(private val scene:GameObjectScene,private val movement:Popula
    val obj=scene.find(record.characterId)?:return@forEach
    val facility=facilities[record.holdingFacilityId]?:return@forEach
    val root=scene.find(facility.rootObjectId)?:return@forEach
-   val cell=Float3(root.transform.position.x+facility.cellPosition.x,root.transform.position.y+facility.cellPosition.y,root.transform.position.z+facility.cellPosition.z)
+   val cellSlot=facility.cellSlots.getOrNull(record.cellIndex)?:facility.cellPosition
+   val cell=Float3(root.transform.position.x+cellSlot.x,root.transform.position.y+cellSlot.y,root.transform.position.z+cellSlot.z)
    if(record.status==PoliceCustodyStatus.MOVING_TO_CELL) {
     if(distance(obj.transform.position,cell)<=1.5f) {
      facility.cellDoorIds.getOrNull(record.cellIndex)?.let{doorId->scene.find(doorId)?.let{door->door.collider=door.collider?.copy(enabled=true)}}

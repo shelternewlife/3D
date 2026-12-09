@@ -7,6 +7,22 @@ android {
     buildFeatures { buildConfig = true }
     compileSdk = providers.gradleProperty("devimpactCompileSdk").orElse("35").get().toInt()
     defaultConfig {
+        manifestPlaceholders["devimpactAdMobAppId"] =
+            providers.gradleProperty("devimpactAdMobAppId").orElse("ca-app-pub-3940256099942544~3347511713").get()
+        buildConfigField("boolean", "ADMOB_ENABLED", providers.gradleProperty("devimpactAdMobEnabled").orElse("false").get())
+        buildConfigField("boolean", "ADMOB_TEST_MODE", providers.gradleProperty("devimpactAdMobTestMode").orElse("true").get())
+        buildConfigField("String", "ADMOB_BANNER_UNIT_ID", "\"\${providers.gradleProperty("devimpactAdMobBannerUnitId").orElse("").get()}\"")
+        buildConfigField("boolean", "ADMOB_BANNER_ENABLED", providers.gradleProperty("devimpactAdMobBannerEnabled").orElse("false").get())
+        buildConfigField("String", "ADMOB_INTERSTITIAL_UNIT_ID", "\"\${providers.gradleProperty("devimpactAdMobInterstitialUnitId").orElse("").get()}\"")
+        buildConfigField("boolean", "ADMOB_INTERSTITIAL_ENABLED", providers.gradleProperty("devimpactAdMobInterstitialEnabled").orElse("false").get())
+        buildConfigField("String", "ADMOB_REWARDED_UNIT_ID", "\"\${providers.gradleProperty("devimpactAdMobRewardedUnitId").orElse("").get()}\"")
+        buildConfigField("boolean", "ADMOB_REWARDED_ENABLED", providers.gradleProperty("devimpactAdMobRewardedEnabled").orElse("false").get())
+        buildConfigField("String", "ADMOB_REWARDED_INTERSTITIAL_UNIT_ID", "\"\${providers.gradleProperty("devimpactAdMobRewardedInterstitialUnitId").orElse("").get()}\"")
+        buildConfigField("boolean", "ADMOB_REWARDED_INTERSTITIAL_ENABLED", providers.gradleProperty("devimpactAdMobRewardedInterstitialEnabled").orElse("false").get())
+        buildConfigField("String", "ADMOB_NATIVE_UNIT_ID", "\"\${providers.gradleProperty("devimpactAdMobNativeUnitId").orElse("").get()}\"")
+        buildConfigField("boolean", "ADMOB_NATIVE_ENABLED", providers.gradleProperty("devimpactAdMobNativeEnabled").orElse("false").get())
+        buildConfigField("String", "ADMOB_APP_OPEN_UNIT_ID", "\"\${providers.gradleProperty("devimpactAdMobAppOpenUnitId").orElse("").get()}\"")
+        buildConfigField("boolean", "ADMOB_APP_OPEN_ENABLED", providers.gradleProperty("devimpactAdMobAppOpenEnabled").orElse("false").get())
         applicationId = providers.gradleProperty("devimpactApplicationId").orElse("com.devimpact.generated.game").get()
         minSdk = providers.gradleProperty("devimpactMinSdk").orElse("26").get().toInt()
         targetSdk = providers.gradleProperty("devimpactTargetSdk").orElse("35").get().toInt()
@@ -29,6 +45,8 @@ val basisuAndroidNatives by configurations.creating
 
 dependencies {
     implementation(project(":game-core"))
+    implementation("com.google.android.gms:play-services-ads:25.5.0")
+    implementation("com.google.android.ump:user-messaging-platform:4.0.0")
     basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-arm64-v8a")
     basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-armeabi-v7a")
     basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-x86")

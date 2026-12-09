@@ -261,8 +261,8 @@ object BuildManager {
                     "-PdevimpactInputScheme=" + configuration.inputScheme,
                     "-PdevimpactInputSensitivity=" + configuration.inputSensitivity,
                     "-PdevimpactInputInvertY=" + configuration.inputInvertY,
-                    "-PdevimpactInputDeadZone=" + configuration.inputDeadZone,
-                    task
+                    "-PdevimpactInputDeadZone=" + configuration.inputDeadZone
+                ) + adMobGradleArguments(projectDirectory) + listOf(task)
                 )
                 onOutput("> " + command.joinToString(" "))
                 val process = ProcessBuilder(command).directory(root).redirectErrorStream(true).start()
@@ -289,6 +289,36 @@ object BuildManager {
             }
         } catch (e: Exception) {
             report(projectDirectory, action, false, "Build execution failed: ${e.message}", e.stackTraceToString())
+        }
+    }
+
+    private fun adMobGradleArguments(projectDirectory: File?): List<String> {
+        val settingsFile = projectDirectory?.let { File(it, ".devimpact/settings.properties") }
+        val properties = Properties()
+        if (settingsFile?.isFile == true) settingsFile.inputStream().use(properties::load)
+        val mapping = mapOf(
+            "admob.enabled" to "devimpactAdMobEnabled",
+            "admob.testMode" to "devimpactAdMobTestMode",
+            "admob.appId" to "devimpactAdMobAppId",
+            "admob.banner.enabled" to "devimpactAdMobBannerEnabled",
+            "admob.banner.unitId" to "devimpactAdMobBannerUnitId",
+            "admob.interstitial.enabled" to "devimpactAdMobInterstitialEnabled",
+            "admob.interstitial.unitId" to "devimpactAdMobInterstitialUnitId",
+            "admob.rewarded.enabled" to "devimpactAdMobRewardedEnabled",
+            "admob.rewarded.unitId" to "devimpactAdMobRewardedUnitId",
+            "admob.rewardedInterstitial.enabled" to "devimpactAdMobRewardedInterstitialEnabled",
+            "admob.rewardedInterstitial.unitId" to "devimpactAdMobRewardedInterstitialUnitId",
+            "admob.native.enabled" to "devimpactAdMobNativeEnabled",
+            "admob.native.unitId" to "devimpactAdMobNativeUnitId",
+            "admob.appOpen.enabled" to "devimpactAdMobAppOpenEnabled",
+            "admob.appOpen.unitId" to "devimpactAdMobAppOpenUnitId"
+        )
+        return mapping.map { (key, gradleKey) ->
+            "-P$gradleKey=" + properties.getProperty(key, when {
+                key.endsWith(".enabled") -> "false"
+                key == "admob.testMode" -> "true"
+                else -> ""
+            })
         }
     }
 

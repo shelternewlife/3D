@@ -53,13 +53,13 @@ object WindowsReleaseSigning {
   require(target.parentFile.exists()||target.parentFile.mkdirs()){"Cannot create certificate directory."}
   val dn=buildList{add("CN="+p.publisherName.trim());if(p.organizationalUnit.isNotBlank())add("OU="+p.organizationalUnit.trim());if(p.organization.isNotBlank())add("O="+p.organization.trim());if(p.city.isNotBlank())add("L="+p.city.trim());if(p.state.isNotBlank())add("S="+p.state.trim());add("C="+p.countryCode.uppercase())}.joinToString(", ")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]$env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}cert}=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ '$'}env}:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ '$'}env}:DEVIMPACT_CERT_YEARS)
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
-  val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath))
+  val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)))
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
   verifyPfx(WindowsSigningCredentials(p,password));return target.absolutePath
  }
@@ -69,21 +69,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -113,10 +113,10 @@ object WindowsReleaseSigning {
   val dn=buildList{add("CN="+p.publisherName.trim());if(p.organizationalUnit.isNotBlank())add("OU="+p.organizationalUnit.trim());if(p.organization.isNotBlank())add("O="+p.organization.trim());if(p.city.isNotBlank())add("L="+p.city.trim());if(p.state.isNotBlank())add("S="+p.state.trim());add("C="+p.countryCode.uppercase())}.joinToString(", ")
   val script="""
    ${'='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]$env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}cert}=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ '$'}env}:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ '$'}env}:DEVIMPACT_CERT_YEARS)
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -128,21 +128,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -158,10 +158,10 @@ object WindowsReleaseSigning {
  }
 }
 }ErrorActionPreference='Stop'
-   ${'=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]$env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   ${'=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}cert}=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ '$'}env}:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ '$'}env}:DEVIMPACT_CERT_YEARS)
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -173,21 +173,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -203,9 +203,9 @@ object WindowsReleaseSigning {
  }
 }
 }secure=ConvertTo-SecureString ${':DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]$env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   ${ '$'}cert}=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ '$'}env}:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ '$'}env}:DEVIMPACT_CERT_YEARS)
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -217,21 +217,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -247,9 +247,9 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   ${'=New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]$env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   ${'=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${ '$'}env}:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ '$'}env}:DEVIMPACT_CERT_YEARS)
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -261,21 +261,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -290,9 +290,9 @@ object WindowsReleaseSigning {
   return try{temp.writeText(script,Charsets.UTF_8);val pb=ProcessBuilder("powershell.exe","-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",temp.absolutePath).redirectErrorStream(true);pb.environment().putAll(env);val proc=pb.start();val out=proc.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()};proc.waitFor() to out}finally{temp.delete()}
  }
 }
-}cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${':DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]$env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+}cert=New-SelfSignedCertificate -Type CodeSigningCert -Subject ${':DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${ '$'}env}:DEVIMPACT_CERT_YEARS)
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -304,21 +304,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -334,8 +334,8 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_CERT_SUBJECT -CertStoreLocation 'Cert:\CurrentUser\My' -KeyAlgorithm RSA -KeyLength 3072 -HashAlgorithm SHA256 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears([int]${':DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert $cert -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   try { Export-PfxCertificate -Cert ${ '$'}cert} -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -347,21 +347,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -377,8 +377,8 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_CERT_YEARS)
-   try { Export-PfxCertificate -Cert ${' -FilePath $env:DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   try { Export-PfxCertificate -Cert ${' -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -390,21 +390,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -419,8 +419,8 @@ object WindowsReleaseSigning {
   return try{temp.writeText(script,Charsets.UTF_8);val pb=ProcessBuilder("powershell.exe","-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",temp.absolutePath).redirectErrorStream(true);pb.environment().putAll(env);val proc=pb.start();val out=proc.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()};proc.waitFor() to out}finally{temp.delete()}
  }
 }
-}cert -FilePath ${':DEVIMPACT_PFX_PATH -Password $secure | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+}cert -FilePath ${':DEVIMPACT_PFX_PATH -Password ${ '$'}secure} | Out-Null }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -432,21 +432,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -462,7 +462,7 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_PFX_PATH -Password ${' | Out-Null }
-   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$cert.Thumbprint) -Force -ErrorAction SilentlyContinue }
+   finally { Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}cert}.Thumbprint) -Force -ErrorAction SilentlyContinue }
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to password,"DEVIMPACT_CERT_SUBJECT" to dn,"DEVIMPACT_CERT_YEARS" to p.validityYears.toString(),"DEVIMPACT_PFX_PATH" to target.absolutePath)
   require(r.first==0&&target.isFile){target.delete();"PowerShell certificate creation failed (exit ${r.first}): ${r.second}"}
@@ -474,21 +474,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -516,21 +516,21 @@ object WindowsReleaseSigning {
   require(files.isNotEmpty()){"Packaging produced no EXE/MSI files to sign."}
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
-   $ErrorActionPreference='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}ErrorActionPreference}='Stop'
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -558,20 +558,20 @@ object WindowsReleaseSigning {
   val tool=locateSignTool()?:error("signtool.exe not found. Install Windows SDK → Signing Tools for Desktop Apps.")
   val script="""
    ${'='Stop'
-   $secure=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}secure}=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -587,20 +587,20 @@ object WindowsReleaseSigning {
  }
 }
 }ErrorActionPreference='Stop'
-   ${'=ConvertTo-SecureString $env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${'=ConvertTo-SecureString ${ '$'}env}:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -616,19 +616,19 @@ object WindowsReleaseSigning {
  }
 }
 }secure=ConvertTo-SecureString ${':DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   $certs=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}certs}=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -644,19 +644,19 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_PFX_PASSWORD -AsPlainText -Force
-   ${'=Import-PfxCertificate -FilePath $env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${'=Import-PfxCertificate -FilePath ${ '$'}env}:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -671,19 +671,19 @@ object WindowsReleaseSigning {
   return try{temp.writeText(script,Charsets.UTF_8);val pb=ProcessBuilder("powershell.exe","-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",temp.absolutePath).redirectErrorStream(true);pb.environment().putAll(env);val proc=pb.start();val out=proc.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()};proc.waitFor() to out}finally{temp.delete()}
  }
 }
-}certs=Import-PfxCertificate -FilePath ${':DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password $secure
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+}certs=Import-PfxCertificate -FilePath ${':DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${ '$'}secure}
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -699,18 +699,18 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_PFX_PATH -CertStoreLocation 'Cert:\CurrentUser\My' -Password ${'
-   if(-not $certs){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   if(-not ${ '$'}certs}){throw 'PFX import failed'}
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -727,17 +727,17 @@ object WindowsReleaseSigning {
 }
 }secure
    if(-not ${'){throw 'PFX import failed'}
-   $thumb=$certs[0].Thumbprint
+   ${ '$'}thumb}=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -753,17 +753,17 @@ object WindowsReleaseSigning {
  }
 }
 }certs){throw 'PFX import failed'}
-   ${'=$certs[0].Thumbprint
+   ${'=${ '$'}certs}[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -780,15 +780,15 @@ object WindowsReleaseSigning {
 }
 }thumb=${'[0].Thumbprint
    try {
-    foreach($file in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${ '$'}file} in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -805,15 +805,15 @@ object WindowsReleaseSigning {
 }
 }certs[0].Thumbprint
    try {
-    foreach(${' in ($env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+    foreach(${' in (${ '$'}env}:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -829,14 +829,14 @@ object WindowsReleaseSigning {
  }
 }
 }file in (${':DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
-     if([string]::IsNullOrWhiteSpace($file)){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     if([string]::IsNullOrWhiteSpace(${ '$'}file})){continue}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -853,13 +853,13 @@ object WindowsReleaseSigning {
 }
 }env:DEVIMPACT_SIGN_FILES -split [Environment]::NewLine)){
      if([string]::IsNullOrWhiteSpace(${')){continue}
-     & $env:DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -875,13 +875,13 @@ object WindowsReleaseSigning {
  }
 }
 }file)){continue}
-     & ${':DEVIMPACT_SIGNTOOL sign /sha1 $thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     & ${':DEVIMPACT_SIGNTOOL sign /sha1 ${ '$'}thumb} /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -896,13 +896,13 @@ object WindowsReleaseSigning {
   return try{temp.writeText(script,Charsets.UTF_8);val pb=ProcessBuilder("powershell.exe","-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",temp.absolutePath).redirectErrorStream(true);pb.environment().putAll(env);val proc=pb.start();val out=proc.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()};proc.waitFor() to out}finally{temp.delete()}
  }
 }
-}env:DEVIMPACT_SIGNTOOL sign /sha1 ${' /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $file
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+}env:DEVIMPACT_SIGNTOOL sign /sha1 ${' /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -918,12 +918,12 @@ object WindowsReleaseSigning {
  }
 }
 }thumb /s My /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 ${'
-     if($LASTEXITCODE -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -939,12 +939,12 @@ object WindowsReleaseSigning {
  }
 }
 }file
-     if(${' -ne 0){throw "SignTool sign failed: $file (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     if(${' -ne 0){throw "SignTool sign failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -959,12 +959,12 @@ object WindowsReleaseSigning {
   return try{temp.writeText(script,Charsets.UTF_8);val pb=ProcessBuilder("powershell.exe","-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",temp.absolutePath).redirectErrorStream(true);pb.environment().putAll(env);val proc=pb.start();val out=proc.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()};proc.waitFor() to out}finally{temp.delete()}
  }
 }
-}LASTEXITCODE -ne 0){throw "SignTool sign failed: ${' (exit $LASTEXITCODE)"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+}LASTEXITCODE -ne 0){throw "SignTool sign failed: ${' (exit ${ '$'}LASTEXITCODE})"}
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -980,11 +980,11 @@ object WindowsReleaseSigning {
  }
 }
 }file (exit ${')"}
-     & $env:DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     & ${ '$'}env}:DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -1000,11 +1000,11 @@ object WindowsReleaseSigning {
  }
 }
 }LASTEXITCODE)"}
-     & ${':DEVIMPACT_SIGNTOOL verify /pa /all /v $file
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     & ${':DEVIMPACT_SIGNTOOL verify /pa /all /v ${ '$'}file}
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -1020,10 +1020,10 @@ object WindowsReleaseSigning {
  }
 }
 }env:DEVIMPACT_SIGNTOOL verify /pa /all /v ${'
-     if($LASTEXITCODE -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     if(${ '$'}LASTEXITCODE} -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -1039,10 +1039,10 @@ object WindowsReleaseSigning {
  }
 }
 }file
-     if(${' -ne 0){throw "SignTool verify failed: $file (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     if(${' -ne 0){throw "SignTool verify failed: ${ '$'}file} (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -1057,10 +1057,10 @@ object WindowsReleaseSigning {
   return try{temp.writeText(script,Charsets.UTF_8);val pb=ProcessBuilder("powershell.exe","-NoLogo","-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",temp.absolutePath).redirectErrorStream(true);pb.environment().putAll(env);val proc=pb.start();val out=proc.inputStream.bufferedReader(Charsets.UTF_8).use{it.readText()};proc.waitFor() to out}finally{temp.delete()}
  }
 }
-}LASTEXITCODE -ne 0){throw "SignTool verify failed: ${' (exit $LASTEXITCODE)"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+}LASTEXITCODE -ne 0){throw "SignTool verify failed: ${' (exit ${ '$'}LASTEXITCODE})"}
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -1076,9 +1076,9 @@ object WindowsReleaseSigning {
  }
 }
 }file (exit ${')"}
-     Write-Output ("SIGNED AND VERIFIED: "+$file)
+     Write-Output ("SIGNED AND VERIFIED: "+${ '$'}file})
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}
@@ -1096,7 +1096,7 @@ object WindowsReleaseSigning {
 }LASTEXITCODE)"}
      Write-Output ("SIGNED AND VERIFIED: "+${')
     }
-   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+$thumb) -Force -ErrorAction SilentlyContinue}
+   } finally {Remove-Item -LiteralPath ("Cert:\CurrentUser\My\"+${ '$'}thumb}) -Force -ErrorAction SilentlyContinue}
   """.trimIndent()
   val r=runPowerShell(script,mapOf("DEVIMPACT_PFX_PASSWORD" to c.password,"DEVIMPACT_PFX_PATH" to File(c.profile.pfxFile).canonicalPath,"DEVIMPACT_SIGNTOOL" to tool.absolutePath,"DEVIMPACT_SIGN_FILES" to files.joinToString(System.lineSeparator()){it.canonicalPath}))
   r.second.lineSequence().forEach(onOutput);require(r.first==0){"Windows signing/verification failed (exit ${r.first}): ${r.second}"}

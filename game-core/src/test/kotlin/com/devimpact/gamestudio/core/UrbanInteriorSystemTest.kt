@@ -11,7 +11,7 @@ class UrbanInteriorSystemTest {
   val scene=GameObjectScene();val system=UrbanInteriorSystem()
   val residential=system.createZone(scene,"res","Residential",CityZoneKind.RESIDENTIAL,Float3(),30f,30f)
   val commercial=system.expandZone(scene,residential.id,"shops","Commercial",20f,20f,"EAST")
-  val industrial=system.expandZone(scene,commercial.id,"industry","Industrial",25f,25f,"NORTH")
+  val industrial=system.expandZone(scene,commercial.id,"industry","Industrial",25f,25f,"EAST")
   assertEquals(CityZoneKind.RESIDENTIAL,residential.kind)
   assertEquals(CityZoneKind.COMMERCIAL,commercial.kind)
   assertEquals(CityZoneKind.INDUSTRIAL,industrial.kind)

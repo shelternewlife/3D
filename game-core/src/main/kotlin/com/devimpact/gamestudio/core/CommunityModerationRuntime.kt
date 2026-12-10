@@ -94,6 +94,11 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
  @Synchronized fun reviewQueue(limit:Int=100):List<CommunityReport> {
   require(limit in 1..1000);return reports.values.filter{it.status in setOf(CommunityReportStatus.OPEN,CommunityReportStatus.UNDER_REVIEW)}.sortedBy{it.createdAtMillis}.take(limit)
  }
+ @Synchronized fun assignForReview(reportId:String,moderatorId:String):CommunityReport {
+  require(moderatorId.isNotBlank());val report=reports[reportId]?:error("Unknown report.")
+  require(report.status==CommunityReportStatus.OPEN){"Only open reports can be assigned."}
+  return report.copy(status=CommunityReportStatus.UNDER_REVIEW,reviewerId=moderatorId).also{reports[reportId]=it}
+ }
  @Synchronized fun review(reportId:String,moderatorId:String,action:CommunityModerationAction,note:String,now:Long):CommunityModerationRecord {
   require(moderatorId.isNotBlank()&&note.length<=2000&&now>=0L)
   val r=reports[reportId]?:error("Unknown report.");require(r.status in setOf(CommunityReportStatus.OPEN,CommunityReportStatus.UNDER_REVIEW)){"Report is already closed."}

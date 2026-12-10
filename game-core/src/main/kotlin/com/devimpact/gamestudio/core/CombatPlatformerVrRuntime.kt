@@ -151,7 +151,8 @@ class CombatPlatformerVrRuntime {
   val t=(((px-ax)*dx+(py-ay)*dy)/lengthSquared).coerceIn(0f,1f)
   return hypot(px-(ax+t*dx),py-(ay+t*dy))
  }
-\n fun setPlatformerInput(axis:Float)=synchronized(lock){require(axis.isFinite());val p=state.platformer;val a=p.actor.copy(vx=axis.coerceIn(-1f,1f)*170f,facing=if(axis<0)-1 else if(axis>0)1 else p.actor.facing);state=state.copy(platformer=p.copy(actor=a,inputAxis=axis.coerceIn(-1f,1f)))}
+
+ fun setPlatformerInput(axis:Float)=synchronized(lock){require(axis.isFinite());val p=state.platformer;val a=p.actor.copy(vx=axis.coerceIn(-1f,1f)*170f,facing=if(axis<0)-1 else if(axis>0)1 else p.actor.facing);state=state.copy(platformer=p.copy(actor=a,inputAxis=axis.coerceIn(-1f,1f)))}
  fun jumpPlatformer()=synchronized(lock){val p=state.platformer;if(!p.actor.grounded)return@synchronized false;state=state.copy(platformer=p.copy(actor=p.actor.copy(vy=-390f,grounded=false)));true}
  fun advancePlatformer(delta:Float)=synchronized(lock){
   require(delta.isFinite()&&delta in 0f..0.1f);var p=state.platformer;var a=p.actor

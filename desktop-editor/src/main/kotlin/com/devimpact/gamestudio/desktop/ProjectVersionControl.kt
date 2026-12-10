@@ -56,6 +56,62 @@ internal class ProjectVersionControl(projectDirectory:File) {
     fun compare(firstId:String,secondId:String)=diff(readSnapshot(firstId).records,readSnapshot(secondId).records)
     fun compareWithWorkingTree(id:String)=diff(readSnapshot(id).records,scan())
 
+    fun textDiff(firstId:String,secondId:String,path:String):String =
+        buildTextDiff(snapshotFile(firstId,path),snapshotFile(secondId,path),path)
+
+    fun textDiffWithWorkingTree(id:String,path:String):String =
+        buildTextDiff(snapshotFile(id,path),resolve(path),path)
+
+    private fun snapshotFile(id:String,path:String):File {
+        resolve(path)
+        val filesRoot=File(File(history,id),"files").canonicalFile
+        val file=File(filesRoot,path).canonicalFile
+        require(file.toPath().startsWith(filesRoot.toPath())) { "Revision path escapes its files folder." }
+        return file
+    }
+
+    private fun buildTextDiff(before:File,after:File,path:String):String {
+        if((before.exists() && before.length()>1_000_000L) || (after.exists() && after.length()>1_000_000L))
+            return "Text diff omitted: file exceeds the 1 MB preview limit.\n$path"
+        val oldBytes=if(before.isFile) before.readBytes() else ByteArray(0)
+        val newBytes=if(after.isFile) after.readBytes() else ByteArray(0)
+        if(oldBytes.any { it==0.toByte() } || newBytes.any { it==0.toByte() })
+            return "Binary file: SHA-256 and size comparison only.\n$path"
+        fun decode(bytes:ByteArray):String? = runCatching {
+            Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        }.getOrNull()
+        val oldText=decode(oldBytes) ?: return "Non-UTF-8 file: SHA-256 and size comparison only.\n$path"
+        val newText=decode(newBytes) ?: return "Non-UTF-8 file: SHA-256 and size comparison only.\n$path"
+        val oldLines=oldText.split('\n')
+        val newLines=newText.split('\n')
+        if(oldLines.size>1200 || newLines.size>1200) return "Text diff omitted: file exceeds the 1,200-line limit.\n$path"
+        val lcs=Array(oldLines.size+1) { IntArray(newLines.size+1) }
+        for(i in oldLines.indices.reversed()) for(j in newLines.indices.reversed()) {
+            lcs[i][j]=if(oldLines[i]==newLines[j]) 1+lcs[i+1][j+1] else maxOf(lcs[i+1][j],lcs[i][j+1])
+        }
+        val output=StringBuilder().appendLine("--- before").appendLine("+++ after")
+        var i=0; var j=0; var emitted=0
+        while(i<oldLines.size || j<newLines.size) {
+            val line:String
+            when {
+                i<oldLines.size && j<newLines.size && oldLines[i]==newLines[j] -> {
+                    line="  ${oldLines[i]}"; i++; j++
+                }
+                i<oldLines.size && (j>=newLines.size || lcs[i+1][j]>=lcs[i][j+1]) -> {
+                    line="- ${oldLines[i]}"; i++
+                }
+                else -> { line="+ ${newLines[j]}"; j++ }
+            }
+            output.appendLine(line); emitted++
+            if(emitted>=500 && (i<oldLines.size || j<newLines.size)) {
+                output.appendLine("… diff truncated at 500 lines …"); break
+            }
+        }
+        return output.toString()
+    }
+
     fun analyzeRestore(id:String):ProjectRestorePlan {
         val target=readSnapshot(id)
         val baseline=listVersions().lastOrNull()?.let { readSnapshot(it.id).records }.orEmpty()

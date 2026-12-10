@@ -2482,6 +2482,36 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.facialBindMesh = facialBindMesh
     }
 
+    /** Atomically binds a persisted anatomical facial skeleton to the character's current mesh topology. */
+    fun setAnatomicalFacialAuthoringData(
+        id: String,
+        rig: AnatomicalFacialRig?,
+        bindMesh: EditableMesh?,
+        poses: List<FacialJointPose>
+    ) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Anatomical facial rig requires a CHARACTER object." }
+        val mesh = obj.editableMesh ?: error("The character has no editable bind mesh.")
+        require((rig == null) == (bindMesh == null)) { "Anatomical facial rig and bind mesh must be supplied together." }
+        if (rig == null) {
+            require(poses.isEmpty()) { "Joint poses cannot be supplied without an anatomical facial rig." }
+            obj.anatomicalFacialRig = null
+            obj.anatomicalFacialBindMesh = null
+            obj.anatomicalFacialPose = emptyList()
+            return
+        }
+        val bind = requireNotNull(bindMesh)
+        require(bind.vertices.size == mesh.vertices.size && bind.indices == mesh.indices && bind.quadFaces == mesh.quadFaces) {
+            "Anatomical facial bind surface topology does not match the character mesh."
+        }
+        require(rig.weights.vertexCount == bind.vertices.size) { "Anatomical facial skin weights do not match the bind mesh." }
+        require(poses.size == rig.joints.size) { "Anatomical facial pose count does not match the skeleton." }
+        obj.anatomicalFacialRig = rig
+        obj.anatomicalFacialBindMesh = bind
+        obj.anatomicalFacialPose = AnatomicalFacialRigging.constrainPoses(rig, poses)
+        obj.editableMesh = AnatomicalFacialRigging.deform(bind, rig, obj.anatomicalFacialPose)
+    }
+
     fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.facialRig ?: error("Generate a facial rig first.")

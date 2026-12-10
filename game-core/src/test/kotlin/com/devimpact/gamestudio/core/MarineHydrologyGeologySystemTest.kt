@@ -51,3 +51,4 @@ class MarineHydrologyGeologySystemTest {
   val a=s.advanceSwimAnimation("character",0.2f);val b=s.advanceSwimAnimation("character",0.2f)
   assertTrue(a.leftArmRadians!=b.leftArmRadians)
  }
+}

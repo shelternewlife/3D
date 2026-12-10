@@ -181,7 +181,7 @@ object HairAdvancedSimulation {
             }
         }
         val result=stepped.strands.mapValues { (id,strand) ->
-            val points=positions[id] ?: strand.positions
+            val points=(positions[id] ?: strand.positions).toMutableList()
             val root=guides.firstOrNull { it.id==id }
             if(root!=null && points.isNotEmpty()) points[0]=Vec3(root.rootX,root.rootY,root.rootZ)
             strand.copy(positions=points,previousPositions=previousPositions[id] ?: strand.previousPositions)

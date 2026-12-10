@@ -25,7 +25,8 @@ data class AnatomicalMuscleDefinition(
     val tendonDamping: Float,
     val maximumIsometricForce: Float,
     val maximumContractionVelocity: Float,
-    val pennationAngleRadians: Float = 0f
+    val pennationAngleRadians: Float = 0f,
+    val specificTensionPascals: Float = 300_000f
 ) {
     init {
         require(id.isNotBlank() && name.isNotBlank() && region.isNotBlank())
@@ -43,7 +44,12 @@ data class AnatomicalMuscleDefinition(
         require(maximumIsometricForce.isFinite() && maximumIsometricForce > 0f)
         require(maximumContractionVelocity.isFinite() && maximumContractionVelocity > 0f)
         require(pennationAngleRadians.isFinite() && pennationAngleRadians in 0f..1.45f)
+        require(specificTensionPascals.isFinite() && specificTensionPascals > 0f)
     }
+
+    /** PCSA-derived physiological ceiling, additionally capped by the authored force limit. */
+    val effectiveMaximumIsometricForce: Float
+        get() = min(maximumIsometricForce, physiologicalCrossSectionArea * specificTensionPascals)
 
     private fun distance(a: Float3, b: Float3): Float {
         val x = a.x - b.x; val y = a.y - b.y; val z = a.z - b.z
@@ -152,9 +158,9 @@ object HillTypeMuscleModel {
         }
 
         val cosinePennation = kotlin.math.cos(muscle.pennationAngleRadians)
-        val active = muscle.maximumIsometricForce * input.activation *
+        val active = muscle.effectiveMaximumIsometricForce * input.activation *
             activeLength * velocityMultiplier * cosinePennation
-        val passive = muscle.maximumIsometricForce * passiveMultiplier * cosinePennation
+        val passive = muscle.effectiveMaximumIsometricForce * passiveMultiplier * cosinePennation
 
         val tendonStrain = (input.tendonLength / muscle.tendonSlackLength - 1f).coerceAtLeast(0f)
         val elasticTendon = muscle.tendonStiffness * tendonStrain

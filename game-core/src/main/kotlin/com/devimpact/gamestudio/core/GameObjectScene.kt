@@ -2010,6 +2010,23 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.subdivisionModifier = null
     }
 
+    /** Persists a rig produced by an external topology build after validating its vertex binding. */
+    fun setAutoRigComponent(id: String, rig: AutoRigComponent) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Rigging requires a mesh component." }
+        val mesh = obj.editableMesh ?: error("Rig binding requires an editable mesh.")
+        require(rig.bindVertexCount == mesh.vertices.size) {
+            "Rig bind vertex count does not match the character mesh."
+        }
+        require(rig.vertexWeights.size == mesh.vertices.size) {
+            "Rig must contain one weight list per mesh vertex."
+        }
+        obj.autoRig = rig
+        obj.rigAnimation = null
+        obj.animationStateMachine = null
+        refreshBoundGarmentSkinning(id)
+    }
+
     /** Generates a persisted biped skeleton and normalized skin weights for this mesh. */
     /** Rebuilds a character surface into joint-loop quad topology and rebinds its existing skeleton. */
     fun buildHumanAnimationTopology(

@@ -4510,11 +4510,14 @@ private class EmbeddedGameCanvas(
                 result = GarmentSkinning.deform(result, binding, character.autoRig!!, obj.transform, character.transform)
             }
         }
-        obj.autoRig?.let { result = AutoRigging.deform(result,it) }
-        obj.anatomicalFacialRig?.let { rig ->
+        val anatomicalRig = obj.anatomicalFacialRig
+        if (anatomicalRig == null) {
+            obj.autoRig?.let { result = AutoRigging.deform(result, it) }
+        } else {
             val bind = obj.anatomicalFacialBindMesh ?: result
-            val poses = obj.anatomicalFacialPose.ifEmpty { List(rig.joints.size) { FacialJointPose() } }
-            result = AnatomicalFacialRigging.deform(bind, rig, poses)
+            val bodyPosed = obj.autoRig?.let { AutoRigging.deform(bind, it) } ?: bind
+            val poses = obj.anatomicalFacialPose.ifEmpty { List(anatomicalRig.joints.size) { FacialJointPose() } }
+            result = AnatomicalFacialRigging.deform(bodyPosed, anatomicalRig, poses)
         }
         obj.facialRig?.let { result = FacialRigging.deform(result,it) }
         obj.facialBlendShapes?.let { component ->

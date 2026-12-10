@@ -7,6 +7,9 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.opengl.GLUtils
 import com.devimpact.gamestudio.core.CameraRig
+import com.devimpact.gamestudio.core.CompetitiveIntegrityReplayRuntime
+import com.devimpact.gamestudio.core.ReplayPlaybackController
+import com.devimpact.gamestudio.core.ReplayPosition
 import com.devimpact.gamestudio.core.EnvironmentWorldRuntime
 import com.devimpact.gamestudio.core.EnvironmentWorldSettings
 import com.devimpact.gamestudio.core.EndlessRunnerEngine
@@ -68,6 +71,27 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val particles = ParticleEmitter3D(96, 0.72f, 0x3D5EED)
     private val scene = Scene3D()
     private val cameraRig = CameraRig()
+    @Volatile private var replayPlayback: ReplayPlaybackController? = null
+    @Volatile private var spectatorRuntime: CompetitiveIntegrityReplayRuntime? = null
+    @Volatile private var spectatorId: String? = null
+    @Volatile private var spectatorPlayerPositions: Map<String, ReplayPosition> = emptyMap()
+
+    /** Attach/detach a recorded replay. Playback is advanced and rendered on the GL thread. */
+    fun setReplayPlayback(controller: ReplayPlaybackController?) {
+        replayPlayback = controller
+    }
+
+    /** Attach the real spectator session whose camera pose will drive this renderer's view matrix. */
+    fun setSpectatorCamera(runtime: CompetitiveIntegrityReplayRuntime?, id: String?) {
+        require((runtime == null) == (id == null)) { "Runtime and spectator ID must be set or cleared together." }
+        spectatorRuntime = runtime
+        spectatorId = id
+    }
+
+    /** Supply latest authoritative world positions for live spectators; replay positions take precedence. */
+    fun updateSpectatorPlayerPositions(positions: Map<String, ReplayPosition>) {
+        spectatorPlayerPositions = positions.toMap()
+    }
     private val pendingGltf = AtomicReference<com.devimpact.gamestudio.core.GltfModel?>(null)
     private var activeGltf: com.devimpact.gamestudio.core.GltfModel? = null
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
@@ -394,14 +418,27 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
         lastFrameNanos = now
         elapsedSeconds += dt
-        val frame = if (dt > 0f) engine.update(dt) else engine.snapshot()
+        val replayController = replayPlayback
+        val replayFrame = replayController?.advance((dt * 1000f).toLong())
+        // Freeze the live simulation while a replay is attached; its recorded transforms drive the scene.
+        val frame = if (replayController == null) {
+            if (dt > 0f) engine.update(dt) else engine.snapshot()
+        } else engine.snapshot()
         if (frame.coins < lastCoinCount) particles.clear()
         if (frame.coins > lastCoinCount) particles.burst(frame.player.position + Vec3(0f, 1.1f, 0f), 16 * (frame.coins - lastCoinCount))
         lastCoinCount = frame.coins
         frameCounter++
         if (frameCounter % 8 == 0) onFrame(frame)
         cameraRig.follow(frame)
-        val camera = cameraRig.camera
+        val baseCamera = cameraRig.camera
+        val spectatorPositions = replayFrame?.positions ?: spectatorPlayerPositions
+        val spectatorPose = spectatorRuntime?.let { runtime ->
+            spectatorId?.let { id -> runCatching { runtime.resolveSpectatorCameraPose(id, spectatorPositions) }.getOrNull() }
+        }
+        val camera = if (spectatorPose != null) baseCamera.copy(
+            position = Vec3(spectatorPose.position.x.toFloat(), spectatorPose.position.y.toFloat(), spectatorPose.position.z.toFloat()),
+            target = Vec3(spectatorPose.lookAt.x.toFloat(), spectatorPose.lookAt.y.toFloat(), spectatorPose.lookAt.z.toFloat())
+        ) else baseCamera
         Matrix.perspectiveM(projection, 0, camera.fieldOfViewDegrees, aspectRatio, camera.nearPlane, camera.farPlane)
         Matrix.setLookAtM(
             view, 0,
@@ -460,6 +497,16 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
                 metallic = material.metallic, roughness = material.roughness,
                 emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z))
+        }
+
+        // Reconstruct every recorded participant as a live 3D scene actor at the sampled replay pose.
+        replayFrame?.positions?.forEach { (playerId, position) ->
+            val x = position.x.toFloat()
+            val y = position.y.toFloat()
+            val z = position.z.toFloat()
+            val tint = if (playerId == replayFrame.cameraTargetId) floatArrayOf(0.22f, 0.88f, 1f) else floatArrayOf(0.94f, 0.48f, 0.18f)
+            drawBox(x, y + 0.78f, z, 0.30f, 0.55f, 0.24f, tint[0], tint[1], tint[2], metallic = 0.32f, roughness = 0.3f)
+            drawBox(x, y + 1.43f, z, 0.22f, 0.22f, 0.22f, 0.16f, 0.2f, 0.27f, metallic = 0.5f, roughness = 0.22f)
         }
 
         val player = frame.player

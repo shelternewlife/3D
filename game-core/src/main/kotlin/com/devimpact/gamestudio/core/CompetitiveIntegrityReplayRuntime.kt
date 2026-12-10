@@ -401,22 +401,40 @@ class ReplayPlaybackController(private val archive:ReplayArchive) {
  private var playheadMillis=0L
  private var speed=1.0
  private var playing=false
- fun play(){playing=true}
- fun pause(){playing=false}
- fun isPlaying()=playing
- fun setSpeed(value:Double){require(value in 0.25..4.0);speed=value}
- fun speed()=speed
- fun seek(timeMillis:Long){playheadMillis=timeMillis.coerceIn(0L,archive.durationMillis)}
- fun advance(realDeltaMillis:Long):ReplayFrame? {
+ @Synchronized fun play(){playing=true}
+ @Synchronized fun pause(){playing=false}
+ @Synchronized fun isPlaying()=playing
+ @Synchronized fun setSpeed(value:Double){require(value in 0.25..4.0);speed=value}
+ @Synchronized fun speed()=speed
+ @Synchronized fun seek(timeMillis:Long){playheadMillis=timeMillis.coerceIn(0L,archive.durationMillis)}
+ @Synchronized fun advance(realDeltaMillis:Long):ReplayFrame? {
   require(realDeltaMillis>=0L)
   if(playing)playheadMillis=(playheadMillis+ (realDeltaMillis*speed).toLong()).coerceAtMost(archive.durationMillis)
-  return currentFrame()
+  return interpolatedFrame()
  }
- fun currentFrame():ReplayFrame? {
+ @Synchronized fun currentFrame():ReplayFrame? {
   if(archive.frames.isEmpty())return null
   val index=archive.frames.indexOfLast{it.timeMillis<=playheadMillis}
   return archive.frames[if(index<0)0 else index]
  }
- fun currentTimeMillis()=playheadMillis
- fun isFinished()=playheadMillis>=archive.durationMillis
+ /** Smoothly interpolates recorded player transforms between adjacent captured frames. */
+ @Synchronized fun interpolatedFrame():ReplayFrame? {
+  if(archive.frames.isEmpty())return null
+  val nextIndex=archive.frames.indexOfFirst{it.timeMillis>=playheadMillis}
+  if(nextIndex<=0)return archive.frames.first()
+  if(nextIndex<0)return archive.frames.last()
+  val before=archive.frames[nextIndex-1]
+  val after=archive.frames[nextIndex]
+  val span=(after.timeMillis-before.timeMillis).coerceAtLeast(1L).toDouble()
+  val amount=((playheadMillis-before.timeMillis)/span).coerceIn(0.0,1.0)
+  val positions=(before.positions.keys intersect after.positions.keys).associateWith{playerId->
+   val a=before.positions.getValue(playerId);val b=after.positions.getValue(playerId)
+   ReplayPosition(a.x+(b.x-a.x)*amount,a.y+(b.y-a.y)*amount,a.z+(b.z-a.z)*amount)
+  } + before.positions.filterKeys{it !in after.positions}
+  return ReplayFrame(playheadMillis,positions,if(amount<1.0)before.scores else after.scores,
+   if(amount<1.0)before.cameraTargetId else after.cameraTargetId,
+   if(amount<1.0)before.eventSequence else after.eventSequence)
+ }
+ @Synchronized fun currentTimeMillis()=playheadMillis
+ @Synchronized fun isFinished()=playheadMillis>=archive.durationMillis
 }

@@ -63,6 +63,20 @@ class CompetitiveIntegrityReplayRuntimeTest {
   assertNotNull(playback.currentFrame())
   assertFailsWith<IllegalArgumentException>{playback.setSpeed(10.0)}
  }
+ @Test fun replayInterpolatesPlayerTransformsBetweenCapturedFrames() {
+  val archive=ReplayArchive("replay","arena",0L,1000L,listOf(
+   ReplayFrame(0L,mapOf("p1" to ReplayPosition(0.0,0.0,0.0)),mapOf("p1" to 0L),eventSequence=1L),
+   ReplayFrame(1000L,mapOf("p1" to ReplayPosition(10.0,4.0,-2.0)),mapOf("p1" to 5L),eventSequence=2L)
+  ),emptyList(),"digest")
+  val playback=ReplayPlaybackController(archive)
+  playback.seek(500L)
+  val frame=assertNotNull(playback.interpolatedFrame())
+  assertEquals(5.0,frame.positions.getValue("p1").x,0.0001)
+  assertEquals(2.0,frame.positions.getValue("p1").y,0.0001)
+  assertEquals(-1.0,frame.positions.getValue("p1").z,0.0001)
+  assertEquals(0L,frame.scores.getValue("p1"))
+ }
+
  @Test fun replayAnalysisSummarizesRecordedMovementAndActions() {
   val r=runtime()
   r.appendEvent("m1","p1",ReplayEventType.PLAYER_MOVE,2000L,2000L,x=0.0)

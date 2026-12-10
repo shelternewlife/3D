@@ -676,8 +676,21 @@ fun CharacterCreatorDialog(
                     hips = d.body.hipWidth
                     muscle = d.body.muscularity
                     fat = d.body.bodyFat
-                    buildResult = CharacterBuildService.build(d)
-                    editableMesh = loaded.editableMesh
+                    val rebuilt = CharacterBuildService.build(d)
+                    if (rebuilt is CharacterBuildResult.Success) {
+                        eyeBindModel = rebuilt.asset
+                        eyeMotionControls = loaded.manifest.eyeMotion
+                        val (posedModel, report) = EyeballMotionSystem.apply(rebuilt.asset, eyeMotionControls)
+                        eyeMotionReport = report
+                        buildResult = rebuilt.copy(asset = posedModel)
+                        editableMesh = loaded.editableMesh ?: GltfMuscleSimulation.extractSkinMesh(posedModel)
+                        muscleBindMesh = GltfMuscleSimulation.extractSkinMesh(rebuilt.asset)
+                    } else {
+                        buildResult = rebuilt
+                        eyeBindModel = null
+                        eyeMotionReport = null
+                        editableMesh = loaded.editableMesh
+                    }
                     textureAssets = loaded.assets.filterKeys { it.startsWith("textures/") }
                     materialBindings = loaded.manifest.materialBindings
                     loaded.manifest.materialBindings.firstOrNull()?.let { binding ->

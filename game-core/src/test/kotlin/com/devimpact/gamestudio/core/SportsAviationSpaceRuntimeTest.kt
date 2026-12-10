@@ -346,4 +346,14 @@ class SportsAviationSpaceRuntimeTest {
             assertEquals(runtime.snapshot(), restored.snapshot())
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun platformerStageProgressionChangesWorldLayoutAndDistance() {
+        val runtime = CombatPlatformerVrRuntime()
+        val first = runtime.restartPlatformer(1)
+        val later = runtime.restartPlatformer(5)
+        assertTrue(later.worldWidth > first.worldWidth)
+        assertEquals(5, later.stage)
+        assertNotEquals(first.platforms, later.platforms)
+        assertNotEquals(first.hazards, later.hazards)
+    }
 }

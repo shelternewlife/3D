@@ -178,8 +178,10 @@ class AutoRiggingTest {
         val center = mesh.vertices.first()
         val painted = AutoRigging.paintWeights(rig, mesh, bone, center, 10f, 1f, AutoRigging.WeightPaintMode.ADD)
         assertTrue(painted.vertexWeights.all { it.size <= 4 && kotlin.math.abs(it.sumOf { w -> w.weight.toDouble() }-1.0) < 0.002 })
-        assertTrue(painted.vertexWeights.any { weights -> (weights.firstOrNull { it.boneIndex == bone }?.weight ?: 0f) >
-            (rig.vertexWeights[painted.vertexWeights.indexOf(weights)].firstOrNull { it.boneIndex == bone }?.weight ?: 0f) })
+        assertTrue(painted.vertexWeights.indices.any { index ->
+            (painted.vertexWeights[index].firstOrNull { it.boneIndex == bone }?.weight ?: 0f) >
+                (rig.vertexWeights[index].firstOrNull { it.boneIndex == bone }?.weight ?: 0f)
+        })
         val removed = AutoRigging.paintWeights(painted, mesh, bone, center, 10f, 1f, AutoRigging.WeightPaintMode.REMOVE)
         assertTrue(removed.vertexWeights.all { kotlin.math.abs(it.sumOf { w -> w.weight.toDouble() }-1.0) < 0.002 })
     }

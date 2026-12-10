@@ -33,6 +33,7 @@ import com.devimpact.gamestudio.core.Ktx2TextureContainer
 import com.devimpact.gamestudio.core.GltfTextureBinding
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.WorldEntityType
+import com.devimpact.gamestudio.core.LivingWorldSnapshot
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -116,6 +117,10 @@ class RunnerRenderer(
     @Volatile private var spectatorRuntime: CompetitiveIntegrityReplayRuntime? = null
     @Volatile private var spectatorId: String? = null
     @Volatile private var spectatorPlayerPositions: Map<String, ReplayPosition> = emptyMap()
+    @Volatile private var livingWorldSnapshot: LivingWorldSnapshot? = null
+
+    /** Publish a simulation snapshot; actors are rendered on the GL thread from authoritative state. */
+    fun updateLivingWorld(snapshot: LivingWorldSnapshot?) { livingWorldSnapshot = snapshot }
 
     /** Limit continuous preview rendering to a device-selected frame rate. */
     fun setTargetFrameRate(framesPerSecond: Int) {
@@ -677,6 +682,56 @@ class RunnerRenderer(
             .sortedWith(compareBy<Pair<SceneNode, MeshAsset>> { it.first.renderOrder }
                 .thenBy { distanceSquared(it.first.transform.position, camera.position) })
             .forEach { (node, asset) -> drawSceneNode(node, asset) }
+
+        // Live citizens, remote player avatars, vehicles, the active threat and raid boss
+        // are rendered from the same simulation snapshot that drives their state changes.
+        livingWorldSnapshot?.let { world ->
+            world.citizens.forEachIndexed { index, citizen ->
+                val x = (citizen.position.x * 0.12).toFloat().coerceIn(-2.4f, 2.4f)
+                val z = (-16.0 - index * 8.0 + citizen.position.z * 0.12).toFloat()
+                val tint = when (citizen.profession) {
+                    com.devimpact.gamestudio.core.Profession.FARMER -> floatArrayOf(0.24f, 0.68f, 0.31f)
+                    com.devimpact.gamestudio.core.Profession.MECHANIC -> floatArrayOf(0.68f, 0.69f, 0.73f)
+                    com.devimpact.gamestudio.core.Profession.MERCHANT -> floatArrayOf(0.86f, 0.63f, 0.24f)
+                    else -> floatArrayOf(0.36f, 0.62f, 0.82f)
+                }
+                drawBox(x, 0.78f, z, 0.28f, 0.58f, 0.24f, tint[0], tint[1], tint[2], metallic = 0.12f, roughness = 0.72f)
+                drawBox(x, 1.45f, z, 0.21f, 0.21f, 0.21f, 0.72f, 0.55f, 0.39f, roughness = 0.8f)
+            }
+            world.players.filter { it.online && it.id != "local-player" }.forEachIndexed { index, remote ->
+                val x = (remote.position.x * 0.12).toFloat().coerceIn(-2.5f, 2.5f)
+                val z = -24f - index * 5f
+                drawBox(x, 0.8f, z, 0.3f, 0.58f, 0.25f, 0.18f, 0.72f, 0.96f, metallic = 0.28f)
+                drawBox(x, 1.47f, z, 0.22f, 0.22f, 0.22f, 0.12f, 0.2f, 0.27f, metallic = 0.4f)
+            }
+            world.vehicles.forEachIndexed { index, vehicle ->
+                val x = (vehicle.position.x * 0.12).toFloat().coerceIn(-2.3f, 2.3f)
+                val z = -34f - index * 8f
+                val length = if (vehicle.kind == com.devimpact.gamestudio.core.VehicleKind.TRUCK || vehicle.kind == com.devimpact.gamestudio.core.VehicleKind.BOAT) 0.95f else 0.65f
+                val healthTint = (vehicle.durability / 100f).coerceIn(0.15f, 1f)
+                drawBox(x, 0.45f, z, 0.55f, 0.28f, length, 0.18f + (1f-healthTint)*0.65f, 0.42f*healthTint, 0.78f*healthTint, metallic = 0.55f, roughness = 0.3f)
+                drawBox(x, 0.72f, z, 0.34f, 0.2f, length*0.42f, 0.12f, 0.18f, 0.22f, metallic = 0.35f)
+            }
+            world.boss?.takeIf { !it.defeated }?.let { boss ->
+                val healthRatio = boss.health.toFloat() / boss.maxHealth.toFloat()
+                drawBox(0f, 1.0f, -58f, 0.9f, 1.1f, 0.65f, 0.42f + (1f-healthRatio)*0.45f, 0.08f, 0.1f, metallic = 0.42f, roughness = 0.28f, emissive = 0.18f + (1f-healthRatio)*0.5f)
+                drawBox(0f, 2.15f, -58f, 0.52f, 0.45f, 0.48f, 0.24f, 0.06f, 0.08f, metallic = 0.35f, emissive = 0.12f)
+            }
+            world.threat?.takeIf { it.active }?.let { pursuer ->
+                val x = (pursuer.position.x * 0.12).toFloat().coerceIn(-2.6f, 2.6f)
+                val z = (-30.0 + pursuer.position.z * 0.08).toFloat().coerceIn(-52f, -8f)
+                drawBox(x, 0.9f, z, 0.36f, 0.82f, 0.3f, 0.55f, 0.025f, 0.035f, metallic = 0.2f, roughness = 0.42f, emissive = 0.65f)
+                drawBox(x, 1.82f, z, 0.25f, 0.25f, 0.25f, 0.16f, 0.01f, 0.02f, emissive = 0.8f)
+            }
+            if (world.weather == com.devimpact.gamestudio.core.WeatherKind.RAIN || world.weather == com.devimpact.gamestudio.core.WeatherKind.STORM) {
+                repeat(if (world.weather == com.devimpact.gamestudio.core.WeatherKind.STORM) 28 else 14) { index ->
+                    val x = kotlin.math.sin(elapsedSeconds * 1.7f + index * 2.1f) * 3.0f
+                    val y = 3.4f - ((elapsedSeconds * 5f + index * 0.37f) % 3.8f)
+                    val z = -5f - (index % 7) * 7f
+                    drawBox(x, y, z, 0.012f, 0.16f, 0.012f, 0.55f, 0.68f, 0.82f, roughness = 0.2f, alpha = 0.42f)
+                }
+            }
+        }
 
         // Reconstruct every recorded participant as a live 3D scene actor at the sampled replay pose.
         replayFrame?.positions?.forEach { (playerId, position) ->

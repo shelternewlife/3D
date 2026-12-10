@@ -444,6 +444,7 @@ data class GameObjectSceneDocument(
     val utilityNetworks:UtilityNetworkSnapshot = UtilityNetworkSnapshot(),
     val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot(),
     val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot()
+    val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -471,6 +472,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     private var transportInfrastructureRuntime:TransportInfrastructureSystem = TransportInfrastructureSystem(initial.transportInfrastructure)
     private var portMunicipalEmergencyRuntime:PortMunicipalEmergencySystem = PortMunicipalEmergencySystem(initial.portMunicipalEmergency)
     fun portMunicipalEmergencySystem():PortMunicipalEmergencySystem = portMunicipalEmergencyRuntime
+    private var portFieldOperationsRuntime:PortFieldOperationsSystem = PortFieldOperationsSystem(initial.portFieldOperations)
+    fun portFieldOperationsSystem():PortFieldOperationsSystem = portFieldOperationsRuntime
     fun transportInfrastructureSystem():TransportInfrastructureSystem = transportInfrastructureRuntime
     fun bindTransportInfrastructure(runtime:TransportInfrastructureSystem=TransportInfrastructureSystem(transportInfrastructureRuntime.snapshot())) { transportInfrastructureRuntime=runtime }
     fun utilityNetworkSystem():UtilityNetworkSystem = utilityNetworkRuntime
@@ -904,6 +907,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             utilityNetworkSnapshot=utilityNetworkRuntime.snapshot()
             transportInfrastructureRuntime.advance(this,dt)
             portMunicipalEmergencyRuntime.advance(this,dt)
+            portFieldOperationsRuntime.advance(this,dt)
             societySimulationRuntime?.advance(dt)
             farmingSimulationRuntime?.let { farm ->
                 farm.advance(this,dt)
@@ -3488,6 +3492,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         utilityNetworks = utilityNetworkRuntime.snapshot(),
         transportInfrastructure = transportInfrastructureRuntime.snapshot(),
         portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot()
+        ,portFieldOperations = portFieldOperationsRuntime.snapshot()
     )
 
     private fun validateGraph() {

@@ -161,7 +161,8 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
  fun scheduleFlight(scene:GameObjectScene,id:String,aircraftObjectId:String,originAirportId:String,destinationAirportId:String,departureRunwayId:String,arrivalRunwayId:String,passengers:Int=0,cruiseAltitude:Float=9000f,speed:Float=220f):FlightRecord {
   require(id !in flights && airports.containsKey(originAirportId) && airports.containsKey(destinationAirportId))
   require(runways[departureRunwayId]?.airportId==originAirportId && runways[arrivalRunwayId]?.airportId==destinationAirportId)
-  require(scene.find(aircraftObjectId)!=null)
+  val aircraft=scene.find(aircraftObjectId)?:error("Aircraft object not found.")
+  require(aircraft.vehicle?.mobility==VehicleMobility.AIR){"A flight requires an actual aircraft vehicle."}
   val f=FlightRecord(id,aircraftObjectId,originAirportId,destinationAirportId,departureRunwayId,arrivalRunwayId,passengers=passengers,cruiseAltitude=cruiseAltitude,speed=speed)
   flights[id]=f;return f
  }

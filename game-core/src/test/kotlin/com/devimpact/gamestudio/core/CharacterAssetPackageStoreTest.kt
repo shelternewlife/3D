@@ -92,6 +92,34 @@ class CharacterAssetPackageStoreTest {
         }
     }
 
+    @Test fun packageRoundTripPreservesFacialRigAndBlendShapeDefinitionsAndWeights() {
+        val directory = createTempDir(prefix = "gplatform-facial-package-")
+        try {
+            val file = File(directory, "facial.gcharacter")
+            val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+            val mesh = EditableMesh(
+                vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+                indices = skin.indices,
+                quadFaces = skin.quadFaces
+            )
+            val rig = FacialRigging.setControl(FacialRigging.generate(mesh), "jaw_open", 0.35f)
+            val shapes = FacialBlendShapes.setWeight(
+                FacialBlendShapes.setWeight(FacialBlendShapes.generate(mesh), "smile", 0.72f),
+                "blink_left", 0.41f
+            )
+            val source = definition().copy(facialRig = rig, facialBlendShapes = shapes)
+
+            CharacterAssetPackageStore.save(file, source, editableMesh = mesh)
+            val loaded = CharacterAssetPackageStore.load(file)
+
+            assertEquals(rig, loaded.manifest.definition.facialRig)
+            assertEquals(shapes, loaded.manifest.definition.facialBlendShapes)
+            assertEquals(source, loaded.manifest.definition)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun saveRejectsUnsafeAssetPaths() {
         val directory = createTempDir(prefix = "gplatform-character-")
         try {

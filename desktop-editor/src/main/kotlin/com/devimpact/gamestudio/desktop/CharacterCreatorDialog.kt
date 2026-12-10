@@ -323,7 +323,7 @@ private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {
 private fun chooseCharacterTextureFile(): File? {
     val chooser = JFileChooser().apply {
         dialogTitle = "Choose a texture image for the selected PBR slot"
-        fileFilter = FileNameExtensionFilter("Texture images", "png", "jpg", "jpeg", "webp", "ktx2")
+        fileFilter = FileNameExtensionFilter("Supported texture images", "png", "jpg", "jpeg", "ktx2")
     }
     return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
 }

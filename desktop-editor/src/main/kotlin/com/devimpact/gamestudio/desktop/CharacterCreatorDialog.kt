@@ -63,6 +63,9 @@ fun CharacterCreatorDialog(
     var anatomicalRig by remember { mutableStateOf<AutoRigComponent?>(null) }
     var topologyReport by remember { mutableStateOf<HumanTopologyReport?>(null) }
     var preTopologyMesh by remember { mutableStateOf<EditableMesh?>(null) }
+    var muscleBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
+    var muscleActivations by remember { mutableStateOf(CharacterMuscleGroup.values().associateWith { 0f }) }
+    var muscleReport by remember { mutableStateOf<MuscleSimulationReport?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -292,6 +295,67 @@ fun CharacterCreatorDialog(
                         is CharacterBuildResult.Failure -> result.errors.forEach { Text(it) }
                     }
                 }
+                Text("Generated glTF muscle simulation", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    muscleBindMesh?.let { "Bound to generated glTF skin primitive: ${it.vertices.size} vertices / ${it.triangleCount} triangles." }
+                        ?: "Build the character mesh, then bind its generated glTF skin primitive to enable muscle editing.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                OutlinedButton(
+                    enabled = buildResult is CharacterBuildResult.Success,
+                    onClick = {
+                        runCatching {
+                            val built = buildResult as? CharacterBuildResult.Success
+                                ?: error("Build the character before binding its glTF skin mesh.")
+                            muscleBindMesh = GltfMuscleSimulation.extractSkinMesh(built.asset)
+                            muscleActivations = CharacterMuscleGroup.values().associateWith { 0f }
+                            muscleReport = null
+                            error = null
+                        }.onFailure { error = "Could not bind generated glTF skin: ${it.message}" }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Bind generated glTF skin mesh") }
+                CharacterMuscleGroup.values().forEach { group ->
+                    Measure(
+                        group.name.replace('_', ' '),
+                        muscleActivations.getValue(group),
+                        0f..1f
+                    ) { value -> muscleActivations = muscleActivations + (group to value) }
+                }
+                OutlinedButton(
+                    enabled = muscleBindMesh != null && muscleActivations.values.any { it > 0f } &&
+                        buildResult is CharacterBuildResult.Success,
+                    onClick = {
+                        runCatching {
+                            val built = buildResult as? CharacterBuildResult.Success
+                                ?: error("Build the character before running muscle simulation.")
+                            val bind = muscleBindMesh ?: error("Bind the generated glTF skin mesh first.")
+                            val simulated = GltfMuscleSimulation.simulate(
+                                model = built.asset,
+                                bindMesh = bind,
+                                activations = muscleActivations
+                            )
+                            buildResult = built.copy(asset = simulated.model)
+                            editableMesh = simulated.editableMesh
+                            muscleReport = simulated.report
+                            anatomicalRig = null
+                            topologyReport = null
+                            preTopologyMesh = null
+                            error = null
+                        }.onFailure { error = "Muscle simulation failed: ${it.message}" }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Simulate muscles on generated glTF skin") }
+                muscleReport?.let { report ->
+                    Text(
+                        "Muscle solve: ${report.activeMuscleCount}/${report.muscleCount} active • ${report.affectedVertexCount} vertices changed • max displacement ${"%.4f".format(report.maximumDisplacement)} • topology preserved: ${report.topologyPreserved}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "The glTF skin primitive and the Desktop scene EditableMesh now contain the simulated geometry. Other material primitives are retained unchanged.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 error?.let { Text(it) }
             }
         },
@@ -383,7 +447,18 @@ fun CharacterCreatorDialog(
                     }
                     buildResult = CharacterBuildService.build(candidate)
                     if (buildResult is CharacterBuildResult.Failure) {
+                        muscleBindMesh = null
+                        muscleReport = null
                         error = (buildResult as CharacterBuildResult.Failure).errors.joinToString("; ")
+                    } else {
+                        muscleBindMesh = runCatching {
+                            GltfMuscleSimulation.extractSkinMesh((buildResult as CharacterBuildResult.Success).asset)
+                        }.getOrElse {
+                            error = "Generated character has no editable skin primitive: ${it.message}"
+                            null
+                        }
+                        muscleActivations = CharacterMuscleGroup.values().associateWith { 0f }
+                        muscleReport = null
                     }
                 }) { Text("Build mesh") }
                 Button(

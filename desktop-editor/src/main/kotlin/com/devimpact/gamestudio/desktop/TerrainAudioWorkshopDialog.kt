@@ -266,7 +266,7 @@ internal fun TerrainAudioWorkshopDialog(
                     }
                     Text("Editable meshes: ${scene.objects.count { it.editableMesh != null }}", style = MaterialTheme.typography.bodySmall)
                     Text("Selected vertices: ${selected?.editableMesh?.vertices?.size ?: 0}", style = MaterialTheme.typography.bodySmall)
-                    if (selected?.type == GameObjectType.TERRAIN && selected.editableMesh == null) {
+                    if (selected != null && selected.type == GameObjectType.TERRAIN && selected.editableMesh == null) {
                         Button(onClick = { runCatching { initializeTerrainMesh() }.onFailure { result = it.message ?: "Terrain mesh generation failed." } }) { Text("Generate Editable Heightfield") }
                     }
                 }

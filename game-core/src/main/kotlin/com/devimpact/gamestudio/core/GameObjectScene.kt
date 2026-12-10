@@ -445,6 +445,7 @@ data class GameObjectSceneDocument(
     val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot(),
     val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot()
     val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot()
+    val pollutionFireDisaster:PollutionFireDisasterSnapshot = PollutionFireDisasterSnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -474,6 +475,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun portMunicipalEmergencySystem():PortMunicipalEmergencySystem = portMunicipalEmergencyRuntime
     private var portFieldOperationsRuntime:PortFieldOperationsSystem = PortFieldOperationsSystem(initial.portFieldOperations)
     fun portFieldOperationsSystem():PortFieldOperationsSystem = portFieldOperationsRuntime
+    private var pollutionFireRuntime:PollutionFireDisasterSystem = PollutionFireDisasterSystem(initial.pollutionFireDisaster)
+    fun pollutionFireDisasterSystem():PollutionFireDisasterSystem = pollutionFireRuntime
     fun transportInfrastructureSystem():TransportInfrastructureSystem = transportInfrastructureRuntime
     fun bindTransportInfrastructure(runtime:TransportInfrastructureSystem=TransportInfrastructureSystem(transportInfrastructureRuntime.snapshot())) { transportInfrastructureRuntime=runtime }
     fun utilityNetworkSystem():UtilityNetworkSystem = utilityNetworkRuntime
@@ -907,7 +910,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             utilityNetworkSnapshot=utilityNetworkRuntime.snapshot()
             transportInfrastructureRuntime.advance(this,dt)
             portMunicipalEmergencyRuntime.advance(this,dt)
-            portFieldOperationsRuntime.advance(this,dt,hazards=null,municipal=portMunicipalEmergencyRuntime)
+            pollutionFireRuntime.advance(this,dt)
+            portFieldOperationsRuntime.advance(this,dt,hazards=pollutionFireRuntime,municipal=portMunicipalEmergencyRuntime)
             societySimulationRuntime?.advance(dt)
             farmingSimulationRuntime?.let { farm ->
                 farm.advance(this,dt)
@@ -3492,7 +3496,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         utilityNetworks = utilityNetworkRuntime.snapshot(),
         transportInfrastructure = transportInfrastructureRuntime.snapshot(),
         portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot()
-        ,portFieldOperations = portFieldOperationsRuntime.snapshot()
+        ,portFieldOperations = portFieldOperationsRuntime.snapshot(),
+        pollutionFireDisaster = pollutionFireRuntime.snapshot()
     )
 
     private fun validateGraph() {

@@ -44,7 +44,7 @@ class PortFieldOperationsSystemTest {
  }
  @Test fun suppressionConsumesWaterAndExtinguishesRegisteredFire() {
   val scene=GameObjectScene();val system=scene.portFieldOperationsSystem()
-  val hazards=PollutionFireDisasterSystem()
+  val hazards=scene.pollutionFireDisasterSystem()
   hazards.ignite(scene,"fire",Float3(),intensity=.8f,fuelAmount=500f)
   system.scheduleFireSuppression("hose","incident","fire",100f,2f)
   repeat(8){system.advance(scene,.25f,hazards)}

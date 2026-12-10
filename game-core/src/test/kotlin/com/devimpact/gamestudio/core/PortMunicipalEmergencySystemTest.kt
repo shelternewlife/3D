@@ -10,7 +10,7 @@ class PortMunicipalEmergencySystemTest {
   system.buildBerth(scene,"b","p",Float3(20f,0f,0f),180f,12f)
   val ship=system.createVessel(scene,"ship","p",position=Float3(20f,0f,0f))
   system.moorVessel("ship","b")
-  system.createContainer("c","p",PortCargoKind.CONTAINER,10000f,20000f,Float3())
+  system.createContainer(scene,"c","p",PortCargoKind.CONTAINER,10000f,20000f,Float3())
   system.scheduleCargoOperation("load",CargoOperationKind.LOAD,"ship","c",.25f)
   system.advance(scene,.25f)
   assertEquals(ContainerStatus.LOADED,system.container("c")!!.status)

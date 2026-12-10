@@ -18,7 +18,7 @@ import kotlin.math.*
 @Serializable data class PortBerth(val id:String,val portId:String,val position:Float3,val lengthMeters:Float,val depthMeters:Float,val occupiedBy:String?=null,val operational:Boolean=true) {
  init { require(id.isNotBlank()&&portId.isNotBlank()&&lengthMeters>=20f&&depthMeters>0f) }
 }
-@Serializable data class CargoContainer(val id:String,val portId:String,val cargoKind:PortCargoKind,val massKg:Float,val capacityKg:Float,val position:Float3,val status:ContainerStatus=ContainerStatus.YARD,val vesselId:String?=null,val destination:String?=null) {
+@Serializable data class CargoContainer(val id:String,val portId:String,val cargoKind:PortCargoKind,val massKg:Float,val capacityKg:Float,val position:Float3,val status:ContainerStatus=ContainerStatus.YARD,val vesselId:String?=null,val destination:String?=null,val sceneObjectId:String?=null) {
  init { require(id.isNotBlank()&&portId.isNotBlank()&&massKg>=0f&&capacityKg>0f&&massKg<=capacityKg) }
 }
 @Serializable data class CommercialVessel(val id:String,val objectId:String,val portId:String,val berthId:String?,val position:Float3,val destination:Float3?=null,val speedMetersPerSecond:Float=4f,val status:VesselStatus=VesselStatus.MOORED,val cargoCapacityKg:Float=1000000f,val cargoContainerIds:List<String> = emptyList()) {
@@ -98,7 +98,7 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
   berths[id]=berth;ports[portId]=port.copy(berthIds=port.berthIds+id);return berth
  }
  fun createVessel(scene:GameObjectScene,id:String,portId:String,kind:VehicleKind=VehicleKind.CARGO_SHIP,position:Float3=ports[portId]?.position?:Float3(),capacityKg:Float=1000000f,speed:Float=4f):CommercialVessel {
-  require(id !in vessels && portId in ports);require(kind in setOf(VehicleKind.CARGO_SHIP,VehicleKind.CONTAINER_SHIP,VehicleKind.BOAT,VehicleKind.FERRY) || kind.name=="CARGO_SHIP")
+  require(id !in vessels && portId in ports);require(kind in setOf(VehicleKind.CARGO_SHIP,VehicleKind.BOAT,VehicleKind.FERRY))
   val built=VehicleSystem.create(scene,kind,name="Commercial vessel $id",position=position)
   require(scene.find(built.rootId)?.vehicle?.mobility==VehicleMobility.WATER)
   return CommercialVessel(id,built.rootId,portId,null,position,speedMetersPerSecond=speed,cargoCapacityKg=capacityKg).also{vessels[id]=it}
@@ -113,6 +113,14 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
   require(p.containerIds.size<p.storageCapacity){"Port container yard is full."}
   val c=CargoContainer(id,portId,cargoKind,massKg,capacityKg,position,destination=destination)
   containers[id]=c;ports[portId]=p.copy(containerIds=p.containerIds+id);return c
+ }
+ fun createContainer(scene:GameObjectScene,id:String,portId:String,cargoKind:PortCargoKind,massKg:Float,capacityKg:Float,position:Float3,destination:String?=null):CargoContainer {
+  val container=createContainer(id,portId,cargoKind,massKg,capacityKg,position,destination)
+  val obj=scene.create(GameObjectType.CUBE,"Cargo container $id")
+  obj.transform=ObjectTransform(position,scale=Float3(1.2f,1.3f,3f))
+  obj.material=MaterialComponent(if(cargoKind==PortCargoKind.HAZARDOUS)Float3(.8f,.55f,.12f) else Float3(.18f,.38f,.68f),.12f,.72f)
+  obj.collider=ColliderComponent(ColliderShape.BOX,radius=3f,height=2.6f)
+  return container.copy(sceneObjectId=obj.id).also{containers[id]=it}
  }
  fun scheduleCargoOperation(id:String,kind:CargoOperationKind,vesselId:String,containerId:String,durationSeconds:Float):CargoOperation {
   require(id !in operations);val v=vessels[vesselId]?:error("Vessel not found.");val c=containers[containerId]?:error("Container not found.")
@@ -150,7 +158,7 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
  }
  fun addResponseUnit(scene:GameObjectScene,id:String,kind:EmergencyUnitKind,position:Float3,speed:Float=8f,capability:Float=.7f):EmergencyResponseUnit {
   require(id !in units)
-  val vehicleKind=when(kind){EmergencyUnitKind.FIRE_ENGINE->VehicleKind.FIRE_ENGINE;EmergencyUnitKind.CIVIL_DEFENCE->VehicleKind.CIVIL_DEFENCE;EmergencyUnitKind.RESCUE_BOAT->VehicleKind.RESCUE_BOAT;EmergencyUnitKind.AMBULANCE->VehicleKind.AMBULANCE;EmergencyUnitKind.ENGINEERING_TEAM->VehicleKind.TOW_TRUCK}
+  val vehicleKind=when(kind){EmergencyUnitKind.FIRE_ENGINE->VehicleKind.FIRE_ENGINE;EmergencyUnitKind.CIVIL_DEFENCE->VehicleKind.CIVIL_DEFENCE;EmergencyUnitKind.RESCUE_BOAT->VehicleKind.BOAT;EmergencyUnitKind.AMBULANCE->VehicleKind.AMBULANCE;EmergencyUnitKind.ENGINEERING_TEAM->VehicleKind.TOW_TRUCK}
   val obj=VehicleSystem.create(scene,vehicleKind,name="Response unit $id",position)
   return EmergencyResponseUnit(id,obj.rootId,kind,position,speed,capability).also{units[id]=it}
  }

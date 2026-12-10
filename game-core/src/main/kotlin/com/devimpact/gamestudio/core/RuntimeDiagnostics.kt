@@ -44,10 +44,10 @@ class RuntimePerformanceMonitor(private val capacity:Int=600) {
 enum class RuntimeLogLevel { DEBUG, INFO, WARNING, ERROR, FATAL }
 data class RuntimeLogEntry(val timestampMillis:Long,val level:RuntimeLogLevel,val category:String,val message:String,val throwableType:String?=null,val stackTrace:String?=null)
 data class RuntimeFailureReport(val signature:String,val count:Int,val firstSeenMillis:Long,val lastSeenMillis:Long,val exceptionType:String,val message:String,val sampleStackTrace:String?)
-class RuntimeDiagnostics(private val capacity:Int=5000) {
+fun interface RuntimeLogSink { fun append(entry:RuntimeLogEntry) }\nclass RuntimeDiagnostics(private val capacity:Int=5000,private val sink:RuntimeLogSink?=null) {
  private val logs=ArrayDeque<RuntimeLogEntry>();private val failures=linkedMapOf<String,RuntimeFailureReport>()
  init { require(capacity in 100..100000) }
- @Synchronized fun log(entry:RuntimeLogEntry) { require(entry.timestampMillis>=0L&&entry.category.isNotBlank()&&entry.message.isNotBlank());logs.addLast(entry);while(logs.size>capacity)logs.removeFirst() }
+ @Synchronized fun log(entry:RuntimeLogEntry) { require(entry.timestampMillis>=0L&&entry.category.isNotBlank()&&entry.message.isNotBlank());logs.addLast(entry);while(logs.size>capacity)logs.removeFirst();sink?.append(entry) }
  @Synchronized fun recordException(timestampMillis:Long,category:String,throwable:Throwable):RuntimeFailureReport {
   val type=throwable.javaClass.name;val message=throwable.message?:type
   val stack=throwable.stackTraceToString().take(12000);val signature="$type:$message"

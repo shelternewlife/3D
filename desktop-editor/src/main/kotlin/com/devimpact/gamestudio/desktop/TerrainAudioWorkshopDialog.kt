@@ -83,6 +83,13 @@ internal fun TerrainAudioWorkshopDialog(
     var materialColor by remember(selected?.id) { mutableStateOf("#777777") }
     var metallic by remember(selected?.id) { mutableStateOf((selected?.material?.metallic ?: 0f).toString()) }
     var roughness by remember(selected?.id) { mutableStateOf((selected?.material?.roughness ?: 0.7f).toString()) }
+    var gltfFiles by remember { mutableStateOf(emptyList<File>()) }
+    var selectedGltf by remember { mutableStateOf<File?>(null) }
+    var gltfMaterialIndex by remember { mutableStateOf("0") }
+    var gltfOpacity by remember { mutableStateOf("1") }
+    var gltfMetallic by remember { mutableStateOf("0") }
+    var gltfRoughness by remember { mutableStateOf("0.7") }
+    var gltfColor by remember { mutableStateOf("#FFFFFF") }
     var audioFiles by remember { mutableStateOf(emptyList<File>()) }
     var selectedAudio by remember { mutableStateOf<File?>(null) }
     var trimStart by remember { mutableStateOf("0") }
@@ -96,6 +103,8 @@ internal fun TerrainAudioWorkshopDialog(
         val root = ProjectAssetPipeline.root(projectDirectory)
         audioFiles = root.walkTopDown().filter { it.isFile && it.extension.equals("wav", true) }.sortedBy { it.name.lowercase() }.toList()
         if (selectedAudio == null || audioFiles.none { it.canonicalFile == selectedAudio?.canonicalFile }) selectedAudio = audioFiles.firstOrNull()
+        gltfFiles = root.walkTopDown().filter { it.isFile && it.extension.equals("gltf", true) }.sortedBy { it.name.lowercase() }.toList()
+        if (selectedGltf == null || gltfFiles.none { it.canonicalFile == selectedGltf?.canonicalFile }) selectedGltf = gltfFiles.firstOrNull()
     }
     LaunchedEffect(projectDirectory) { refreshAudio() }
 
@@ -156,6 +165,20 @@ internal fun TerrainAudioWorkshopDialog(
         val file = ProjectAssetPipeline.createMaterial(projectDirectory, obj.name + "-Surface", material)
         onSceneChange(scene.copy(objects = scene.objects.map { if (it.id == obj.id) it.copy(material = material) else it }))
         result = "Saved and applied ${file.relativeTo(projectDirectory).invariantSeparatorsPath}. Metallic controls reflective response; roughness controls reflection spread."
+        onStatus(result)
+    }
+
+    fun applyGltfSurface() {
+        val file = selectedGltf ?: error("Import or select a .gltf model first.")
+        val index = gltfMaterialIndex.toIntOrNull()?.takeIf { it >= 0 } ?: error("Material index must be zero or greater.")
+        val opacity = gltfOpacity.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f } ?: error("Opacity must be between 0 and 1.")
+        val metal = gltfMetallic.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f } ?: error("Metallic must be between 0 and 1.")
+        val rough = gltfRoughness.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..1f } ?: error("Roughness must be between 0 and 1.")
+        val hex = gltfColor.trim().removePrefix("#")
+        require(hex.matches(Regex("[0-9a-fA-F]{6}"))) { "glTF base color must use #RRGGBB." }
+        val color = Float3(hex.substring(0,2).toInt(16) / 255f, hex.substring(2,4).toInt(16) / 255f, hex.substring(4,6).toInt(16) / 255f)
+        val updated = ProjectAssetPipeline.updateGltfMaterialSurface(projectDirectory, file, index, color, opacity, metal, rough)
+        result = "Updated glTF material #$index in ${updated.relativeTo(projectDirectory).invariantSeparatorsPath}: base color, opacity/alphaMode, metallic and roughness. Reload the model to refresh its GPU material."
         onStatus(result)
     }
 
@@ -230,6 +253,27 @@ internal fun TerrainAudioWorkshopDialog(
                     Button(onClick = { runCatching { applyMaterial() }.onFailure { result = it.message ?: "Material update failed." } }) { Text("Save & Apply") }
                 }
                 Text("Transparency/opacity editing is not yet wired to the editor's primitive MaterialComponent. Imported glTF materials retain their own alphaMode and alpha factor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                HorizontalDivider()
+                HorizontalDivider()
+                Text("Imported glTF material editor • source JSON factors consumed by the PBR renderer", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    var gltfMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { gltfMenuOpen = true }) { Text(selectedGltf?.name ?: "Select .gltf model") }
+                        DropdownMenu(expanded = gltfMenuOpen, onDismissRequest = { gltfMenuOpen = false }) {
+                            gltfFiles.forEach { file -> DropdownMenuItem(text = { Text(file.relativeTo(projectDirectory).invariantSeparatorsPath) }, onClick = { selectedGltf = file; gltfMenuOpen = false }) }
+                        }
+                    }
+                    OutlinedTextField(gltfMaterialIndex, { gltfMaterialIndex = it }, label = { Text("Material index") }, modifier = Modifier.width(120.dp), singleLine = true)
+                    OutlinedTextField(gltfOpacity, { gltfOpacity = it }, label = { Text("Opacity (0–1)") }, modifier = Modifier.width(120.dp), singleLine = true)
+                    OutlinedTextField(gltfColor, { gltfColor = it }, label = { Text("Base color") }, modifier = Modifier.width(130.dp), singleLine = true)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    OutlinedTextField(gltfMetallic, { gltfMetallic = it }, label = { Text("Metallic / reflection") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(gltfRoughness, { gltfRoughness = it }, label = { Text("Roughness") }, modifier = Modifier.weight(1f), singleLine = true)
+                    Button(enabled = selectedGltf != null, onClick = { runCatching { applyGltfSurface() }.onFailure { result = it.message ?: "glTF material edit failed." } }) { Text("Update glTF Material") }
+                }
+                Text("Opacity below 1 writes alphaMode=BLEND and baseColorFactor alpha. This editor currently edits .gltf JSON; binary .glb material editing is not enabled here.", style = MaterialTheme.typography.bodySmall)
                 HorizontalDivider()
                 Text("WAV clip editor", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

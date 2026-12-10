@@ -6,6 +6,9 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import java.net.URLDecoder
 import android.graphics.Color
+import android.media.AudioManager
+import android.media.ToneGenerator
+import android.app.AlertDialog
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
@@ -24,6 +27,9 @@ import com.devimpact.gamestudio.core.GameDataStore
 import com.devimpact.gamestudio.core.GameSaveCompatibilityRuntime
 import com.devimpact.gamestudio.core.RunnerProgressCodec
 import com.devimpact.gamestudio.core.RunnerProgressData
+import com.devimpact.gamestudio.core.CharacterClass
+import com.devimpact.gamestudio.core.LivingWorldSimulationRuntime
+import com.devimpact.gamestudio.core.WorldPosition
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -41,6 +47,11 @@ class MainActivity : Activity() {
     private var lastGamepadVertical = 0
     private lateinit var runtimeHealth: RuntimeHealthRuntime
     private lateinit var gameDataStore: GameDataStore
+    private lateinit var livingWorld: LivingWorldSimulationRuntime
+    private lateinit var livingWorldSaveFile: java.io.File
+    private var lastWorldTickNanos = 0L
+    private var lastWorldSaveNanos = 0L
+    private var horrorTone: ToneGenerator? = null
     private val saveCompatibility = GameSaveCompatibilityRuntime(1, listOf(
         com.devimpact.gamestudio.core.SaveMigrationStep(0, 1, "legacy-runner-progress-v0-to-v1") { it }
     ))
@@ -56,6 +67,15 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         gameDataStore = GameDataStore(java.io.File(filesDir, "game-data"))
+        livingWorldSaveFile = java.io.File(filesDir, "game-data/living-world/world.json")
+        livingWorld = LivingWorldSimulationRuntime(seed = BuildConfig.VERSION_CODE.toLong())
+        if (livingWorldSaveFile.isFile) runCatching { livingWorld.restore(livingWorldSaveFile) }
+        if (livingWorld.snapshot().players.none { it.id == "local-player" }) {
+            livingWorld.createCharacter("local-player", "Explorer", CharacterClass.SCOUT)
+            livingWorld.acceptQuest("local-player", "first-patrol")
+            livingWorld.acceptQuest("local-player", "field-supply")
+        }
+        horrorTone = ToneGenerator(AudioManager.STREAM_MUSIC, 65)
         loadSavedProgress()
         runtimeHealth = RuntimeHealthRuntime(java.io.File(filesDir, "diagnostics"))
         runtimeHealth.installUncaughtExceptionHandler()
@@ -116,11 +136,22 @@ class MainActivity : Activity() {
                 engine,
                 onFrame = { frame: EngineSnapshot ->
                     updateSavedProgress(frame)
+                    val now = System.nanoTime()
+                    val elapsedHours = if (lastWorldTickNanos == 0L) 0.0 else ((now - lastWorldTickNanos).coerceAtLeast(0L) / 3_600_000_000_000.0).coerceAtMost(0.05)
+                    lastWorldTickNanos = now
+                    if (elapsedHours > 0.0) livingWorld.advance(elapsedHours)
+                    livingWorld.recordRunnerMetrics("local-player", frame.score, frame.coins)
+                    val player = livingWorld.snapshot().players.firstOrNull { it.id == "local-player" }
+                    if (lastWorldSaveNanos == 0L || now - lastWorldSaveNanos >= 30_000_000_000L) {
+                        lastWorldSaveNanos = now
+                        persistLivingWorld()
+                    }
                     runOnUiThread {
+                        val worldHud = "  •  LV ${player?.level ?: 1}  •  CREDITS ${player?.credits ?: 0}"
                         hud.text = if (frame.isGameOver) {
-                            "GAME OVER  •  SCORE ${frame.score}  •  BEST ${bestScore}  •  SWIPE TO RESTART"
+                            "GAME OVER  •  SCORE ${frame.score}  •  BEST ${bestScore}  •  SWIPE TO RESTART" + worldHud
                         } else {
-                            "SCORE ${frame.score}  •  BEST ${bestScore}  •  COINS ${frame.coins}  •  COIN RECORD ${highestCoins}  •  SPEED ${"%.1f".format(frame.speed)}"
+                            "SCORE ${frame.score}  •  BEST ${bestScore}  •  COINS ${frame.coins}  •  COIN RECORD ${highestCoins}  •  SPEED ${"%.1f".format(frame.speed)}" + worldHud
                         }
                     }
                 },
@@ -153,6 +184,10 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(12, 14, 12, 18)
             setBackgroundColor(0x77081120)
+        }
+        val worldButton = Button(this).apply {
+            text = "LIVING WORLD SYSTEMS"
+            setOnClickListener { showLivingWorldMenu() }
         }
         val importButton = Button(this).apply {
             text = "IMPORT GLB"
@@ -226,6 +261,7 @@ class MainActivity : Activity() {
                 addView(hud, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(importButton, LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-1, -2))
+            addView(worldButton, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
             addView(restoreButton, LinearLayout.LayoutParams(-1, -2))
@@ -249,6 +285,57 @@ class MainActivity : Activity() {
         adMob.start()
     }
 
+
+    private fun showLivingWorldMenu() {
+        val actions = arrayOf("World status", "Accept field patrol", "Search for loot", "Start horror chase", "Escape chase", "Contribute to team mission", "Attack world boss")
+        AlertDialog.Builder(this).setTitle("Living World").setItems(actions) { _, index ->
+            val playerId = "local-player"
+            when (index) {
+                0 -> {
+                    val state = livingWorld.snapshot()
+                    val player = state.players.firstOrNull { it.id == playerId }
+                    android.widget.Toast.makeText(this, "World " + state.worldId + " • " + state.players.size + " players • " + state.citizens.size + " citizens • " + state.weather + " • fear " + (player?.fear ?: 0) + " • market goods " + state.market.size, android.widget.Toast.LENGTH_LONG).show()
+                }
+                1 -> android.widget.Toast.makeText(this, if (livingWorld.acceptQuest(playerId, "first-patrol")) "Field patrol accepted." else "Patrol already active or completed.", android.widget.Toast.LENGTH_SHORT).show()
+                2 -> {
+                    val item = livingWorld.grantLoot(playerId)
+                    android.widget.Toast.makeText(this, "Loot: " + (item?.id ?: "common supplies"), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                3 -> {
+                    livingWorld.triggerHorrorEvent(playerId, 45)
+                    livingWorld.spawnThreat(playerId)
+                    horrorTone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 500)
+                    hud.setTextColor(0xFFFF7777.toInt())
+                    hud.setBackgroundColor(0xCC35000A.toInt())
+                }
+                4 -> {
+                    livingWorld.movePlayer(playerId, WorldPosition(50.0, 0.0, 50.0))
+                    val escaped = livingWorld.escapeThreat(playerId)
+                    if (escaped) { hud.setTextColor(Color.WHITE); hud.setBackgroundColor(0x77081120) }
+                    android.widget.Toast.makeText(this, if (escaped) "You escaped the pursuit." else "No active pursuit.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                5 -> {
+                    if (livingWorld.snapshot().teamMission == null || livingWorld.snapshot().teamMission?.completed == true) livingWorld.createTeamMission("community-repair", "Community repair", 5)
+                    livingWorld.contributeToTeamMission(playerId)
+                    val mission = livingWorld.snapshot().teamMission
+                    android.widget.Toast.makeText(this, "Team mission: " + (mission?.contributions?.values?.sum() ?: 0) + "/" + (mission?.requiredContributions ?: 5), android.widget.Toast.LENGTH_SHORT).show()
+                }
+                6 -> {
+                    if (livingWorld.snapshot().boss == null || livingWorld.snapshot().boss?.defeated == true) livingWorld.spawnBoss("old-guardian", "Old Guardian", 300)
+                    livingWorld.damageBoss(playerId, 35)
+                    val boss = livingWorld.snapshot().boss
+                    android.widget.Toast.makeText(this, "Boss health: " + (boss?.health ?: 0) + "/" + (boss?.maxHealth ?: 0), android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            persistLivingWorld()
+        }.show()
+    }
+
+    private fun persistLivingWorld() {
+        if (!::livingWorld.isInitialized) return
+        runCatching { livingWorld.save(livingWorldSaveFile) }
+            .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "world-save", it.message ?: "Could not persist world state.") }
+    }
 
     private fun submitGameAction(action: Int) {
         surface.queueEvent {
@@ -514,6 +601,7 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         persistProgress()
+        persistLivingWorld()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.setForeground(false)
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
@@ -534,6 +622,9 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        persistLivingWorld()
+        horrorTone?.release()
+        horrorTone = null
         if (::adMob.isInitialized) adMob.destroy()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity destroyed.")

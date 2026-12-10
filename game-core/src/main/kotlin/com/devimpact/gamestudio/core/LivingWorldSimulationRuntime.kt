@@ -77,6 +77,7 @@ class LivingWorldSimulationRuntime(
     private var eventSequence = 0L
     private var lastRoutineSlot = -1
     private var fearDecay = 0.0
+    private var tensionDecay = 0.0
     private var threatDamage = 0.0
     private val players = linkedMapOf<String, PlayerCharacter>()
     private val citizens = linkedMapOf<String, CitizenAgent>()
@@ -308,7 +309,9 @@ class LivingWorldSimulationRuntime(
             fearDecay -= fearPoints
             players.replaceAll { _, p -> p.copy(fear = max(0, p.fear - fearPoints), stamina = min(100, p.stamina + fearPoints)) }
         }
-        tension = max(0, tension - (deltaHours * 2.0).toInt())
+        tensionDecay += deltaHours * 2.0
+        val tensionPoints = tensionDecay.toInt()
+        if (tensionPoints > 0) { tensionDecay -= tensionPoints; tension = max(0, tension - tensionPoints) }
         changed()
     }
 

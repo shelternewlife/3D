@@ -24,6 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import java.io.File
+import javax.swing.JFileChooser
+import javax.swing.JOptionPane
+import javax.swing.filechooser.FileNameExtensionFilter
 import com.devimpact.gamestudio.core.*
 
 @Composable
@@ -47,6 +51,7 @@ fun CharacterCreatorDialog(
     var muscle by remember { mutableStateOf(initial.muscularity) }
     var fat by remember { mutableStateOf(initial.bodyFat) }
     var buildResult by remember { mutableStateOf<CharacterBuildResult?>(null) }
+    var baseDefinition by remember { mutableStateOf<CharacterDefinition?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -60,10 +65,16 @@ fun CharacterCreatorDialog(
             armLength = initial.armLength, legLength = initial.legLength,
             muscularity = muscle, bodyFat = fat
         ),
+        category = baseDefinition?.category ?: CharacterCategory.HUMAN,
         appearance = CharacterAppearanceDefinition(
             style = style.name, clothing = clothing.name, skinTone = skin.name,
-            hairStyle = hair.name, hairColor = hairColor.name, outfitStyle = outfit.name
-        )
+            hairStyle = hair.name, hairColor = hairColor.name, outfitStyle = outfit.name,
+            facialShape = baseDefinition?.appearance?.facialShape ?: "OVAL",
+            eyeShape = baseDefinition?.appearance?.eyeShape ?: "ALMOND",
+            beardStyle = baseDefinition?.appearance?.beardStyle ?: "NONE"
+        ),
+        morphWeights = baseDefinition?.morphWeights.orEmpty(),
+        tags = baseDefinition?.tags.orEmpty()
     )
 
     @Composable
@@ -137,7 +148,49 @@ fun CharacterCreatorDialog(
             }
         },
         confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    val loaded = chooseCharacterPackageToLoad() ?: return@OutlinedButton
+                    val d = loaded.manifest.definition
+                    baseDefinition = d
+                    name = d.name
+                    style = enumValueOf(d.appearance.style)
+                    clothing = enumValueOf(d.appearance.clothing)
+                    skin = enumValueOf(d.appearance.skinTone)
+                    hair = enumValueOf(d.appearance.hairStyle)
+                    hairColor = enumValueOf(d.appearance.hairColor)
+                    outfit = enumValueOf(d.appearance.outfitStyle)
+                    height = d.body.heightMeters
+                    shoulder = d.body.shoulderWidth
+                    chest = d.body.chestWidth
+                    waist = d.body.waistWidth
+                    hips = d.body.hipWidth
+                    muscle = d.body.muscularity
+                    fat = d.body.bodyFat
+                    buildResult = CharacterBuildService.build(d)
+                    error = null
+                }) { Text("Load Character") }
+                OutlinedButton(onClick = {
+                    val candidate = runCatching { definition() }.getOrElse {
+                        error = it.message ?: "Invalid character settings"
+                        return@OutlinedButton
+                    }
+                    val result = CharacterBuildService.build(candidate)
+                    if (result is CharacterBuildResult.Failure) {
+                        error = result.errors.joinToString("; ")
+                    } else {
+                        val saved = runCatching { chooseCharacterPackageToSave(candidate) }
+                        saved.onSuccess {
+                            if (it != null) {
+                                baseDefinition = candidate
+                                error = null
+                            }
+                        }.onFailure { error = it.message ?: "Could not save character package." }
+                    }
+                }) { Text("Save Character") }
+                </row>
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     error = null
                     val candidate = runCatching { definition() }.getOrElse {
@@ -157,8 +210,45 @@ fun CharacterCreatorDialog(
                         onApply(candidate, result.report)
                     }
                 ) { Text("Apply to 3D preview") }
+                }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
     )
+}
+
+
+private fun chooseCharacterPackageToSave(definition: CharacterDefinition): File? {
+    val chooser = JFileChooser().apply {
+        dialogTitle = "Save GPlatform character package"
+        selectedFile = File(definition.id + ".gcharacter")
+        fileFilter = FileNameExtensionFilter("GPlatform character (*.gcharacter)", "gcharacter")
+    }
+    if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return null
+    val selected = chooser.selectedFile
+    val target = if (selected.name.endsWith(".gcharacter", true)) selected
+        else File(selected.parentFile, selected.name + ".gcharacter")
+    return CharacterAssetPackageStore.save(target, definition)
+}
+
+private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {
+    val chooser = JFileChooser().apply {
+        dialogTitle = "Load GPlatform character package"
+        fileFilter = FileNameExtensionFilter("GPlatform character (*.gcharacter)", "gcharacter")
+    }
+    if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
+    return try {
+        CharacterAssetPackageStore.load(chooser.selectedFile).also { loaded ->
+            JOptionPane.showMessageDialog(
+                null,
+                "Reloaded ${loaded.manifest.definition.name}: ${loaded.model.vertexCount} vertices, ${loaded.assets.size} embedded assets.",
+                "Character loaded",
+                JOptionPane.INFORMATION_MESSAGE
+            )
+        }
+    } catch (failure: Exception) {
+        JOptionPane.showMessageDialog(null, failure.message ?: "Could not load character package.",
+            "Character load failed", JOptionPane.ERROR_MESSAGE)
+        null
+    }
 }

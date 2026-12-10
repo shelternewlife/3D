@@ -159,14 +159,26 @@ class CombatPlatformerVrRuntime {
   val vx=a.vx;var vy=(a.vy+980f*delta).coerceAtMost(620f);var nx=(a.x+vx*delta).coerceIn(0f,p.worldWidth-a.width);var ny=a.y+vy*delta;var grounded=false
   val oldBottom=a.y+a.height;val newBottom=ny+a.height
   if(vy>=0f){val floor=p.platforms.filter{nx+a.width>it.left&&nx<it.right&&oldBottom<=it.top+4f&&newBottom>=it.top}.minByOrNull{it.top};if(floor!=null){ny=floor.top-a.height;vy=0f;grounded=true}}
-  p.hazards.firstOrNull{nx+a.width>it.left&&nx<it.right&&ny+a.height>it.top&&ny<it.bottom}?.let{a=a.copy(health=a.health-1);nx=45f;ny=0f;vy=0f;p=p.copy(deaths=p.deaths+1)}
-  p.enemies.firstOrNull{nx+a.width>it.left&&nx<it.right&&ny+a.height>it.top&&ny<it.bottom}?.let{a=a.copy(health=a.health-1);nx=max(0f,nx-40f)}
-  if(ny>p.worldHeight+100){a=a.copy(health=a.health-1);nx=45f;ny=0f;vy=0f;p=p.copy(deaths=p.deaths+1)}
+  p.hazards.firstOrNull{nx+a.width>it.left&&nx<it.right&&ny+a.height>it.top&&ny<it.bottom}?.let{a=a.copy(health=(a.health-1).coerceAtLeast(0));nx=45f;ny=0f;vy=0f;p=p.copy(deaths=p.deaths+1)}
+  p.enemies.firstOrNull{nx+a.width>it.left&&nx<it.right&&ny+a.height>it.top&&ny<it.bottom}?.let{a=a.copy(health=(a.health-1).coerceAtLeast(0));nx=max(0f,nx-40f)}
+  if(ny>p.worldHeight+100){a=a.copy(health=(a.health-1).coerceAtLeast(0));nx=45f;ny=0f;vy=0f;p=p.copy(deaths=p.deaths+1)}
   val cam=(nx-130f).coerceIn(0f,p.worldWidth-360f)
   p=p.copy(actor=a.copy(x=nx,y=ny,vx=vx,vy=vy,grounded=grounded),cameraX=cam,completed=nx>=p.worldWidth-a.width-5f)
   state=state.copy(platformer=p);p
  }
- fun restartPlatformer(stage:Int=1)=synchronized(lock){require(stage in 1..20);val p=PlatformerState(stage=stage);state=state.copy(platformer=p);p}
+ fun restartPlatformer(stage:Int=1)=synchronized(lock){
+  require(stage in 1..20)
+  val offset=(stage-1)*16f
+  val rise=(stage%3)*8f
+  val width=1200f+stage*80f
+  val p=PlatformerState(stage=stage,worldWidth=width,
+   platforms=listOf(ArcadeRect(0f,360f,width,420f),ArcadeRect(180f+offset,285f-rise,300f+offset,305f-rise),
+    ArcadeRect(390f+offset,230f-rise,510f+offset,250f-rise),ArcadeRect(620f+offset,285f-rise,760f+offset,305f-rise),
+    ArcadeRect(850f+offset,205f-rise,1000f+offset,225f-rise)),
+   hazards=listOf(ArcadeRect(330f+offset,345f,375f+offset,360f),ArcadeRect(780f+offset,345f,825f+offset,360f)),
+   enemies=listOf(ArcadeRect(250f+offset,330f,278f+offset,360f),ArcadeRect(690f+offset,330f,718f+offset,360f)))
+  state=state.copy(platformer=p);p
+ }
 
  fun setVrEnabled(enabled:Boolean)=synchronized(lock){state=state.copy(vr=state.vr.copy(enabled=enabled,headTracked=if(enabled)state.vr.headTracked else false,gazeTargetId=if(enabled)state.vr.gazeTargetId else null));state.vr}
  fun updateHeadPose(yaw:Float,pitch:Float,roll:Float,tracked:Boolean=true)=synchronized(lock){

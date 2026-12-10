@@ -59,10 +59,14 @@ fun CharacterCreatorDialog(
         name = name.trim(),
         body = CharacterBodyDefinition(
             heightMeters = height,
-            headWidth = initial.headWidth, headHeight = initial.headHeight, headDepth = initial.headDepth,
-            shoulderWidth = shoulder, chestWidth = chest, chestDepth = initial.chestDepth,
-            waistWidth = waist, waistDepth = initial.waistDepth, hipWidth = hips, hipDepth = initial.hipDepth,
-            armLength = initial.armLength, legLength = initial.legLength,
+            headWidth = baseDefinition?.body?.headWidth ?: initial.headWidth,
+            headHeight = baseDefinition?.body?.headHeight ?: initial.headHeight,
+            headDepth = baseDefinition?.body?.headDepth ?: initial.headDepth,
+            shoulderWidth = shoulder, chestWidth = chest, chestDepth = baseDefinition?.body?.chestDepth ?: initial.chestDepth,
+            waistWidth = waist, waistDepth = baseDefinition?.body?.waistDepth ?: initial.waistDepth,
+            hipWidth = hips, hipDepth = baseDefinition?.body?.hipDepth ?: initial.hipDepth,
+            armLength = baseDefinition?.body?.armLength ?: initial.armLength,
+            legLength = baseDefinition?.body?.legLength ?: initial.legLength,
             muscularity = muscle, bodyFat = fat
         ),
         category = baseDefinition?.category ?: CharacterCategory.HUMAN,
@@ -189,7 +193,7 @@ fun CharacterCreatorDialog(
                         }.onFailure { error = it.message ?: "Could not save character package." }
                     }
                 }) { Text("Save Character") }
-                </row>
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
                     error = null

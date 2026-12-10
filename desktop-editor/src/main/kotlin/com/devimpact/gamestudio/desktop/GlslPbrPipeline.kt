@@ -228,20 +228,35 @@ internal class GlslPbrPipeline {
         val combinedUnits = IntArray(1)
         glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, vertexUnits)
         glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, combinedUnits)
-        return vertexUnits[0] >= 2 && combinedUnits[0] >= 9
+        return vertexUnits[0] >= 3 && combinedUnits[0] >= 10
     }
 
     /** Binds precomputed per-vertex morph deltas; the weighted blend itself executes in the vertex shader. */
-    fun bindGpuMorphTargets(positionTexture: Int, normalTexture: Int, vertexCount: Int, weights: FloatArray): Boolean {
+    fun bindGpuMorphTargets(
+        positionTexture: Int,
+        normalTexture: Int,
+        vertexCount: Int,
+        weights: FloatArray,
+        jointPaletteTexture: Int = 0,
+        jointCount: Int = 0
+    ): Boolean {
         if (!supportsGpuMorphTargets() || positionTexture == 0 || normalTexture == 0 ||
-            vertexCount <= 0 || weights.isEmpty() || weights.size > MAX_GPU_MORPH_TARGETS) return false
+            vertexCount <= 0 || weights.isEmpty() || weights.size > MAX_GPU_MORPH_TARGETS ||
+            jointCount < 0 || jointCount > 0 && jointPaletteTexture == 0) return false
         glActiveTexture(GL_TEXTURE7)
         glBindTexture(GL_TEXTURE_2D, positionTexture)
         glActiveTexture(GL_TEXTURE8)
         glBindTexture(GL_TEXTURE_2D, normalTexture)
+        if (jointCount > 0) {
+            glActiveTexture(GL_TEXTURE9)
+            glBindTexture(GL_TEXTURE_2D, jointPaletteTexture)
+        }
         uniform1i("uMorphPositionMap", 7)
         uniform1i("uMorphNormalMap", 8)
+        uniform1i("uJointPaletteMap", 9)
         uniform1i("uMorphTargetCount", weights.size)
+        uniform1i("uJointCount", jointCount)
+        uniform1i("uHasSkin", if (jointCount > 0) 1 else 0)
         val location = glGetUniformLocation(pbrProgram, "uMorphWeights")
         if (location >= 0) glUniform1fv(location, floatBuffer(FloatArray(MAX_GPU_MORPH_TARGETS) { weights.getOrElse(it) { 0f } }))
         uniform1f("uMorphVertexCount", vertexCount.toFloat())
@@ -250,7 +265,7 @@ internal class GlslPbrPipeline {
 
     fun endMaterial() {
         if (!available) return
-        for (unit in 8 downTo 0) {
+        for (unit in 9 downTo 0) {
             glActiveTexture(GL_TEXTURE0 + unit)
             glBindTexture(GL_TEXTURE_2D, 0)
         }
@@ -459,9 +474,21 @@ internal class GlslPbrPipeline {
             varying vec4 vShadowCoord;
             uniform sampler2D uMorphPositionMap;
             uniform sampler2D uMorphNormalMap;
+            uniform sampler2D uJointPaletteMap;
             uniform int uMorphTargetCount;
+            uniform int uJointCount;
+            uniform int uHasSkin;
             uniform float uMorphWeights[16];
             uniform float uMorphVertexCount;
+            vec4 paletteTransform(vec4 value, float joint, float normalPalette) {
+                float paletteRow = joint + normalPalette * float(uJointCount);
+                float paletteHeight = max(2.0 * float(uJointCount), 1.0);
+                vec4 c0 = texture2D(uJointPaletteMap, vec2(0.125, (paletteRow + 0.5) / paletteHeight));
+                vec4 c1 = texture2D(uJointPaletteMap, vec2(0.375, (paletteRow + 0.5) / paletteHeight));
+                vec4 c2 = texture2D(uJointPaletteMap, vec2(0.625, (paletteRow + 0.5) / paletteHeight));
+                vec4 c3 = texture2D(uJointPaletteMap, vec2(0.875, (paletteRow + 0.5) / paletteHeight));
+                return c0 * value.x + c1 * value.y + c2 * value.z + c3 * value.w;
+            }
             void main() {
                 vec4 objectVertex = gl_Vertex;
                 vec3 objectNormal = gl_Normal;
@@ -472,6 +499,24 @@ internal class GlslPbrPipeline {
                             objectVertex.xyz += texture2D(uMorphPositionMap, morphUv).xyz * uMorphWeights[target];
                             objectNormal += texture2D(uMorphNormalMap, morphUv).xyz * uMorphWeights[target];
                         }
+                    }
+                }
+                if (uHasSkin == 1 && uJointCount > 0) {
+                    vec4 skinnedPosition = vec4(0.0);
+                    vec3 skinnedNormal = vec3(0.0);
+                    float totalWeight = 0.0;
+                    for (int influence = 0; influence < 4; influence++) {
+                        float influenceWeight = gl_MultiTexCoord6[influence];
+                        float jointIndex = gl_MultiTexCoord5[influence];
+                        if (influenceWeight > 0.0 && jointIndex >= 0.0 && jointIndex < float(uJointCount)) {
+                            skinnedPosition += paletteTransform(objectVertex, jointIndex, 0.0) * influenceWeight;
+                            skinnedNormal += paletteTransform(vec4(objectNormal, 0.0), jointIndex, 1.0).xyz * influenceWeight;
+                            totalWeight += influenceWeight;
+                        }
+                    }
+                    if (totalWeight > 0.000001) {
+                        objectVertex = skinnedPosition / totalWeight;
+                        objectNormal = normalize(skinnedNormal);
                     }
                 }
                 vec4 viewPosition = gl_ModelViewMatrix * objectVertex;

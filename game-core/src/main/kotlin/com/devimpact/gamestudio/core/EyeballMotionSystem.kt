@@ -34,7 +34,14 @@ data class EyeMotionReport(
     val movedRightVertices: Int,
     val movedEyelidVertices: Int,
     val eyelidPrimitiveCount: Int = 0,
-    val minimumLidClearance: Float = 0f
+    val minimumLidClearance: Float = 0f,
+    val testedLidVertices: Int = 0,
+    val penetratingLidVertices: Int = 0,
+    val maximumPenetration: Float = 0f,
+    val correctedLidVertices: Int = 0,
+    val minimumSurfaceClearance: Float = 0f,
+    val invalidEyeTriangles: Int = 0,
+    val contactConstraintSatisfied: Boolean = false
 )
 
 object EyeballMotionSystem {
@@ -144,6 +151,32 @@ object EyeballMotionSystem {
             material = eye.material.copy(name = "eyelid-surface", baseColor = Vec3(0.48f, 0.28f, 0.22f), roughness = 0.62f),
             meshIndex = -1
         )
+    }
+
+    private fun recalculateNormals(primitive: GltfPrimitive): GltfPrimitive {
+        val sums = MutableList(primitive.vertices.size) { Vec3() }
+        primitive.indices.toList().chunked(3).filter { it.size == 3 && it.all { index -> index in primitive.vertices.indices } }.forEach { tri ->
+            val a = primitive.vertices[tri[0]].position
+            val b = primitive.vertices[tri[1]].position
+            val c = primitive.vertices[tri[2]].position
+            val ab = b - a
+            val ac = c - a
+            val n = Vec3(
+                ab.y * ac.z - ab.z * ac.y,
+                ab.z * ac.x - ab.x * ac.z,
+                ab.x * ac.y - ab.y * ac.x
+            )
+            tri.forEach { index ->
+                val old = sums[index]
+                sums[index] = Vec3(old.x + n.x, old.y + n.y, old.z + n.z)
+            }
+        }
+        val vertices = primitive.vertices.mapIndexed { index, vertex ->
+            val n = sums[index]
+            val length = sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+            if (length > 1e-8f) vertex.copy(normal = Vec3(n.x / length, n.y / length, n.z / length)) else vertex
+        }
+        return primitive.copy(vertices = vertices)
     }
 
     fun apply(model: GltfModel, controls: EyeMotionControls): Pair<GltfModel, EyeMotionReport> {
@@ -256,40 +289,127 @@ object EyeballMotionSystem {
         }
         rotated[skinIndex] = skin.copy(vertices = normalizedLids)
 
-        // Animate the independent lid ribbons and enforce a geometric no-penetration
-        // constraint against the eyeball ellipsoid. Clearance is measured in normalized
-        // ellipsoid radii; 1.015 leaves a small non-zero gap to avoid z-fighting.
+        // Enforce eyelid contact against the actual rotated sclera triangle surface.
+        // Closest-point projection is performed on every valid triangle, not at the eye centre.
+        val requiredClearance = 0.0008f
         var minimumLidClearance = Float.POSITIVE_INFINITY
+        var minimumSurfaceClearance = Float.POSITIVE_INFINITY
         var movedLidGeometry = 0
-        eyes.forEach { eye ->
-            val white = byName.getValue("eye-white-${eye.side}")
-            val points = white.vertices.map { it.position }
-            val rx = ((points.maxOf { it.x } - points.minOf { it.x }) * 0.5f).coerceAtLeast(0.00001f)
-            val ry = ((points.maxOf { it.y } - points.minOf { it.y }) * 0.5f).coerceAtLeast(0.00001f)
-            val rz = ((points.maxOf { it.z } - points.minOf { it.z }) * 0.5f).coerceAtLeast(0.00001f)
-            val center = eye.center
-            listOf("upper", "lower").forEach { lid ->
-                val index = rotated.indexOfFirst { it.name == "eyelid-$lid-${eye.side}" }
-                require(index >= 0) { "Missing $lid eyelid geometry for ${eye.side} eye." }
-                val primitive = rotated[index]
-                val vertices = primitive.vertices.map { vertex ->
-                    val original = vertex.position
-                    val xNorm = (original.x - center.x) / rx
-                    val yNorm = (original.y - center.y) / ry
-                    val closingY = center.y + (original.y - center.y) * (1f - eye.blink)
-                    val closedYNorm = (closingY - center.y) / ry
-                    val requiredZNorm = sqrt((1.015f * 1.015f - xNorm * xNorm - closedYNorm * closedYNorm).coerceAtLeast(0f))
-                    val contactZ = center.z - rz * requiredZNorm
-                    val next = Vec3(original.x, closingY, minOf(original.z, contactZ))
-                    val nx = (next.x - center.x) / rx
-                    val ny = (next.y - center.y) / ry
-                    val nz = (next.z - center.z) / rz
-                    val clearance = sqrt(nx * nx + ny * ny + nz * nz)
-                    minimumLidClearance = minOf(minimumLidClearance, clearance)
-                    if (next != original) movedLidGeometry++
-                    vertex.copy(position = next)
+        var testedLidVertices = 0
+        var penetratingLidVertices = 0
+        var maximumPenetration = 0f
+        var correctedLidVertices = 0
+        var invalidEyeTriangles = 0
+
+        fun dot(a: Vec3, b: Vec3) = a.x * b.x + a.y * b.y + a.z * b.z
+        fun cross(a: Vec3, b: Vec3) = Vec3(
+            a.y * b.z - a.z * b.y,
+            a.z * b.x - a.x * b.z,
+            a.x * b.y - a.y * b.x
+        )
+        fun normalized(v: Vec3): Vec3 {
+            val length = sqrt(dot(v, v))
+            return if (length > 1e-9f) Vec3(v.x / length, v.y / length, v.z / length) else Vec3(0f, 0f, -1f)
+        }
+        fun closestPointOnTriangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3): Vec3 {
+            val ab = b - a
+            val ac = c - a
+            val ap = p - a
+            val d1 = dot(ab, ap)
+            val d2 = dot(ac, ap)
+            if (d1 <= 0f && d2 <= 0f) return a
+            val bp = p - b
+            val d3 = dot(ab, bp)
+            val d4 = dot(ac, bp)
+            if (d3 >= 0f && d4 <= d3) return b
+            val vc = d1 * d4 - d3 * d2
+            if (vc <= 0f && d1 >= 0f && d3 <= 0f) return a + ab * (d1 / (d1 - d3))
+            val cp = p - c
+            val d5 = dot(ab, cp)
+            val d6 = dot(ac, cp)
+            if (d6 >= 0f && d5 <= d6) return c
+            val vb = d5 * d2 - d1 * d6
+            if (vb <= 0f && d2 >= 0f && d6 <= 0f) return a + ac * (d2 / (d2 - d6))
+            val va = d3 * d6 - d5 * d4
+            if (va <= 0f && (d4 - d3) >= 0f && (d5 - d6) >= 0f) {
+                val edge = c - b
+                return b + edge * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))
+            }
+            val denominator = 1f / (va + vb + vc).coerceAtLeast(1e-12f)
+            val v = vb * denominator
+            val w = vc * denominator
+            return a + ab * v + ac * w
+        }
+        fun eyeSurface(eye: EyePose): Pair<Vec3, List<Triple<Vec3, Vec3, Vec3>>> {
+            val sclera = rotated.first { it.name == ("eye-white-" + eye.side) }
+            val points = sclera.vertices.map { it.position }
+            val center = Vec3(
+                (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f,
+                (points.minOf { it.y } + points.maxOf { it.y }) * 0.5f,
+                (points.minOf { it.z } + points.maxOf { it.z }) * 0.5f
+            )
+            val triangles = mutableListOf<Triple<Vec3, Vec3, Vec3>>()
+            sclera.indices.toList().chunked(3).forEach { tri ->
+                if (tri.size != 3 || tri.any { it !in points.indices }) {
+                    invalidEyeTriangles++
+                } else {
+                    val a = points[tri[0]]
+                    val b = points[tri[1]]
+                    val c = points[tri[2]]
+                    val n = cross(b - a, c - a)
+                    if (dot(n, n) <= 1e-16f) invalidEyeTriangles++
+                    else triangles += Triple(a, b, c)
                 }
-                rotated[index] = primitive.copy(vertices = vertices)
+            }
+            require(triangles.isNotEmpty()) { "Eye '" + eye.side + "' has no valid surface triangles for contact." }
+            return center to triangles
+        }
+
+        eyes.forEach { eye ->
+            val surface = eyeSurface(eye)
+            val center = surface.first
+            listOf("upper", "lower").forEach { lid ->
+                val index = rotated.indexOfFirst { it.name == "eyelid-" + lid + "-" + eye.side }
+                require(index >= 0) { "Missing " + lid + " eyelid geometry for " + eye.side + " eye." }
+                val primitive = rotated[index]
+                val corrected = primitive.vertices.map { vertex ->
+                    val original = vertex.position
+                    val closingY = center.y + (original.y - center.y) * (1f - eye.blink)
+                    var candidate = Vec3(original.x, closingY, original.z)
+                    var nearestPoint = Vec3()
+                    var nearestNormal = Vec3(0f, 0f, -1f)
+                    var nearestDistanceSquared = Float.POSITIVE_INFINITY
+                    surface.second.forEach { (a, b, c) ->
+                        val point = closestPointOnTriangle(candidate, a, b, c)
+                        val delta = candidate - point
+                        val distanceSquared = dot(delta, delta)
+                        if (distanceSquared < nearestDistanceSquared) {
+                            nearestDistanceSquared = distanceSquared
+                            nearestPoint = point
+                            var normal = normalized(cross(b - a, c - a))
+                            if (dot(normal, point - center) < 0f) normal = normal * -1f
+                            nearestNormal = normal
+                        }
+                    }
+                    testedLidVertices++
+                    val signedDistance = dot(candidate - nearestPoint, nearestNormal)
+                    val penetration = (requiredClearance - signedDistance).coerceAtLeast(0f)
+                    if (penetration > 0f) {
+                        penetratingLidVertices++
+                        maximumPenetration = maxOf(maximumPenetration, penetration)
+                        candidate += nearestNormal * penetration
+                        correctedLidVertices++
+                    }
+                    val finalDistance = dot(candidate - nearestPoint, nearestNormal)
+                    minimumSurfaceClearance = minOf(minimumSurfaceClearance, finalDistance)
+                    val nx = (candidate.x - center.x) / 0.030f
+                    val ny = (candidate.y - center.y) / 0.022f
+                    val nz = (candidate.z - center.z) / 0.012f
+                    minimumLidClearance = minOf(minimumLidClearance, sqrt(nx * nx + ny * ny + nz * nz))
+                    if (candidate != original) movedLidGeometry++
+                    vertex.copy(position = candidate)
+                }
+                rotated[index] = recalculateNormals(primitive.copy(vertices = corrected))
             }
         }
         val report = EyeMotionReport(
@@ -299,7 +419,14 @@ object EyeballMotionSystem {
             movedRightVertices = movedCounts.getValue("right"),
             movedEyelidVertices = movedLids,
             eyelidPrimitiveCount = movedLidGeometry,
-            minimumLidClearance = if (minimumLidClearance.isFinite()) minimumLidClearance else 0f
+            minimumLidClearance = if (minimumLidClearance.isFinite()) minimumLidClearance else 0f,
+            testedLidVertices = testedLidVertices,
+            penetratingLidVertices = penetratingLidVertices,
+            maximumPenetration = maximumPenetration,
+            correctedLidVertices = correctedLidVertices,
+            minimumSurfaceClearance = if (minimumSurfaceClearance.isFinite()) minimumSurfaceClearance else 0f,
+            invalidEyeTriangles = invalidEyeTriangles,
+            contactConstraintSatisfied = minimumSurfaceClearance >= requiredClearance - 1e-5f && invalidEyeTriangles == 0
         )
         return model.copy(primitives = rotated) to report
     }

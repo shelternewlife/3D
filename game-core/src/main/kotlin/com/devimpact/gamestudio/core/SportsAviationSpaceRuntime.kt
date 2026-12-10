@@ -71,13 +71,24 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
     private var state = SimulationSuiteState(space = createSpaceState())
     fun snapshot(): SimulationSuiteState = lock.withLock { state }
 
-    private fun team(id: String, name: String, prefix: String): SportTeam = SportTeam(id, name, (1..5).map { n ->
-        SportPlayer("$prefix-$n", "$name Player $n", when (n) { 1 -> "captain"; 2 -> "defender"; 3 -> "midfielder"; 4 -> "forward"; else -> "goalkeeper" }, 62.0 + n * 6.0, x = if (id == "home") -20.0 else 20.0, y = (n - 3) * 7.0)
-    })
+    private fun team(id: String, name: String, prefix: String, sport: SportKind): SportTeam {
+        val count = when (sport) { SportKind.FOOTBALL -> 11; SportKind.BASKETBALL -> 5; SportKind.TENNIS, SportKind.RACING -> 1 }
+        val players = (1..count).map { n ->
+            val role = when (sport) {
+                SportKind.FOOTBALL -> when (n) { 1 -> "goalkeeper"; in 2..5 -> "defender"; in 6..9 -> "midfielder"; else -> "forward" }
+                SportKind.BASKETBALL -> when (n) { 1 -> "point guard"; 2 -> "shooting guard"; 3 -> "small forward"; 4 -> "power forward"; else -> "center" }
+                SportKind.TENNIS -> "singles player"
+                SportKind.RACING -> "race driver"
+            }
+            SportPlayer("$prefix-$n", "$name Player $n", role, 62.0 + n * 3.0,
+                x = if (id == "home") -20.0 else 20.0, y = (n - (count + 1) / 2.0) * 4.0)
+        }
+        return SportTeam(id, name, players)
+    }
 
     fun startMatch(sport: SportKind, homeName: String = "DevImpact", awayName: String = "Rivals"): SportMatch = lock.withLock {
         val id = sport.name.lowercase() + "-" + (state.sports.matches.size + 1)
-        val home = team("home", homeName, "h"); val away = team("away", awayName, "a")
+        val home = team("home", homeName, "h", sport); val away = team("away", awayName, "a", sport)
         val match = SportMatch(id, sport, home, away, possessionTeamId = home.id, ballOwnerId = home.players[3].id, serverTeamId = if (sport == SportKind.TENNIS) home.id else null)
         state = state.copy(sports = state.sports.copy(matches = state.sports.matches + match, revision = state.sports.revision + 1))
         match

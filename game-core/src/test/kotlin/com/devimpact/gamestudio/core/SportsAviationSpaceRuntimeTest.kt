@@ -9,6 +9,7 @@ class SportsAviationSpaceRuntimeTest {
     @Test fun footballMatchEnforcesPossessionAndRecordsRefereeEvents() {
         val runtime = SportsAviationSpaceRuntime(seed = 10)
         val match = runtime.startMatch(SportKind.FOOTBALL)
+        assertEquals(11, match.home.players.size)
         assertNull(runtime.performSportAction(match.id, match.away.id, match.away.players[0].id, "shoot"))
         val updated = runtime.performSportAction(match.id, match.home.id, match.home.players[3].id, "pass")
         assertNotNull(updated)
@@ -20,6 +21,7 @@ class SportsAviationSpaceRuntimeTest {
     @Test fun basketballUsesTwoOrThreePointScoringAndFoulRules() {
         val runtime = SportsAviationSpaceRuntime(seed = 21)
         val match = runtime.startMatch(SportKind.BASKETBALL)
+        assertEquals(5, match.home.players.size)
         val pass = runtime.performSportAction(match.id, match.home.id, match.home.players[0].id, "pass")!!
         assertEquals(match.home.id, pass.possessionTeamId)
         val foul = runtime.performSportAction(match.id, match.away.id, match.away.players[1].id, "foul")!!
@@ -54,6 +56,7 @@ class SportsAviationSpaceRuntimeTest {
     @Test fun tennisRequiresServerAndReceiverTurns() {
         val runtime = SportsAviationSpaceRuntime(seed = 31)
         val match = runtime.startMatch(SportKind.TENNIS)
+        assertEquals(1, match.home.players.size)
         assertNull(runtime.performSportAction(match.id, match.away.id, match.away.players[0].id, "serve"))
         val serve = runtime.performSportAction(match.id, match.home.id, match.home.players[0].id, "serve")
         assertNotNull(serve)
@@ -64,6 +67,7 @@ class SportsAviationSpaceRuntimeTest {
     @Test fun racingCompletesAtTargetLapAndDeclaresWinner() {
         val runtime = SportsAviationSpaceRuntime(seed = 41)
         val match = runtime.startMatch(SportKind.RACING)
+        assertEquals(1, match.home.players.size)
         var current = match
         repeat(14) {
             current = runtime.performSportAction(match.id, match.home.id, match.home.players[0].id, "accelerate")!!

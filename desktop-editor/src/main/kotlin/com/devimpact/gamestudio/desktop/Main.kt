@@ -3453,7 +3453,17 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         } ?: run { showGameplayPluginManager = false }
     }
 
-    if (showGameplayAuthoring) {\n        projectDirectory?.let { currentProject ->\n            GameplayAuthoringDialog(\n                projectDirectory = currentProject,\n                onStatus = { status = it },\n                onDismiss = { showGameplayAuthoring = false }\n            )\n        } ?: run { showGameplayAuthoring = false }\n    }\n\n    if (showTerrainAudioWorkshop) {
+    if (showGameplayAuthoring) {
+        projectDirectory?.let { currentProject ->
+            GameplayAuthoringDialog(
+                projectDirectory = currentProject,
+                onStatus = { status = it },
+                onDismiss = { showGameplayAuthoring = false }
+            )
+        } ?: run { showGameplayAuthoring = false }
+    }
+
+    if (showTerrainAudioWorkshop) {
         val currentProject = projectDirectory
         if (currentProject != null) {
             TerrainAudioWorkshopDialog(

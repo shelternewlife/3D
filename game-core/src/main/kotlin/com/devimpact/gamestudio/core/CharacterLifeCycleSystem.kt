@@ -20,7 +20,7 @@ data class LifeStageThresholds(
 }
 
 @Serializable
-data class CharacterLifeState(
+data class CharacterLifeCycleState(
     val characterId: String,
     val ageYears: Float = 0f,
     val lifeExpectancyYears: Float = 100f,
@@ -50,10 +50,10 @@ data class LifeStageConfig(
 }
 
 @Serializable
-data class LifeStageEvent(val characterId: String, val type: String, val previous: CharacterLifeStage,
+data class CharacterLifeCycleEvent(val characterId: String, val type: String, val previous: CharacterLifeStage,
     val current: CharacterLifeStage, val ageYears: Float)
 
-data class LifeStageUpdate(val state: CharacterLifeState, val events: List<LifeStageEvent>)
+data class LifeStageUpdate(val state: CharacterLifeCycleState, val events: List<CharacterLifeCycleEvent>)
 data class LifeStageEffects(
     val movementSpeedMultiplier: Float,
     val staminaMultiplier: Float,
@@ -64,7 +64,7 @@ data class LifeStageEffects(
 )
 
 @Serializable
-data class LifeStageSnapshot(val characters: List<CharacterLifeState> = emptyList()) {
+data class LifeStageSnapshot(val characters: List<CharacterLifeCycleState> = emptyList()) {
     init { require(characters.map { it.characterId }.distinct().size == characters.size) }
 }
 
@@ -73,27 +73,27 @@ class CharacterLifeCycleSystem(
     initial: LifeStageSnapshot = LifeStageSnapshot(),
     private val config: LifeStageConfig = LifeStageConfig()
 ) {
-    private val states = linkedMapOf<String, CharacterLifeState>().apply {
+    private val states = linkedMapOf<String, CharacterLifeCycleState>().apply {
         initial.characters.forEach { put(it.characterId, it) }
     }
 
     fun create(scene: GameObjectScene, characterId: String, ageYears: Float = 18f,
-        lifeExpectancyYears: Float = 100f, agingRate: Float = 1f): CharacterLifeState {
+        lifeExpectancyYears: Float = 100f, agingRate: Float = 1f): CharacterLifeCycleState {
         val character = scene.find(characterId) ?: error("Character does not exist.")
         require(character.active && character.type == GameObjectType.CHARACTER && character.character != null)
         require(ageYears.isFinite() && ageYears >= 0f && lifeExpectancyYears.isFinite() &&
             lifeExpectancyYears > 0f && ageYears <= lifeExpectancyYears)
         require(agingRate.isFinite() && agingRate >= 0f)
         require(characterId !in states) { "Life state already exists." }
-        val state = CharacterLifeState(characterId, ageYears, lifeExpectancyYears, agingRate,
+        val state = CharacterLifeCycleState(characterId, ageYears, lifeExpectancyYears, agingRate,
             alive = ageYears < lifeExpectancyYears || !config.deathAtLifeExpectancy,
             stage = stageFor(ageYears, lifeExpectancyYears, ageYears >= lifeExpectancyYears))
         states[characterId] = state
         return state
     }
 
-    fun state(characterId: String): CharacterLifeState? = states[characterId]
-    fun all(): List<CharacterLifeState> = states.values.toList()
+    fun state(characterId: String): CharacterLifeCycleState? = states[characterId]
+    fun all(): List<CharacterLifeCycleState> = states.values.toList()
 
     fun advance(scene: GameObjectScene, characterId: String, deltaSeconds: Double): LifeStageUpdate {
         require(deltaSeconds.isFinite() && deltaSeconds in 0.0..31536000.0)
@@ -109,13 +109,13 @@ class CharacterLifeCycleSystem(
             alive = !died, stage = nextStage)
         states[characterId] = next
         val events = buildList {
-            if (old.stage != next.stage) add(LifeStageEvent(characterId,
+            if (old.stage != next.stage) add(CharacterLifeCycleEvent(characterId,
                 if (died) "DIED_OF_OLD_AGE" else "LIFE_STAGE_CHANGED", old.stage, next.stage, boundedAge))
         }
         return LifeStageUpdate(next, events)
     }
 
-    fun setAgingRate(characterId: String, rate: Float): CharacterLifeState {
+    fun setAgingRate(characterId: String, rate: Float): CharacterLifeCycleState {
         require(rate.isFinite() && rate >= 0f)
         val old = states[characterId] ?: error("Character life state does not exist.")
         val next = old.copy(agingRate = rate)
@@ -123,7 +123,7 @@ class CharacterLifeCycleSystem(
         return next
     }
 
-    fun effects(state: CharacterLifeState): LifeStageEffects {
+    fun effects(state: CharacterLifeCycleState): LifeStageEffects {
         if (!state.alive) return LifeStageEffects(0f, 0f, 0f, 1f, 1f, false)
         val age = state.ageYears
         val height = when {

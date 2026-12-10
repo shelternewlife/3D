@@ -81,7 +81,7 @@ class DiveRhythmRuntime(seed:Long=991L){
   if(!d.active||d.depthMeters<20||d.cylinderPressureBar<=30||zoneId in d.exploredZones)return false
   state=state.copy(dive=d.copy(exploredZones=d.exploredZones+zoneId,log=(d.log+"Mapped deep zone: ${zoneId} at ${d.depthMeters.toInt()} m.").takeLast(40),revision=d.revision+1));true
  }
- fun scanMarineLife()=lock.withLock{
+ fun scanMarineLife():List<MarineCreature> = lock.withLock{
   val d=state.dive;if(!d.active)return emptyList()
   val seen=d.creatures.filter{abs(it.depthMeters-d.depthMeters)<=max(18.0,d.visibilityMeters)&&it.distanceMeters<=d.visibilityMeters*2}
   val ids=seen.map{it.id}.toSet()

@@ -18,9 +18,9 @@ data class DiseaseProfile(
     init {
         require(id.isNotBlank() && displayName.isNotBlank())
         require(incubationHours.isFinite() && incubationHours >= 0f)
-        require(infectiousness.isFinite() && infectiousness in 0f.0.1f)
+        require(infectiousness.isFinite() && infectiousness in 0f..1f)
         require(untreatedSeverityPerHour.isFinite() && untreatedSeverityPerHour >= 0f)
-        require(symptoms.values.all { it.isFinite() && it in 0f.0.100f })
+        require(symptoms.values.all { it.isFinite() && it in 0f..100f })
         require(labMarkers.values.all { it.isFinite() && it >= 0f })
     }
 }

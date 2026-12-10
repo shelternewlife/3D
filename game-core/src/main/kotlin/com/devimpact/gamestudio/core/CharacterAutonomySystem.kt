@@ -104,7 +104,7 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                 actionCooldown=(old.actionCooldown-deltaSeconds).coerceAtLeast(0f),
                 elapsedSeconds=old.elapsedSeconds+deltaSeconds)
             if(next.decisionCooldown<=0f || !goalStillValid(next,scene,food,housing,employment,day,hour)) {
-                val decision=chooseGoal(next,scene,food,housing,employment,day,hour,memory)
+                val decision=chooseGoal(next,scene,food,housing,employment,social,day,hour,memory)
                 if(decision.first!=next.goal || decision.second!=next.targetObjectId || decision.third!=next.targetProductId) {
                     events+=CharacterDecisionEvent(next.characterId,"GOAL_SELECTED",decision.first,decision.second,
                         "Utility decision #${next.decisionCount+1}")
@@ -118,7 +118,8 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
                         character.transform.position.y,character.transform.position.z+kotlin.math.sin(angle)*7f)
                     movement.setDestination(next.characterId,destination)
                 } else if(decision.second!=null) {
-                    val target=targetPosition(scene,decision.first,decision.second,housing,next.characterId)
+                    val selectedTargetId=decision.second
+                    val target=selectedTargetId?.let { targetPosition(scene,decision.first,it,housing,next.characterId) }
                     if(target!=null)movement.setDestination(next.characterId,target)
                 } else movement.clearDestination(next.characterId)
             }
@@ -217,7 +218,7 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
     }
 
     private fun chooseGoal(state:CharacterAutonomyState,scene:GameObjectScene,food:FoodCommerceSystem,
-        housing:HousingSystem,employment:EmploymentSystem,day:WorkDay,hour:Float,
+        housing:HousingSystem,employment:EmploymentSystem,social:SocialRelationshipSystem,day:WorkDay,hour:Float,
         memory:CharacterMemorySystem?):Triple<CharacterGoal,String?,String?> {
         val id=state.characterId
         // Successful and failed outcomes shift the thresholds modestly without allowing
@@ -253,8 +254,8 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
         val job=employee?.let{employment.job(it.jobId)}
         if(employee!=null && employee.status==EmploymentStatus.ACTIVE && employee.schedule.isWorkingTime(day,hour)) {
             val site=job?.worksiteObjectId
-            if(site!=null && scene.find(site)?.active==true)return Triple(CharacterGoal.WORK,site,job.id)
-            if(site==null)return Triple(CharacterGoal.WORK,null,job.id)
+            if(site!=null && scene.find(site)?.active==true)return Triple(CharacterGoal.WORK,site,job?.id ?: employee.jobId)
+            if(site==null)return Triple(CharacterGoal.WORK,null,job?.id ?: employee.jobId)
         } else if(employee==null) {
             val available=employment.availableJobs().asSequence()
                 .filter{it.requiredQualifications.isEmpty()}

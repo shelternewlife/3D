@@ -46,6 +46,9 @@ internal class GltfDesktopRenderer {
     private val materialTextures = mutableMapOf<String, Int>()
     private val externalTextureIds = mutableSetOf<Int>()
     private val gpuMorphTextures = IdentityHashMap<GltfPrimitive, Pair<Int, Int>>()
+    private var gpuJointPaletteTexture = 0
+    private var gpuJointPaletteHash = 0
+    private var gpuJointPaletteCount = 0
     private val pbrPipeline = GlslPbrPipeline()
     private val gpuQueries = IntArray(3)
     private val gpuQueryPending = BooleanArray(3)
@@ -263,6 +266,50 @@ internal class GltfDesktopRenderer {
         glPopMatrix()
     }
 
+    /** Uploads the current joint matrices and inverse-transpose normal matrices for vertex-shader skinning. */
+    private fun ensureGpuJointPaletteTexture(palette: List<FloatArray>): Int {
+        if (palette.isEmpty()) return 0
+        if (palette.size > 256) return 0
+        val hash = palette.fold(1) { acc, matrix -> 31 * acc + matrix.contentHashCode() }
+        if (hash == gpuJointPaletteHash && palette.size == gpuJointPaletteCount && gpuJointPaletteTexture != 0) {
+            return gpuJointPaletteTexture
+        }
+        val maximumTextureSize = IntArray(1)
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, maximumTextureSize)
+        if (palette.size * 2 > maximumTextureSize[0]) return 0
+        val data = ByteBuffer.allocateDirect(4 * palette.size * 2 * 4 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        fun appendMatrix(matrix: FloatArray) {
+            require(matrix.size == 16)
+            for (column in 0..3) for (row in 0..3) data.put(matrix[column * 4 + row])
+        }
+        palette.forEach(::appendMatrix)
+        palette.forEach { matrix ->
+            val inverse = GltfSkinning.inverse(matrix)
+            val inverseTranspose = FloatArray(16) { index ->
+                val row = index % 4
+                val column = index / 4
+                inverse[row * 4 + column]
+            }
+            appendMatrix(inverseTranspose)
+        }
+        data.flip()
+        if (gpuJointPaletteTexture == 0) {
+            gpuJointPaletteTexture = glGenTextures()
+            externalTextureIds += gpuJointPaletteTexture
+        }
+        glBindTexture(GL_TEXTURE_2D, gpuJointPaletteTexture)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+        glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, 4, palette.size * 2, 0, GL_RGBA, GL_FLOAT, data)
+        glBindTexture(GL_TEXTURE_2D, 0)
+        gpuJointPaletteHash = hash
+        gpuJointPaletteCount = palette.size
+        return gpuJointPaletteTexture
+    }
+
     /** Creates immutable RGBA32F delta textures indexed by (vertex, target) for GLSL 1.20 vertex sampling. */
     private fun ensureGpuMorphTextures(primitive: GltfPrimitive): Pair<Int, Int>? {
         gpuMorphTextures[primitive]?.let { return it }
@@ -313,11 +360,14 @@ internal class GltfDesktopRenderer {
         // Skinned meshes and unsupported GPUs retain the established CPU reference path.
         val activeMorphWeights = morphWeights.copyOf(minOf(morphWeights.size, primitive.morphTargets.size))
         val gpuMorphTexturesForPrimitive = if (
-            skinPalette.isEmpty() && activeMorphWeights.any { it != 0f } &&
+            activeMorphWeights.any { it != 0f } &&
             primitive.morphTargets.isNotEmpty() && primitive.morphTargets.size <= 16 &&
             pbrPipeline.supportsGpuMorphTargets()
         ) ensureGpuMorphTextures(primitive) else null
-        val gpuMorphActive = gpuMorphTexturesForPrimitive != null
+        val gpuJointTexture = if (gpuMorphTexturesForPrimitive != null && skinPalette.isNotEmpty())
+            ensureGpuJointPaletteTexture(skinPalette) else 0
+        val gpuMorphActive = gpuMorphTexturesForPrimitive != null &&
+            (skinPalette.isEmpty() || gpuJointTexture != 0)
         val vertices = if (gpuMorphActive) primitive.vertices else
             GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
         val material = primitive.material
@@ -340,14 +390,14 @@ internal class GltfDesktopRenderer {
             val occlusion = texture(material.occlusionImage, material.occlusionTextureBinding)
             val emissive = texture(material.emissiveImage, material.emissiveTextureBinding)
             pbrPipeline.bindMaterial(material, base, metallicRoughness, normal, occlusion, emissive)
-            val morphBound = if (gpuMorphActive) {
-                pbrPipeline.bindGpuMorphTargets(
-                    gpuMorphTexturesForPrimitive!!.first,
-                    gpuMorphTexturesForPrimitive.second,
-                    primitive.vertices.size,
-                    activeMorphWeights
-                )
-            } else pbrPipeline.bindGpuMorphTargets(0, 0, 0, FloatArray(0))
+            val morphBound = gpuMorphActive && pbrPipeline.bindGpuMorphTargets(
+                gpuMorphTexturesForPrimitive!!.first,
+                gpuMorphTexturesForPrimitive.second,
+                primitive.vertices.size,
+                activeMorphWeights,
+                gpuJointTexture,
+                skinPalette.size
+            )
             val useGpuMorphForDraw = gpuMorphActive && morphBound
             val bindings = listOf(
                 material.baseColorTextureBinding,
@@ -369,7 +419,13 @@ internal class GltfDesktopRenderer {
                         c * binding.scale.second + c * binding.scale.second * uv.second
                     glMultiTexCoord2f(GL_TEXTURE0 + unit, u, v)
                 }
-                if (useGpuMorphForDraw) glMultiTexCoord1f(GL_TEXTURE7, (index.toFloat() + 0.5f) / vertices.size.toFloat())
+                if (useGpuMorphForDraw) {
+                    glMultiTexCoord1f(GL_TEXTURE7, (index.toFloat() + 0.5f) / vertices.size.toFloat())
+                    if (skinPalette.isNotEmpty()) {
+                        glMultiTexCoord4f(GL_TEXTURE5, vertex.joints[0].toFloat(), vertex.joints[1].toFloat(), vertex.joints[2].toFloat(), vertex.joints[3].toFloat())
+                        glMultiTexCoord4f(GL_TEXTURE6, vertex.weights[0], vertex.weights[1], vertex.weights[2], vertex.weights[3])
+                    }
+                }
                 glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)
             }
             glEnd()

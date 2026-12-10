@@ -207,6 +207,30 @@ fun CharacterCreatorDialog(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = {
+                    val migrated = chooseLegacyCharacterDefinitionToLoad() ?: return@OutlinedButton
+                    baseDefinition = migrated.definition
+                    val d = migrated.definition
+                    name = d.name
+                    style = enumValueOf(d.appearance.style)
+                    clothing = enumValueOf(d.appearance.clothing)
+                    skin = enumValueOf(d.appearance.skinTone)
+                    hair = enumValueOf(d.appearance.hairStyle)
+                    hairColor = enumValueOf(d.appearance.hairColor)
+                    outfit = enumValueOf(d.appearance.outfitStyle)
+                    height = d.body.heightMeters
+                    shoulder = d.body.shoulderWidth
+                    chest = d.body.chestWidth
+                    waist = d.body.waistWidth
+                    hips = d.body.hipWidth
+                    muscle = d.body.muscularity
+                    fat = d.body.bodyFat
+                    editableMesh = null
+                    textureAssets = emptyMap()
+                    materialBindings = emptyList()
+                    buildResult = CharacterBuildService.build(d)
+                    error = migrated.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n")
+                }) { Text("Import Legacy JSON") }
+                OutlinedButton(onClick = {
                     val loaded = chooseCharacterPackageToLoad() ?: return@OutlinedButton
                     val d = loaded.manifest.definition
                     baseDefinition = d
@@ -344,4 +368,37 @@ private fun chooseCharacterTextureFile(): File? {
         fileFilter = FileNameExtensionFilter("Supported texture images", "png", "jpg", "jpeg", "ktx2")
     }
     return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
+}
+
+
+private fun chooseLegacyCharacterDefinitionToLoad(): CharacterDefinitionMigrationResult? {
+    val chooser = JFileChooser().apply {
+        dialogTitle = "Import an older GPlatform character definition"
+        fileFilter = FileNameExtensionFilter("Legacy character JSON (*.json)", "json")
+    }
+    if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return null
+    return try {
+        when (val outcome = CharacterDefinitionMigrator.migrateLegacyJson(chooser.selectedFile.readText(Charsets.UTF_8))) {
+            is CharacterDefinitionMigrationOutcome.Success -> {
+                val migrated = outcome.result
+                JOptionPane.showMessageDialog(
+                    null,
+                    "Migrated ${migrated.definition.name} to CharacterDefinition v${migrated.definition.schemaVersion}.\n" +
+                        "Preserved ${migrated.migratedFields.size} mapped fields." +
+                        migrated.warnings.takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "\nWarnings:\n").orEmpty(),
+                    "Legacy character migrated",
+                    if (migrated.warnings.isEmpty()) JOptionPane.INFORMATION_MESSAGE else JOptionPane.WARNING_MESSAGE
+                )
+                migrated
+            }
+            is CharacterDefinitionMigrationOutcome.Failure -> {
+                JOptionPane.showMessageDialog(null, outcome.errors.joinToString("\n"), "Legacy migration failed", JOptionPane.ERROR_MESSAGE)
+                null
+            }
+        }
+    } catch (failure: Exception) {
+        JOptionPane.showMessageDialog(null, failure.message ?: "Could not read legacy character file.",
+            "Legacy migration failed", JOptionPane.ERROR_MESSAGE)
+        null
+    }
 }

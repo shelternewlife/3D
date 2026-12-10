@@ -13,13 +13,13 @@ data class RunnerProjectSpec(
     val laneCount: Int = 3,
     val startSpeed: Float = 8f,
     val player: PlayerAsset = PlayerAsset(),
-    val environment: EnvironmentAsset = EnvironmentAsset(),
+    val environment: RunnerEnvironmentAsset = RunnerEnvironmentAsset(),
     val obstacles: List<ObstacleAsset> = listOf(ObstacleAsset("barrier"), ObstacleAsset("train")),
     val coin: CoinAsset = CoinAsset(),
     val actions: List<String> = listOf("left", "right", "jump", "slide")
 )
 @Serializable data class PlayerAsset(val id:String="runner",val shape:String="capsule",val color:String="#16C7E8",val height:Float=1.8f)
-@Serializable data class EnvironmentAsset(val id:String="environment",val groundColor:String="#29364A",val skyColor:String="#101A2B",val props:List<String> = listOf("lamps"))
+@Serializable data class RunnerEnvironmentAsset(val id:String="environment",val groundColor:String="#29364A",val skyColor:String="#101A2B",val props:List<String> = listOf("lamps"))
 @Serializable data class ObstacleAsset(val id:String,val shape:String="box",val color:String="#F05252",val width:Float=0.8f,val height:Float=1f)
 @Serializable data class CoinAsset(val color:String="#FFC928",val radius:Float=0.22f,val value:Int=1)
 

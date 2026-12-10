@@ -193,6 +193,13 @@ data class EnvironmentWorldDocument(
     }
 }
 
+/**
+ * Backwards-compatible name used by scene/runtime integration.
+ * The serialized model remains WorldEnvironmentAsset; this alias avoids
+ * duplicating the environment asset data model.
+ */
+typealias EnvironmentAsset = WorldEnvironmentAsset
+
 /** Runtime clock for a game world; all time-dependent systems sample the same clock. */
 class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
     var settings: EnvironmentWorldSettings = settings

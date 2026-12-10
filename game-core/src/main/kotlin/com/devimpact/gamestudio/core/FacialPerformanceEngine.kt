@@ -76,13 +76,10 @@ object FacialPerformanceEngine {
         add(expressionTargets.getValue(frame.expression), frame.expressionWeight)
         add(visemeTargets.getValue(frame.viseme), frame.visemeWeight)
 
-        // Blink closes the eyelid by reducing the opening target; the target is a real
-        // vertex deformation shared by both eyes, while eye-height controls retain asymmetry.
+        // Eye blink is a dedicated negative vertical blend shape: upper and lower
+        // eyelid regions move toward one another on the actual face vertices.
         val blink = maxOf(frame.leftBlink, frame.rightBlink)
-        if (blink > 0f) {
-            val closure = blink * 0.9f
-            result["eyelid_opening"] = maxOf(result["eyelid_opening"] ?: 0f, closure)
-        }
+        if (blink > 0f) result["eye_blink"] = maxOf(result["eye_blink"] ?: 0f, blink)
         if (frame.leftBrowRaise > 0f) add(mapOf("left_brow_height" to frame.leftBrowRaise), 1f)
         if (frame.rightBrowRaise > 0f) add(mapOf("right_brow_height" to frame.rightBrowRaise), 1f)
 

@@ -75,6 +75,9 @@ fun CharacterCreatorDialog(
     var facialBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var facialRig by remember { mutableStateOf<FacialRigComponent?>(null) }
     var facialExpressions by remember { mutableStateOf<FacialBlendShapeComponent?>(null) }
+    var skeletalFacialRig by remember { mutableStateOf<AnatomicalFacialRig?>(null) }
+    var skeletalFacialBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
+    var skeletalFacialPoses by remember { mutableStateOf<List<FacialJointPose>>(emptyList()) }
     var mandibleRig by remember { mutableStateOf<MandibleRig?>(null) }
     var mandibleBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var mandibleControls by remember { mutableStateOf(MandibleControls()) }
@@ -120,7 +123,10 @@ fun CharacterCreatorDialog(
         tags = baseDefinition?.tags.orEmpty(),
         facialRig = facialRig,
         facialBindMesh = facialBindMesh,
-        facialBlendShapes = facialExpressions
+        facialBlendShapes = facialExpressions,
+        anatomicalFacialRig = skeletalFacialRig,
+        anatomicalFacialBindMesh = skeletalFacialBindMesh,
+        anatomicalFacialPose = skeletalFacialPoses
     )
 
     fun applyLipPose(model: GltfModel, controls: LipGeometryControls): Pair<GltfModel, LipGeometryDeformationReport> {
@@ -717,6 +723,9 @@ fun CharacterCreatorDialog(
                     facialRig = d.facialRig
                     facialBindMesh = d.facialBindMesh
                     facialExpressions = d.facialBlendShapes
+                    skeletalFacialRig = d.anatomicalFacialRig
+                    skeletalFacialBindMesh = d.anatomicalFacialBindMesh
+                    skeletalFacialPoses = d.anatomicalFacialPose
                     name = d.name
                     style = enumValueOf(d.appearance.style)
                     clothing = enumValueOf(d.appearance.clothing)
@@ -812,6 +821,9 @@ fun CharacterCreatorDialog(
                         facialBindMesh = null
                         facialRig = null
                         facialExpressions = null
+                        skeletalFacialRig = null
+                        skeletalFacialBindMesh = null
+                        skeletalFacialPoses = emptyList()
                         mandibleRig = null
                         mandibleBindMesh = null
                         mandibleControls = MandibleControls()

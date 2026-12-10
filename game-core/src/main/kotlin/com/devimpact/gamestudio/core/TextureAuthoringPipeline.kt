@@ -47,7 +47,7 @@ data class TextureImageRgba8(val width: Int, val height: Int, val pixels: ByteAr
             val falloff = (1f - distance / radius).coerceIn(0f, 1f)
             val amount = opacity * falloff
             val offset = (y * width + x) * 4
-            val target = intArrayOf(red.channel(), green.channel(), blue.channel())
+            val target = intArrayOf(red.channel().toInt() and 255, green.channel().toInt() and 255, blue.channel().toInt() and 255)
             for (channel in 0..2) {
                 val old = output[offset + channel].toInt() and 255
                 output[offset + channel] = (old + (target[channel] - old) * amount).roundToInt().toByte()

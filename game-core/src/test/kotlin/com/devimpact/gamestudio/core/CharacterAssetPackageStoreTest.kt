@@ -167,7 +167,7 @@ class CharacterAssetPackageStoreTest {
             val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
             val mesh = EditableMesh(
                 vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
-                indices = skin.indices,
+                indices = skin.indices.toList(),
                 quadFaces = skin.quadFaces
             )
             val rig = FacialRigging.setControl(FacialRigging.generate(mesh), "jaw_open", 0.35f)

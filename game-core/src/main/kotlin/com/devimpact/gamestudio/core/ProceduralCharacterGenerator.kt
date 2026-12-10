@@ -460,7 +460,8 @@ object ProceduralCharacterGenerator {
         val nodes = primitives.indices.map { index ->
             GltfNode(slots[index].name, index, Vec3(), floatArrayOf(0f, 0f, 0f, 1f), Vec3(1f, 1f, 1f), emptyList())
         }
-        return MorphTargets.apply(GltfModel("2.0", primitives, nodes, nodes.indices.toList(), emptyList()), morphWeights)
+        val generated = MorphTargets.apply(GltfModel("2.0", primitives, nodes, nodes.indices.toList(), emptyList()), morphWeights)
+        return EyeballMotionSystem.separateProceduralEyes(generated)
     }
 
     private fun ellipsoid(surface: Surface, center: Vec3, radii: Vec3, axis: Vec3? = null) {

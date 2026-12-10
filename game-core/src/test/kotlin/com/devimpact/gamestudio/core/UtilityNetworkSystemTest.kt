@@ -74,4 +74,42 @@ class UtilityNetworkSystemTest {
         assertFalse(restored.pipe("pipe")!!.open)
         assertEquals(UtilityNetworkKind.WATER,restored.pipe("pipe")!!.network)
     }
+    @Test fun wastewaterAndTelecommunicationsUseIndependentNetworksAndTrackConsumption() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"building-waste",UtilityNetworkKind.SEWER,UtilityNodeRole.SOURCE,Float3(),
+            capacity=100f,initialStored=20f,productionPerSecond=0.5f)
+        val plant=system.createWastewaterTreatment(scene,"treatment-plant",Float3(4f,0f,0f),0.4f)
+        system.connect(scene,"sewer-main","building-waste","treatment-plant",1f)
+        system.createTelecomExchange(scene,"fiber-exchange",Float3(0f,0f,4f),2f)
+        val router=system.createNode(scene,"router",UtilityNetworkKind.TELECOMMUNICATIONS,UtilityNodeRole.CONSUMER,
+            Float3(4f,0f,4f),demandPerSecond=1f)
+        system.connect(scene,"fiber-link","fiber-exchange","router",2f)
+        system.advance(scene,2f)
+        assertEquals(0.8f,system.node(plant.id)!!.deliveredLastStep,0.001f)
+        assertEquals(2f,system.node(router.id)!!.deliveredLastStep,0.001f)
+        assertEquals(0.8f,system.node(plant.id)!!.cumulativeDelivered,0.001f)
+        assertTrue(system.node(router.id)!!.powered)
+    }
+
+    @Test fun powerOutageTurnsOffStreetLightingAndCanBeRestoredFromSnapshot() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createPowerStation(scene,"city-power-plant",Float3(),1f)
+        val lamp=system.createStreetLight(scene,"avenue-light",Float3(3f,0f,0f),0.2f)
+        system.connect(scene,"avenue-cable","city-power-plant","avenue-light",1f)
+        system.advance(scene,2f)
+        assertTrue(scene.find(lamp.sceneObjectId)!!.light!!.enabled)
+        system.setNetworkOutage(scene,UtilityNetworkKind.ELECTRICITY,true)
+        val outage=system.advance(scene,2f)
+        assertFalse(system.node("avenue-light")!!.powered)
+        assertFalse(scene.find(lamp.sceneObjectId)!!.light!!.enabled)
+        assertTrue(outage.events.contains("NETWORK_OUTAGE:ELECTRICITY"))
+        val restored=UtilityNetworkSystem(system.snapshot())
+        assertTrue(restored.activeOutages().contains(UtilityNetworkKind.ELECTRICITY))
+        restored.setNetworkOutage(scene,UtilityNetworkKind.ELECTRICITY,false)
+        restored.advance(scene,2f)
+        assertTrue(restored.node("avenue-light")!!.powered)
+    }
+
 }

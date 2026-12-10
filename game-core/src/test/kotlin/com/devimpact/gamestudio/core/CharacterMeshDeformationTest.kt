@@ -1,0 +1,61 @@
+package com.devimpact.gamestudio.core
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
+
+class CharacterMeshDeformationTest {
+    @Test
+    fun facialAndBodyControlsMoveVerticesWithoutChangingTopology() {
+        val base = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 10)
+        val face = base.quadFaces.first()
+        val a = minOf(face[0], face[1])
+        val b = maxOf(face[0], face[1])
+        val edge = (a.toLong() shl 32) or b.toLong()
+        val source = base.copy(
+            creaseWeights = mapOf(edge to 2.5f),
+            uvSets = mapOf(0 to base.vertices.map { it.x to it.z })
+        )
+
+        val shaped = CharacterMeshDeformation.apply(
+            source,
+            mapOf(
+                CharacterMeshControl.JAW_WIDTH to .8f,
+                CharacterMeshControl.CHEST_WIDTH to .5f,
+                CharacterMeshControl.NOSE_PROJECTION to .7f
+            )
+        )
+
+        assertNotEquals(source.vertices, shaped.vertices)
+        assertEquals(source.indices, shaped.indices)
+        assertEquals(source.quadFaces, shaped.quadFaces)
+        assertEquals(source.creaseWeights, shaped.creaseWeights)
+        assertEquals(source.uvSets, shaped.uvSets)
+        assertEquals(source.cornerUvSets, shaped.cornerUvSets)
+        assertEquals(source.vertices.size, shaped.vertices.size)
+        assertTrue(shaped.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+    }
+
+    @Test
+    fun zeroControlsReturnTheOriginalMeshAndInvalidWeightsAreRejected() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        assertEquals(mesh, CharacterMeshDeformation.apply(mesh, emptyMap()))
+        assertEquals(mesh, CharacterMeshDeformation.apply(mesh, CharacterMeshControl.JAW_WIDTH, 0f))
+        assertFailsWith<IllegalArgumentException> {
+            CharacterMeshDeformation.apply(mesh, CharacterMeshControl.JAW_WIDTH, 1.5f)
+        }
+        assertEquals(CharacterMeshControl.values().toSet(), CharacterMeshDeformation.supportedControls())
+    }
+
+    @Test
+    fun deformationCanBeAppliedSequentiallyToAnEditableSculpt() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 12)
+        val jaw = CharacterMeshDeformation.apply(mesh, CharacterMeshControl.JAW_WIDTH, .65f)
+        val cheeks = CharacterMeshDeformation.apply(jaw, CharacterMeshControl.CHEEK_FULLNESS, .4f)
+        assertNotEquals(mesh.vertices, cheeks.vertices)
+        assertEquals(mesh.indices, cheeks.indices)
+        assertEquals(mesh.quadFaces, cheeks.quadFaces)
+    }
+}

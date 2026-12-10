@@ -1,11 +1,11 @@
 package com.devimpact.gamestudio.core
 
 /**
- * Deterministic facial-performance layer built on the engine's real vertex morph system.
+ * Deterministic facial-performance entry point for the engine's shared morph library.
  *
- * This is deliberately data-driven: expressions, asymmetric eye controls, blinks and
- * phoneme poses resolve to existing MorphTargets IDs and are applied by MorphTargets.apply,
- * which changes mesh vertex positions and recalculates normals. It does not draw UI decals.
+ * Expression, viseme, authored and asymmetric controls are represented as independent
+ * source layers, arbitrated centrally, then applied to the bind model through MorphTargets.
+ * Geometry-level eyelid/lip contact and mandible kinematics remain separate solvers.
  */
 enum class FacialExpression {
     NEUTRAL, HAPPY, SAD, ANGRY, SURPRISED, DISGUSTED, FEARFUL
@@ -54,37 +54,28 @@ object FacialPerformanceEngine {
         FacialViseme.TH to mapOf("lower_lip_fullness" to 0.6f, "mouth_width" to 0.3f)
     )
 
-    private val knownTargets = MorphTargets.definitions.map { it.id }.toSet()
-
-    /** Resolves controls to normalized blend-shape weights, merging with authored character weights. */
+    /** Resolves controls through the central conflict arbiter and preserves authored morphs. */
     fun resolve(
         frame: FacialPerformanceFrame,
         authoredWeights: Map<String, Float> = emptyMap()
     ): Map<String, Float> {
         MorphTargets.validate(authoredWeights)
-        val result = authoredWeights.toMutableMap()
-
-        fun add(targets: Map<String, Float>, intensity: Float) {
-            if (intensity <= 0f) return
-            targets.forEach { (id, amount) ->
-                require(id in knownTargets) { "Facial performance references missing morph target '$id'." }
-                val contribution = (amount * intensity).coerceIn(0f, 1f)
-                result[id] = ((result[id] ?: 0f) + contribution).coerceIn(0f, 1f)
-            }
+        val layers = mutableListOf<FacialMotionLayer>()
+        if (authoredWeights.isNotEmpty()) {
+            layers += FacialMotionLayer("authored", 0, authoredWeights)
         }
-
-        add(expressionTargets.getValue(frame.expression), frame.expressionWeight)
-        add(visemeTargets.getValue(frame.viseme), frame.visemeWeight)
-
-        // Eye blink is a dedicated negative vertical blend shape: upper and lower
-        // eyelid regions move toward one another on the actual face vertices.
+        val expression = expressionTargets.getValue(frame.expression).mapValues { it.value * frame.expressionWeight }
+        if (expression.isNotEmpty()) layers += FacialMotionLayer("expression", 20, expression)
+        val viseme = visemeTargets.getValue(frame.viseme).mapValues { it.value * frame.visemeWeight }
+        if (viseme.isNotEmpty()) layers += FacialMotionLayer("viseme", 30, viseme)
         val blink = maxOf(frame.leftBlink, frame.rightBlink)
-        if (blink > 0f) result["eye_blink"] = maxOf(result["eye_blink"] ?: 0f, blink)
-        if (frame.leftBrowRaise > 0f) add(mapOf("left_brow_height" to frame.leftBrowRaise), 1f)
-        if (frame.rightBrowRaise > 0f) add(mapOf("right_brow_height" to frame.rightBrowRaise), 1f)
-
-        MorphTargets.validate(result)
-        return result
+        if (blink > 0f) layers += FacialMotionLayer("blink", 40, mapOf("eye_blink" to blink))
+        val brows = buildMap {
+            if (frame.leftBrowRaise > 0f) put("left_brow_height", frame.leftBrowRaise)
+            if (frame.rightBrowRaise > 0f) put("right_brow_height", frame.rightBrowRaise)
+        }
+        if (brows.isNotEmpty()) layers += FacialMotionLayer("brows", 20, brows)
+        return FacialPerformanceOrchestrator.resolve(layers).weights
     }
 
     /** Applies the resolved performance directly to a GltfModel's vertex buffers. */

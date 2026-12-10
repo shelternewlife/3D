@@ -216,6 +216,27 @@ data class MaterialComponent(
 }
 
 @Serializable
+data class CharacterTextureBindingComponent(
+    val texCoord: Int = 0,
+    val offset: Pair<Float, Float> = 0f to 0f,
+    val scale: Pair<Float, Float> = 1f to 1f,
+    val rotation: Float = 0f,
+    val wrapS: Int = 10497,
+    val wrapT: Int = 10497,
+    val minFilter: Int = 9987,
+    val magFilter: Int = 9729
+) {
+    init {
+        require(texCoord in 0..7)
+        require(listOf(offset.first, offset.second, scale.first, scale.second, rotation).all { it.isFinite() })
+        require(scale.first != 0f && scale.second != 0f)
+        require(wrapS in setOf(33071, 33648, 10497) && wrapT in setOf(33071, 33648, 10497))
+        require(minFilter in setOf(9728, 9729, 9984, 9985, 9986, 9987))
+        require(magFilter in setOf(9728, 9729))
+    }
+}
+
+@Serializable
 data class CharacterMaterialLayerComponent(
     val materialName: String,
     val indexStart: Int,
@@ -230,17 +251,24 @@ data class CharacterMaterialLayerComponent(
     val normalImage: ByteArray? = null,
     val occlusionImage: ByteArray? = null,
     val emissiveImage: ByteArray? = null,
-    val baseColorTexCoord: Int = 0,
-    val baseColorUvOffset: Pair<Float, Float> = 0f to 0f,
-    val baseColorUvScale: Pair<Float, Float> = 1f to 1f,
-    val baseColorUvRotation: Float = 0f
+    val normalScale: Float = 1f,
+    val occlusionStrength: Float = 1f,
+    val emissiveFactor: Float3 = emissive,
+    val doubleSided: Boolean = false,
+    val baseColorTextureBinding: CharacterTextureBindingComponent = CharacterTextureBindingComponent(),
+    val metallicRoughnessTextureBinding: CharacterTextureBindingComponent = CharacterTextureBindingComponent(),
+    val normalTextureBinding: CharacterTextureBindingComponent = CharacterTextureBindingComponent(),
+    val occlusionTextureBinding: CharacterTextureBindingComponent = CharacterTextureBindingComponent(),
+    val emissiveTextureBinding: CharacterTextureBindingComponent = CharacterTextureBindingComponent()
 ) {
     init {
         require(materialName.isNotBlank() && indexStart >= 0 && indexCount > 0 && indexCount % 3 == 0)
-        require(listOf(color.x, color.y, color.z, emissive.x, emissive.y, emissive.z, alpha, metallic, roughness, baseColorUvRotation).all { it.isFinite() })
-        require(listOf(color.x, color.y, color.z, emissive.x, emissive.y, emissive.z, alpha, metallic, roughness).all { it in 0f..1f })
-        require(baseColorTexCoord in 0..7)
-        require(listOf(baseColorUvOffset.first, baseColorUvOffset.second, baseColorUvScale.first, baseColorUvScale.second).all { it.isFinite() })
+        require(listOf(color.x, color.y, color.z, emissive.x, emissive.y, emissive.z,
+            emissiveFactor.x, emissiveFactor.y, emissiveFactor.z, alpha, metallic, roughness,
+            normalScale, occlusionStrength).all { it.isFinite() })
+        require(listOf(color.x, color.y, color.z, emissive.x, emissive.y, emissive.z,
+            emissiveFactor.x, emissiveFactor.y, emissiveFactor.z, alpha, metallic, roughness,
+            occlusionStrength).all { it in 0f..1f } && normalScale >= 0f)
         require(listOf(baseColorImage, metallicRoughnessImage, normalImage, occlusionImage, emissiveImage).filterNotNull().all { it.size <= 64 * 1024 * 1024 })
     }
 }

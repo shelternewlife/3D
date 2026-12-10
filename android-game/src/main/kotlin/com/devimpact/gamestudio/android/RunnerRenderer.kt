@@ -43,7 +43,11 @@ import javax.microedition.khronos.opengles.GL10
 import kotlin.math.sin
 
 /** OpenGL ES 3 renderer driven by the shared, JVM-tested game simulation. */
-class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFrame: (EngineSnapshot) -> Unit = {}) : GLSurfaceView.Renderer {
+class RunnerRenderer(
+    private val engine: EndlessRunnerEngine,
+    private val onFrame: (EngineSnapshot) -> Unit = {},
+    private val onFrameTiming: (Long, Long) -> Unit = { _, _ -> }
+) : GLSurfaceView.Renderer {
     private var program = 0
     private var shadowProgram = 0
     private var shadowFramebuffer = 0
@@ -563,7 +567,9 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         }
         val now = System.nanoTime()
         val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
+        val previousFrameNanos = lastFrameNanos
         lastFrameNanos = now
+        onFrameTiming(now, if (previousFrameNanos == 0L) 0L else (now - previousFrameNanos).coerceAtLeast(0L))
         elapsedSeconds += dt
         val replayController = replayPlayback
         val replayFrame = replayController?.advance((dt * 1000f).toLong())

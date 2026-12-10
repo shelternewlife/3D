@@ -18,6 +18,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.devimpact.gamestudio.core.EndlessRunnerEngine
 import com.devimpact.gamestudio.core.EngineSnapshot
+import com.devimpact.gamestudio.core.RuntimeHealthRuntime
+import com.devimpact.gamestudio.core.RuntimeLogLevel
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -33,12 +35,19 @@ class MainActivity : Activity() {
     private val gamepadDeadZone get() = BuildConfig.DEVIMPACT_INPUT_DEAD_ZONE.coerceIn(0f, 0.9f)
     private var lastGamepadHorizontal = 0
     private var lastGamepadVertical = 0
+    private lateinit var runtimeHealth: RuntimeHealthRuntime
     private lateinit var adMob: AdMobController
     private lateinit var bannerSlot: FrameLayout
     private lateinit var nativeAdSlot: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        runtimeHealth = RuntimeHealthRuntime(java.io.File(filesDir, "diagnostics"))
+        runtimeHealth.installUncaughtExceptionHandler()
+        runtimeHealth.startMemoryWatchdog(heapBudgetBytes = Runtime.getRuntime().maxMemory()) { used, budget ->
+            runOnUiThread { hudOrNull()?.text = "MEMORY PRESSURE  ${used / (1024 * 1024)} / ${budget / (1024 * 1024)} MB" }
+        }
+        runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity created.")
         surface = object : GLSurfaceView(this) {
             private var downX = 0f
             private var downY = 0f
@@ -94,7 +103,9 @@ class MainActivity : Activity() {
                         "SCORE ${frame.score}     COINS ${frame.coins}     SPEED ${"%.1f".format(frame.speed)}"
                     }
                 }
-            }
+            }, onFrameTiming = { timestampNanos, frameTimeNanos ->
+                if (frameTimeNanos > 0L) runtimeHealth.recordFrame(timestampNanos, frameTimeNanos)
+            })
             setRenderer(runnerRenderer)
             setShadowMapResolution(deviceProfile.shadowMapResolution)
             setTargetFrameRate(deviceProfile.targetFrameRate)
@@ -362,7 +373,10 @@ class MainActivity : Activity() {
         return null
     }
 
+    private fun hudOrNull(): TextView? = if (::hud.isInitialized) hud else null
+
     override fun onPause() {
+        if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
         if (::adMob.isInitialized) adMob.onPause()
         super.onPause()
         surface.onPause()
@@ -370,12 +384,17 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity resumed.")
         surface.onResume()
         if (::adMob.isInitialized) { adMob.onActivityResume(); adMob.onResume() }
     }
 
     override fun onDestroy() {
         if (::adMob.isInitialized) adMob.destroy()
+        if (::runtimeHealth.isInitialized) {
+            runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity destroyed.")
+            runtimeHealth.close()
+        }
         super.onDestroy()
     }
 }

@@ -21,6 +21,33 @@ class CharacterBuildServiceTest {
         assertEquals(original, restored)
     }
 
+    @Test fun anatomicalFacialSkeletonAndPoseRoundTripInCharacterDefinition() {
+        val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+        val bind = EditableMesh(
+            vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+            indices = skin.indices,
+            quadFaces = skin.quadFaces
+        )
+        val rig = AnatomicalFacialRigging.generate(bind)
+        val poses = List(rig.joints.size) { index ->
+            if (rig.joints[index].id == "jaw") FacialJointPose(rotation = listOf(0.12f, 0f, 0f, 0.9927739f))
+            else FacialJointPose()
+        }
+        val original = CharacterDefinition(
+            id = "skeletal-face-roundtrip",
+            name = "Skeletal face",
+            anatomicalFacialRig = rig,
+            anatomicalFacialBindMesh = bind,
+            anatomicalFacialPose = poses
+        )
+
+        val restored = Json.decodeFromString<CharacterDefinition>(Json.encodeToString(original))
+
+        assertEquals(original, restored)
+        assertTrue(CharacterBuildService.validate(restored).isValid)
+        assertEquals(rig.joints.size, restored.anatomicalFacialRig?.constraints?.size)
+    }
+
     @Test fun buildProducesRealIndexedGeometryAndReport() {
         val result = CharacterBuildService.build(
             CharacterDefinition(

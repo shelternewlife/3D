@@ -124,8 +124,8 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
 
     fun createWastewaterPlant(scene:GameObjectScene,id:String,position:Float3,capacityPerSecond:Float,removalEfficiency:Float=0.92f):Pair<UtilityNetworkNode,UtilityNetworkNode> {
         require(id.isNotBlank()&&id !in wastewaterPlants&&capacityPerSecond.isFinite()&&capacityPerSecond>0f&&removalEfficiency in 0f..1f)
-        val intake=createNode(scene,\"$id-intake\",UtilityNetworkKind.SEWER,UtilityNodeRole.CONSUMER,position,demandPerSecond=capacityPerSecond)
-        val clean=createNode(scene,\"$id-clean-water\",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(position.x+1f,position.y,position.z),capacity=capacityPerSecond*120f)
+        val intake=createNode(scene,"$id-intake",UtilityNetworkKind.SEWER,UtilityNodeRole.CONSUMER,position,demandPerSecond=capacityPerSecond)
+        val clean=createNode(scene,"$id-clean-water",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(position.x+1f,position.y,position.z),capacity=capacityPerSecond*120f)
         wastewaterPlants[id]=WastewaterTreatmentState(id,intake.id,clean.id,capacityPerSecond,removalEfficiency)
         wastewaterProcess.addPlant(WastewaterProcessState(id,capacityPerSecond))
         return intake to clean

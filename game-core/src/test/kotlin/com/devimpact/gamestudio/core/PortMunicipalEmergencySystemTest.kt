@@ -55,6 +55,8 @@ class PortMunicipalEmergencySystemTest {
   repeat(100){system.advance(scene,.25f)}
   assertEquals(EmergencyStatus.RESOLVED,system.incident("fire-1")!!.status)
   assertEquals(4,system.incident("fire-1")!!.peopleEvacuated)
+  repeat(10){system.advance(scene,.25f)}
+  assertEquals(EmergencyUnitStatus.AVAILABLE,system.snapshot().responseUnits.first{it.id=="fire"}.status)
  }
  @Test fun snapshotsPersistPortMunicipalAndEmergencyState() {
   val scene=GameObjectScene();val system=scene.portMunicipalEmergencySystem()
@@ -63,5 +65,23 @@ class PortMunicipalEmergencySystemTest {
   system.reportIncident("i",EmergencyKind.MARINE_RESCUE,Float3(),.5f,10f,2)
   val restored=GameObjectScene(scene.document()).portMunicipalEmergencySystem().snapshot()
   assertEquals(1,restored.ports.size);assertEquals(1,restored.parks.size);assertEquals(1,restored.incidents.size)
+ }
+
+ @Test fun facilityCapacityParkVisitorsAndRoadRepairAreEnforced() {
+  val scene=GameObjectScene();val system=scene.portMunicipalEmergencySystem()
+  val facility=system.registerFacility(scene,"station","Public station",Float3(),2)
+  system.occupyFacility(facility.id,"service-a",2)
+  assertTrue(runCatching{system.occupyFacility(facility.id,"service-b")}.isFailure)
+  system.releaseFacility(facility.id,1)
+  assertEquals(1,system.occupyFacility(facility.id,"service-b").occupiedUnits)
+  val park=system.buildPublicPark(scene,"p","Park",Float3(),400f)
+  system.enterPark(park.id,3);system.leavePark(park.id,2)
+  assertEquals(1,system.snapshot().parks.single().visitorCount)
+  val roads=scene.transportInfrastructureSystem()
+  roads.buildRoad(scene,"damaged","Damaged road",listOf(Float3(),Float3(0f,0f,20f)))
+  roads.damageRoad("damaged",1f)
+  system.createMunicipalTask("repair",MunicipalTaskKind.ROAD_REPAIR,"damaged",Float3(),.25f)
+  system.assignMunicipalTask("repair","road-crew");system.advance(scene,.25f)
+  assertTrue(roads.road("damaged")!!.open)
  }
 }

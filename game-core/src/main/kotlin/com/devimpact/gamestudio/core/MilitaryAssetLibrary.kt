@@ -126,6 +126,32 @@ object MilitaryAssetLibrary {
         return builder.toModel(definition)
     }
 
+    /** Resolves supported infantry equipment slots to concrete mesh assets. */
+    fun assetForEquipment(kind: InfantryEquipmentKind): MilitaryAssetDefinition? {
+        val id = when (kind) {
+            InfantryEquipmentKind.HELMET -> "helmet_combat"
+            InfantryEquipmentKind.BODY_ARMOR -> "vest_plate_carrier"
+            InfantryEquipmentKind.EYE_PROTECTION, InfantryEquipmentKind.NIGHT_VISION -> "goggles_ballistic"
+            InfantryEquipmentKind.BINOCULARS -> "binoculars_field"
+            InfantryEquipmentKind.RADIO -> "radio_handset"
+            InfantryEquipmentKind.GLOVES -> "gloves_tactical"
+            InfantryEquipmentKind.BOOTS -> "boots_combat"
+            InfantryEquipmentKind.BACKPACK -> "backpack_field"
+            InfantryEquipmentKind.MEDICAL_KIT, InfantryEquipmentKind.REPAIR_KIT, InfantryEquipmentKind.MULTITOOL,
+            InfantryEquipmentKind.MAP_CASE -> "medical_pouch"
+            InfantryEquipmentKind.CLIMBING_HARNESS, InfantryEquipmentKind.COMPASS, InfantryEquipmentKind.GPS,
+            InfantryEquipmentKind.RANGEFINDER -> "utility_belt"
+            else -> null
+        }
+        return id?.let(::find)
+    }
+
+    /** Builds the actual geometry for every supported item in an infantry loadout. */
+    fun buildLoadoutModels(loadout: InfantryEquipmentLoadout): Map<InfantryEquipmentKind, GltfModel> =
+        loadout.items.mapNotNull { item ->
+            assetForEquipment(item.kind)?.let { item.kind to buildModel(it.id) }
+        }.toMap()
+
     fun validate(id: String, model: GltfModel = buildModel(id)): MilitaryAssetValidation {
         val errors = mutableListOf<String>()
         if (model.assetVersion != "2.0") errors += "Expected glTF 2.0 model data."

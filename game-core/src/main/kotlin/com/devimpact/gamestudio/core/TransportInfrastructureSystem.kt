@@ -112,6 +112,7 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
   val lamp=scene.create(GameObjectType.SPHERE,"Traffic signal lamp $id");lamp.transform=ObjectTransform(Float3(position.x,position.y+3f,position.z),scale=Float3(.35f,.35f,.35f))
   applyLamp(lamp,state.phase);signals[id]=state;return state
  }
+ fun canEnterIntersection(intersectionId:String):Boolean = signals.values.filter{it.intersectionId==intersectionId}.all{it.phase==TrafficAspect.GREEN}
  fun setSignalPhase(scene:GameObjectScene,id:String,phase:TrafficAspect) { val s=signals[id]?:error("Signal does not exist.");signals[id]=s.copy(phase=phase,elapsed=0f);scene.all().firstOrNull{it.name=="Traffic signal lamp $id"}?.let{applyLamp(it,phase)} }
  private fun applyLamp(obj:GameObject,phase:TrafficAspect) { val c=when(phase){TrafficAspect.RED->Float3(.95f,.03f,.02f);TrafficAspect.AMBER->Float3(1f,.55f,.02f);TrafficAspect.GREEN->Float3(.02f,.85f,.08f)};obj.material=MaterialComponent(c,emissive=c) }
 
@@ -168,6 +169,9 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
  }
  fun requestAirportService(flightId:String,kind:AirportServiceKind,requiredSeconds:Float):AirportServiceTask {
   val f=flights[flightId]?:error("Flight not found.");require(f.phase==FlightPhase.SCHEDULED || f.phase==FlightPhase.TAXI_OUT)
+  val airport=airports[f.originAirportId]?:error("Origin airport not found.")
+  val activeAtAirport=tasks.values.count{!it.completed && flights[it.flightId]?.originAirportId==airport.id}
+  require(activeAtAirport<airport.serviceCapacity){"Airport ground-service capacity is exhausted."}
   val id="$flightId:${kind.name}";require(id !in tasks);return AirportServiceTask(id,flightId,kind,requiredSeconds).also{tasks[id]=it}
  }
  fun clearFlightForDeparture(flightId:String) {

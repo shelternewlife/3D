@@ -348,7 +348,14 @@ class MiningIndustrySystem(initial:MiningIndustrySnapshot=MiningIndustrySnapshot
         return IndustrialFactory(id,obj.id,name,warehouseId,powerCapacityKwh).also{factories[id]=it}
     }
 
-    fun chargeFactory(factoryId:String,energyKwh:Float):IndustrialFactory {\n        require(energyKwh.isFinite() && energyKwh>0f)\n        val factory=factories[factoryId]?:error("Factory does not exist.")\n        return factory.copy(powerStoredKwh=(factory.powerStoredKwh+energyKwh).coerceAtMost(factory.powerCapacityKwh))\n            .also{factories[factoryId]=it}\n    }\n\n    fun addProductionLine(scene:GameObjectScene,id:String,factoryId:String,recipeId:String,
+    fun chargeFactory(factoryId:String,energyKwh:Float):IndustrialFactory {
+        require(energyKwh.isFinite() && energyKwh>0f)
+        val factory=factories[factoryId]?:error("Factory does not exist.")
+        return factory.copy(powerStoredKwh=(factory.powerStoredKwh+energyKwh).coerceAtMost(factory.powerCapacityKwh))
+            .also{factories[factoryId]=it}
+    }
+
+    fun addProductionLine(scene:GameObjectScene,id:String,factoryId:String,recipeId:String,
         position:Float3,efficiency:Float=1f):FactoryLine {
         require(id.isNotBlank() && id !in lines && factoryId in factories && recipeId in recipes)
         val obj=scene.create(GameObjectType.CYLINDER,"Production machine: $id")

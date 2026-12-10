@@ -138,6 +138,7 @@ class MiningIndustrySystem(initial:MiningIndustrySnapshot=MiningIndustrySnapshot
     private val extracted=initial.extractedTotals.toMutableMap()
     private val produced=initial.producedTotals.toMutableMap()
     private val consumed=initial.consumedTotals.toMutableMap()
+    private val prospectingReports=linkedMapOf<String,ProspectingReport>().apply{initial.prospectingReports.forEach{put(it.surveyId,it)}}
 
     fun material(id:String)=materials[id]
     fun mine(id:String)=mines[id]

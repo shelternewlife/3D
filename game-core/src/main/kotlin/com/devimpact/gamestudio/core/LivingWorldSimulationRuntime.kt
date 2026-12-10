@@ -41,7 +41,7 @@ import kotlinx.serialization.json.Json
     val lastRunnerScore: Int = 0, val lastRunnerCoins: Int = 0
 )
 @Serializable data class CitizenAgent(val id: String, val name: String, val profession: Profession, val position: WorldPosition, val routinePhase: Int = 0, val energy: Int = 100, val socialNeed: Int = 50)
-@Serializable data class MarketGood(val id: String, val basePrice: Int, val stock: Int, val demand: Int, val productionPerHour: Int = 0, val price: Int = basePrice, val productionRemainder: Double = 0.0)
+@Serializable data class MarketGood(val id: String, val basePrice: Int, val stock: Int, val demand: Int, val productionPerHour: Int = 0, val price: Int = basePrice, val productionRemainder: Double = 0.0, val demandDecayRemainder: Double = 0.0)
 @Serializable data class ProductionOrder(val id: String, val goodId: String, val profession: Profession, val units: Int, val progressHours: Double = 0.0, val hoursRequired: Double = 1.0)
 @Serializable data class VehicleState(val id: String, val kind: VehicleKind, val ownerPlayerId: String, val position: WorldPosition, val destination: WorldPosition? = null, val speed: Double = 0.0, val fuel: Double = 100.0, val durability: Int = 100)
 @Serializable data class ThreatState(val id: String, val position: WorldPosition, val targetPlayerId: String, val pursuitSpeed: Double, val active: Boolean = true)
@@ -160,14 +160,15 @@ class LivingWorldSimulationRuntime(
         require(units in 1..1000 && p.profession != null) { "Choose a profession before production." }
         require(goodId in market) { "Unknown market good: " + goodId }
         val id = "production-" + playerId + "-" + (revision + 1)
-        production[id] = ProductionOrder(id, goodId, p.profession, units, hoursRequired = max(0.25, units / 10.0))
+        val productionSpeed = if (p.characterClass == CharacterClass.ENGINEER) 1.25 else 1.0
+        production[id] = ProductionOrder(id, goodId, p.profession, units, hoursRequired = max(0.25, units / (10.0 * productionSpeed)))
         changed(); id
     }
 
     fun buy(playerId: String, goodId: String, quantity: Int): Boolean = lock.withLock {
         require(quantity in 1..100)
         val p = requirePlayer(playerId); val g = market[goodId] ?: return false
-        val total = g.price * quantity
+        val total = if (p.characterClass == CharacterClass.TRADER) max(1, g.price * quantity * 9 / 10) else g.price * quantity
         if (g.stock < quantity || p.credits < total) return false
         players[playerId] = p.copy(credits = p.credits - total, inventory = p.inventory + (goodId to ((p.inventory[goodId] ?: 0) + quantity)))
         market[goodId] = g.copy(stock = g.stock - quantity, demand = g.demand + quantity)
@@ -179,10 +180,21 @@ class LivingWorldSimulationRuntime(
         val p = requirePlayer(playerId); val g = market[goodId] ?: return false
         val owned = p.inventory[goodId] ?: 0
         if (owned < quantity) return false
-        val payout = max(1, g.price * quantity * 9 / 10)
+        val payout = if (p.characterClass == CharacterClass.TRADER) g.price * quantity else max(1, g.price * quantity * 9 / 10)
         players[playerId] = p.copy(credits = p.credits + payout, inventory = p.inventory + (goodId to (owned - quantity)))
         market[goodId] = g.copy(stock = g.stock + quantity)
         changed(); emit(WorldEventKind.MARKET_TRADE, playerId, "Sold " + quantity + " " + goodId + "."); true
+    }
+
+    fun healPlayer(medicId: String, targetPlayerId: String): Boolean = lock.withLock {
+        val medic = requirePlayer(medicId)
+        val target = players[targetPlayerId] ?: return false
+        if ((medic.inventory["medkit"] ?: 0) <= 0 || target.health >= 100) return false
+        val healing = if (medic.characterClass == CharacterClass.MEDIC) 60 else 40
+        players[medicId] = medic.copy(inventory = medic.inventory + ("medkit" to ((medic.inventory["medkit"] ?: 0) - 1)))
+        players[targetPlayerId] = target.copy(health = min(100, target.health + healing))
+        changed()
+        true
     }
 
     fun movePlayer(playerId: String, destination: WorldPosition): Boolean = lock.withLock {
@@ -283,9 +295,10 @@ class LivingWorldSimulationRuntime(
     fun recordRunnerMetrics(playerId: String, score: Int, coins: Int): Boolean = lock.withLock {
         require(score >= 0 && coins >= 0)
         val p = requirePlayer(playerId)
-        val ds = max(0, score - p.lastRunnerScore); val dc = max(0, coins - p.lastRunnerCoins)
-        if (ds == 0 && dc == 0) return false
-        players[playerId] = awardExperience(p.copy(lastRunnerScore = max(score, p.lastRunnerScore), lastRunnerCoins = max(coins, p.lastRunnerCoins)), ds / 10 + dc * 2)
+        val ds = if (score >= p.lastRunnerScore) score - p.lastRunnerScore else score
+        val dc = if (coins >= p.lastRunnerCoins) coins - p.lastRunnerCoins else coins
+        if (ds == 0 && dc == 0 && score == p.lastRunnerScore && coins == p.lastRunnerCoins) return false
+        players[playerId] = awardExperience(p.copy(lastRunnerScore = score, lastRunnerCoins = coins), ds / 10 + dc * 2)
         if (dc > 0) advanceObjectiveInternal(playerId, "collect-coins", dc)
         if (ds > 0) advanceObjectiveInternal(playerId, "travel-distance", ds)
         changed(); true
@@ -350,7 +363,10 @@ class LivingWorldSimulationRuntime(
             val key = questId + ":" + objectiveId
             val progress = min(objective.target, (p.inventory[key] ?: 0) + amount)
             p = p.copy(inventory = p.inventory + (key to progress))
-            if (def.objectives.all { o -> (if (o.id == objectiveId) progress else p.inventory[questId + ":" + o.id] ?: 0) >= o.target }) {
+            if (def.objectives.all { o ->
+                    val currentProgress = if (o.id == objectiveId) progress else (p.inventory[questId + ":" + o.id] ?: 0)
+                    currentProgress >= o.target
+                }) {
                 p = p.copy(activeQuests = p.activeQuests - questId, completedQuests = p.completedQuests + questId, credits = p.credits + def.rewardCredits)
                 p = awardExperience(p, def.rewardXp)
                 emit(WorldEventKind.QUEST_COMPLETED, playerId, "Completed " + def.title + ".")
@@ -375,16 +391,20 @@ class LivingWorldSimulationRuntime(
         market.replaceAll { _, g ->
             val raw = g.productionPerHour * dt + g.productionRemainder
             val produced = raw.toInt()
+            val decayRaw = dt * 2.0 + g.demandDecayRemainder
+            val demandDecay = decayRaw.toInt()
             val stock = g.stock + produced
-            val scarcity = (g.demand - stock).toDouble() / max(1, stock + g.demand)
+            val nextDemand = max(0, g.demand - demandDecay)
+            val scarcity = (nextDemand - stock).toDouble() / max(1, stock + nextDemand)
             val price = (g.basePrice * (1.0 + scarcity * 1.5)).toInt().coerceIn(max(1, g.basePrice / 3), g.basePrice * 5)
-            g.copy(stock = stock, demand = max(0, g.demand - (dt * 2).toInt()), price = price, productionRemainder = raw - produced)
+            g.copy(stock = stock, demand = nextDemand, price = price, productionRemainder = raw - produced, demandDecayRemainder = decayRaw - demandDecay)
         }
         production.replaceAll { _, o ->
             val progress = o.progressHours + dt
             if (progress >= o.hoursRequired) {
-                market[o.goodId]?.let { market[o.goodId] = it.copy(stock = it.stock + o.units) }
-                emit(WorldEventKind.PRODUCTION_COMPLETED, o.id, "Produced " + o.units + " " + o.goodId + ".")
+                val output = if (o.profession == Profession.FARMER && o.goodId == "food") o.units + o.units / 5 else if (o.profession == Profession.MINER && o.goodId == "scrap") o.units + o.units / 5 else o.units
+                market[o.goodId]?.let { market[o.goodId] = it.copy(stock = it.stock + output) }
+                emit(WorldEventKind.PRODUCTION_COMPLETED, o.id, "Produced " + output + " " + o.goodId + ".")
                 o.copy(progressHours = o.hoursRequired)
             } else o.copy(progressHours = progress)
         }

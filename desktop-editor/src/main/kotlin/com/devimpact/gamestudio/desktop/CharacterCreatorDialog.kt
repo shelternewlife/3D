@@ -56,6 +56,9 @@ fun CharacterCreatorDialog(
     var eyeBindModel by remember { mutableStateOf<GltfModel?>(null) }
     var eyeMotionControls by remember { mutableStateOf(EyeMotionControls()) }
     var eyeMotionReport by remember { mutableStateOf<EyeMotionReport?>(null) }
+    var lipBindPrimitive by remember { mutableStateOf<GltfPrimitive?>(null) }
+    var lipGeometryControls by remember { mutableStateOf(LipGeometryControls()) }
+    var lipGeometryReport by remember { mutableStateOf<LipGeometryDeformationReport?>(null) }
     var baseDefinition by remember { mutableStateOf<CharacterDefinition?>(null) }
     var editableMesh by remember { mutableStateOf(initialEditableMesh) }
     var materialSlot by remember { mutableStateOf(CharacterMaterialSlot.BASE_COLOR) }
@@ -117,13 +120,32 @@ fun CharacterCreatorDialog(
         tags = baseDefinition?.tags.orEmpty()
     )
 
+    fun applyLipPose(model: GltfModel, controls: LipGeometryControls): Pair<GltfModel, LipGeometryDeformationReport> {
+        val bind = lipBindPrimitive ?: error("Build the character to bind its lip geometry.")
+        val (posedLip, report) = FacialLipGeometry.deform(bind, controls)
+        val updated = model.copy(primitives = model.primitives.map { if (it.name == "lips") posedLip else it })
+        return updated to report
+    }
+
+    fun applyLipControls(next: LipGeometryControls) {
+        val current = buildResult as? CharacterBuildResult.Success
+            ?: error("Build the character before editing lip geometry.")
+        val (posedModel, report) = applyLipPose(current.asset, next)
+        lipGeometryControls = next
+        lipGeometryReport = report
+        buildResult = current.copy(asset = posedModel)
+        error = null
+    }
+
     fun applyEyeMotion(next: EyeMotionControls) {
         val current = buildResult as? CharacterBuildResult.Success
             ?: error("Build the character before adjusting eye motion.")
         val bind = eyeBindModel ?: error("The generated eye geometry has not been bound.")
-        val (posedModel, report) = EyeballMotionSystem.apply(bind, next)
+        val (eyePosedModel, report) = EyeballMotionSystem.apply(bind, next)
+        val (posedModel, lipReport) = applyLipPose(eyePosedModel, lipGeometryControls)
         eyeMotionControls = next
         eyeMotionReport = report
+        lipGeometryReport = lipReport
         buildResult = current.copy(asset = posedModel)
         editableMesh = GltfMuscleSimulation.extractSkinMesh(posedModel)
         error = null
@@ -392,6 +414,29 @@ fun CharacterCreatorDialog(
                     FacialControl("Lip pucker", "lip_pucker", facialRig!!.lipPucker)
                     FacialControl("Left smile", "smile_left", facialRig!!.smileLeft)
                     FacialControl("Right smile", "smile_right", facialRig!!.smileRight)
+                    Text("Structured lip geometry", style = MaterialTheme.typography.titleSmall)
+                    Text("These controls deform the generated upper/lower lip surface from its bind geometry; they do not deform only the surrounding skin mesh.", style = MaterialTheme.typography.bodySmall)
+                    Measure("Upper lip raise", lipGeometryControls.upperRaise, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(upperRaise = it)) }.onFailure { error = it.message } }
+                    Measure("Upper lip lowering", lipGeometryControls.upperLowering, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(upperLowering = it)) }.onFailure { error = it.message } }
+                    Measure("Lower lip raise", lipGeometryControls.lowerRaise, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(lowerRaise = it)) }.onFailure { error = it.message } }
+                    Measure("Lower lip lowering", lipGeometryControls.lowerLowering, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(lowerLowering = it)) }.onFailure { error = it.message } }
+                    Measure("Upper lip thickness", lipGeometryControls.upperThickness, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(upperThickness = it)) }.onFailure { error = it.message } }
+                    Measure("Lower lip thickness", lipGeometryControls.lowerThickness, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(lowerThickness = it)) }.onFailure { error = it.message } }
+                    Measure("Lip protrusion", lipGeometryControls.protrusion, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(protrusion = it)) }.onFailure { error = it.message } }
+                    Measure("Lip width", lipGeometryControls.width, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(width = it)) }.onFailure { error = it.message } }
+                    Measure("Cupid's bow", lipGeometryControls.cupidBow, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(cupidBow = it)) }.onFailure { error = it.message } }
+                    Measure("Left mouth corner", lipGeometryControls.leftCorner, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(leftCorner = it)) }.onFailure { error = it.message } }
+                    Measure("Right mouth corner", lipGeometryControls.rightCorner, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(rightCorner = it)) }.onFailure { error = it.message } }
+                    Measure("Lip pucker", lipGeometryControls.pucker, 0f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(pucker = it)) }.onFailure { error = it.message } }
+                    Measure("Lip stretch", lipGeometryControls.stretch, -1f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(stretch = it)) }.onFailure { error = it.message } }
+                    Measure("Lip compression", lipGeometryControls.compression, 0f..1f, invalidateBuild = false) { runCatching { applyLipControls(lipGeometryControls.copy(compression = it)) }.onFailure { error = it.message } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { runCatching { applyLipControls(LipGeometryControls()) }.onFailure { error = it.message } }) { Text("Reset lip geometry") }
+                        OutlinedButton(onClick = { runCatching { applyLipControls(lipGeometryControls.copy(symmetry = !lipGeometryControls.symmetry)) }.onFailure { error = it.message } }) { Text(if (lipGeometryControls.symmetry) "Disable symmetry" else "Enable symmetry") }
+                    }
+                    lipGeometryReport?.let { report ->
+                        Text("Lip mesh: ${report.affectedVertexCount} vertices changed • max displacement ${"%.5f".format(report.maximumDisplacement)} • topology preserved: ${report.topologyPreserved} • valid: ${report.validation.isValid}", style = MaterialTheme.typography.bodySmall)
+                    }
                     Text("Eye direction approximation", style = MaterialTheme.typography.titleSmall)
                     FacialControl("Left eye horizontal gaze", "eye_look_x_left", (facialRig!!.eyeLookXLeft + 1f) * 0.5f)
                     FacialControl("Left eye vertical gaze", "eye_look_y_left", (facialRig!!.eyeLookYLeft + 1f) * 0.5f)
@@ -679,9 +724,13 @@ fun CharacterCreatorDialog(
                     val rebuilt = CharacterBuildService.build(d)
                     if (rebuilt is CharacterBuildResult.Success) {
                         eyeBindModel = rebuilt.asset
+                        lipBindPrimitive = rebuilt.asset.primitives.singleOrNull { it.name == "lips" }
+                        lipGeometryControls = loaded.manifest.lipGeometryControls
                         eyeMotionControls = loaded.manifest.eyeMotion
-                        val (posedModel, report) = EyeballMotionSystem.apply(rebuilt.asset, eyeMotionControls)
+                        val (eyePosedModel, report) = EyeballMotionSystem.apply(rebuilt.asset, eyeMotionControls)
+                        val (posedModel, lipReport) = applyLipPose(eyePosedModel, lipGeometryControls)
                         eyeMotionReport = report
+                        lipGeometryReport = lipReport
                         buildResult = rebuilt.copy(asset = posedModel)
                         editableMesh = loaded.editableMesh ?: GltfMuscleSimulation.extractSkinMesh(posedModel)
                         muscleBindMesh = GltfMuscleSimulation.extractSkinMesh(rebuilt.asset)
@@ -712,7 +761,7 @@ fun CharacterCreatorDialog(
                         error = result.errors.joinToString("; ")
                     } else {
                         val saved = runCatching {
-                            chooseCharacterPackageToSave(candidate, editableMesh, textureAssets, materialBindings, eyeMotionControls)
+                            chooseCharacterPackageToSave(candidate, editableMesh, textureAssets, materialBindings, eyeMotionControls, lipGeometryControls)
                         }
                         saved.onSuccess {
                             if (it != null) {
@@ -737,6 +786,9 @@ fun CharacterCreatorDialog(
                         error = (buildResult as CharacterBuildResult.Failure).errors.joinToString("; ")
                     } else {
                         eyeBindModel = (buildResult as CharacterBuildResult.Success).asset
+                        lipBindPrimitive = eyeBindModel?.primitives?.singleOrNull { it.name == "lips" }
+                        lipGeometryControls = LipGeometryControls()
+                        lipGeometryReport = null
                         eyeMotionControls = EyeMotionControls()
                         eyeMotionReport = null
                         muscleBindMesh = runCatching {
@@ -789,7 +841,8 @@ private fun chooseCharacterPackageToSave(
     editableMesh: EditableMesh?,
     textureAssets: Map<String, ByteArray>,
     materialBindings: List<CharacterMaterialAssetBinding>,
-    eyeMotion: EyeMotionControls
+    eyeMotion: EyeMotionControls,
+    lipGeometryControls: LipGeometryControls
 ): File? {
     val chooser = JFileChooser().apply {
         dialogTitle = "Save GPlatform character package"
@@ -812,7 +865,7 @@ private fun chooseCharacterPackageToSave(
         "attachments/${index}_$safeName" to file.readBytes()
     }.toMap()
     val embedded = attachments + textureAssets
-    return CharacterAssetPackageStore.save(target, definition, embedded, editableMesh, materialBindings, eyeMotion)
+    return CharacterAssetPackageStore.save(target, definition, embedded, editableMesh, materialBindings, eyeMotion, lipGeometryControls)
 }
 
 private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {

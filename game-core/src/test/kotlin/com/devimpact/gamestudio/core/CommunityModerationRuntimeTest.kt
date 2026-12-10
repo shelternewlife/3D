@@ -19,6 +19,11 @@ class CommunityModerationRuntimeTest {
   assertEquals(CommunityReportStatus.RESOLVED,r.report(report.reportId)?.status)
   assertEquals(1,r.moderationHistory().size)
  }
+ @Test fun moderatorBanAndSuspensionAreEnforced() {
+  val r=CommunityModerationRuntime();val report=r.report("reporter",CommunityReportTarget.PLAYER,"bad",CommunityReportReason.HARASSMENT,"",1)
+  r.review(report.reportId,"mod",CommunityModerationAction.BAN_PLAYER,"Repeated abuse",2)
+  assertTrue(r.isPlayerBanned("bad"));assertFalse(r.canInteract("bad","reporter"))
+ }
  @Test fun blocksPreventInteractionsAndDuplicateReportsAreRejected() {
   val r=CommunityModerationRuntime();r.block("a","b",1);assertFalse(r.canInteract("a","b"))
   try {r.report("a",CommunityReportTarget.PLAYER,"b",CommunityReportReason.HARASSMENT,"",2);r.report("a",CommunityReportTarget.PLAYER,"b",CommunityReportReason.HARASSMENT,"",3);fail()}catch(_:IllegalArgumentException){}

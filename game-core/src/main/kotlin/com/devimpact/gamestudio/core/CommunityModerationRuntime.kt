@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class CommunityBlock(val blockerId:String,val blockedId:String,val createdAtMillis:Long) {
  init { require(blockerId.isNotBlank()&&blockedId.isNotBlank()&&blockerId!=blockedId&&createdAtMillis>=0L) }
 }
-@Serializable data class CommunitySnapshot(val communities:List<Community> = emptyList(),val posts:List<CommunityPost> = emptyList(),val comments:List<CommunityComment> = emptyList(),val reports:List<CommunityReport> = emptyList(),val moderation:List<CommunityModerationRecord> = emptyList(),val blocks:List<CommunityBlock> = emptyList(),val nextId:Long=1L) {
+@Serializable data class CommunitySnapshot(val communities:List<Community> = emptyList(),val posts:List<CommunityPost> = emptyList(),val comments:List<CommunityComment> = emptyList(),val reports:List<CommunityReport> = emptyList(),val moderation:List<CommunityModerationRecord> = emptyList(),val blocks:List<CommunityBlock> = emptyList(),val bannedPlayerIds:Set<String> = emptySet(),val suspendedUntilMillis:Map<String,Long> = emptyMap(),val warningCounts:Map<String,Int> = emptyMap(),val nextId:Long=1L) {
  init { require(nextId>0L&&communities.map{it.communityId}.distinct().size==communities.size&&posts.map{it.contentId}.distinct().size==posts.size&&reports.map{it.reportId}.distinct().size==reports.size) }
 }
 
@@ -40,13 +40,13 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
  private val blocks=initial.blocks.associateBy{it.blockerId to it.blockedId}.toMutableMap()
  private var nextId=initial.nextId
  private fun id(prefix:String)="$prefix-${nextId++}"
- @Synchronized fun snapshot()=CommunitySnapshot(communities.values.toList(),posts.values.toList(),comments.values.toList(),reports.values.toList(),moderation.toList(),blocks.values.toList(),nextId)
+ @Synchronized fun snapshot()=CommunitySnapshot(communities.values.toList(),posts.values.toList(),comments.values.toList(),reports.values.toList(),moderation.toList(),blocks.values.toList(),banned.toSet(),suspended.toMap(),warnings.toMap(),nextId)
  @Synchronized fun createCommunity(ownerId:String,name:String,now:Long):Community {
   require(ownerId.isNotBlank()&&name.isNotBlank()&&name.length<=80&&now>=0L)
   val c=Community(id("community"),name.trim(),ownerId,setOf(ownerId),now);communities[c.communityId]=c;return c
  }
  @Synchronized fun joinCommunity(communityId:String,playerId:String):Community {
-  require(playerId.isNotBlank());val c=communities[communityId]?:error("Unknown community.")
+  require(playerId.isNotBlank()&&!isPlayerBanned(playerId));val c=communities[communityId]?:error("Unknown community.")
   require(!isBlockedEitherWay(playerId,c.ownerId)){"Interaction is blocked."}
   return c.copy(memberIds=c.memberIds+playerId).also{communities[communityId]=it}
  }
@@ -57,19 +57,19 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
  }
  @Synchronized fun createPost(communityId:String,authorId:String,kind:CommunityContentKind,title:String,body:String,now:Long):CommunityPost {
   require(now>=0L);val c=communities[communityId]?:error("Unknown community.")
-  require(authorId in c.memberIds){"Join the community before publishing."}
+  require(authorId in c.memberIds){"Join the community before publishing."};require(!isPlayerBanned(authorId)){"Player is banned from community publishing."};require(!isPlayerSuspended(authorId,now)){"Player is temporarily suspended."}
   require(!isBlockedEitherWay(authorId,c.ownerId))
   val p=CommunityPost(id("post"),communityId,authorId,kind,title.trim(),body.trim(),now);posts[p.contentId]=p;return p
  }
  @Synchronized fun addComment(contentId:String,authorId:String,body:String,now:Long):CommunityComment {
   val p=posts[contentId]?:error("Unknown content.");require(p.status==CommunityContentStatus.PUBLISHED)
-  require(authorId in communities.getValue(p.communityId).memberIds){"Only community members can comment."}
+  require(authorId in communities.getValue(p.communityId).memberIds){"Only community members can comment."};require(!isPlayerBanned(authorId)&&!isPlayerSuspended(authorId,now)){"Player cannot comment while restricted."}
   require(!isBlockedEitherWay(authorId,p.authorId)){"Interaction is blocked."}
   val c=CommunityComment(id("comment"),contentId,authorId,body.trim(),now);comments[c.commentId]=c;return c
  }
  @Synchronized fun react(contentId:String,playerId:String,reaction:String,enabled:Boolean=true):CommunityPost {
   require(reaction.isNotBlank()&&reaction.length<=24);val p=posts[contentId]?:error("Unknown content.")
-  require(p.status==CommunityContentStatus.PUBLISHED&&playerId in communities.getValue(p.communityId).memberIds)
+  require(p.status==CommunityContentStatus.PUBLISHED&&playerId in communities.getValue(p.communityId).memberIds&&!isPlayerBanned(playerId))
   require(!isBlockedEitherWay(playerId,p.authorId)){"Interaction is blocked."}
   val users=p.reactions[reaction].orEmpty().toMutableSet()
   if(enabled)users+=playerId else users-=playerId
@@ -105,7 +105,7 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
      CommunityReportTarget.PLAYER->error("Content action cannot target a player.")
     }
    }
-   CommunityModerationAction.SUSPEND_PLAYER,CommunityModerationAction.BAN_PLAYER,CommunityModerationAction.WARN->require(r.targetType==CommunityReportTarget.PLAYER){"Player action requires a player report."}
+   CommunityModerationAction.SUSPEND_PLAYER,CommunityModerationAction.BAN_PLAYER,CommunityModerationAction.WARN->{require(r.targetType==CommunityReportTarget.PLAYER){"Player action requires a player report."};when(action){CommunityModerationAction.BAN_PLAYER->banned+=r.targetId;CommunityModerationAction.SUSPEND_PLAYER->suspended[r.targetId]=Math.addExact(now,24L*60L*60L*1000L);CommunityModerationAction.WARN->warnings[r.targetId]=(warnings[r.targetId]?:0)+1;else->Unit}}
    CommunityModerationAction.DISMISS_REPORT->Unit
   }
   val record=CommunityModerationRecord(id("moderation"),reportId,moderatorId,action,r.targetId,note,now);moderation+=record

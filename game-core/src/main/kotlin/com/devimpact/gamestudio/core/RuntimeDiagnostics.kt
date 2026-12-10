@@ -24,7 +24,7 @@ class RuntimePerformanceMonitor(private val capacity:Int=600) {
  private val samples=ArrayDeque<RuntimeFrameSample>()
  init { require(capacity in 2..100000) }
  @Synchronized fun record(sample:RuntimeFrameSample) {
-  require(samples.isEmpty()||sample.timestampNanos>=samples.last.timestampNanos){"Samples must be chronological."}
+  require(samples.isEmpty()||sample.timestampNanos>=samples.last().timestampNanos){"Samples must be chronological."}
   samples.addLast(sample);while(samples.size>capacity)samples.removeFirst()
  }
  @Synchronized fun snapshot()=samples.toList()

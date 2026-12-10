@@ -27,7 +27,8 @@ class RuntimeHealthRuntime(
     private var previousHandler: Thread.UncaughtExceptionHandler? = null
     private val installedHandler = Thread.UncaughtExceptionHandler { thread, throwable ->
         diagnostics.recordException(System.currentTimeMillis(), "uncaught:${thread.name}", throwable)
-        previousHandler?.uncaughtException(thread, throwable)
+        val previous = previousHandler
+        if (previous != null) previous.uncaughtException(thread, throwable) else throwable.printStackTrace()
     }
     val diagnostics = RuntimeDiagnostics(capacity, RuntimeLogSink(::persist))
 

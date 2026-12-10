@@ -43,6 +43,20 @@ class GameDataPersistenceRuntimeTest {
         } finally { root.deleteRecursively(); archive.delete() }
     }
 
+    @Test fun assetFormatMigrationBacksUpAndRewritesTheOriginalFile() {
+        val root = Files.createTempDirectory("gplatform-asset-file").toFile()
+        try {
+            val asset = File(root, "old.gltf").apply { writeText("legacy") }
+            val backups = File(root, "backups")
+            val runtime = AssetFormatCompatibilityRuntime(listOf(
+                AssetFormatMigration("gltf", 1, 2, "gltf-v1-v2") { bytes -> (bytes.toString(Charsets.UTF_8) + "-upgraded").toByteArray() }
+            ))
+            val backup = runtime.migrateFile(asset, 1, 2, backups)
+            assertEquals("legacy-upgraded", asset.readText())
+            assertEquals("legacy", backup.readText())
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun assetFormatMigrationsTransformActualBytes() {
         val runtime = AssetFormatCompatibilityRuntime(listOf(
             AssetFormatMigration("gltf", 1, 2, "gltf-v1-v2") { bytes -> (bytes.toString(Charsets.UTF_8) + "-v2").toByteArray() }

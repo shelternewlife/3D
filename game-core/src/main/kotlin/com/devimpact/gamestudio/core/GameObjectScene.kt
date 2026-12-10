@@ -3640,9 +3640,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             machine = obj.animationStateMachine
             animation = obj.rigAnimation
             val rigBeforeLayers = obj.autoRig
-            if (machine != null && machine.enabled && rigBeforeLayers != null && machine.layers.isNotEmpty()) {
-                var layeredRig = rigBeforeLayers
-                val updatedLayers = machine.layers.map { layer ->
+            val activeMachine = machine
+            if (activeMachine != null && activeMachine.enabled && rigBeforeLayers != null && activeMachine.layers.isNotEmpty()) {
+                var layeredRig: AutoRigComponent = requireNotNull(rigBeforeLayers)
+                val updatedLayers = activeMachine.layers.map { layer ->
                     if (!layer.enabled || layer.weight <= 0f) layer else {
                         val sourceClip = animation?.clips?.firstOrNull { it.name.equals(layer.clipName,true) }
                             ?: error("Animation blend layer clip is missing: ${layer.clipName}")
@@ -3657,7 +3658,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                     }
                 }
                 obj.autoRig = layeredRig
-                obj.animationStateMachine = machine.copy(layers = updatedLayers)
+                obj.animationStateMachine = activeMachine.copy(layers = updatedLayers)
             }
             machine = obj.animationStateMachine
             val rigAfterLayers = obj.autoRig

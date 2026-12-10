@@ -40,6 +40,17 @@ data class CharacterBodyDefinition(
     val waistDepth: Float = 1f,
     val hipWidth: Float = 1f,
     val hipDepth: Float = 1f,
+    val neckWidth: Float = 1f,
+    val neckLength: Float = 1f,
+    val shoulderDepth: Float = 1f,
+    val upperArmLength: Float = 1f,
+    val forearmLength: Float = 1f,
+    val upperArmWidth: Float = 1f,
+    val forearmWidth: Float = 1f,
+    val upperLegLength: Float = 1f,
+    val lowerLegLength: Float = 1f,
+    val thighWidth: Float = 1f,
+    val calfWidth: Float = 1f,
     val armLength: Float = 1f,
     val legLength: Float = 1f,
     val muscularity: Float = 0.35f,
@@ -57,6 +68,17 @@ data class CharacterBodyDefinition(
         waistDepth = waistDepth,
         hipWidth = hipWidth,
         hipDepth = hipDepth,
+        neckWidth = neckWidth,
+        neckLength = neckLength,
+        shoulderDepth = shoulderDepth,
+        upperArmLength = upperArmLength,
+        forearmLength = forearmLength,
+        upperArmWidth = upperArmWidth,
+        forearmWidth = forearmWidth,
+        upperLegLength = upperLegLength,
+        lowerLegLength = lowerLegLength,
+        thighWidth = thighWidth,
+        calfWidth = calfWidth,
         armLength = armLength,
         legLength = legLength,
         muscularity = muscularity,
@@ -126,7 +148,10 @@ object CharacterBuildService {
         val multipliers = listOf(
             body.headWidth, body.headHeight, body.headDepth, body.shoulderWidth,
             body.chestWidth, body.chestDepth, body.waistWidth, body.waistDepth,
-            body.hipWidth, body.hipDepth, body.armLength, body.legLength
+            body.hipWidth, body.hipDepth, body.neckWidth, body.neckLength, body.shoulderDepth,
+            body.upperArmLength, body.forearmLength, body.upperArmWidth, body.forearmWidth,
+            body.upperLegLength, body.lowerLegLength, body.thighWidth, body.calfWidth,
+            body.armLength, body.legLength
         )
         if (!body.heightMeters.isFinite() || body.heightMeters !in 1.35f..2.25f) {
             errors += "Body height must be between 1.35m and 2.25m."

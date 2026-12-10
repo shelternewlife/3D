@@ -68,6 +68,7 @@ fun CharacterCreatorDialog(
     var muscleReport by remember { mutableStateOf<MuscleSimulationReport?>(null) }
     var facialBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var facialRig by remember { mutableStateOf<FacialRigComponent?>(null) }
+    var facialExpressions by remember { mutableStateOf<FacialBlendShapeComponent?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -281,6 +282,7 @@ fun CharacterCreatorDialog(
                             runCatching {
                                 val source = editableMesh ?: kotlin.error("Select a character mesh first.")
                                 facialRig = FacialRigging.generate(source)
+                                facialExpressions = FacialBlendShapes.generate(source)
                                 facialBindMesh = source
                                 anatomicalRig = null
                                 topologyReport = null
@@ -295,7 +297,8 @@ fun CharacterCreatorDialog(
                             val rig = facialRig
                             if (bind != null && rig != null) {
                                 facialRig = FacialRigging.reset(rig)
-                                editableMesh = bind
+                                editableMesh = facialExpressions?.let { FacialBlendShapes.deform(bind, it.copy(weights = emptyMap())) } ?: bind
+                                facialExpressions = facialExpressions?.let { it.copy(weights = emptyMap()) }
                                 error = null
                             }
                         }
@@ -307,7 +310,8 @@ fun CharacterCreatorDialog(
                             val rig = facialRig ?: kotlin.error("Generate the facial rig first.")
                             val bind = facialBindMesh ?: kotlin.error("Facial bind mesh is missing.")
                             val updated = FacialRigging.setControl(rig, id, next)
-                            editableMesh = FacialRigging.deform(bind, updated)
+                            val rigPose = FacialRigging.deform(bind, updated)
+                            editableMesh = facialExpressions?.let { FacialBlendShapes.deform(rigPose, it) } ?: rigPose
                             facialRig = updated
                             anatomicalRig = null
                             topologyReport = null
@@ -316,6 +320,39 @@ fun CharacterCreatorDialog(
                     }
                 }
                 if (facialRig != null) {
+                    Text("Composite facial expressions", style = MaterialTheme.typography.titleSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("happy", "joy", "sad").forEach { expression ->
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    val bind = facialBindMesh ?: kotlin.error("Facial bind mesh is missing.")
+                                    val current = facialExpressions ?: FacialBlendShapes.generate(bind)
+                                    val weights = FacialExpressionSystem.weights(expression)
+                                    val updated = current.copy(weights = weights.filterKeys { it in current.targetDeltas })
+                                    val rigPose = FacialRigging.deform(bind, facialRig!!)
+                                    editableMesh = FacialBlendShapes.deform(rigPose, updated)
+                                    facialExpressions = updated
+                                    error = null
+                                }.onFailure { error = "Expression application failed: ${it.message}" }
+                            }) { Text(expression.replaceFirstChar { it.uppercase() }) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("anger", "fear", "disgust").forEach { expression ->
+                            OutlinedButton(onClick = {
+                                runCatching {
+                                    val bind = facialBindMesh ?: kotlin.error("Facial bind mesh is missing.")
+                                    val current = facialExpressions ?: FacialBlendShapes.generate(bind)
+                                    val weights = FacialExpressionSystem.weights(expression)
+                                    val updated = current.copy(weights = weights.filterKeys { it in current.targetDeltas })
+                                    val rigPose = FacialRigging.deform(bind, facialRig!!)
+                                    editableMesh = FacialBlendShapes.deform(rigPose, updated)
+                                    facialExpressions = updated
+                                    error = null
+                                }.onFailure { error = "Expression application failed: ${it.message}" }
+                            }) { Text(expression.replaceFirstChar { it.uppercase() }) }
+                        }
+                    }
                     Text("Jaw articulation", style = MaterialTheme.typography.titleSmall)
                     FacialControl("Jaw hinge opening", "jaw_open", facialRig!!.jawOpen)
                     Text("Independent eyelid controls", style = MaterialTheme.typography.titleSmall)

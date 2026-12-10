@@ -161,6 +161,9 @@ internal class GltfDesktopRenderer {
         externalTextureIds.forEach(::glDeleteTextures)
         externalTextureIds.clear()
         gpuMorphTextures.clear()
+        gpuJointPaletteTexture = 0
+        gpuJointPaletteHash = 0
+        gpuJointPaletteCount = 0
         materialTextures.clear()
     }
 

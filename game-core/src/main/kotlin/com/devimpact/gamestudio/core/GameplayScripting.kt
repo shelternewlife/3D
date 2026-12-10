@@ -163,7 +163,7 @@ class GameplayScriptRuntime(
     fun boundScriptFor(objectId: String): String? = bindings[objectId]
 
     fun setVariable(name: String, value: Double) {
-        require(name in variables && value.isFinite())
+        require(Regex("^[A-Za-z_][A-Za-z0-9_.-]{0,63}$").matches(name) && value.isFinite())
         variables[name] = value
     }
 

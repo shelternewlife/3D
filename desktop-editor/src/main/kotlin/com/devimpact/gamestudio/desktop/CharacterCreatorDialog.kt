@@ -164,7 +164,9 @@ fun CharacterCreatorDialog(
                     val file = chooseCharacterTextureFile() ?: return@OutlinedButton
                     runCatching {
                         require(file.isFile && file.canRead()) { "Texture file is not readable." }
-                        val assetPath = "textures/" + file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val safeTarget = materialTarget.trim().ifBlank { "*" }.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val safeFileName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        val assetPath = "textures/${safeTarget}_${materialSlot.name}_$safeFileName"
                         textureAssets = textureAssets + (assetPath to file.readBytes())
                         materialBindings = materialBindings.filterNot { it.slot == materialSlot && it.materialName == materialTarget.trim() } +
                             CharacterMaterialAssetBinding(materialSlot, assetPath, materialTarget.trim().ifBlank { "*" })

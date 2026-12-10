@@ -71,6 +71,20 @@ class PlayerAccountRuntime(initial:PlayerAccountSnapshot=PlayerAccountSnapshot()
  private fun active():PlayerIdentityProfile=profiles[activePlayerId]?:error("No player is signed in.")
  @Synchronized fun snapshot()=PlayerAccountSnapshot(credentials.values.toList(),profiles.values.toList(),notifications.toList(),activePlayerId,nextId)
  @Synchronized fun currentProfile():PlayerIdentityProfile?=activePlayerId?.let{profiles[it]}
+
+ @Synchronized fun exportPersonalData(playerId:String):Map<String,String> {
+  val profile=profiles[playerId]?:return emptyMap()
+  val playerNotifications=notifications.filter{it.playerId==playerId}
+  return mapOf("profile.json" to Json.encodeToString(profile),"notifications.json" to Json.encodeToString(playerNotifications))
+ }
+ @Synchronized fun deletePersonalData(playerId:String):Long {
+  val profileRemoved=profiles.remove(playerId)!=null
+  val credentialRemoved=credentials.remove(playerId)!=null
+  val before=notifications.size
+  notifications.removeAll{it.playerId==playerId}
+  if(activePlayerId==playerId) activePlayerId=null
+  return (if(profileRemoved) 1L else 0L)+(if(credentialRemoved) 1L else 0L)+(before-notifications.size).toLong()
+ }
  @Synchronized fun createAccount(email:String,password:CharArray,playerName:String,nowMillis:Long):PlayerIdentityProfile {
   require(nowMillis>=0L&&email.matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$"))&&playerName.isNotBlank()&&playerName.length<=24)
   val normalized=email.trim().lowercase()

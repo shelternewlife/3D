@@ -184,3 +184,43 @@ data class SecureEndpointPolicy(val allowedHosts: Set<String>, val pinnedSha256B
         }
     }
 }
+
+
+class PlayerAccountPersonalDataStore(private val accounts: PlayerAccountRuntime) : PersonalDataStore {
+    override val storeId: String = "player-accounts"
+    override fun export(subjectId: String): Map<String, String> = accounts.exportPersonalData(subjectId)
+    override fun delete(subjectId: String): Long = accounts.deletePersonalData(subjectId)
+}
+
+/** HTTPS-only transport; redirects are disabled and TLS pins are checked after the handshake. */
+class SecureHttpTransport(
+    private val policy: SecureEndpointPolicy,
+    private val permissionGate: RuntimePermissionGate,
+    private val role: SecurityRole,
+    private val client: java.net.http.HttpClient = java.net.http.HttpClient.newBuilder()
+        .connectTimeout(java.time.Duration.ofSeconds(15))
+        .followRedirects(java.net.http.HttpClient.Redirect.NEVER).build()
+) {
+    data class Response(val statusCode: Int, val body: ByteArray, val contentType: String?)
+
+    fun send(uri: java.net.URI, method: String, body: ByteArray? = null, contentType: String = "application/octet-stream"): Response {
+        permissionGate.require(role, SecurityPermission.NETWORK_CONNECT)
+        policy.validate(uri)
+        val verb = method.uppercase()
+        require(verb in setOf("GET", "POST", "PUT", "DELETE"))
+        require(verb != "GET" || body == null)
+        val publisher = body?.let { java.net.http.HttpRequest.BodyPublishers.ofByteArray(it) }
+            ?: java.net.http.HttpRequest.BodyPublishers.noBody()
+        val request = java.net.http.HttpRequest.newBuilder(uri).timeout(java.time.Duration.ofSeconds(30))
+            .header("Accept", "application/json")
+            .apply { if (body != null) header("Content-Type", contentType) }
+            .method(verb, publisher).build()
+        val response = client.send(request, java.net.http.HttpResponse.BodyHandlers.ofByteArray())
+        val session = response.sslSession().orElseThrow { SecurityException("HTTPS TLS session is unavailable.") }
+        val peer = session.peerCertificates.firstOrNull() ?: throw SecurityException("TLS peer certificate is missing.")
+        val fingerprint = MessageDigest.getInstance("SHA-256").digest(peer.encoded).joinToString("") { "%02x".format(it) }
+        policy.validate(uri, fingerprint)
+        require(response.statusCode() !in 300..399) { "Redirects are disabled for protected requests." }
+        return Response(response.statusCode(), response.body(), response.headers().firstValue("content-type").orElse(null))
+    }
+}

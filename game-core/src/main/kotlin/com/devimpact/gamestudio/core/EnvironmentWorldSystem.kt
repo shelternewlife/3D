@@ -85,7 +85,7 @@ data class BuildingInterior(val rooms:List<BuildingRoom>,val doors:List<Building
  init { require(rooms.map{it.id}.distinct().size==rooms.size && doors.map{it.id}.distinct().size==doors.size); require(rooms.all{r->r.doorIds.all{id->doors.any{it.id==id}}}) }
 }
 object BuildingInteriorSystem {
- fun setDoorOpen(asset:EnvironmentAsset,doorId:String,open:Boolean):EnvironmentAsset {
+ fun setDoorOpen(asset:WorldEnvironmentAsset,doorId:String,open:Boolean):WorldEnvironmentAsset {
   val interior=requireNotNull(asset.interior){"Asset has no generated building interior."}
   val door=interior.doors.firstOrNull{it.id==doorId} ?: error("Unknown interior door: $doorId")
   if(door.isOpen==open) return asset
@@ -101,8 +101,8 @@ object BuildingInteriorSystem {
   val colliders=asset.colliders.filter{it.doorId==null}+doors.filterNot{it.isOpen}.map{it.collider}
   return asset.copy(mesh=mesh,normals=meshNormals(mesh),colliders=colliders,interior=interior.copy(doors=doors))
  }
- fun roomAt(asset:EnvironmentAsset,point:Float3):BuildingRoom?=asset.interior?.rooms?.firstOrNull{r->abs(point.x-r.center.x)<=r.halfExtents.x && abs(point.y-r.center.y)<=r.halfExtents.y && abs(point.z-r.center.z)<=r.halfExtents.z}
- fun reachableRooms(asset:EnvironmentAsset,startRoomId:String):Set<String>{
+ fun roomAt(asset:WorldEnvironmentAsset,point:Float3):BuildingRoom?=asset.interior?.rooms?.firstOrNull{r->abs(point.x-r.center.x)<=r.halfExtents.x && abs(point.y-r.center.y)<=r.halfExtents.y && abs(point.z-r.center.z)<=r.halfExtents.z}
+ fun reachableRooms(asset:WorldEnvironmentAsset,startRoomId:String):Set<String>{
   val interior=requireNotNull(asset.interior);require(interior.rooms.any{it.id==startRoomId})
   val seen=linkedSetOf(startRoomId);val queue=ArrayDeque<String>();queue.add(startRoomId)
   while(queue.isNotEmpty()){val current=queue.removeFirst()
@@ -124,7 +124,7 @@ object BuildingInteriorSystem {
 
 /** A reusable, generated environment asset with render geometry and gameplay collision/navigation data. */
 @Serializable
-data class EnvironmentAsset(
+data class WorldEnvironmentAsset(
     val id: String,
     val kind: EnvironmentAssetKind,
     val mesh: EditableMesh,
@@ -185,7 +185,7 @@ data class EnvironmentWorldSettings(
 data class EnvironmentWorldDocument(
     val formatVersion: Int = 1,
     val settings: EnvironmentWorldSettings = EnvironmentWorldSettings(),
-    val assets: List<EnvironmentAsset> = emptyList()
+    val assets: List<WorldEnvironmentAsset> = emptyList()
 ) {
     init {
         require(formatVersion == 1)
@@ -197,12 +197,12 @@ data class EnvironmentWorldDocument(
 class EnvironmentWorldRuntime(settings: EnvironmentWorldSettings) {
     var settings: EnvironmentWorldSettings = settings
         private set
-    var assets: List<EnvironmentAsset> = emptyList()
+    var assets: List<WorldEnvironmentAsset> = emptyList()
         private set
     var elapsedSeconds: Float = 0f
         private set
 
-    fun setAssets(next: List<EnvironmentAsset>) {
+    fun setAssets(next: List<WorldEnvironmentAsset>) {
         require(next.map { it.id }.distinct().size == next.size)
         assets = next.toList()
     }
@@ -354,7 +354,7 @@ object EnvironmentWorldSystem {
         return base * settings.terrainAmplitude * profile
     }
 
-    fun generateTerrain(settings: EnvironmentWorldSettings, id: String = "terrain"): EnvironmentAsset {
+    fun generateTerrain(settings: EnvironmentWorldSettings, id: String = "terrain"): WorldEnvironmentAsset {
         val n=settings.terrainResolution
         val vertices=ArrayList<Float3>((n+1)*(n+1))
         val uv=ArrayList<Pair<Float,Float>>((n+1)*(n+1))
@@ -380,11 +380,11 @@ object EnvironmentWorldSystem {
         }
         val collider=EnvironmentCollider(Float3(0f,0f,0f),Float3(settings.terrainWidth/2f,settings.terrainAmplitude.coerceAtLeast(0.5f),settings.terrainDepth/2f),surface)
         val nav=EnvironmentNavigationRegion(Float3(),Float3(settings.terrainWidth/2f,settings.terrainAmplitude,settings.terrainDepth/2f),if(surface==EnvironmentSurface.SAND) 1.7f else 1f)
-        return EnvironmentAsset(id,EnvironmentAssetKind.TERRAIN,mesh,normals,material,surface,listOf(collider),listOf(nav),
+        return WorldEnvironmentAsset(id,EnvironmentAssetKind.TERRAIN,mesh,normals,material,surface,listOf(collider),listOf(nav),
             mapOf("biome" to settings.biome.name,"seed" to settings.seed.toString(),"heightfield" to "sampled-fractal-noise","width" to settings.terrainWidth.toString(),"depth" to settings.terrainDepth.toString(),"resolution" to n.toString()))
     }
 
-    fun generateMountain(settings: EnvironmentWorldSettings, id: String = "mountain"): EnvironmentAsset {
+    fun generateMountain(settings: EnvironmentWorldSettings, id: String = "mountain"): WorldEnvironmentAsset {
         val mountainSettings = settings.copy(biome = EnvironmentBiome.MOUNTAIN)
         return generateTerrain(mountainSettings, id).copy(
             kind = EnvironmentAssetKind.MOUNTAIN,
@@ -393,7 +393,7 @@ object EnvironmentWorldSystem {
         )
     }
 
-    fun generateWater(settings: EnvironmentWorldSettings, width: Float, depth: Float, pond: Boolean = false, resolution: Int = 32, id: String = if(pond) "pond" else "ocean"): EnvironmentAsset {
+    fun generateWater(settings: EnvironmentWorldSettings, width: Float, depth: Float, pond: Boolean = false, resolution: Int = 32, id: String = if(pond) "pond" else "ocean"): WorldEnvironmentAsset {
         require(width.isFinite() && width>0f && depth.isFinite() && depth>0f && resolution in 4..128)
         val vertices=ArrayList<Float3>((resolution+1)*(resolution+1))
         val uv=ArrayList<Pair<Float,Float>>()
@@ -408,7 +408,7 @@ object EnvironmentWorldSystem {
             indices.addAll(listOf(a,b,c,b,d,c))
         }
         val mesh=EditableMesh(vertices,indices,uvSets=mapOf(0 to uv))
-        return EnvironmentAsset(id,if(pond) EnvironmentAssetKind.POND else EnvironmentAssetKind.OCEAN,mesh,calculateNormals(mesh),
+        return WorldEnvironmentAsset(id,if(pond) EnvironmentAssetKind.POND else EnvironmentAssetKind.OCEAN,mesh,calculateNormals(mesh),
             EnvironmentPbrMaterial(if(pond) "Fresh water" else "Ocean water",Float3(0.025f,0.22f,0.31f),metallic=0.18f,roughness=0.12f,normalStrength=1.4f,textureSet="water-normal-ripple-foam",uvScale=1.5f),
             EnvironmentSurface.WATER,
             listOf(EnvironmentCollider(Float3(0f,settings.seaLevel,0f),Float3(width/2f,0.08f,depth/2f),EnvironmentSurface.WATER,true)),
@@ -426,7 +426,7 @@ object EnvironmentWorldSystem {
             sin((x*cos(d+0.8f)+z*sin(d+0.8f))*k2-timeSeconds*0.73f)*settings.waveAmplitude*0.38f
     }
 
-    fun generateRoad(points: List<Float3>, width: Float = 7f, thickness: Float = 0.22f, sidewalk: Boolean = false, id: String = if(sidewalk) "sidewalk" else "road"): EnvironmentAsset {
+    fun generateRoad(points: List<Float3>, width: Float = 7f, thickness: Float = 0.22f, sidewalk: Boolean = false, id: String = if(sidewalk) "sidewalk" else "road"): WorldEnvironmentAsset {
         require(points.size in 2..20000 && points.all { listOf(it.x,it.y,it.z).all(Float::isFinite) })
         require(width.isFinite() && width in 0.5f..100f && thickness.isFinite() && thickness in 0.03f..3f)
         val mesh=ribbonMesh(points,width,thickness)
@@ -435,14 +435,14 @@ object EnvironmentWorldSystem {
             else EnvironmentPbrMaterial("Road asphalt",Float3(0.075f,0.082f,0.09f),roughness=0.94f,textureSet="asphalt-aggregate-wear-markings",uvScale=3f)
         val surface=if(sidewalk) EnvironmentSurface.CONCRETE else EnvironmentSurface.ASPHALT
         val bounds=polylineBounds(points,width/2f,thickness)
-        return EnvironmentAsset(id,if(sidewalk) EnvironmentAssetKind.SIDEWALK else EnvironmentAssetKind.ROAD,mesh,calculateNormals(mesh),material,surface,
+        return WorldEnvironmentAsset(id,if(sidewalk) EnvironmentAssetKind.SIDEWALK else EnvironmentAssetKind.ROAD,mesh,calculateNormals(mesh),material,surface,
             listOf(EnvironmentCollider(bounds.first,bounds.second,surface)),
             listOf(EnvironmentNavigationRegion(bounds.first,Float3(bounds.second.x,0.5f,bounds.second.z),if(sidewalk) 0.9f else 1.05f)),
             mapOf("lengthMeters" to length.toString(),"widthMeters" to width.toString(),"markings" to if(sidewalk) "curb-and-joints" else "centerline-and-edge-guides"))
     }
 
     /** Generates sleepers, two steel rails and ballast as one indexed, renderable rail corridor. */
-    fun generateRailway(points: List<Float3>, gauge: Float = 1.435f, sleeperSpacing: Float = 0.62f, id: String = "railway"): EnvironmentAsset {
+    fun generateRailway(points: List<Float3>, gauge: Float = 1.435f, sleeperSpacing: Float = 0.62f, id: String = "railway"): WorldEnvironmentAsset {
         require(points.size>=2 && gauge.isFinite() && gauge in 0.6f..2.5f && sleeperSpacing.isFinite() && sleeperSpacing in 0.3f..2f)
         val pieces=MeshAccumulator()
         val length=polylineLength(points)
@@ -461,7 +461,7 @@ object EnvironmentWorldSystem {
         }
         val mesh=pieces.toEditableMesh()
         val bounds=polylineBounds(points,(gauge+1.2f)/2f,0.5f)
-        return EnvironmentAsset(id,EnvironmentAssetKind.RAILWAY,mesh,calculateNormals(mesh),
+        return WorldEnvironmentAsset(id,EnvironmentAssetKind.RAILWAY,mesh,calculateNormals(mesh),
             EnvironmentPbrMaterial("Rail steel and timber sleepers",Float3(0.24f,0.25f,0.27f),metallic=0.82f,roughness=0.32f,textureSet="rail-polished-steel-rust-timber-ballast"),
             EnvironmentSurface.STEEL,listOf(EnvironmentCollider(bounds.first,bounds.second,EnvironmentSurface.STEEL)),
             listOf(EnvironmentNavigationRegion(bounds.first,Float3(bounds.second.x,0.25f,bounds.second.z),5f,false)),
@@ -469,7 +469,7 @@ object EnvironmentWorldSystem {
     }
 
     /** Procedural multi-storey architecture with facade openings, window frames, shopfronts and usable floor/nav metadata. */
-    fun generateBuilding(width:Float=14f,depth:Float=12f,floors:Int=3,commercial:Boolean=false,id:String=if(commercial)"commercial-building" else "residential-building"):EnvironmentAsset{
+    fun generateBuilding(width:Float=14f,depth:Float=12f,floors:Int=3,commercial:Boolean=false,id:String=if(commercial)"commercial-building" else "residential-building"):WorldEnvironmentAsset{
         require(width.isFinite() && width in 8f..100f && depth.isFinite() && depth in 8f..100f && floors in 1..40)
         val fh=3.2f;val height=floors*fh;val wall=0.18f;val mesh=MeshAccumulator()
         val colliders=mutableListOf<EnvironmentCollider>();val rooms=mutableListOf<BuildingRoom>();val doors=mutableListOf<BuildingDoor>();val stairs=mutableListOf<BuildingStair>();val fixtures=mutableListOf<BuildingFixture>()
@@ -520,7 +520,7 @@ object EnvironmentWorldSystem {
         val roomDoors=doors.flatMap{listOf(it.fromRoomId to it.id,it.toRoomId to it.id)}.groupBy({it.first},{it.second})
         val finalRooms=rooms.map{r->r.copy(doorIds=roomDoors[r.id].orEmpty(),fixtureIds=fixtures.filter{it.roomId==r.id}.map{it.id})}
         val interior=BuildingInterior(finalRooms,doors,stairs,fixtures);val finalMesh=mesh.toEditableMesh()
-        return EnvironmentAsset(id=id,kind=if(commercial)EnvironmentAssetKind.COMMERCIAL_BUILDING else EnvironmentAssetKind.RESIDENTIAL_BUILDING,
+        return WorldEnvironmentAsset(id=id,kind=if(commercial)EnvironmentAssetKind.COMMERCIAL_BUILDING else EnvironmentAssetKind.RESIDENTIAL_BUILDING,
             mesh=finalMesh,normals=calculateNormals(finalMesh),
             material=EnvironmentPbrMaterial(if(commercial)"Commercial facade" else "Residential facade",if(commercial)Float3(0.48f,0.43f,0.35f) else Float3(0.66f,0.59f,0.48f),roughness=0.78f,textureSet="architectural-plaster-brick-glass-metal"),
             surface=EnvironmentSurface.BUILDING,colliders=colliders,

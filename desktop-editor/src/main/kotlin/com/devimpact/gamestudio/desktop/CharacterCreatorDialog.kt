@@ -129,6 +129,28 @@ fun CharacterCreatorDialog(
         anatomicalFacialPose = skeletalFacialPoses
     )
 
+    fun updateSkeletalJointTranslation(jointId: String, axis: Int, value: Float) {
+        runCatching {
+            val rig = skeletalFacialRig ?: kotlin.error("Generate the skeletal facial rig first.")
+            val bind = skeletalFacialBindMesh ?: kotlin.error("Skeletal facial bind mesh is missing.")
+            val index = rig.joints.indexOfFirst { it.id == jointId }
+            require(index >= 0) { "Unknown facial joint: $jointId" }
+            val poses = skeletalFacialPoses.toMutableList()
+            val current = poses.getOrElse(index) { FacialJointPose() }
+            val t = current.translation
+            val updatedTranslation = when (axis) {
+                0 -> Float3(value, t.y, t.z)
+                1 -> Float3(t.x, value, t.z)
+                2 -> Float3(t.x, t.y, value)
+                else -> kotlin.error("Joint translation axis must be 0, 1 or 2.")
+            }
+            poses[index] = current.copy(translation = updatedTranslation)
+            skeletalFacialPoses = poses
+            editableMesh = AnatomicalFacialRigging.deform(bind, rig, poses)
+            error = null
+        }.onFailure { error = "Skeletal joint update failed: ${it.message}" }
+    }
+
     fun applyLipPose(model: GltfModel, controls: LipGeometryControls): Pair<GltfModel, LipGeometryDeformationReport> {
         val bind = lipBindPrimitive ?: error("Build the character to bind its lip geometry.")
         val (posedLip, report) = FacialLipGeometry.deform(bind, controls)
@@ -356,6 +378,26 @@ fun CharacterCreatorDialog(
                 }
                 skeletalFacialRig?.let { rig ->
                     val jawIndex = rig.joints.indexOfFirst { it.id == "jaw" }
+                    listOf(
+                        Triple("Left brow inner lift", "left_brow_inner", -0.025f..0.035f),
+                        Triple("Left brow outer lift", "left_brow_outer", -0.025f..0.035f),
+                        Triple("Right brow inner lift", "right_brow_inner", -0.025f..0.035f),
+                        Triple("Right brow outer lift", "right_brow_outer", -0.025f..0.035f),
+                        Triple("Left upper eyelid", "left_upper_lid", -0.025f..0.025f),
+                        Triple("Right upper eyelid", "right_upper_lid", -0.025f..0.025f),
+                        Triple("Left cheek lift", "left_cheek", -0.035f..0.035f),
+                        Triple("Right cheek lift", "right_cheek", -0.035f..0.035f),
+                        Triple("Upper lip center", "upper_lip_center", -0.035f..0.035f),
+                        Triple("Lower lip center", "lower_lip_center", -0.035f..0.035f)
+                    ).forEach { (label, jointId, range) ->
+                        val jointIndex = rig.joints.indexOfFirst { it.id == jointId }
+                        if (jointIndex >= 0) {
+                            val value = skeletalFacialPoses.getOrNull(jointIndex)?.translation?.y ?: 0f
+                            Measure(label, value, range, invalidateBuild = false) { next ->
+                                updateSkeletalJointTranslation(jointId, 1, next)
+                            }
+                        }
+                    }
                     if (jawIndex >= 0) {
                         val jawPose = skeletalFacialPoses.getOrNull(jawIndex) ?: FacialJointPose()
                         val q = jawPose.rotation

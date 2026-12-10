@@ -191,9 +191,11 @@ class UtilityNetworkSystemTest {
         system.advance(scene,1f)
         assertEquals(2.25f,system.powerStation("solar-array")!!.generatedTotal,0.001f)
         assertEquals(4.5f,system.powerStation("wind-farm")!!.generatedTotal,0.001f)
-        assertEquals(0.1f,system.powerStation("gas-turbine")!!.fuelStored,0.001f)
+        assertEquals(0f,system.powerStation("gas-turbine")!!.fuelStored,0.001f)
+        assertEquals(5f,system.powerStation("gas-turbine")!!.generatedTotal,0.001f)
         system.advance(scene,1f)
         assertEquals(0f,system.powerStation("gas-turbine")!!.fuelStored,0.001f)
+        assertEquals(5f,system.powerStation("gas-turbine")!!.generatedTotal,0.001f)
     }
 
 }

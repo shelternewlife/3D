@@ -40,6 +40,21 @@ class MilitaryModelLibraryTest {
         }
     }
 
+    @Test fun equipmentAndWeaponInstancesBecomeEditableSceneChildren() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Test Soldier")
+        val gear = MilitaryModelLibrary.attachEquipment(scene, character.id, "equipment-helmet")
+        val weapon = MilitaryModelLibrary.attachWeapon(scene, character.id, "weapon-rifle")
+        assertEquals(character.id, gear.parentId)
+        assertEquals(character.id, weapon.parentId)
+        assertNotNull(gear.editableMesh)
+        assertNotNull(weapon.editableMesh)
+        assertNotNull(weapon.weaponAttachment)
+        assertEquals("rifle", weapon.weaponAttachment?.definitionId)
+        assertTrue(scene.children(character.id).any { it.id == gear.id })
+        assertTrue(scene.children(character.id).any { it.id == weapon.id })
+    }
+
     @Test fun buildersRejectWrongCategoryAndUnknownIds() {
         assertThrows(IllegalArgumentException::class.java) {
             MilitaryModelLibrary.buildWeapon("soldier-infantry")

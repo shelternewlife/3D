@@ -4,9 +4,9 @@ package com.devimpact.gamestudio.core
  * Converts the editor's versioned scene document into the platform-neutral Scene3D
  * representation consumed by the Android GLES renderer and desktop preview adapters.
  *
- * The current Scene3D bridge deliberately supports primitive meshes and transforms.
- * Editable vertex buffers, custom shaders, lights and cameras remain in the source
- * document and are reported as unsupported rather than silently pretending to render.
+ * The current Scene3D bridge transfers primitive and indexed EditableMesh geometry,
+ * materials, visibility and flattened world transforms. Custom shaders, lights and
+ * cameras remain in the source document and are reported as unsupported.
  */
 data class PlatformSceneConversionResult(
     val scene: Scene3D,

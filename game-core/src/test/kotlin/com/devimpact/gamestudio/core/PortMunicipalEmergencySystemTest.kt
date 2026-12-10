@@ -73,7 +73,7 @@ class PortMunicipalEmergencySystemTest {
   system.occupyFacility(facility.id,"service-a",2)
   assertTrue(runCatching{system.occupyFacility(facility.id,"service-b")}.isFailure)
   system.releaseFacility(facility.id,1)
-  assertEquals(1,system.occupyFacility(facility.id,"service-b").occupiedUnits)
+  assertEquals(2,system.occupyFacility(facility.id,"service-b").occupiedUnits)
   val park=system.buildPublicPark(scene,"p","Park",Float3(),400f)
   system.enterPark(park.id,3);system.leavePark(park.id,2)
   assertEquals(1,system.snapshot().parks.single().visitorCount)

@@ -241,7 +241,7 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
     val dx=incident.position.x-u.position.x;val dy=incident.position.y-u.position.y;val dz=incident.position.z-u.position.z;val dist=sqrt(dx*dx+dy*dy+dz*dz);val step=u.speedMetersPerSecond*dt
     val pos=if(dist<=step||dist<.01f)incident.position else Float3(u.position.x+dx/dist*step,u.position.y+dy/dist*step,u.position.z+dz/dist*step)
     obj?.let{it.transform=it.transform.copy(position=pos)}
-    if(pos==incident.position){units[u.id]=u.copy(position=pos,status=EmergencyUnitStatus.WORKING);incidents[incident.id]=incident.copy(status=EmergencyStatus.ON_SCENE)}
+    if(pos==incident.position){units[u.id]=u.copy(position=pos,status=EmergencyUnitStatus.WORKING);incidents[incident.id]=incident.copy(status=if(incident.status==EmergencyStatus.EVACUATING)EmergencyStatus.EVACUATING else EmergencyStatus.ON_SCENE)}
     else units[u.id]=u.copy(position=pos)
    } else if(u.status==EmergencyUnitStatus.WORKING) {
     val progress=(incident.progress+dt*(.004f+u.capability*.012f)*(if(incident.kind==EmergencyKind.FIRE||incident.kind==EmergencyKind.HAZMAT)1f else .8f)).coerceAtMost(1f)

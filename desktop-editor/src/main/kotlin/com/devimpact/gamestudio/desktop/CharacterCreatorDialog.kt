@@ -33,6 +33,7 @@ import com.devimpact.gamestudio.core.*
 @Composable
 fun CharacterCreatorDialog(
     initial: HumanBodyProportions,
+    initialEditableMesh: EditableMesh? = null,
     onDismiss: () -> Unit,
     onApply: (CharacterDefinition, CharacterBuildReport) -> Unit
 ) {
@@ -52,6 +53,11 @@ fun CharacterCreatorDialog(
     var fat by remember { mutableStateOf(initial.bodyFat) }
     var buildResult by remember { mutableStateOf<CharacterBuildResult?>(null) }
     var baseDefinition by remember { mutableStateOf<CharacterDefinition?>(null) }
+    var editableMesh by remember { mutableStateOf(initialEditableMesh) }
+    var materialSlot by remember { mutableStateOf(CharacterMaterialSlot.BASE_COLOR) }
+    var materialTarget by remember { mutableStateOf("*") }
+    var textureAssets by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
+    var materialBindings by remember { mutableStateOf<List<CharacterMaterialAssetBinding>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -138,6 +144,37 @@ fun CharacterCreatorDialog(
                 Measure("Hip width", hips, 0.55f..1.6f) { hips = it }
                 Measure("Muscularity", muscle, 0f..1f) { muscle = it }
                 Measure("Body fat", fat, 0f..1f) { fat = it }
+                Text("Editable sculpt mesh", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                Text(
+                    editableMesh?.let { "Attached scene mesh: ${it.vertices.size} vertices • ${it.triangleCount} triangles" }
+                        ?: "No sculpted scene mesh is attached. The package will retain the procedural character definition.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Text("PBR texture assignment", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                Choice("Texture slot", materialSlot, CharacterMaterialSlot.values()) { materialSlot = it }
+                OutlinedTextField(
+                    value = materialTarget,
+                    onValueChange = { materialTarget = it },
+                    label = { Text("Target material name (* = all materials)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedButton(onClick = {
+                    val file = chooseCharacterTextureFile() ?: return@OutlinedButton
+                    runCatching {
+                        require(file.isFile && file.canRead()) { "Texture file is not readable." }
+                        val assetPath = "textures/" + file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+                        textureAssets = textureAssets + (assetPath to file.readBytes())
+                        materialBindings = materialBindings.filterNot { it.slot == materialSlot && it.materialName == materialTarget.trim() } +
+                            CharacterMaterialAssetBinding(materialSlot, assetPath, materialTarget.trim().ifBlank { "*" })
+                        error = null
+                    }.onFailure { error = it.message }
+                }) { Text("Choose texture for selected slot") }
+                if (materialBindings.isNotEmpty()) {
+                    materialBindings.forEach { binding ->
+                        Text("${binding.materialName} • ${binding.slot} ← ${binding.assetPath}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 buildResult?.let { result ->
                     when (result) {
                         is CharacterBuildResult.Success -> {
@@ -173,6 +210,9 @@ fun CharacterCreatorDialog(
                     muscle = d.body.muscularity
                     fat = d.body.bodyFat
                     buildResult = CharacterBuildService.build(d)
+                    editableMesh = loaded.editableMesh
+                    textureAssets = loaded.assets.filterKeys { it.startsWith("textures/") }
+                    materialBindings = loaded.manifest.materialBindings
                     error = null
                 }) { Text("Load Character") }
                 OutlinedButton(onClick = {
@@ -184,7 +224,9 @@ fun CharacterCreatorDialog(
                     if (result is CharacterBuildResult.Failure) {
                         error = result.errors.joinToString("; ")
                     } else {
-                        val saved = runCatching { chooseCharacterPackageToSave(candidate) }
+                        val saved = runCatching {
+                            chooseCharacterPackageToSave(candidate, editableMesh, textureAssets, materialBindings)
+                        }
                         saved.onSuccess {
                             if (it != null) {
                                 baseDefinition = candidate
@@ -222,7 +264,12 @@ fun CharacterCreatorDialog(
 }
 
 
-private fun chooseCharacterPackageToSave(definition: CharacterDefinition): File? {
+private fun chooseCharacterPackageToSave(
+    definition: CharacterDefinition,
+    editableMesh: EditableMesh?,
+    textureAssets: Map<String, ByteArray>,
+    materialBindings: List<CharacterMaterialAssetBinding>
+): File? {
     val chooser = JFileChooser().apply {
         dialogTitle = "Save GPlatform character package"
         selectedFile = File(definition.id + ".gcharacter")
@@ -238,12 +285,13 @@ private fun chooseCharacterPackageToSave(definition: CharacterDefinition): File?
     }
     val selectedAssets = if (assetChooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION)
         assetChooser.selectedFiles.toList() else emptyList()
-    val embedded = selectedAssets.mapIndexed { index, file ->
+    val attachments = selectedAssets.mapIndexed { index, file ->
         require(file.isFile && file.canRead()) { "Asset is not readable: ${file.name}" }
         val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
         "attachments/${index}_$safeName" to file.readBytes()
     }.toMap()
-    return CharacterAssetPackageStore.save(target, definition, embedded)
+    val embedded = attachments + textureAssets
+    return CharacterAssetPackageStore.save(target, definition, embedded, editableMesh, materialBindings)
 }
 
 private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {
@@ -266,4 +314,12 @@ private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {
             "Character load failed", JOptionPane.ERROR_MESSAGE)
         null
     }
+}
+
+private fun chooseCharacterTextureFile(): File? {
+    val chooser = JFileChooser().apply {
+        dialogTitle = "Choose a texture image for the selected PBR slot"
+        fileFilter = FileNameExtensionFilter("Texture images", "png", "jpg", "jpeg", "webp", "ktx2")
+    }
+    return if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) chooser.selectedFile else null
 }

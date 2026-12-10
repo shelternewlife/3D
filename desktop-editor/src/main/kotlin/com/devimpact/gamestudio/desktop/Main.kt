@@ -3900,7 +3900,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 // Apply the exact facial authoring data from CharacterDefinition
                                 // after mesh assignment, which may invalidate rigs on topology changes.
                                 scene.setCharacterFacialAuthoringData(
-                                    target.id, definition.facialRig, definition.facialBlendShapes
+                                    target.id, definition.facialRig, definition.facialBlendShapes,
+                                    definition.facialBindMesh
                                 )
                                 scene.subtree(target.id)
                                     .filter { it.id != target.id && it.name.startsWith("__gplatform_eye_") }

@@ -297,6 +297,114 @@ object AutoRigging {
         val degrees=180f/Math.PI.toFloat()
         return Float3(x*degrees,y*degrees,z*degrees)
     }
+
+    /** Interactive vertex-weight painting operations. All returned rigs keep <=4 normalized influences per vertex. */
+    enum class WeightPaintMode { ADD, REMOVE, REPLACE, SMOOTH }
+
+    fun paintWeights(
+        rig: AutoRigComponent,
+        mesh: EditableMesh,
+        boneIndex: Int,
+        center: Float3,
+        radius: Float,
+        strength: Float,
+        mode: WeightPaintMode,
+        lockedBones: Set<Int> = emptySet()
+    ): AutoRigComponent {
+        require(mesh.vertices.size == rig.bindVertexCount) { "Mesh topology changed after rigging; regenerate weights before painting." }
+        require(boneIndex in rig.bones.indices && lockedBones.all { it in rig.bones.indices })
+        require(radius.isFinite() && radius > 0f && radius <= 100f)
+        require(strength.isFinite() && strength in 0f..1f)
+        require(listOf(center.x, center.y, center.z).all { it.isFinite() })
+        require(boneIndex !in lockedBones) { "The active paint bone is locked." }
+
+        val neighbors = if (mode == WeightPaintMode.SMOOTH) Array(mesh.vertices.size) { linkedSetOf<Int>() }.also { adjacency ->
+            mesh.indices.chunked(3).forEach { tri ->
+                val (a,b,c) = tri
+                adjacency[a].add(b); adjacency[a].add(c)
+                adjacency[b].add(a); adjacency[b].add(c)
+                adjacency[c].add(a); adjacency[c].add(b)
+            }
+        } else emptyArray()
+
+        val oldValues = rig.vertexWeights.map { influences -> influences.associate { it.boneIndex to it.weight } }
+        val painted = rig.vertexWeights.mapIndexed { vertexIndex, influences ->
+            val point = mesh.vertices[vertexIndex]
+            val dx = point.x-center.x; val dy = point.y-center.y; val dz = point.z-center.z
+            val distance = sqrt(dx*dx+dy*dy+dz*dz)
+            if (distance >= radius || strength == 0f) influences else {
+                val t = (1f-distance/radius).coerceIn(0f,1f)
+                val falloff = t*t*(3f-2f*t)*strength
+                val values = oldValues[vertexIndex].toMutableMap()
+                val current = values[boneIndex] ?: 0f
+                val desired = when (mode) {
+                    WeightPaintMode.ADD -> current + (1f-current)*falloff
+                    WeightPaintMode.REMOVE -> current*(1f-falloff)
+                    WeightPaintMode.REPLACE -> current+(1f-current)*falloff
+                    WeightPaintMode.SMOOTH -> {
+                        val adjacent = neighbors[vertexIndex]
+                        if (adjacent.isEmpty()) current else {
+                            val average = adjacent.map { oldValues[it][boneIndex] ?: 0f }.average().toFloat()
+                            current+(average-current)*falloff
+                        }
+                    }
+                }
+                values[boneIndex] = desired.coerceIn(0f,1f)
+                normalizeInfluences(values, influences.associate { it.boneIndex to it.weight }, lockedBones)
+            }
+        }
+        return rig.copy(vertexWeights = painted)
+    }
+
+    /** Replaces one vertex's complete influence set, normalizing it and enforcing the four-influence limit. */
+    fun setVertexWeights(
+        rig: AutoRigComponent,
+        vertexIndex: Int,
+        weights: List<VertexBoneWeight>,
+        lockedBones: Set<Int> = emptySet()
+    ): AutoRigComponent {
+        require(vertexIndex in rig.vertexWeights.indices)
+        require(weights.isNotEmpty() && weights.all { it.boneIndex in rig.bones.indices })
+        require(weights.map { it.boneIndex }.distinct().size == weights.size)
+        require(lockedBones.all { it in rig.bones.indices })
+        val previous = rig.vertexWeights[vertexIndex].associate { it.boneIndex to it.weight }
+        val requested = weights.associate { it.boneIndex to it.weight }
+        val normalized = normalizeInfluences(requested, previous, lockedBones)
+        return rig.copy(vertexWeights = rig.vertexWeights.toMutableList().also { it[vertexIndex] = normalized })
+    }
+
+    private fun normalizeInfluences(
+        requested: Map<Int, Float>,
+        previous: Map<Int, Float>,
+        lockedBones: Set<Int>
+    ): List<VertexBoneWeight> {
+        require(requested.values.all { it.isFinite() && it in 0f..1f })
+        val locked = previous.filterKeys { it in lockedBones }
+        require(locked.size <= 4) { "A vertex cannot retain more than four locked bone influences." }
+        val candidates = (requested + locked).filterValues { it > 0.00001f }
+        val selected = (locked.keys.mapNotNull { key -> candidates[key]?.let { key to it } } +
+            candidates.filterKeys { it !in lockedBones }.entries.sortedByDescending { it.value }
+                .take((4-locked.size).coerceAtLeast(0)).map { it.key to it.value }).toMap()
+        if (selected.isEmpty()) return listOf(VertexBoneWeight(0,1f))
+        val total = selected.values.sum().coerceAtLeast(0.000001f)
+        return selected.entries.map { VertexBoneWeight(it.key,it.value/total) }
+    }
+
+    fun renameBone(rig: AutoRigComponent, index: Int, name: String): AutoRigComponent {
+        require(index in rig.bones.indices && name.isNotBlank() && name.trim().length <= 64)
+        require(rig.bones.indices.none { it != index && rig.bones[it].name.equals(name.trim(), true) }) {
+            "Bone names must be unique."
+        }
+        return rig.copy(bones = rig.bones.toMutableList().also { it[index] = it[index].copy(name = name.trim()) })
+    }
+
+    fun setBoneEndpoints(rig: AutoRigComponent, index: Int, head: Float3, tail: Float3): AutoRigComponent {
+        require(index in rig.bones.indices)
+        val updated = rig.bones.toMutableList()
+        updated[index] = updated[index].copy(head = head, tail = tail)
+        return rig.copy(bones = updated)
+    }
+
     fun deform(mesh:EditableMesh,rig:AutoRigComponent):EditableMesh {
         require(mesh.vertices.size==rig.bindVertexCount) { "Mesh topology changed after rigging. Regenerate automatic weights." }
         val vertices=mesh.vertices.mapIndexed { i,p ->

@@ -89,7 +89,8 @@ internal fun TerrainAudioWorkshopDialog(
     var trimEnd by remember { mutableStateOf("5") }
     var audioGain by remember { mutableStateOf("1") }
     var result by remember { mutableStateOf("Terrain changes are applied to the selected editable mesh. Road geometry and edited WAV clips are saved as project assets.") }
-    var menuOpen by remember { mutableStateOf(false) }
+    var terrainMenuOpen by remember { mutableStateOf(false) }
+    var audioMenuOpen by remember { mutableStateOf(false) }
 
     fun refreshAudio() {
         val root = ProjectAssetPipeline.root(projectDirectory)
@@ -188,10 +189,10 @@ internal fun TerrainAudioWorkshopDialog(
                 Text("Terrain sculpting", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Box {
-                        OutlinedButton(onClick = { menuOpen = true }) { Text(selected?.name ?: "Select terrain object") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        OutlinedButton(onClick = { terrainMenuOpen = true }) { Text(selected?.name ?: "Select terrain object") }
+                        DropdownMenu(expanded = terrainMenuOpen, onDismissRequest = { terrainMenuOpen = false }) {
                             scene.objects.filter { it.editableMesh != null }.forEach { obj ->
-                                DropdownMenuItem(text = { Text(obj.name) }, onClick = { onSelectObject(obj.id); menuOpen = false })
+                                DropdownMenuItem(text = { Text(obj.name) }, onClick = { onSelectObject(obj.id); terrainMenuOpen = false })
                             }
                         }
                     }
@@ -233,9 +234,9 @@ internal fun TerrainAudioWorkshopDialog(
                 Text("WAV clip editor", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Box {
-                        OutlinedButton(onClick = { menuOpen = true }) { Text(selectedAudio?.name ?: "Select WAV clip") }
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            audioFiles.forEach { file -> DropdownMenuItem(text = { Text(file.relativeTo(projectDirectory).invariantSeparatorsPath) }, onClick = { selectedAudio = file; menuOpen = false }) }
+                        OutlinedButton(onClick = { audioMenuOpen = true }) { Text(selectedAudio?.name ?: "Select WAV clip") }
+                        DropdownMenu(expanded = audioMenuOpen, onDismissRequest = { audioMenuOpen = false }) {
+                            audioFiles.forEach { file -> DropdownMenuItem(text = { Text(file.relativeTo(projectDirectory).invariantSeparatorsPath) }, onClick = { selectedAudio = file; audioMenuOpen = false }) }
                         }
                     }
                     OutlinedButton(onClick = { refreshAudio() }) { Text("Refresh") }

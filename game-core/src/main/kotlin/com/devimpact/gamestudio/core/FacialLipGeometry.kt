@@ -3,6 +3,9 @@ package com.devimpact.gamestudio.core
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.sqrt
+import kotlinx.serialization.Serializable
 
 /**
  * Builds a continuous, indexed upper/lower lip surface with shared mouth-corner vertices.
@@ -11,6 +14,41 @@ import kotlin.math.sin
  * upper/lower vermilion and support curves. It is a procedural base geometry, not a
  * complete anatomical oral cavity or a skin-integrated facial retopology operation.
  */
+@Serializable
+data class LipGeometryControls(
+    val upperRaise: Float = 0f,
+    val upperLowering: Float = 0f,
+    val lowerRaise: Float = 0f,
+    val lowerLowering: Float = 0f,
+    val upperThickness: Float = 0f,
+    val lowerThickness: Float = 0f,
+    val protrusion: Float = 0f,
+    val width: Float = 0f,
+    val cupidBow: Float = 0f,
+    val leftCorner: Float = 0f,
+    val rightCorner: Float = 0f,
+    val pucker: Float = 0f,
+    val stretch: Float = 0f,
+    val compression: Float = 0f,
+    val symmetry: Boolean = false
+) {
+    init {
+        val signed = listOf(upperRaise, upperLowering, lowerRaise, lowerLowering,
+            upperThickness, lowerThickness, protrusion, width, cupidBow,
+            leftCorner, rightCorner, stretch)
+        require(signed.all { it.isFinite() && it in -1f..1f })
+        require(pucker.isFinite() && pucker in 0f..1f)
+        require(compression.isFinite() && compression in 0f..1f)
+    }
+}
+
+data class LipGeometryDeformationReport(
+    val affectedVertexCount: Int,
+    val maximumDisplacement: Float,
+    val topologyPreserved: Boolean,
+    val validation: LipGeometryValidation
+)
+
 data class LipGeometryValidation(
     val vertexCount: Int,
     val triangleCount: Int,
@@ -142,6 +180,86 @@ object FacialLipGeometry {
             morphTargets = emptyList()
         )
         return rebuilt to validate(rebuilt)
+    }
+
+    /**
+     * Evaluates every pose from the supplied bind primitive; repeated edits never accumulate.
+     * Region weights are derived from the authored upper/lower surface UV parameterization.
+     */
+    fun deform(bind: GltfPrimitive, controls: LipGeometryControls): Pair<GltfPrimitive, LipGeometryDeformationReport> {
+        require(bind.name == "lips") { "Lip deformation requires the generated lips primitive." }
+        val minX = bind.vertices.minOf { it.position.x }
+        val maxX = bind.vertices.maxOf { it.position.x }
+        val minY = bind.vertices.minOf { it.position.y }
+        val maxY = bind.vertices.maxOf { it.position.y }
+        val minZ = bind.vertices.minOf { it.position.z }
+        val height = (maxY - minY).coerceAtLeast(0.0001f)
+        val width = (maxX - minX).coerceAtLeast(0.0001f)
+        val centerX = (minX + maxX) * 0.5f
+        val centerY = (minY + maxY) * 0.5f
+        val leftCorner = if (controls.symmetry) (controls.leftCorner + controls.rightCorner) * 0.5f else controls.leftCorner
+        val rightCorner = if (controls.symmetry) leftCorner else controls.rightCorner
+        val vertices = bind.vertices.map { vertex ->
+            val u = vertex.uv.first.coerceIn(0f, 1f)
+            val v = vertex.uv.second.coerceIn(0f, 1f)
+            val t = u * 2f - 1f
+            val arch = sin(u * PI).toFloat().coerceAtLeast(0f)
+            val upper = v > 0.5f
+            val region = if (upper) ((v - 0.5f) * 2f).coerceIn(0f, 1f)
+                else ((0.5f - v) * 2f).coerceIn(0f, 1f)
+            val sideWeight = if (t < 0f) (1f - u * 2f).coerceIn(0f, 1f) else ((u - 0.5f) * 2f).coerceIn(0f, 1f)
+            val corner = if (t < 0f) leftCorner else rightCorner
+            var x = centerX + (vertex.position.x - centerX) * (1f + controls.width * 0.18f)
+            x += t * abs(t) * controls.stretch * width * 0.10f
+            var y = vertex.position.y
+            if (upper) {
+                y += (controls.upperRaise - controls.upperLowering) * arch * height * 0.22f
+                y += controls.upperThickness * arch * region * height * 0.18f
+                y += controls.cupidBow * arch * (1f - abs(t)) * height * 0.035f
+                y -= controls.compression * arch * height * 0.055f
+            } else {
+                y += (controls.lowerRaise - controls.lowerLowering) * arch * height * 0.22f
+                y -= controls.lowerThickness * arch * region * height * 0.18f
+                y += controls.compression * arch * height * 0.055f
+            }
+            y += corner * sideWeight * arch * height * 0.16f
+            val z = vertex.position.z - (controls.protrusion * 0.10f + controls.pucker * 0.12f) * arch * region * height
+            vertex.copy(position = Vec3(x, y, z))
+        }
+        val normalSums = MutableList(vertices.size) { Vec3() }
+        bind.indices.toList().chunked(3).filter { it.size == 3 && it.all { index -> index in vertices.indices } }.forEach { tri ->
+            val a = vertices[tri[0]].position
+            val b = vertices[tri[1]].position
+            val c = vertices[tri[2]].position
+            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
+            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
+            val n = Vec3(ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x)
+            tri.forEach { index ->
+                val old = normalSums[index]
+                normalSums[index] = Vec3(old.x + n.x, old.y + n.y, old.z + n.z)
+            }
+        }
+        val normalized = vertices.mapIndexed { index, vertex ->
+            val n = normalSums[index]
+            val length = sqrt(n.x * n.x + n.y * n.y + n.z * n.z)
+            if (length > 1e-8f) vertex.copy(normal = Vec3(n.x / length, n.y / length, n.z / length)) else vertex
+        }
+        val posed = bind.copy(vertices = normalized)
+        val maxDisplacement = vertices.indices.maxOfOrNull { index ->
+            val a = bind.vertices[index].position
+            val b = vertices[index].position
+            sqrt((a.x-b.x)*(a.x-b.x) + (a.y-b.y)*(a.y-b.y) + (a.z-b.z)*(a.z-b.z))
+        } ?: 0f
+        val affected = vertices.indices.count { vertices[it].position != bind.vertices[it].position }
+        val validation = validate(posed)
+        val report = LipGeometryDeformationReport(
+            affected, maxDisplacement,
+            bind.indices.contentEquals(posed.indices) && bind.quadFaces == posed.quadFaces &&
+                bind.quadFeatureLoops == posed.quadFeatureLoops && bind.vertices.size == posed.vertices.size,
+            validation
+        )
+        require(report.topologyPreserved && validation.isValid) { "Lip deformation violated topology validation: $validation" }
+        return posed to report
     }
 
     fun validate(primitive: GltfPrimitive): LipGeometryValidation {

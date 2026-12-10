@@ -251,7 +251,6 @@ data class CharacterMaterialSetComponent(
 ) {
     init {
         require(layers.isNotEmpty() && layers.size <= 256)
-        require(layers.map { it.materialName }.distinct().size == layers.size)
         require(layers.zipWithNext().all { (a, b) -> a.indexStart + a.indexCount <= b.indexStart })
     }
 }

@@ -2399,8 +2399,17 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         require(facialBlendShapes == null || facialBlendShapes.bindVertexCount == mesh.vertices.size) {
             "Facial blend-shape bind topology does not match the character mesh."
         }
+        require((facialRig == null && facialBlendShapes == null) || facialBindMesh != null) {
+            "Facial authoring data requires its immutable bind mesh."
+        }
+        require(facialBindMesh == null || (
+            facialBindMesh.vertices.size == mesh.vertices.size &&
+                facialBindMesh.indices == mesh.indices &&
+                facialBindMesh.quadFaces == mesh.quadFaces
+        )) { "Facial bind surface topology does not match the character mesh." }
         obj.facialRig = facialRig
         obj.facialBlendShapes = facialBlendShapes
+        obj.facialBindMesh = facialBindMesh
     }
 
     fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {

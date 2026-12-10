@@ -1534,7 +1534,7 @@ class RunnerRenderer(
         GLES30.glUniform3f(materialLocation, mesh.metallic, mesh.roughness, 0f)
         val cpuFallback = palette.size > 48
         val gpuSkinning = palette.isNotEmpty() && !cpuFallback
-        val activeMorphCount = minOf(morphWeights.size, mesh.morphTargets.size, 16)
+        val activeMorphCount = minOf(mesh.morphTargets.size, 16)
         val gpuMorphing = !cpuFallback && mesh.morphTargets.size <= 16 && activeMorphCount > 0 &&
             morphWeights.take(activeMorphCount).any { it != 0f } &&
             mesh.morphPositionTexture != 0 && mesh.morphNormalTexture != 0

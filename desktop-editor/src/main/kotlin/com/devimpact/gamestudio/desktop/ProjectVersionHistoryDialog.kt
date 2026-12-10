@@ -87,8 +87,10 @@ internal fun ProjectVersionHistoryDialog(projectDirectory:File,onStatus:(String)
                 Button(enabled=selectedId!=null,onClick={
                     runCatching { control.analyzeRestore(selectedId!!) }.onSuccess { plan ->
                         if(plan.conflicts.isEmpty()) {
-                            restorePlan=plan
-                            restore(ConflictResolution.RESTORE_VERSION)
+                            runCatching { control.restore(plan.version.id,ConflictResolution.RESTORE_VERSION) }.onSuccess { result ->
+                                message="Restored ${result.restoredFiles} file(s) and removed ${result.deletedFiles}. Backup: ${result.backupVersion.id}"
+                                onStatus(message); refreshHistory()
+                            }.onFailure { message="Restore failed: ${it.message}" }
                         } else {
                             restorePlan=plan
                             message="Restore paused: ${plan.conflicts.size} file conflict(s) need a resolution."

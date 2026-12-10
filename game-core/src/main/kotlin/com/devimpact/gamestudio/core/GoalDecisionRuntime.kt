@@ -101,7 +101,7 @@ class GoalDecisionRuntime(initialValues:Map<String,Double> = emptyMap(),private 
         val allowed=when(state) {
             GoalAgentState.IDLE->setOf(GoalAgentState.EVALUATING)
             GoalAgentState.EVALUATING->setOf(GoalAgentState.PLANNING,GoalAgentState.WAITING_FOR_EVENT,GoalAgentState.FAILED)
-            GoalAgentState.PLANNING->setOf(GoalAgentState.EXECUTING,GoalAgentState.EVALUATING,GoalAgentState.WAITING_FOR_EVENT)
+            GoalAgentState.PLANNING->setOf(GoalAgentState.EXECUTING,GoalAgentState.EVALUATING,GoalAgentState.WAITING_FOR_EVENT,GoalAgentState.SUCCEEDED,GoalAgentState.FAILED)
             GoalAgentState.EXECUTING->setOf(GoalAgentState.SUCCEEDED,GoalAgentState.FAILED)
             GoalAgentState.WAITING_FOR_EVENT->setOf(GoalAgentState.EVALUATING,GoalAgentState.IDLE)
             GoalAgentState.SUCCEEDED,GoalAgentState.FAILED->setOf(GoalAgentState.EVALUATING,GoalAgentState.IDLE)

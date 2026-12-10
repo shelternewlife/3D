@@ -1995,6 +1995,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 obj.facialBlendShapes = null
             }
             obj.facialRig = null
+            obj.facialBindMesh = null
             obj.anatomicalFacialRig = null
             obj.anatomicalFacialBindMesh = null
             obj.anatomicalFacialPose = emptyList()

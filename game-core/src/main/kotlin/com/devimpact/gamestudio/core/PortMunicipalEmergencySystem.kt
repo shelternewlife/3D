@@ -36,8 +36,8 @@ import kotlin.math.*
 @Serializable data class MunicipalWorkTask(val id:String,val kind:MunicipalTaskKind,val targetId:String,val position:Float3,val requiredWorkSeconds:Float,val remainingWorkSeconds:Float,val assignedUnitId:String?=null,val status:MunicipalTaskStatus=MunicipalTaskStatus.OPEN,val materialCostMinor:Long=0L) {
  init { require(id.isNotBlank()&&targetId.isNotBlank()&&requiredWorkSeconds>0f&&remainingWorkSeconds>=0f&&materialCostMinor>=0L) }
 }
-@Serializable data class MunicipalFacilityRecord(val id:String,val name:String,val position:Float3,val capacity:Int,val condition:Float=1f,val active:Boolean=true,val inspectionDueSeconds:Float=86400f) {
- init { require(id.isNotBlank()&&name.isNotBlank()&&capacity>0&&condition in 0f..1f&&inspectionDueSeconds>=0f) }
+@Serializable data class MunicipalFacilityRecord(val id:String,val name:String,val position:Float3,val capacity:Int,val condition:Float=1f,val active:Boolean=true,val inspectionDueSeconds:Float=86400f,val occupiedUnits:Int=0) {
+ init { require(id.isNotBlank()&&name.isNotBlank()&&capacity>0&&condition in 0f..1f&&inspectionDueSeconds>=0f&&occupiedUnits in 0..capacity) }
 }
 @Serializable data class PublicParkRecord(val id:String,val name:String,val position:Float3,val areaSquareMeters:Float,val cleanliness:Float=1f,val vegetationHealth:Float=1f,val visitorCount:Int=0) {
  init { require(id.isNotBlank()&&name.isNotBlank()&&areaSquareMeters>0f&&cleanliness in 0f..1f&&vegetationHealth in 0f..1f&&visitorCount>=0) }
@@ -45,7 +45,7 @@ import kotlin.math.*
 @Serializable data class EmergencyIncident(val id:String,val kind:EmergencyKind,val position:Float3,val severity:Float,val radiusMeters:Float,val status:EmergencyStatus=EmergencyStatus.REPORTED,val elapsedSeconds:Float=0f,val peopleAtRisk:Int=0,val peopleEvacuated:Int=0,val progress:Float=0f,val assignedUnitIds:List<String> = emptyList()) {
  init { require(id.isNotBlank()&&severity in 0f..1f&&radiusMeters>0f&&elapsedSeconds>=0f&&peopleAtRisk>=0&&peopleEvacuated in 0..peopleAtRisk&&progress in 0f..1f) }
 }
-@Serializable data class EmergencyResponseUnit(val id:String,val objectId:String,val kind:EmergencyUnitKind,val position:Float3,val speedMetersPerSecond:Float=8f,val capability:Float=0.7f,val status:EmergencyUnitStatus=EmergencyUnitStatus.AVAILABLE,val incidentId:String?=null) {
+@Serializable data class EmergencyResponseUnit(val id:String,val objectId:String,val kind:EmergencyUnitKind,val position:Float3,val speedMetersPerSecond:Float=8f,val capability:Float=0.7f,val status:EmergencyUnitStatus=EmergencyUnitStatus.AVAILABLE,val incidentId:String?=null,val homePosition:Float3=position) {
  init { require(id.isNotBlank()&&objectId.isNotBlank()&&speedMetersPerSecond>0f&&capability in 0f..1f) }
 }
 @Serializable data class PortMunicipalEmergencySnapshot(
@@ -158,6 +158,23 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
   require(id !in facilities);val obj=scene.create(GameObjectType.CUBE,"Municipal facility $name");obj.transform=ObjectTransform(position,scale=Float3(3f,2f,3f));obj.collider=ColliderComponent(ColliderShape.BOX,radius=3f,height=4f)
   return MunicipalFacilityRecord(id,name,position,capacity).also{facilities[id]=it}
  }
+ fun occupyFacility(id:String,serviceId:String,units:Int=1):MunicipalFacilityRecord {
+  require(serviceId.isNotBlank()&&units>0);val f=facilities[id]?:error("Facility not found.")
+  require(f.active&&f.condition>=.2f&&f.occupiedUnits+units<=f.capacity){"Facility is unavailable or at capacity."}
+  return f.copy(occupiedUnits=f.occupiedUnits+units).also{facilities[id]=it}
+ }
+ fun releaseFacility(id:String,units:Int=1):MunicipalFacilityRecord {
+  require(units>0);val f=facilities[id]?:error("Facility not found.");require(f.occupiedUnits>=units)
+  return f.copy(occupiedUnits=f.occupiedUnits-units).also{facilities[id]=it}
+ }
+ fun enterPark(id:String,visitors:Int=1):PublicParkRecord {
+  require(visitors>0);val p=parks[id]?:error("Park not found.")
+  return p.copy(visitorCount=Math.addExact(p.visitorCount,visitors)).also{parks[id]=it}
+ }
+ fun leavePark(id:String,visitors:Int=1):PublicParkRecord {
+  require(visitors>0);val p=parks[id]?:error("Park not found.");require(p.visitorCount>=visitors)
+  return p.copy(visitorCount=p.visitorCount-visitors).also{parks[id]=it}
+ }
  fun addResponseUnit(scene:GameObjectScene,id:String,kind:EmergencyUnitKind,position:Float3,speed:Float=8f,capability:Float=.7f):EmergencyResponseUnit {
   require(id !in units)
   val vehicleKind=when(kind){EmergencyUnitKind.FIRE_ENGINE->VehicleKind.FIRE_ENGINE;EmergencyUnitKind.CIVIL_DEFENCE->VehicleKind.CIVIL_DEFENCE;EmergencyUnitKind.RESCUE_BOAT->VehicleKind.BOAT;EmergencyUnitKind.AMBULANCE->VehicleKind.AMBULANCE;EmergencyUnitKind.ENGINEERING_TEAM->VehicleKind.TOW_TRUCK}
@@ -210,6 +227,14 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
    }
   }
   units.values.toList().forEach{u->
+   if(u.status==EmergencyUnitStatus.RETURNING) {
+    val dx=u.homePosition.x-u.position.x;val dy=u.homePosition.y-u.position.y;val dz=u.homePosition.z-u.position.z
+    val dist=sqrt(dx*dx+dy*dy+dz*dz);val step=u.speedMetersPerSecond*dt
+    val pos=if(dist<=step||dist<.01f)u.homePosition else Float3(u.position.x+dx/dist*step,u.position.y+dy/dist*step,u.position.z+dz/dist*step)
+    scene.find(u.objectId)?.let{it.transform=it.transform.copy(position=pos)}
+    units[u.id]=if(pos==u.homePosition)u.copy(position=pos,status=EmergencyUnitStatus.AVAILABLE,incidentId=null) else u.copy(position=pos)
+    return@forEach
+   }
    val incident=u.incidentId?.let{incidents[it]}?:return@forEach
    val obj=scene.find(u.objectId)
    if(u.status==EmergencyUnitStatus.RESPONDING) {

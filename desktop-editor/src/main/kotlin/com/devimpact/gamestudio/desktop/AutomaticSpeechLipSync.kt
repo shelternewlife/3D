@@ -1,6 +1,7 @@
 package com.devimpact.gamestudio.desktop
 
 import java.io.File
+import javax.sound.sampled.AudioSystem
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -224,21 +225,15 @@ class WhisperCppMfaSpeechAnalyzer(private val toolchain: SpeechLipSyncToolchain)
     }
 
     private fun wavDurationSeconds(file: File): Double {
-        // RIFF/WAVE duration is derived from the PCM data size and byte rate.
-        file.inputStream().use { input ->
-            val header = ByteArray(44)
-            if (input.read(header) != header.size) return 0.0
-            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
-                String(header, 8, 4, Charsets.US_ASCII) != "WAVE") return 0.0
-            fun intAt(offset: Int): Long =
-                (header[offset].toLong() and 0xff) or
-                    ((header[offset + 1].toLong() and 0xff) shl 8) or
-                    ((header[offset + 2].toLong() and 0xff) shl 16) or
-                    ((header[offset + 3].toLong() and 0xff) shl 24)
-            val byteRate = intAt(28)
-            val dataSize = intAt(40)
-            if (byteRate <= 0 || dataSize < 0) return 0.0
-            return dataSize.toDouble() / byteRate.toDouble()
+        return try {
+            AudioSystem.getAudioInputStream(file).use { stream ->
+                val frameRate = stream.format.frameRate.toDouble()
+                val frameLength = stream.frameLength
+                if (!frameRate.isFinite() || frameRate <= 0.0 || frameLength <= 0L) 0.0
+                else frameLength.toDouble() / frameRate
+            }
+        } catch (_: Exception) {
+            0.0
         }
     }
 }

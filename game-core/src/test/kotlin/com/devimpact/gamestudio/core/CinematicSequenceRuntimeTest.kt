@@ -47,6 +47,7 @@ class CinematicSequenceRuntimeTest {
         runtime.setPlaying(true)
         runtime.skipShot()
         assertEquals(1,runtime.snapshot().shotIndex)
+        assertTrue(runtime.snapshot().triggeredEvents.contains("signal-detected"))
     }
 
     @Test fun cinematicSequenceStatePersistsAndRestores() {

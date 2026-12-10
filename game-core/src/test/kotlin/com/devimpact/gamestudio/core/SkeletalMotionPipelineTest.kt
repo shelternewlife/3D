@@ -50,7 +50,7 @@ class SkeletalMotionPipelineTest {
         val footIndex=rig.bones.indexOfFirst { it.name=="Foot_L" }
         val foot=AutoRigging.posedTail(rig,footIndex)
         val grounded=controller.solveFoot("L",Float3(foot.x,foot.y+0.03f,foot.z))
-        assertTrue(grounded.bones[rig.bones.indexOfFirst { it.name=="Thigh_L"}].rotationDegrees.isFinite())
+        val thighRotation=grounded.bones[rig.bones.indexOfFirst { it.name=="Thigh_L"}].rotationDegrees\n        assertTrue(listOf(thighRotation.x,thighRotation.y,thighRotation.z).all { it.isFinite() })
     }
 
     @Test fun surfaceGroundingSamplesBothFeetAndAdjustsTargets() {

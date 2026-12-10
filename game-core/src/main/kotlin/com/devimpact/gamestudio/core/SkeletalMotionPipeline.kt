@@ -162,7 +162,7 @@ class MotionCaptureRecorder3D(private val framesPerSecond: Int = 30, private val
 
 /** Maps captured source joints onto a target rig by explicit names and applies scale correction. */
 object MotionRetargeter3D {
-    fun retarget(source: MotionCaptureClip3D, target: AutoRigComponent, profile: MotionRetargetProfile3D): RigAnimationClip {
+    fun retargetRootMotion(source: MotionCaptureClip3D, profile: MotionRetargetProfile3D): List<Float3> =\n        source.frames.map { it.rootTranslation * profile.translationScale }\n\n    fun retarget(source: MotionCaptureClip3D, target: AutoRigComponent, profile: MotionRetargetProfile3D): RigAnimationClip {
         val targetNames=target.bones.map { it.name.lowercase() }.toSet()
         require(profile.sourceToTargetBone.values.all { it.lowercase() in targetNames }) {
             "Retarget profile references a target bone that does not exist."
@@ -235,10 +235,10 @@ class SkeletalMotionController3D(
         transitionFrom=null; transitionElapsed=transitionDuration
     }
 
-    fun solveHand(side: String, targetWorld: Float3, poleWorld: Float3? = null, iterations: Int = 40): AutoRigComponent {
+    fun solveHand(side: String, targetLocal: Float3, poleWorld: Float3? = null, iterations: Int = 40): AutoRigComponent {
         require(side=="L" || side=="R")
         val names=listOf("UpperArm_$side","Forearm_$side","Hand_$side")
-        return solveNamedChain(names,targetWorld,poleWorld,iterations)
+        return solveNamedChain(names,targetLocal,poleWorld,iterations)
     }
 
     fun solveFoot(side: String, targetWorld: Float3, poleWorld: Float3? = null, iterations: Int = 40): AutoRigComponent {

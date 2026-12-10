@@ -139,4 +139,45 @@ class UtilityNetworkSystemTest {
         assertEquals(95f,system.wastewaterPlant("city-treatment")!!.treatedWaterQuality,0.001f)
     }
 
+    @Test fun electricalLoadCalculatesVoltageDropAndBrownout() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"grid-source",UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.SOURCE,Float3(),
+            capacity=5000f,productionPerSecond=2000f,voltageV=230f)
+        val factory=system.createNode(scene,"heavy-factory",UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.CONSUMER,
+            Float3(10f,0f,0f),demandPerSecond=1000f,voltageV=230f)
+        system.connect(scene,"long-resistive-line","grid-source","heavy-factory",2000f,resistanceOhms=0.1f)
+        system.advance(scene,1f)
+        assertTrue(system.node(factory.id)!!.currentA>4000f)
+        assertTrue(system.electricalVoltage(factory.id)<230f*0.9f)
+        assertFalse(system.node(factory.id)!!.powered)
+    }
+
+    @Test fun waterPressureUsesElevationAndPipeFriction() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"low-reservoir",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,
+            Float3(),capacity=100f,initialStored=20f,pressureKpa=100f)
+        val highTap=system.createNode(scene,"high-tap",UtilityNetworkKind.WATER,UtilityNodeRole.CONSUMER,
+            Float3(10f,8f,0f),demandPerSecond=1f)
+        system.connect(scene,"rising-main","low-reservoir","high-tap",2f,diameterMeters=0.05f)
+        system.advance(scene,1f)
+        assertTrue(system.hydraulicPressureKpa(highTap.id)<50f)
+        assertFalse(system.node(highTap.id)!!.powered)
+    }
+
+    @Test fun telecomLinksReportLatencyAndPacketLoss() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createTelecomExchange(scene,"metro-exchange",Float3(),2f)
+        val router=system.createNode(scene,"fiber-router",UtilityNetworkKind.TELECOMMUNICATIONS,
+            UtilityNodeRole.CONSUMER,Float3(10f,0f,0f),demandPerSecond=1f)
+        system.connect(scene,"fiber-trunk","metro-exchange","fiber-router",2f,latencyMs=14f,packetLossRate=0.05f)
+        system.advance(scene,1f)
+        val (latency,loss)=system.telecomQuality(router.id)
+        assertTrue(latency>=14f)
+        assertEquals(0.05f,loss,0.001f)
+        assertTrue(system.node(router.id)!!.powered)
+    }
+
 }

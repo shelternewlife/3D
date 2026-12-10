@@ -37,12 +37,18 @@ import kotlin.math.sqrt
     val suppliedLastStep:Float=0f,
     val powered:Boolean=false,
     val cumulativeDelivered:Float=0f,
-    val cumulativeProduced:Float=0f
+    val cumulativeProduced:Float=0f,
+    val pressureKpa:Float=300f,
+    val voltageV:Float=230f,
+    val currentA:Float=0f,
+    val powerLossW:Float=0f,
+    val networkLatencyMs:Float=0f,
+    val packetLossRate:Float=0f
 ) {
     init {
         require(id.isNotBlank()&&sceneObjectId.isNotBlank())
-        require(listOf(stored,capacity,productionPerSecond,demandPerSecond,deliveredLastStep,suppliedLastStep,cumulativeDelivered,cumulativeProduced).all{it.isFinite()&&it>=0f})
-        require(stored<=capacity&&productionPerSecond>=0f&&demandPerSecond>=0f)
+        require(listOf(stored,capacity,productionPerSecond,demandPerSecond,deliveredLastStep,suppliedLastStep,cumulativeDelivered,cumulativeProduced,pressureKpa,voltageV,currentA,powerLossW,networkLatencyMs,packetLossRate).all{it.isFinite()&&it>=0f})
+        require(stored<=capacity&&productionPerSecond>=0f&&demandPerSecond>=0f&&packetLossRate<=1f)
         require(role==UtilityNodeRole.CONSUMER||demandPerSecond==0f)
         require(role==UtilityNodeRole.SOURCE||productionPerSecond==0f)
     }
@@ -56,11 +62,17 @@ import kotlin.math.sqrt
     val capacityPerSecond:Float,
     val open:Boolean=true,
     val integrity:Float=1f,
-    val leakRate:Float=0f
+    val leakRate:Float=0f,
+    val diameterMeters:Float=0.25f,
+    val frictionFactor:Float=0.025f,
+    val resistanceOhms:Float=0.02f,
+    val latencyMs:Float=2f,
+    val packetLossRate:Float=0f
 ) {
     init {
         require(id.isNotBlank()&&sceneObjectId.isNotBlank()&&fromNodeId.isNotBlank()&&toNodeId.isNotBlank()&&fromNodeId!=toNodeId)
         require(capacityPerSecond.isFinite()&&capacityPerSecond>0f&&integrity.isFinite()&&integrity in 0f..1f&&leakRate.isFinite()&&leakRate>=0f)
+        require(diameterMeters.isFinite()&&diameterMeters in 0.01f..5f&&frictionFactor.isFinite()&&frictionFactor in 0.005f..0.1f&&resistanceOhms.isFinite()&&resistanceOhms>=0f&&latencyMs.isFinite()&&latencyMs>=0f&&packetLossRate.isFinite()&&packetLossRate in 0f..1f)
     }
 }
 @Serializable data class UtilityNetworkSnapshot(val nodes:List<UtilityNetworkNode> = emptyList(),val pipes:List<UtilityPipe> = emptyList(),val outageNetworks:Set<UtilityNetworkKind> = emptySet(),val powerStations:List<UtilityPowerStationState> = emptyList(),val wastewaterPlants:List<WastewaterTreatmentState> = emptyList()) {
@@ -145,11 +157,12 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
 
     fun createNode(
         scene:GameObjectScene,id:String,network:UtilityNetworkKind,role:UtilityNodeRole,position:Float3,
-        capacity:Float=0f,initialStored:Float=0f,productionPerSecond:Float=0f,demandPerSecond:Float=0f
+        capacity:Float=0f,initialStored:Float=0f,productionPerSecond:Float=0f,demandPerSecond:Float=0f,
+        pressureKpa:Float=300f,voltageV:Float=230f,powerFactor:Float=0.95f
     ):UtilityNetworkNode {
         require(id.isNotBlank()&&id !in nodes)
         require(capacity.isFinite()&&capacity>=0f&&initialStored.isFinite()&&initialStored in 0f..capacity)
-        require(productionPerSecond.isFinite()&&productionPerSecond>=0f&&demandPerSecond.isFinite()&&demandPerSecond>=0f)
+        require(productionPerSecond.isFinite()&&productionPerSecond>=0f&&demandPerSecond.isFinite()&&demandPerSecond>=0f&&pressureKpa.isFinite()&&pressureKpa>=0f&&voltageV.isFinite()&&voltageV>=0f&&powerFactor.isFinite()&&powerFactor in 0.1f..1f)
         val obj=scene.create(GameObjectType.CUBE,"Utility $network $id")
         obj.transform=ObjectTransform(position,scale=Float3(0.55f,0.55f,0.55f))
         obj.material=MaterialComponent(color=when(network){
@@ -164,10 +177,11 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
             obj.light=LightComponent(kind="POINT",intensity=0f,enabled=false)
         return UtilityNetworkNode(id,obj.id,network,role,position,initialStored,capacity,
             if(role==UtilityNodeRole.SOURCE)productionPerSecond else 0f,
-            if(role==UtilityNodeRole.CONSUMER)demandPerSecond else 0f).also{nodes[id]=it}
+            if(role==UtilityNodeRole.CONSUMER)demandPerSecond else 0f,pressureKpa=pressureKpa,voltageV=voltageV).also{nodes[id]=it}
     }
 
-    fun connect(scene:GameObjectScene,id:String,fromNodeId:String,toNodeId:String,capacityPerSecond:Float):UtilityPipe {
+    fun connect(scene:GameObjectScene,id:String,fromNodeId:String,toNodeId:String,capacityPerSecond:Float,
+        diameterMeters:Float=0.25f,frictionFactor:Float=0.025f,resistanceOhms:Float=0.02f,latencyMs:Float=2f,packetLossRate:Float=0f):UtilityPipe {
         require(id.isNotBlank()&&id !in pipes&&capacityPerSecond.isFinite()&&capacityPerSecond>0f)
         val from=nodes[fromNodeId]?:error("Pipe source node does not exist.")
         val to=nodes[toNodeId]?:error("Pipe destination node does not exist.")
@@ -188,7 +202,8 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
             UtilityNetworkKind.TELECOMMUNICATIONS->Float3(0.15f,0.72f,0.78f)
         })
         obj.collider=ColliderComponent(ColliderShape.CAPSULE,isTrigger=true,radius=0.09f,height=length)
-        return UtilityPipe(id,obj.id,fromNodeId,toNodeId,from.network,capacityPerSecond).also{pipes[id]=it}
+        return UtilityPipe(id,obj.id,fromNodeId,toNodeId,from.network,capacityPerSecond,diameterMeters=diameterMeters,
+            frictionFactor=frictionFactor,resistanceOhms=resistanceOhms,latencyMs=latencyMs,packetLossRate=packetLossRate).also{pipes[id]=it}
     }
 
     fun setValve(scene:GameObjectScene,pipeId:String,open:Boolean):UtilityPipe {
@@ -243,7 +258,9 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
             }
             val fuelBased=station.type in setOf(UtilityPowerPlantType.NATURAL_GAS,UtilityPowerPlantType.COAL,UtilityPowerPlantType.NUCLEAR,UtilityPowerPlantType.DIESEL)
             val available=station.active&&UtilityNetworkKind.ELECTRICITY !in outageNetworks&&(!fuelBased||station.fuelStored>0f)
-            val output=if(available)station.ratedOutputPerSecond*station.efficiency*factor else 0f
+            val rated=station.ratedOutputPerSecond*station.efficiency*factor
+            val fuelLimited=if(fuelBased&&deltaSeconds>0f&&station.fuelUsePerUnit>0f)station.fuelStored/(station.fuelUsePerUnit*deltaSeconds)else rated
+            val output=if(available)minOf(rated,fuelLimited)else 0f
             val fuelUse=if(fuelBased)output*deltaSeconds*station.fuelUsePerUnit else 0f
             val next=station.copy(fuelStored=(station.fuelStored-fuelUse).coerceAtLeast(0f),generatedTotal=station.generatedTotal+output*deltaSeconds)
             powerStations[station.id]=next
@@ -277,7 +294,11 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                     val source=working[sourceId]?:return@forEach
                     if(!source.active||source.stored<=0f)return@forEach
                     val pathCapacity=path.drop(1).mapNotNull{pipes[it]}.minOfOrNull{p->
-                        if(p.open&&p.integrity>0f)p.capacityPerSecond*deltaSeconds*(p.integrity)- (leakByPipe[p.id]?:0f) else 0f
+                        if(p.open&&p.integrity>0f){
+                            val area=3.14159265f*p.diameterMeters*p.diameterMeters*0.25f
+                            val maxVelocity=when(p.network){UtilityNetworkKind.WATER,UtilityNetworkKind.SEWER->3f;UtilityNetworkKind.GAS->12f;else->Float.MAX_VALUE}
+                            minOf(p.capacityPerSecond,maxVelocity*area*1000f)*deltaSeconds*p.integrity-(leakByPipe[p.id]?:0f)
+                        }else 0f
                     }?:0f
                     val amount=minOf(remaining,source.stored,pathCapacity.coerceAtLeast(0f))
                     if(amount>0f){
@@ -285,9 +306,37 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                         remaining-=amount;delivered+=amount
                     }
                 }
-                val powered=remaining<=0.0001f&&consumer.demandPerSecond>0f
+                val selectedPath=paths.firstOrNull{path->path.drop(1).any{it in pipes.keys}}
+                val pathPipes=selectedPath?.drop(1)?.mapNotNull{pipes[it]}?:emptyList()
+                val sourceNode=selectedPath?.firstOrNull()?.let{working[it]}
+                val flowLps=if(deltaSeconds>0f)delivered/deltaSeconds else 0f
+                val pressureLoss=pathPipes.sumOf{pipe->
+                    val from=working[pipe.fromNodeId];val to=working[pipe.toNodeId]
+                    if(from==null||to==null)0f else {
+                        val dx=to.position.x-from.position.x;val dy=to.position.y-from.position.y;val dz=to.position.z-from.position.z
+                        val length=sqrt(dx*dx+dy*dy+dz*dz).coerceAtLeast(0.1f)
+                        val area=3.14159265f*pipe.diameterMeters*pipe.diameterMeters*0.25f
+                        val velocity=(flowLps/1000f)/area
+                        val headLoss=pipe.frictionFactor*(length/pipe.diameterMeters)*(velocity*velocity/(2f*9.81f))
+                        9.81f*headLoss
+                    }
+                }
+                val elevationRise=if(sourceNode==null)0f else (consumer.position.y-sourceNode.position.y).coerceAtLeast(0f)*9.81f
+                val pressure=(sourceNode?.pressureKpa?:0f)-elevationRise-pressureLoss
+                val current=if(kind==UtilityNetworkKind.ELECTRICITY&&consumer.voltageV>0f)
+                    consumer.demandPerSecond*1000f/(consumer.voltageV*0.95f) else 0f
+                val resistance=pathPipes.sumOf{it.resistanceOhms}
+                val voltage=((sourceNode?.voltageV?:consumer.voltageV)-current*resistance).coerceAtLeast(0f)
+                val powerLoss=current*current*resistance
+                val latency=pathPipes.sumOf{it.latencyMs}+(pathPipes.size*0.5f)
+                val packetLoss=1f-pathPipes.fold(1f){reliability,pipe->reliability*(1f-pipe.packetLossRate)}
+                val pressureOk=kind !in setOf(UtilityNetworkKind.WATER,UtilityNetworkKind.GAS,UtilityNetworkKind.SEWER)||pressure>=50f
+                val voltageOk=kind!=UtilityNetworkKind.ELECTRICITY||voltage>=consumer.voltageV*0.9f
+                val telecomOk=kind!=UtilityNetworkKind.TELECOMMUNICATIONS||packetLoss<=0.2f
+                val powered=remaining<=0.0001f&&consumer.demandPerSecond>0f&&pressureOk&&voltageOk&&telecomOk
                 working[consumer.id]=consumer.copy(deliveredLastStep=delivered,powered=powered,
-                    cumulativeDelivered=consumer.cumulativeDelivered+delivered)
+                    cumulativeDelivered=consumer.cumulativeDelivered+delivered,pressureKpa=pressure,voltageV=voltage,
+                    currentA=current,powerLossW=powerLoss,networkLatencyMs=latency,packetLossRate=packetLoss)
                 if(consumer.demandPerSecond>0f&&!powered)events+="UTILITY_SHORTAGE:$kind:${consumer.id}"
                 scene.find(consumer.sceneObjectId)?.let{obj->
                     when(kind){
@@ -334,6 +383,12 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         return results.sortedBy{path->path.size}
     }
 
+    fun hydraulicPressureKpa(nodeId:String)=node(nodeId)?.pressureKpa?:error("Utility node does not exist.")
+    fun electricalVoltage(nodeId:String)=node(nodeId)?.voltageV?:error("Utility node does not exist.")
+    fun telecomQuality(nodeId:String):Pair<Float,Float> {
+        val n=node(nodeId)?:error("Utility node does not exist.")
+        return n.networkLatencyMs to n.packetLossRate
+    }
     fun snapshot()=UtilityNetworkSnapshot(nodes.values.toList(),pipes.values.toList(),outageNetworks.toSet(),powerStations.values.toList(),wastewaterPlants.values.toList())
     private fun pipeColor(kind:UtilityNetworkKind)=when(kind){
         UtilityNetworkKind.WATER->Float3(0.05f,0.32f,0.9f)

@@ -182,6 +182,9 @@ internal class GlslPbrPipeline {
     ) {
         if (!available) return
         glUseProgram(pbrProgram)
+        uniform1i("uMorphTargetCount", 0)
+        uniform1i("uJointCount", 0)
+        uniform1i("uHasSkin", 0)
         uniform3f("uBaseColor", material.baseColor.x, material.baseColor.y, material.baseColor.z)
         uniform3f("uSunDirection", skySunDirection[0], skySunDirection[1], skySunDirection[2])
         uniform3f("uMoonDirection", skyMoonDirection[0], skyMoonDirection[1], skyMoonDirection[2])

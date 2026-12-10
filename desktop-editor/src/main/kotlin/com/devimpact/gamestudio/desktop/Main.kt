@@ -3826,6 +3826,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         CharacterCreatorDialog(
             initial = runCatching { PromptParser.parse(source).bodyProportions }
                 .getOrElse { spec?.bodyProportions ?: HumanBodyProportions() },
+            initialEditableMesh = gameObjectScene.objects.firstOrNull {
+                it.id == selectedGameObjectId && it.type == GameObjectType.CHARACTER
+            }?.editableMesh,
             onDismiss = { showCharacterCreatorDialog = false },
             onApply = { definition, report ->
                 val body = definition.body

@@ -20,7 +20,7 @@ class TransportInfrastructureSystemTest {
   assertEquals(TrafficAspect.GREEN,signal.phase)
   system.advance(scene,0.25f)
   assertNotNull(system.signal("sig"))
-  system.createParking("p",1);system.park("p","car")
+  system.buildParking(scene,"p",Float3(20f,0f,0f),1);system.park("p","car")
   assertTrue(runCatching{system.park("p","van")}.isFailure)
   system.leaveParking("p","car");system.park("p","van")
  }

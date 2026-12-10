@@ -107,7 +107,7 @@ class CharacterAssetPackageStoreTest {
                 FacialBlendShapes.setWeight(FacialBlendShapes.generate(mesh), "smile", 0.72f),
                 "blink_left", 0.41f
             )
-            val source = definition().copy(facialRig = rig, facialBlendShapes = shapes)
+            val source = definition().copy(facialRig = rig, facialBindMesh = mesh, facialBlendShapes = shapes)
 
             CharacterAssetPackageStore.save(file, source, editableMesh = mesh)
             val loaded = CharacterAssetPackageStore.load(file)

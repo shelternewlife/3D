@@ -128,13 +128,6 @@ private fun applyProjectRuntimeSettings(project: File) {
             solverIterations = integer("physics.solverIterations", 8).coerceIn(1, 128)
         )
     )
-    GraphicsSettingsRuntime.apply(
-        DesktopGraphicsSettings(
-            frameLimit = integer("graphics.frameLimit", 60).coerceIn(1, 1000),
-            softwareVsync = settings.getProperty("graphics.vsync", "true").toBoolean(),
-            msaaSamples = integer("graphics.msaaSamples", 4).takeIf { it in setOf(0, 2, 4, 8) } ?: 4
-        )
-    )
     AudioSettingsRuntime.apply(
         DesktopAudioSettings(
             enabled = settings.getProperty("audio.enabled", "true").toBoolean(),

@@ -19,7 +19,7 @@ data class SoilClimateProfile(
 ) {
     init {
         require(fieldCapacityFraction.isFinite() && fieldCapacityFraction in 0.05f..1f)
-        require(wiltingPointFraction.isFinite() && wiltingPointFraction in 0f until fieldCapacityFraction)
+        require(wiltingPointFraction.isFinite() && wiltingPointFraction >= 0f && wiltingPointFraction < fieldCapacityFraction)
         require(infiltrationMmPerHour.isFinite() && infiltrationMmPerHour in 0.1f..500f)
         require(drainageFractionPerDay.isFinite() && drainageFractionPerDay in 0f..1f)
         require(nutrientLeachingPerDrainage.isFinite() && nutrientLeachingPerDrainage in 0f..1f)

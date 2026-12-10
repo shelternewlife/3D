@@ -60,7 +60,7 @@ internal class GltfDesktopRenderer {
                 glPushMatrix()
                 glMultMatrixf(matrix)
                 val palette = pose.skinMatrices(nodeIndex)
-                model.primitives.filter { it.meshIndex == meshIndex }.forEach { primitive ->
+                model.primitives.filter { it.meshIndex == meshIndex && it.material.alpha >= 0.999f }.forEach { primitive ->
                     val vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, pose.morphWeights(nodeIndex), palette)
                     pbrPipeline.drawDepth(vertices, primitive.indices)
                 }

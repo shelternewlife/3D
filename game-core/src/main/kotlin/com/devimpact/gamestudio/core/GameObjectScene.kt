@@ -445,7 +445,7 @@ data class GameObjectSceneDocument(
     val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot(),
     val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot(),
     val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot(),
-    val pollutionFireDisaster:PollutionFireDisasterSnapshot = PollutionFireDisasterSnapshot()
+    val pollutionFireDisaster:PollutionFireDisasterSnapshot = PollutionFireDisasterSnapshot(),
     val multiplayerNetwork:MultiplayerNetworkSnapshot? = null
 ) {
     init { require(formatVersion == 1) }

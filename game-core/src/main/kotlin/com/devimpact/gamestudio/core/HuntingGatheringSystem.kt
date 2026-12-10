@@ -140,6 +140,7 @@ class HuntingGatheringSystem(initial: HuntGatherSnapshot = HuntGatherSnapshot())
     private val fishingSessions = linkedMapOf<String, FishingSession>().apply { initial.fishingSessions.forEach { put(it.characterId,it) } }
     private val inventories = linkedMapOf<String, HuntFoodInventory>().apply { initial.inventories.forEach { put(it.characterId,it) } }
     private val tracks = linkedMapOf<String,WildlifeTrack>().apply { initial.tracks.forEach { put(it.id,it) } }
+    private val baitDefinitions = linkedMapOf<String,FishingBaitDefinition>().apply { initial.baitDefinitions.forEach { put(it.itemId,it) } }
     private var marineFishRuntime: MarineFishSystem? = initial.marineFish.takeIf { it.species.isNotEmpty() || it.habitats.isNotEmpty() }?.let(::MarineFishSystem)
     private var marineFishElapsedSeconds:Float = initial.marineFishElapsedSeconds
 

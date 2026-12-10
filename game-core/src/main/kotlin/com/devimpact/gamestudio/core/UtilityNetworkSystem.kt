@@ -338,6 +338,10 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                 val pathPipes=selectedPath?.drop(1)?.mapNotNull{pipes[it]}?:emptyList()
                 val sourceNode=selectedPath?.firstOrNull()?.let{working[it]}
                 val flowLps=if(deltaSeconds>0f)delivered/deltaSeconds else 0f
+                if(kind==UtilityNetworkKind.WATER)pathPipes.forEach{pipe->
+                    val area=3.14159265f*pipe.diameterMeters*pipe.diameterMeters*0.25f
+                    waterHammer.setVelocity(pipe.id,(flowLps/1000f)/area)
+                }
                 val pressureLoss=pathPipes.sumOf{pipe->
                     val from=working[pipe.fromNodeId];val to=working[pipe.toNodeId]
                     if(from==null||to==null)0f else {

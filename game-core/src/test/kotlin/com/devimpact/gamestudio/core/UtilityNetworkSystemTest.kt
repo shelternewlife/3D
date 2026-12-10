@@ -258,4 +258,20 @@ class UtilityNetworkSystemTest {
         assertTrue(prime.unit("steam-unit").mechanicalPowerKw>0f)
         assertTrue(prime.unit("steam-unit").fuelFlowKgPerSecond>0f)
     }
+
+    @Test fun advancedUtilityModelsSurviveSceneDocumentRoundTrip() {
+        val scene=GameObjectScene()
+        val network=scene.utilityNetworkSystem()
+        network.waterHammerSimulation().register(WaterHammerPipeState("persist-water",20f,0.2f))
+        network.threePhasePowerGrid().addBus(ThreePhaseBus("persist-bus"))
+        network.ipTcpProtocolSimulator().openTcp("persist-tcp","10.1.0.2","10.1.0.1",42000,443)
+        network.wastewaterProcessSimulator().addPlant(WastewaterProcessState("persist-treatment",5f))
+        network.primeMoverSimulator().add(PrimeMoverState("persist-turbine",UtilityPowerPlantType.NUCLEAR))
+        val restored=GameObjectScene(scene.document()).utilityNetworkSystem()
+        assertEquals("persist-water",restored.waterHammerSimulation().snapshot().pipes.single().id)
+        assertEquals("persist-bus",restored.threePhasePowerGrid().bus("persist-bus").id)
+        assertEquals(TcpConnectionState.SYN_SENT,restored.ipTcpProtocolSimulator().connection("persist-tcp").state)
+        assertEquals("persist-treatment",restored.wastewaterProcessSimulator().snapshot().plants.single().id)
+        assertEquals(UtilityPowerPlantType.NUCLEAR,restored.primeMoverSimulator().unit("persist-turbine").type)
+    }
 }

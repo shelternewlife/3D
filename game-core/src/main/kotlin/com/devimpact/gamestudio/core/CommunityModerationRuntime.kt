@@ -8,7 +8,7 @@ import kotlinx.serialization.Serializable
 @Serializable enum class CommunityReportReason { SPAM, HARASSMENT, HATE, IMPERSONATION, CHEATING, INAPPROPRIATE_CONTENT, OTHER }
 @Serializable enum class CommunityReportStatus { OPEN, UNDER_REVIEW, RESOLVED, DISMISSED }
 @Serializable enum class CommunityModerationAction { WARN, HIDE_CONTENT, REMOVE_CONTENT, SUSPEND_PLAYER, BAN_PLAYER, RESTORE_CONTENT, DISMISS_REPORT }
-@Serializable data class Community(val communityId:String,val name:String,val ownerId:String,val memberIds:Set<String>,val createdAtMillis:Long) {
+@Serializable data class CommunityGroup(val communityId:String,val name:String,val ownerId:String,val memberIds:Set<String>,val createdAtMillis:Long) {
  init { require(communityId.isNotBlank()&&name.isNotBlank()&&ownerId in memberIds&&createdAtMillis>=0L) }
 }
 @Serializable data class CommunityPost(val contentId:String,val communityId:String,val authorId:String,val kind:CommunityContentKind,val title:String,val body:String,val createdAtMillis:Long,val status:CommunityContentStatus=CommunityContentStatus.PUBLISHED,val reactions:Map<String,Set<String>> = emptyMap()) {
@@ -26,7 +26,7 @@ import kotlinx.serialization.Serializable
 @Serializable data class CommunityBlock(val blockerId:String,val blockedId:String,val createdAtMillis:Long) {
  init { require(blockerId.isNotBlank()&&blockedId.isNotBlank()&&blockerId!=blockedId&&createdAtMillis>=0L) }
 }
-@Serializable data class CommunitySnapshot(val communities:List<Community> = emptyList(),val posts:List<CommunityPost> = emptyList(),val comments:List<CommunityComment> = emptyList(),val reports:List<CommunityReport> = emptyList(),val moderation:List<CommunityModerationRecord> = emptyList(),val blocks:List<CommunityBlock> = emptyList(),val bannedPlayerIds:Set<String> = emptySet(),val suspendedUntilMillis:Map<String,Long> = emptyMap(),val warningCounts:Map<String,Int> = emptyMap(),val nextId:Long=1L) {
+@Serializable data class CommunitySnapshot(val communities:List<CommunityGroup> = emptyList(),val posts:List<CommunityPost> = emptyList(),val comments:List<CommunityComment> = emptyList(),val reports:List<CommunityReport> = emptyList(),val moderation:List<CommunityModerationRecord> = emptyList(),val blocks:List<CommunityBlock> = emptyList(),val bannedPlayerIds:Set<String> = emptySet(),val suspendedUntilMillis:Map<String,Long> = emptyMap(),val warningCounts:Map<String,Int> = emptyMap(),val nextId:Long=1L) {
  init { require(nextId>0L&&communities.map{it.communityId}.distinct().size==communities.size&&posts.map{it.contentId}.distinct().size==posts.size&&reports.map{it.reportId}.distinct().size==reports.size) }
 }
 
@@ -41,11 +41,11 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
  private var nextId=initial.nextId
  private fun id(prefix:String)="$prefix-${nextId++}"
  @Synchronized fun snapshot()=CommunitySnapshot(communities.values.toList(),posts.values.toList(),comments.values.toList(),reports.values.toList(),moderation.toList(),blocks.values.toList(),banned.toSet(),suspended.toMap(),warnings.toMap(),nextId)
- @Synchronized fun createCommunity(ownerId:String,name:String,now:Long):Community {
+ @Synchronized fun createCommunity(ownerId:String,name:String,now:Long):CommunityGroup {
   require(ownerId.isNotBlank()&&name.isNotBlank()&&name.length<=80&&now>=0L)
-  val c=Community(id("community"),name.trim(),ownerId,setOf(ownerId),now);communities[c.communityId]=c;return c
+  val c=CommunityGroup(id("community"),name.trim(),ownerId,setOf(ownerId),now);communities[c.communityId]=c;return c
  }
- @Synchronized fun joinCommunity(communityId:String,playerId:String):Community {
+ @Synchronized fun joinCommunity(communityId:String,playerId:String):CommunityGroup {
   require(playerId.isNotBlank()&&!isPlayerBanned(playerId));val c=communities[communityId]?:error("Unknown community.")
   require(!isBlockedEitherWay(playerId,c.ownerId)){"Interaction is blocked."}
   return c.copy(memberIds=c.memberIds+playerId).also{communities[communityId]=it}

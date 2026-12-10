@@ -66,6 +66,7 @@ class MainActivity : Activity() {
     private val sceneImportRequestCode = 7318
     private val sceneExportRequestCode = 7319
     @Volatile private var activeImportedSceneDocument: GameObjectSceneDocument? = null
+    private lateinit var platformSceneFile: java.io.File
     private val inputScheme get() = BuildConfig.DEVIMPACT_INPUT_SCHEME.lowercase()
     private val inputSensitivity get() = BuildConfig.DEVIMPACT_INPUT_SENSITIVITY.coerceIn(0.01f, 10f)
     private val invertInputY get() = BuildConfig.DEVIMPACT_INPUT_INVERT_Y
@@ -116,6 +117,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        platformSceneFile = java.io.File(filesDir, "gplatform-scenes/last.scene.json")
         gameDataStore = GameDataStore(java.io.File(filesDir, "game-data"))
         livingWorldSaveFile = java.io.File(filesDir, "game-data/living-world/world.json")
         livingWorld = LivingWorldSimulationRuntime(seed = BuildConfig.VERSION_CODE.toLong())
@@ -228,6 +230,16 @@ class MainActivity : Activity() {
                 }
             )
             setRenderer(runnerRenderer)
+            if (platformSceneFile.isFile) {
+                runCatching {
+                    val restoredScene = GameObjectSceneStore.readDocument(platformSceneFile)
+                    runnerRenderer.setEditorSceneDocument(restoredScene)
+                    activeImportedSceneDocument = restoredScene
+                    hud.text = "RESTORED SHARED SCENE • ${restoredScene.objects.size} OBJECTS"
+                }.onFailure {
+                    android.util.Log.w("GPlatformScene", "Saved editor scene could not be restored: ${it.message}")
+                }
+            }
             setShadowMapResolution(deviceProfile.shadowMapResolution)
             setTargetFrameRate(deviceProfile.targetFrameRate)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
@@ -1236,6 +1248,13 @@ class MainActivity : Activity() {
                     try {
                         val document = GameObjectSceneStore.decodeDocument(jsonText)
                         val report = runnerRenderer.setEditorSceneDocument(document)
+                        platformSceneFile.parentFile?.mkdirs()
+                        val temporarySceneFile = java.io.File(platformSceneFile.parentFile, platformSceneFile.name + ".tmp")
+                        temporarySceneFile.writeText(GameObjectSceneStore.encodeDocument(document), Charsets.UTF_8)
+                        if (!temporarySceneFile.renameTo(platformSceneFile)) {
+                            temporarySceneFile.copyTo(platformSceneFile, overwrite = true)
+                            temporarySceneFile.delete()
+                        }
                         activeImportedSceneDocument = document
                         runOnUiThread {
                             val warningCount = report.warnings.size

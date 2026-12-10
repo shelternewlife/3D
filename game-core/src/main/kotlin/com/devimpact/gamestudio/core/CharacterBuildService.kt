@@ -23,7 +23,11 @@ data class CharacterDefinition(
     /** Immutable bind surface used to reevaluate facial controls without cumulative deformation. */
     val facialBindMesh: EditableMesh? = null,
     /** Persisted facial morph targets and their active expression weights. */
-    val facialBlendShapes: FacialBlendShapeComponent? = null
+    val facialBlendShapes: FacialBlendShapeComponent? = null,
+    /** Anatomical skeletal facial rig bound to the same immutable head surface. */
+    val anatomicalFacialRig: AnatomicalFacialRig? = null,
+    val anatomicalFacialBindMesh: EditableMesh? = null,
+    val anatomicalFacialPose: List<FacialJointPose> = emptyList()
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -188,6 +192,27 @@ object CharacterBuildService {
             if (!weight.isFinite() || weight !in 0f..1f) {
                 errors += "Morph weight '$id' must be finite and between 0 and 1."
             }
+        }
+        val anatomicalBind = definition.anatomicalFacialBindMesh
+        val anatomicalRig = definition.anatomicalFacialRig
+        if ((anatomicalRig != null) != (anatomicalBind != null)) {
+            errors += "Anatomical facial rig and its immutable bind mesh must be stored together."
+        }
+        if (anatomicalBind != null) {
+            if (anatomicalBind.vertices.size < 4 || anatomicalBind.indices.size < 3) {
+                errors += "Anatomical facial bind mesh does not contain a valid editable surface."
+            }
+            if (anatomicalRig != null && anatomicalRig.weights.vertexCount != anatomicalBind.vertices.size) {
+                errors += "Anatomical facial skin weights do not match the bind mesh vertex count."
+            }
+            if (anatomicalRig != null && definition.anatomicalFacialPose.size != anatomicalRig.joints.size) {
+                errors += "Anatomical facial pose count does not match the skeleton joint count."
+            }
+            if (facialBind != null && (facialBind.indices != anatomicalBind.indices || facialBind.quadFaces != anatomicalBind.quadFaces)) {
+                errors += "Facial and anatomical bind meshes must use identical topology."
+            }
+        } else if (definition.anatomicalFacialPose.isNotEmpty()) {
+            errors += "Anatomical facial poses cannot exist without an anatomical facial rig."
         }
         val facialBind = definition.facialBindMesh
         if ((definition.facialRig != null || definition.facialBlendShapes != null) && facialBind == null) {

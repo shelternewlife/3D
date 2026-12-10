@@ -192,7 +192,7 @@ class PlayerAccountPersonalDataStore(private val accounts: PlayerAccountRuntime)
     override fun delete(subjectId: String): Long = accounts.deletePersonalData(subjectId)
 }
 
-/** HTTPS-only transport; redirects are disabled and TLS pins are checked after the handshake. */
+/** HTTPS-only transport with JVM certificate/hostname validation, host allowlisting and redirects disabled. Configured pin policies fail closed before sending; a pin-aware handshake transport is required to enable pins. */
 class SecureHttpTransport(
     private val policy: SecureEndpointPolicy,
     private val permissionGate: RuntimePermissionGate,

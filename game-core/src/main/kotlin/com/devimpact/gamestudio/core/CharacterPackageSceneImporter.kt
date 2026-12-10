@@ -79,16 +79,18 @@ object CharacterPackageSceneImporter {
     private fun editableMeshFromModel(model: GltfModel): EditableMesh {
         val vertices = mutableListOf<Float3>()
         val indices = mutableListOf<Int>()
+        val uvChannels = (0..7).associateWith { mutableListOf<Pair<Float, Float>>() }
         model.primitives.forEach { primitive ->
             val offset = vertices.size
             primitive.vertices.forEach { vertex ->
                 vertices += Float3(vertex.position.x, vertex.position.y, vertex.position.z)
+                (0..7).forEach { channel -> uvChannels.getValue(channel) += vertex.uvSet(channel) }
             }
             primitive.indices.forEach { index -> indices += offset + index }
         }
         require(vertices.size >= 4 && indices.size >= 6) {
             "The character package does not contain enough geometry to create a renderable scene mesh."
         }
-        return EditableMesh(vertices, indices)
+        return EditableMesh(vertices, indices, uvSets = uvChannels.filterValues { it.any { uv -> uv != (0f to 0f) } })
     }
 }

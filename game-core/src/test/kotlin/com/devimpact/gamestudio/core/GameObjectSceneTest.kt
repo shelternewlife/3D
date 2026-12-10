@@ -362,10 +362,17 @@ class GameObjectSceneTest {
                     roughness = 0.72f,
                     baseColorImage = baseColor,
                     normalImage = normal,
-                    baseColorTexCoord = 1,
-                    baseColorUvOffset = 0.1f to 0.2f,
-                    baseColorUvScale = 0.8f to 0.9f,
-                    baseColorUvRotation = 0.25f
+                    baseColorTextureBinding = CharacterTextureBindingComponent(
+                        texCoord = 1,
+                        offset = 0.1f to 0.2f,
+                        scale = 0.8f to 0.9f,
+                        rotation = 0.25f,
+                        wrapS = 33071,
+                        wrapT = 33648,
+                        minFilter = 9985,
+                        magFilter = 9728
+                    ),
+                    normalTextureBinding = CharacterTextureBindingComponent(texCoord = 2, rotation = -0.15f)
                 ),
                 CharacterMaterialLayerComponent(
                     materialName = "eyes",
@@ -386,8 +393,11 @@ class GameObjectSceneTest {
             assertEquals(0, layers[0].indexStart)
             assertEquals(6, layers[0].indexCount)
             assertEquals(0.72f, layers[0].roughness, 0.0001f)
-            assertEquals(1, layers[0].baseColorTexCoord)
-            assertEquals(0.25f, layers[0].baseColorUvRotation, 0.0001f)
+            assertEquals(1, layers[0].baseColorTextureBinding.texCoord)
+            assertEquals(0.25f, layers[0].baseColorTextureBinding.rotation, 0.0001f)
+            assertEquals(2, layers[0].normalTextureBinding.texCoord)
+            assertEquals(33071, layers[0].baseColorTextureBinding.wrapS)
+            assertEquals(9985, layers[0].baseColorTextureBinding.minFilter)
             assertArrayEquals(baseColor, layers[0].baseColorImage)
             assertArrayEquals(normal, layers[0].normalImage)
             assertEquals("eyes", layers[1].materialName)

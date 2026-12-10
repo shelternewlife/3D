@@ -81,6 +81,7 @@ class MainActivity : Activity() {
     private lateinit var combatRuntime: CombatPlatformerVrRuntime
     private lateinit var combatSaveFile: java.io.File
     private lateinit var sensorManager: SensorManager
+    private var lastVrTriggerPressed = false
     private val headPoseListener = object : SensorEventListener {
         private val rotation = FloatArray(9)
         private val orientation = FloatArray(3)
@@ -181,7 +182,7 @@ class MainActivity : Activity() {
 
             override fun onGenericMotionEvent(event: MotionEvent): Boolean {
                 if (event.action == MotionEvent.ACTION_MOVE && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
-                    updateVrControllerFromMotion(event)
+                    this@MainActivity.updateVrControllerFromMotion(event)
                     if (inputScheme == "gamepad") return handleGamepadMotion(event)
                 }
                 return super.onGenericMotionEvent(event)
@@ -516,6 +517,20 @@ class MainActivity : Activity() {
         val rightTrigger = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
         combatRuntime.updateVrController(true, leftX, leftY, 0f, leftTrigger, 0f, emptySet())
         combatRuntime.updateVrController(false, rightX, rightY, 0f, rightTrigger, 0f, emptySet())
+        if (rightTrigger > 0.82f && lastVrTriggerPressed.not()) {
+            lastVrTriggerPressed = true
+            runCatching {
+                val targetId = combatRuntime.spatialInteract()
+                val snapshot = combatRuntime.snapshot()
+                val enemy = snapshot.defense.enemies.firstOrNull { it.id == targetId }
+                val tower = snapshot.defense.towers.firstOrNull { it.id == targetId }
+                when {
+                    enemy != null -> combatRuntime.firePlayerWeapon(260f, 180f, enemy.x, enemy.y)
+                    tower != null -> combatRuntime.upgradeTower(tower.id)
+                }
+                persistCombatPlatformerVr()
+            }
+        } else if (rightTrigger < 0.2f) lastVrTriggerPressed = false
     }
 
     private fun showCombatPlatformerVrMenu() {
@@ -547,6 +562,7 @@ class MainActivity : Activity() {
         actionButton("ARROW") { val d=combatRuntime.snapshot().defense;combatRuntime.buildTower(d.buildPads.indices.first{idx->d.towers.none{t->kotlin.math.hypot(t.x-d.buildPads[idx].x,t.y-d.buildPads[idx].y)<1f}},DefenseTowerKind.ARROW) }
         actionButton("CANNON") { val d=combatRuntime.snapshot().defense;combatRuntime.buildTower(d.buildPads.indices.first{idx->d.towers.none{t->kotlin.math.hypot(t.x-d.buildPads[idx].x,t.y-d.buildPads[idx].y)<1f}},DefenseTowerKind.CANNON) }
         actionButton("UPGRADE") { val t=combatRuntime.snapshot().defense.towers.firstOrNull()?:error("Build a tower first.");combatRuntime.upgradeTower(t.id) }
+        actionButton("STAGE+") { val next=(combatRuntime.snapshot().defense.stage+1).coerceAtMost(20);combatRuntime.startDefenseStage(next) }
         layout.addView(controls)
         val dialog = AlertDialog.Builder(this).setTitle("Tower defense • waves • weapons • projectiles")
             .setView(layout).setPositiveButton("Close", null).create()
@@ -580,18 +596,22 @@ class MainActivity : Activity() {
     private fun showVrSpatialMenu() {
         val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
         val vr = combatRuntime.snapshot().vr
-        val details = "Head sensor: " + if (sensor != null) "available" else "not available" +
-            "\nTracking: " + if (vr.headTracked) "active" else "inactive" +
+        val details = "Head sensor: " + (if (sensor != null) "available" else "not available") +
+            "\nTracking: " + (if (vr.headTracked) "active" else "inactive") +
             "\nYaw " + "%.1f".format(Math.toDegrees(vr.yaw.toDouble())) + "° • pitch " + "%.1f".format(Math.toDegrees(vr.pitch.toDouble())) +
             "° • roll " + "%.1f".format(Math.toDegrees(vr.roll.toDouble())) + "°" +
-            "\nLeft controller " + if (vr.left.connected) "connected" else "waiting" +
-            " • right controller " + if (vr.right.connected) "connected" else "waiting" +
+            "\nLeft controller " + (if (vr.left.connected) "connected" else "waiting") +
+            " • right controller " + (if (vr.right.connected) "connected" else "waiting") +
             "\nGaze target: " + (vr.gazeTargetId ?: "none")
         val choices = arrayOf("Enable spatial mode", "Disable spatial mode", "Gaze-select a battlefield target", "Refresh tracking status")
         AlertDialog.Builder(this).setTitle("VR sensor tracking and spatial input").setMessage(details).setItems(choices) { _, index ->
             when (index) {
-                0 -> { combatRuntime.setVrEnabled(true); if (sensor == null) android.widget.Toast.makeText(this, "No rotation-vector sensor; head tracking is unavailable on this device.", android.widget.Toast.LENGTH_LONG).show() }
-                1 -> combatRuntime.setVrEnabled(false)
+                0 -> {
+                    combatRuntime.setVrEnabled(true)
+                    if (sensor != null) sensorManager.registerListener(headPoseListener, sensor, SensorManager.SENSOR_DELAY_GAME)
+                    else android.widget.Toast.makeText(this, "No rotation-vector sensor; head tracking is unavailable on this device.", android.widget.Toast.LENGTH_LONG).show()
+                }
+                1 -> { combatRuntime.setVrEnabled(false); sensorManager.unregisterListener(headPoseListener) }
                 2 -> runCatching { combatRuntime.spatialInteract() }.onSuccess { id ->
                     android.widget.Toast.makeText(this, id?.let { "Gaze selected $it" } ?: "No target in gaze direction.", android.widget.Toast.LENGTH_LONG).show()
                 }.onFailure { android.widget.Toast.makeText(this, "Enable spatial mode and head tracking first.", android.widget.Toast.LENGTH_LONG).show() }
@@ -1027,7 +1047,6 @@ class MainActivity : Activity() {
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        if (inputScheme != "keyboard" && inputScheme != "gamepad") return super.onKeyDown(keyCode, event)
         if (event.repeatCount > 0) return true
         if (::combatRuntime.isInitialized && combatRuntime.snapshot().vr.enabled) {
             val buttons = when (keyCode) {
@@ -1037,6 +1056,7 @@ class MainActivity : Activity() {
             }
             if (buttons.isNotEmpty()) combatRuntime.updateVrController(false, 0f, 0f, 0f, if ("trigger" in buttons) 1f else 0f, if ("grip" in buttons) 1f else 0f, buttons)
         }
+        if (inputScheme != "keyboard" && inputScheme != "gamepad") return super.onKeyDown(keyCode, event)
         val action = when (keyCode) {
             KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> -1
             KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> 1

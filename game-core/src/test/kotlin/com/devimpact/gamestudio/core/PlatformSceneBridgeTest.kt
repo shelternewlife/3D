@@ -64,6 +64,24 @@ class PlatformSceneBridgeTest {
         assertEquals(listOf(0, 1, 2, 0, 2, 3), asset.customIndices)
     }
 
+    @Test fun inactiveParentHidesItsRenderableChildrenOnEveryPlatform() {
+        val parent = GameObject(
+            id = "hidden-parent",
+            name = "Hidden Parent",
+            type = GameObjectType.EMPTY_PARENT,
+            active = false
+        )
+        val child = GameObject(
+            id = "child-cube",
+            name = "Child Cube",
+            type = GameObjectType.CUBE,
+            parentId = "hidden-parent",
+            mesh = MeshComponent(GameObjectType.CUBE)
+        )
+        val result = PlatformSceneBridge.convert(GameObjectSceneDocument(objects = listOf(parent, child)))
+        assertEquals(0, result.renderedObjectCount)
+    }
+
     @Test fun sceneDocumentCodecRoundTripsTheSharedFormat() {
         val document = GameObjectSceneDocument(
             objects = listOf(

@@ -362,7 +362,7 @@ fun CharacterCreatorDialog(
                         val jawAngle = kotlin.math.atan2(2f * (q[3] * q[0] + q[1] * q[2]), 1f - 2f * (q[0] * q[0] + q[1] * q[1]))
                         Measure("Mandible joint rotation (radians)", jawAngle, -0.15f..0.62f, invalidateBuild = false) { angle ->
                             runCatching {
-                                val bind = skeletalFacialBindMesh ?: error("Skeletal facial bind mesh is missing.")
+                                val bind = skeletalFacialBindMesh ?: kotlin.error("Skeletal facial bind mesh is missing.")
                                 val poses = skeletalFacialPoses.toMutableList()
                                 poses[jawIndex] = jawPose.copy(rotation = listOf(kotlin.math.sin(angle * 0.5f), 0f, 0f, kotlin.math.cos(angle * 0.5f)))
                                 skeletalFacialPoses = poses

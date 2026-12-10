@@ -3830,7 +3830,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 it.id == selectedGameObjectId && it.type == GameObjectType.CHARACTER
             }?.editableMesh,
             onDismiss = { showCharacterCreatorDialog = false },
-            onApply = { definition, report, editableMesh, anatomicalRig, mandibleState ->
+            onApply = { definition, report, editableMesh, anatomicalRig, mandibleState, eyeModel ->
                 val body = definition.body
                 val appearance = definition.appearance
                 val directives = buildList {
@@ -3897,12 +3897,43 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 } ?: scene.create(GameObjectType.CHARACTER, definition.name)
                                 target.name = definition.name
                                 scene.setEditableMesh(target.id, editableMesh)
+                                scene.subtree(target.id)
+                                    .filter { it.id != target.id && it.name.startsWith("__gplatform_eye_") }
+                                    .forEach { scene.remove(it.id) }
+                                val eyePrimitives = eyeModel.primitives.filter {
+                                    it.name.startsWith("eye-white-") || it.name.startsWith("iris-") || it.name.startsWith("pupil-")
+                                }
+                                require(eyePrimitives.size == 6) {
+                                    "Character eye geometry is incomplete: expected six independent eye primitives, found ${eyePrimitives.size}."
+                                }
+                                eyePrimitives.forEach { primitive ->
+                                    val eyeGeometry = EditableMesh(
+                                        vertices = primitive.vertices.map { vertex ->
+                                            Float3(vertex.position.x, vertex.position.y, vertex.position.z)
+                                        },
+                                        indices = primitive.indices.toList(),
+                                        quadFaces = primitive.quadFaces,
+                                        uvSets = mapOf(0 to primitive.vertices.map { it.uv })
+                                    )
+                                    val eyeObject = scene.create(
+                                        GameObjectType.CHARACTER,
+                                        "__gplatform_eye_${primitive.name}",
+                                        target.id
+                                    )
+                                    scene.setEditableMesh(eyeObject.id, eyeGeometry)
+                                    val color = primitive.material.baseColor
+                                    eyeObject.material = MaterialComponent(
+                                        color = Float3(color.x, color.y, color.z),
+                                        metallic = primitive.material.metallic.coerceIn(0f, 1f),
+                                        roughness = primitive.material.roughness.coerceIn(0f, 1f)
+                                    )
+                                }
                                 anatomicalRig?.let { scene.setAutoRigComponent(target.id, it) }
                                 mandibleState?.let { scene.setMandibleAuthoringState(target.id, it) }
                                 updateGameObjectScene(scene.document())
                                 selectedGameObjectId = target.id
                                 showGameObjectEditor = true
-                                status = "Restored sculpted character mesh: ${editableMesh.vertices.size} vertices, ${editableMesh.triangleCount} triangles. It is now in the live scene and editable."
+                                status = "Restored character mesh and six independent eyeball/iris/pupil meshes as child objects in the live scene. Skin surface: ${editableMesh.vertices.size} vertices, ${editableMesh.triangleCount} triangles."
                             }.onFailure {
                                 status = "Character definition applied, but the sculpted mesh could not be inserted into the scene: ${it.message}"
                             }

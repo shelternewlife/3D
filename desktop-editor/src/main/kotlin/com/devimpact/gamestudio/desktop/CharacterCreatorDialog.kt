@@ -55,7 +55,7 @@ fun CharacterCreatorDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
-        id = "character-" + name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "new" },
+        id = baseDefinition?.id ?: ("character-" + name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "new" }),
         name = name.trim(),
         body = CharacterBodyDefinition(
             heightMeters = height,

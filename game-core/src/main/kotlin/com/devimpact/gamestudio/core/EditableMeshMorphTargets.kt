@@ -90,16 +90,11 @@ object EditableMeshMorphTargets {
         val normals = MeshSculpting.vertexNormals(moved)
         // Normals are derived from the actual deformed triangles; all non-position attributes
         // and topology are preserved by the EditableMesh copy operation.
-        return moved.copy(
-            vertices = moved.vertices.mapIndexed { index, vertex ->
-                vertex // EditableMesh stores positions only; normals are calculated by the renderer from indices.
-            }
-        ).also {
-            // Keep this explicit evaluation to validate the deformed surface normals and reject
-            // non-finite geometry before it reaches the scene.
-            require(normals.all { normal -> normal.x.isFinite() && normal.y.isFinite() && normal.z.isFinite() }) {
-                "Morph Target deformation produced invalid surface normals."
-            }
+        // EditableMesh stores positions and topology; the renderer derives normals from
+        // the updated triangles. Evaluate them here to reject invalid surfaces before commit.
+        require(normals.all { normal -> normal.x.isFinite() && normal.y.isFinite() && normal.z.isFinite() }) {
+            "Morph Target deformation produced invalid surface normals."
         }
+        return moved
     }
 }

@@ -151,6 +151,11 @@ class LivingWorldSimulationRuntime(
         players[playerId] = p.copy(equipment = p.equipment + (item.slot to itemId)); changed(); true
     }
 
+    fun setCharacterClass(playerId: String, characterClass: CharacterClass) = lock.withLock {
+        players[playerId] = requirePlayer(playerId).copy(characterClass = characterClass)
+        changed()
+    }
+
     fun setProfession(playerId: String, profession: Profession) = lock.withLock {
         players[playerId] = requirePlayer(playerId).copy(profession = profession); changed()
     }

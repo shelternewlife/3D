@@ -428,6 +428,36 @@ class GameObjectSceneTest {
         assertEquals(blendShapes, restored.facialBlendShapes)
     }
 
+    @Test fun anatomicalFacialRigAppliesToSceneMeshAndSurvivesDocumentRoundTrip() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER)
+        val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+        val bind = EditableMesh(
+            vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+            indices = skin.indices,
+            quadFaces = skin.quadFaces
+        )
+        scene.setEditableMesh(character.id, bind)
+        val rig = AnatomicalFacialRigging.generate(bind)
+        val jawIndex = rig.joints.indexOfFirst { it.id == "jaw" }
+        val poses = List(rig.joints.size) { index ->
+            if (index == jawIndex) FacialJointPose(rotation = listOf(0.2f, 0f, 0f, 0.9797959f))
+            else FacialJointPose()
+        }
+
+        scene.setAnatomicalFacialAuthoringData(character.id, rig, bind, poses)
+        val applied = scene.find(character.id)!!
+        assertTrue(applied.editableMesh!!.vertices.indices.any { bind.vertices[it] != applied.editableMesh!!.vertices[it] })
+        assertEquals(rig, applied.anatomicalFacialRig)
+        assertEquals(bind, applied.anatomicalFacialBindMesh)
+        assertEquals(rig.joints.size, applied.anatomicalFacialPose.size)
+
+        val restored = GameObjectScene(scene.document()).find(character.id)!!
+        assertEquals(rig, restored.anatomicalFacialRig)
+        assertEquals(bind, restored.anatomicalFacialBindMesh)
+        assertEquals(applied.anatomicalFacialPose, restored.anatomicalFacialPose)
+    }
+
     @Test fun mandibleRigDeformsCharacterAndSurvivesSceneDocumentRoundTrip() {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER)

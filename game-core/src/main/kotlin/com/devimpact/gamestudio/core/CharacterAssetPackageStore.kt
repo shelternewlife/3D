@@ -21,12 +21,28 @@ data class CharacterAssetFile(
 )
 
 @Serializable
+enum class CharacterMaterialSlot { BASE_COLOR, NORMAL, METALLIC_ROUGHNESS, OCCLUSION, EMISSIVE }
+
+@Serializable
+data class CharacterMaterialAssetBinding(
+    val slot: CharacterMaterialSlot,
+    val assetPath: String,
+    val colorSpace: String = if (slot == CharacterMaterialSlot.BASE_COLOR || slot == CharacterMaterialSlot.EMISSIVE) "SRGB" else "LINEAR"
+) {
+    init { require(colorSpace == "SRGB" || colorSpace == "LINEAR") }
+}
+
+@Serializable
 data class CharacterAssetManifest(
     val format: String = FORMAT_ID,
     val formatVersion: Int = FORMAT_VERSION,
     val definition: CharacterDefinition,
     val generator: String = CharacterBuildService.GENERATOR_ID,
-    val assets: List<CharacterAssetFile> = emptyList()
+    val assets: List<CharacterAssetFile> = emptyList(),
+    /** Independent sculpt/topology result; when present this takes precedence over procedural reconstruction. */
+    val editableMesh: EditableMesh? = null,
+    /** Explicit mapping from embedded package files to real PBR material texture slots. */
+    val materialBindings: List<CharacterMaterialAssetBinding> = emptyList()
 ) {
     companion object {
         const val FORMAT_ID = "gplatform.character-package"
@@ -39,7 +55,12 @@ data class LoadedCharacterPackage(
     /** The procedural mesh is rebuilt from the stored source definition on every load. */
     val model: GltfModel,
     /** Embedded asset bytes keyed by their package-relative path. */
-    val assets: Map<String, ByteArray>
+    val assets: Map<String, ByteArray>,
+    /** Exact saved sculpted topology, UVs, polygon boundaries and crease weights, if supplied. */
+    val editableMesh: EditableMesh? = manifest.editableMesh,
+    /** Validated slot-to-asset assignments restored from the manifest. */
+    val materialBindings: Map<CharacterMaterialSlot, Pair<String, ByteArray>> =
+        manifest.materialBindings.associate { it.slot to (it.assetPath to assets.getValue(it.assetPath)) }
 )
 
 /**
@@ -58,7 +79,9 @@ object CharacterAssetPackageStore {
     fun save(
         target: File,
         definition: CharacterDefinition,
-        assets: Map<String, ByteArray> = emptyMap()
+        assets: Map<String, ByteArray> = emptyMap(),
+        editableMesh: EditableMesh? = null,
+        materialBindings: List<CharacterMaterialAssetBinding> = emptyList()
     ): File {
         val validation = CharacterBuildService.validate(definition)
         require(validation.isValid) { validation.errors.joinToString("; ") }
@@ -79,11 +102,22 @@ object CharacterAssetPackageStore {
             "Asset paths must be unique after normalization."
         }
 
+        val normalizedAssetPaths = normalizedAssets.map { it.first }.toSet()
+        require(materialBindings.map { it.slot }.distinct().size == materialBindings.size) {
+            "Each PBR material slot may be assigned only once."
+        }
+        val normalizedBindings = materialBindings.map { binding ->
+            val path = normalizeAssetPath(binding.assetPath)
+            require(path in normalizedAssetPaths) { "Material slot ${binding.slot} references an asset that is not embedded: $path." }
+            binding.copy(assetPath = path)
+        }
         val manifest = CharacterAssetManifest(
             definition = definition,
             assets = normalizedAssets.map { (path, bytes) ->
                 CharacterAssetFile(path, bytes.size.toLong(), sha256(bytes))
-            }
+            },
+            editableMesh = editableMesh,
+            materialBindings = normalizedBindings
         )
         val canonical = target.canonicalFile
         canonical.parentFile?.mkdirs()
@@ -160,6 +194,14 @@ object CharacterAssetPackageStore {
         require(manifest.assets.size <= MAX_ASSET_COUNT) { "Manifest declares too many assets." }
 
         val expectedEntries = manifest.assets.map { "assets/${normalizeAssetPath(it.path)}" }.toSet()
+        require(manifest.materialBindings.map { it.slot }.distinct().size == manifest.materialBindings.size) {
+            "Manifest assigns more than one asset to a PBR material slot."
+        }
+        manifest.materialBindings.forEach { binding ->
+            require(normalizeAssetPath(binding.assetPath) in manifest.assets.map { normalizeAssetPath(it.path) }) {
+                "Material slot ${binding.slot} references a missing embedded asset."
+            }
+        }
         require(expectedEntries.size == manifest.assets.size) { "Manifest contains duplicate asset paths." }
         require(entries.keys.filter { it != MANIFEST_PATH }.toSet() == expectedEntries) {
             "Package entries do not match the manifest; an asset is missing or unlisted."
@@ -184,7 +226,7 @@ object CharacterAssetPackageStore {
             is CharacterBuildResult.Success -> build.asset
             is CharacterBuildResult.Failure -> error("Stored character definition is invalid: ${build.errors.joinToString("; ")}")
         }
-        return LoadedCharacterPackage(manifest, model, assets)
+        return LoadedCharacterPackage(manifest, model, assets, manifest.editableMesh)
     }
 
     private fun normalizeAssetPath(raw: String): String {

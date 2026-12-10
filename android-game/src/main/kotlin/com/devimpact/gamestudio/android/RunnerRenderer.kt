@@ -722,8 +722,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                         tri(b0, t0, t1, n0, n0, n1); tri(b0, t1, b1, n0, n1, n1)
                         val bottom = floatArrayOf(0f, -1f, 0f)
                         val top = floatArrayOf(0f, 1f, 0f)
-                        tri(bottom, b1, b0, bottom, bottom, bottom)
-                        tri(top, t0, t1, top, top, top)
+                        tri(bottom, b0, b1, bottom, bottom, bottom)
+                        tri(top, t1, t0, top, top, top)
                     }
                 }
                 MeshPrimitive.CAPSULE -> {

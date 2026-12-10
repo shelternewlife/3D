@@ -1,7 +1,7 @@
 package com.devimpact.gamestudio.core
 
 /**
- * Central, deterministic arbitration for the morph-target portion of facial performance.
+ * Central deterministic arbitration for facial morph/blend-shape source layers.
  * Geometry-level eye/lip contact and mandible kinematics remain separate solvers.
  */
 data class FacialMotionLayer(
@@ -12,11 +12,13 @@ data class FacialMotionLayer(
 ) {
     init {
         require(sourceId.isNotBlank())
-        MorphTargets.validate(weights)
+        require(weights.values.all { it.isFinite() && it in 0f..1f }) {
+            "Facial source weights must be finite values in 0..1."
+        }
     }
 }
 
-enum class FacialConflictRegion { MOUTH, EYES }
+enum class FacialConflictRegion { MOUTH, EYES, BROWS }
 
 enum class FacialConflictPolicy {
     PRIORITY_OVERRIDE,
@@ -48,20 +50,30 @@ object FacialPerformanceOrchestrator {
     private data class Rule(
         val first: String,
         val second: String,
-        val region: FacialConflictRegion
+        val region: FacialConflictRegion,
+        val policy: FacialConflictPolicy
     )
 
     private val rules = listOf(
-        Rule("mouth_corner_angle", "mouth_corner_drop", FacialConflictRegion.MOUTH),
-        Rule("eye_blink", "eyelid_opening", FacialConflictRegion.EYES)
+        Rule("mouth_corner_angle", "mouth_corner_drop", FacialConflictRegion.MOUTH, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("smile", "frown", FacialConflictRegion.MOUTH, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("eye_blink", "eyelid_opening", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES),
+        Rule("blink_left", "eye_wide_left", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES),
+        Rule("blink_right", "eye_wide_right", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES),
+        Rule("brow_raise", "brow_furrow", FacialConflictRegion.BROWS, FacialConflictPolicy.PRIORITY_OVERRIDE)
     )
 
-    /**
-     * Merges source layers in canonical order and arbitrates opposing targets.
-     * Priority is meaningful for mouth-corner opposition; eye closure is a hard
-     * semantic constraint and therefore remains dominant regardless of source.
-     */
-    fun resolve(layers: List<FacialMotionLayer>): FacialPerformanceResolution {
+    /** Resolve only IDs supported by the caller's active deformation component. */
+    fun resolve(
+        layers: List<FacialMotionLayer>,
+        knownTargetIds: Set<String> = MorphTargets.definitions.map { it.id }.toSet()
+    ): FacialPerformanceResolution {
+        require(knownTargetIds.isNotEmpty())
+        layers.forEach { layer ->
+            require(layer.weights.keys.all { it in knownTargetIds }) {
+                "Facial source '${layer.sourceId}' references a target absent from the active deformation component."
+            }
+        }
         val active = layers.filter { it.enabled }.sortedWith(
             compareBy<FacialMotionLayer> { it.sourceId }
                 .thenBy { it.priority }
@@ -80,6 +92,7 @@ object FacialPerformanceOrchestrator {
 
         val conflicts = mutableListOf<FacialConflictRecord>()
         rules.forEach { rule ->
+            if (rule.first !in knownTargetIds || rule.second !in knownTargetIds) return@forEach
             val first = merged[rule.first] ?: 0f
             val second = merged[rule.second] ?: 0f
             if (first <= 0f || second <= 0f) return@forEach
@@ -88,8 +101,8 @@ object FacialPerformanceOrchestrator {
             val secondPriority = priorities[rule.second] ?: Int.MIN_VALUE
             val policy: FacialConflictPolicy
             val adjusted: Pair<Float, Float>
-            when (rule.region) {
-                FacialConflictRegion.MOUTH -> {
+            when (rule.policy) {
+                FacialConflictPolicy.PRIORITY_OVERRIDE -> {
                     if (firstPriority != secondPriority) {
                         policy = FacialConflictPolicy.PRIORITY_OVERRIDE
                         adjusted = if (firstPriority > secondPriority) {
@@ -103,7 +116,12 @@ object FacialPerformanceOrchestrator {
                         adjusted = if (total <= 1f) first to second else (first / total) to (second / total)
                     }
                 }
-                FacialConflictRegion.EYES -> {
+                FacialConflictPolicy.NORMALIZED_BLEND -> {
+                    policy = FacialConflictPolicy.NORMALIZED_BLEND
+                    val total = first + second
+                    adjusted = if (total <= 1f) first to second else (first / total) to (second / total)
+                }
+                FacialConflictPolicy.CLOSURE_DOMINATES -> {
                     policy = FacialConflictPolicy.CLOSURE_DOMINATES
                     adjusted = first to (second * (1f - first))
                 }
@@ -111,26 +129,13 @@ object FacialPerformanceOrchestrator {
             merged[rule.first] = adjusted.first.coerceIn(0f, 1f)
             merged[rule.second] = adjusted.second.coerceIn(0f, 1f)
             conflicts += FacialConflictRecord(
-                firstTarget = rule.first,
-                secondTarget = rule.second,
-                region = rule.region,
-                policy = policy,
-                severity = minOf(first, second),
-                firstBefore = first,
-                secondBefore = second,
-                firstAfter = adjusted.first,
-                secondAfter = adjusted.second,
-                firstPriority = firstPriority,
-                secondPriority = secondPriority
+                rule.first, rule.second, rule.region, policy, minOf(first, second),
+                first, second, adjusted.first, adjusted.second, firstPriority, secondPriority
             )
         }
 
         val result = merged.filterValues { it > 0.000001f }.toSortedMap()
-        MorphTargets.validate(result)
-        return FacialPerformanceResolution(
-            weights = result,
-            conflicts = conflicts,
-            contributingSources = active.map { it.sourceId }.distinct().sorted()
-        )
+        require(result.keys.all { it in knownTargetIds })
+        return FacialPerformanceResolution(result, conflicts, active.map { it.sourceId }.distinct().sorted())
     }
 }

@@ -35,6 +35,12 @@ import com.devimpact.gamestudio.core.WorldPosition
 import com.devimpact.gamestudio.core.Profession
 import com.devimpact.gamestudio.core.VehicleKind
 import com.devimpact.gamestudio.core.VehicleState
+import com.devimpact.gamestudio.core.SurvivalManagementPuzzleRuntime
+import com.devimpact.gamestudio.core.FacilityState
+import com.devimpact.gamestudio.core.FacilityKind
+import com.devimpact.gamestudio.core.EmployeeState
+import com.devimpact.gamestudio.core.EmployeeRole
+import com.devimpact.gamestudio.core.SurvivalRiskKind
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -54,6 +60,8 @@ class MainActivity : Activity() {
     private lateinit var gameDataStore: GameDataStore
     private lateinit var livingWorld: LivingWorldSimulationRuntime
     private lateinit var livingWorldSaveFile: java.io.File
+    private lateinit var survivalRuntime: SurvivalManagementPuzzleRuntime
+    private lateinit var survivalSaveFile: java.io.File
     private var lastWorldTickNanos = 0L
     private var lastWorldSaveNanos = 0L
     private var horrorTone: ToneGenerator? = null
@@ -76,6 +84,9 @@ class MainActivity : Activity() {
         livingWorldSaveFile = java.io.File(filesDir, "game-data/living-world/world.json")
         livingWorld = LivingWorldSimulationRuntime(seed = BuildConfig.VERSION_CODE.toLong())
         if (livingWorldSaveFile.isFile) runCatching { livingWorld.restore(livingWorldSaveFile) }
+        survivalSaveFile = java.io.File(filesDir, "game-data/survival-management/state.json")
+        survivalRuntime = SurvivalManagementPuzzleRuntime()
+        if (survivalSaveFile.isFile) runCatching { survivalRuntime.restore(survivalSaveFile) }
         if (livingWorld.snapshot().players.none { it.id == "local-player" }) {
             livingWorld.createCharacter("local-player", "Explorer", CharacterClass.SCOUT)
             livingWorld.acceptQuest("local-player", "first-patrol")
@@ -145,7 +156,7 @@ class MainActivity : Activity() {
                     val now = System.nanoTime()
                     val elapsedHours = if (lastWorldTickNanos == 0L) 0.0 else ((now - lastWorldTickNanos).coerceAtLeast(0L) / 3_600_000_000_000.0).coerceAtMost(0.05)
                     lastWorldTickNanos = now
-                    if (elapsedHours > 0.0) livingWorld.advance(elapsedHours)
+                    if (elapsedHours > 0.0) { livingWorld.advance(elapsedHours); survivalRuntime.advance(elapsedHours) }
                     livingWorld.recordRunnerMetrics("local-player", frame.score, frame.coins)
                     val worldSnapshot = livingWorld.snapshot()
                     runnerRenderer.updateLivingWorld(worldSnapshot)
@@ -153,6 +164,7 @@ class MainActivity : Activity() {
                     if (lastWorldSaveNanos == 0L || now - lastWorldSaveNanos >= 30_000_000_000L) {
                         lastWorldSaveNanos = now
                         persistLivingWorld()
+                        persistSurvivalManagement()
                     }
                     runOnUiThread {
                         val worldHud = "  •  LV ${player?.level ?: 1}  •  CREDITS ${player?.credits ?: 0}"
@@ -196,6 +208,10 @@ class MainActivity : Activity() {
         val worldButton = Button(this).apply {
             text = "LIVING WORLD SYSTEMS"
             setOnClickListener { showLivingWorldMenu() }
+        }
+        val survivalButton = Button(this).apply {
+            text = "SURVIVAL • INSTITUTIONS • PUZZLES"
+            setOnClickListener { showSurvivalManagementMenu() }
         }
         val importButton = Button(this).apply {
             text = "IMPORT GLB"
@@ -270,6 +286,7 @@ class MainActivity : Activity() {
                 addView(importButton, LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-1, -2))
             addView(worldButton, LinearLayout.LayoutParams(-1, -2))
+            addView(survivalButton, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
             addView(restoreButton, LinearLayout.LayoutParams(-1, -2))
@@ -378,6 +395,136 @@ class MainActivity : Activity() {
         worldSaveExecutor.execute {
             runCatching { livingWorld.save(livingWorldSaveFile) }
                 .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "world-save", it.message ?: "Could not persist world state.") }
+        }
+    }
+
+
+    private fun showSurvivalManagementMenu() {
+        val actions = arrayOf(
+            "Status and resources", "Build a protected shelter", "Enter the bunker",
+            "Trigger a flood emergency", "Respond to active emergency", "Start survival challenge",
+            "Create institution", "Build clinic facility", "Hire employee", "Assign employee to facility",
+            "Transfer institution budget", "Solve a puzzle", "Apply environmental exposure"
+        )
+        AlertDialog.Builder(this).setTitle("Survival • Institutions • Puzzles")
+            .setItems(actions) { _, index ->
+                val playerId = "local-player"
+                when (index) {
+                    0 -> {
+                        val state = survivalRuntime.snapshot()
+                        val budget = state.institutions.sumOf { it.budget }
+                        val summary = "Food " + state.resources.food + " • Water " + state.resources.water +
+                            " • Medicine " + state.resources.medicine + " • Materials " + state.resources.materials +
+                            " • Shelters " + state.shelters.size + " • Active risks " + state.risks.count { it.active } +
+                            " • Institutions " + state.institutions.size + " • Budget " + budget
+                        android.widget.Toast.makeText(this, summary, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    1 -> {
+                        val built = survivalRuntime.buildShelter("player-shelter", "Field shelter", 4, 65, 20)
+                        android.widget.Toast.makeText(this, if (built) "Shelter built; capacity 4 and 65% protection." else "Not enough materials or shelter already exists.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    2 -> android.widget.Toast.makeText(this, if (survivalRuntime.enterShelter(playerId, "old-bunker") || survivalRuntime.enterShelter(playerId, "player-shelter")) "Entered shelter. Occupants consume food and water during simulation." else "No free shelter capacity.", android.widget.Toast.LENGTH_LONG).show()
+                    3 -> {
+                        val ok = survivalRuntime.triggerRisk("river-flood", SurvivalRiskKind.FLOOD, 60, WorldPosition(5.0, 0.0, 5.0), 45.0)
+                        android.widget.Toast.makeText(this, if (ok) "Flood warning active. Emergency deadline started." else "That flood event is already active.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    4 -> {
+                        val emergency = survivalRuntime.snapshot().emergencies.lastOrNull { it.status == com.devimpact.gamestudio.core.EmergencyStatus.ACTIVE }
+                        val resolved = emergency?.let { survivalRuntime.respondToEmergency(it.id, playerId, 2) } ?: false
+                        android.widget.Toast.makeText(this, if (resolved) "Emergency contained; risk removed." else "No active emergency or response power insufficient.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    5 -> {
+                        val ok = survivalRuntime.startSurvivalChallenge("three-day-supply", "Supply endurance", 72.0, 10, 10)
+                        android.widget.Toast.makeText(this, if (ok) "Survival challenge started. Keep food and water above the required reserve." else "A challenge is already running.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    6 -> {
+                        val ok = survivalRuntime.createInstitution("community-services", "Community Services", 10000)
+                        android.widget.Toast.makeText(this, if (ok) "Institution created with 10,000 credits." else "Institution already exists.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    7 -> {
+                        val ok = survivalRuntime.buildFacility("community-services",
+                            FacilityState("community-clinic", "Community Clinic", FacilityKind.CLINIC, capacity = 8, revenuePerHour = 35), 2500)
+                        android.widget.Toast.makeText(this, if (ok) "Clinic constructed; it earns revenue while operating." else "Create the institution first or check its budget.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    8 -> {
+                        val ok = survivalRuntime.hireEmployee("community-services",
+                            EmployeeState("employee-medic-1", "Mira", EmployeeRole.MEDIC, salaryPerHour = 12, skill = 75))
+                        android.widget.Toast.makeText(this, if (ok) "Medic hired. Salary is charged by simulated work hours." else "Institution missing, duplicate employee, or insufficient budget.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    9 -> {
+                        val ok = survivalRuntime.assignEmployee("community-services", "employee-medic-1", "community-clinic")
+                        android.widget.Toast.makeText(this, if (ok) "Medic assigned to clinic." else "Build the clinic and hire the medic first.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                    10 -> showNumericInput("Budget transfer", "Enter a positive amount to add or negative to withdraw.") { amount ->
+                        val ok = survivalRuntime.transferBudget("community-services", amount)
+                        android.widget.Toast.makeText(this, if (ok) "Institution budget updated." else "Institution missing or insufficient budget.", android.widget.Toast.LENGTH_SHORT).show()
+                        persistSurvivalManagement()
+                    }
+                    11 -> showPuzzleSelector()
+                    12 -> {
+                        val health = survivalRuntime.applyRiskExposure(playerId, WorldPosition(5.0, 0.0, 5.0))
+                        android.widget.Toast.makeText(this, "Survival health after nearby hazard: " + health + "/100. Enter a shelter to reduce exposure.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+                persistSurvivalManagement()
+            }.show()
+    }
+
+    private fun showNumericInput(title: String, hintText: String, onValue: (Long) -> Unit) {
+        val input = android.widget.EditText(this).apply {
+            hint = hintText
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_SIGNED
+        }
+        AlertDialog.Builder(this).setTitle(title).setView(input)
+            .setPositiveButton("Apply") { _, _ -> input.text.toString().toLongOrNull()?.let(onValue) }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showPuzzleSelector() {
+        val puzzles = survivalRuntime.snapshot().puzzles
+        val labels = puzzles.map { it.kind.name + ": " + it.title + " — " + if (it.solved) "SOLVED" else "attempts " + it.attempts }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Choose an active puzzle").setItems(labels) { _, index ->
+            val puzzle = puzzles[index]
+            if (puzzle.solved) {
+                android.widget.Toast.makeText(this, "Puzzle already solved.", android.widget.Toast.LENGTH_SHORT).show()
+            } else if (puzzle.kind == com.devimpact.gamestudio.core.PuzzleKind.INTERACTIVE && survivalRuntime.beginPuzzle(puzzle.id)) {
+                val sequence = arrayOf("red", "blue", "green")
+                fun step(position: Int) {
+                    if (position >= sequence.size) {
+                        android.widget.Toast.makeText(this, "Interactive circuit solved.", android.widget.Toast.LENGTH_LONG).show()
+                        persistSurvivalManagement()
+                    } else {
+                        AlertDialog.Builder(this).setTitle(puzzle.title)
+                            .setMessage("Activate switch " + (position + 1) + " of 3")
+                            .setItems(arrayOf("Red", "Blue", "Green")) { _, choice ->
+                                val solved = survivalRuntime.performPuzzleStep(puzzle.id, arrayOf("red", "blue", "green")[choice])
+                                if (solved) {
+                                    android.widget.Toast.makeText(this, "Circuit powered successfully.", android.widget.Toast.LENGTH_LONG).show()
+                                    persistSurvivalManagement()
+                                } else if (choice == position) step(position + 1)
+                                else android.widget.Toast.makeText(this, "Wrong switch order; sequence reset.", android.widget.Toast.LENGTH_SHORT).show()
+                            }.show()
+                    }
+                }
+                step(0)
+            } else {
+                val prompt = puzzle.prompt + if (puzzle.kind == com.devimpact.gamestudio.core.PuzzleKind.TEMPORAL) "\nWait for at least three world simulation ticks before submitting." else ""
+                val input = android.widget.EditText(this).apply { hint = "Your solution" }
+                AlertDialog.Builder(this).setTitle(puzzle.title).setMessage(prompt).setView(input)
+                    .setPositiveButton("Submit") { _, _ ->
+                        val solved = survivalRuntime.submitPuzzle(puzzle.id, input.text.toString())
+                        android.widget.Toast.makeText(this, if (solved) "Puzzle solved." else "Incorrect answer or timing condition not met.", android.widget.Toast.LENGTH_LONG).show()
+                        persistSurvivalManagement()
+                    }.setNegativeButton("Cancel", null).show()
+            }
+        }.show()
+    }
+
+    private fun persistSurvivalManagement() {
+        if (!::survivalRuntime.isInitialized) return
+        worldSaveExecutor.execute {
+            runCatching { survivalRuntime.save(survivalSaveFile) }
+                .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "survival-save", it.message ?: "Could not persist survival systems.") }
         }
     }
 
@@ -646,6 +793,7 @@ class MainActivity : Activity() {
     override fun onPause() {
         persistProgress()
         persistLivingWorld()
+        persistSurvivalManagement()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.setForeground(false)
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
@@ -667,6 +815,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         persistLivingWorld()
+        persistSurvivalManagement()
         horrorTone?.release()
         horrorTone = null
         worldSaveExecutor.shutdown()

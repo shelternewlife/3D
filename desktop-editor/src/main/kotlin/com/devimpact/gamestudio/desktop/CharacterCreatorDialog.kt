@@ -699,7 +699,7 @@ fun CharacterCreatorDialog(
                         error = result.errors.joinToString("; ")
                     } else {
                         val saved = runCatching {
-                            chooseCharacterPackageToSave(candidate, editableMesh, textureAssets, materialBindings)
+                            chooseCharacterPackageToSave(candidate, editableMesh, textureAssets, materialBindings, eyeMotionControls)
                         }
                         saved.onSuccess {
                             if (it != null) {
@@ -775,7 +775,8 @@ private fun chooseCharacterPackageToSave(
     definition: CharacterDefinition,
     editableMesh: EditableMesh?,
     textureAssets: Map<String, ByteArray>,
-    materialBindings: List<CharacterMaterialAssetBinding>
+    materialBindings: List<CharacterMaterialAssetBinding>,
+    eyeMotion: EyeMotionControls
 ): File? {
     val chooser = JFileChooser().apply {
         dialogTitle = "Save GPlatform character package"
@@ -798,7 +799,7 @@ private fun chooseCharacterPackageToSave(
         "attachments/${index}_$safeName" to file.readBytes()
     }.toMap()
     val embedded = attachments + textureAssets
-    return CharacterAssetPackageStore.save(target, definition, embedded, editableMesh, materialBindings)
+    return CharacterAssetPackageStore.save(target, definition, embedded, editableMesh, materialBindings, eyeMotion)
 }
 
 private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {

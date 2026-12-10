@@ -17,7 +17,11 @@ data class CharacterDefinition(
     val body: CharacterBodyDefinition = CharacterBodyDefinition(),
     val appearance: CharacterAppearanceDefinition = CharacterAppearanceDefinition(),
     val morphWeights: Map<String, Float> = emptyMap(),
-    val tags: Set<String> = emptySet()
+    val tags: Set<String> = emptySet(),
+    /** Persisted weighted facial deformation rig bound to the character's editable mesh. */
+    val facialRig: FacialRigComponent? = null,
+    /** Persisted facial morph targets and their active expression weights. */
+    val facialBlendShapes: FacialBlendShapeComponent? = null
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1

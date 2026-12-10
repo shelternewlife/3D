@@ -191,12 +191,17 @@ object AnatomicalFacialRigging {
         fun visit(index: Int) {
             if (done[index]) return
             val joint = joints[index]
+            val parent = joint.parentIndex
+            val parentPosition = if (parent >= 0) joints[parent].bindPosition else Float3()
             val local = compose(
-                Float3(joint.bindPosition.x + poses[index].translation.x, joint.bindPosition.y + poses[index].translation.y, joint.bindPosition.z + poses[index].translation.z),
+                Float3(
+                    joint.bindPosition.x - parentPosition.x + poses[index].translation.x,
+                    joint.bindPosition.y - parentPosition.y + poses[index].translation.y,
+                    joint.bindPosition.z - parentPosition.z + poses[index].translation.z
+                ),
                 poses[index].rotation,
                 poses[index].scale
             )
-            val parent = joint.parentIndex
             if (parent >= 0) {
                 visit(parent)
                 world[index] = GltfSkinning.multiply(world[parent], local)
@@ -235,7 +240,8 @@ object AnatomicalFacialRigging {
     }
 
     private fun compose(t: Float3, qValues: List<Float>, s: Float3): FloatArray {
-        val x=qValues[0]; val y=qValues[1]; val z=qValues[2]; val w=qValues[3]
+        val qLength = sqrt(qValues.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(1e-8f)
+        val x=qValues[0]/qLength; val y=qValues[1]/qLength; val z=qValues[2]/qLength; val w=qValues[3]/qLength
         val out=GltfSkinning.identity()
         out[0]=(1f-2f*(y*y+z*z))*s.x; out[1]=(2f*(x*y+z*w))*s.x; out[2]=(2f*(x*z-y*w))*s.x
         out[4]=(2f*(x*y-z*w))*s.y; out[5]=(1f-2f*(x*x+z*z))*s.y; out[6]=(2f*(y*z+x*w))*s.y

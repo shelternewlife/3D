@@ -337,6 +337,10 @@ data class GameObject(
     var meshRenderer: MeshRendererComponent? = null,
     var meshFilter: MeshFilterComponent? = null,
     var editableMesh: EditableMesh? = null,
+    /** Original geometry used to recompute non-destructive morph weights without cumulative drift. */
+    var morphBaseMesh: EditableMesh? = null,
+    /** Active reusable Morph Target weights applied to morphBaseMesh. */
+    var morphWeights: Map<String, Float> = emptyMap(),
     var material: MaterialComponent? = null,
     var collider: ColliderComponent? = null,
     var rigidBody: RigidBodyComponent? = null,
@@ -1981,6 +1985,59 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.animationStateMachine = null
         }
         obj.editableMesh = acceptedGeometry
+    }
+
+    /**
+     * Applies Morph Targets to the actual editable scene geometry. Weights are always evaluated
+     * from a retained base mesh, so changing a slider never compounds the previous deformation.
+     * Passing an empty map restores the base mesh and clears the morph state.
+     */
+    fun applyMorphTargets(id: String, weights: Map<String, Float>): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Morph Targets require a CHARACTER object." }
+        MorphTargets.validate(weights)
+        val current = obj.editableMesh ?: obj.mesh?.let { MeshSculpting.createFromPrimitive(it.primitive) }
+            ?: error("The character has no editable mesh.")
+        if (weights.isEmpty() || weights.values.all { it == 0f }) {
+            val restored = obj.morphBaseMesh ?: current
+            obj.editableMesh = restored
+            obj.morphBaseMesh = null
+            obj.morphWeights = emptyMap()
+            return restored
+        }
+        val base = obj.morphBaseMesh ?: current
+        val deformed = EditableMeshMorphTargets.apply(base, weights)
+        obj.morphBaseMesh = base
+        obj.morphWeights = weights.filterValues { it > 0f }
+        obj.editableMesh = deformed
+        return deformed
+    }
+
+    /**
+     * Performs a real sculpt stroke on the object's editable vertices and stores the result
+     * in the scene. A sculpt stroke is destructive by design: active morphs are baked into the
+     * current surface before the stroke, then their non-destructive base state is discarded.
+     */
+    fun sculptMesh(
+        id: String,
+        center: Float3,
+        radius: Float,
+        strength: Float,
+        brush: MeshSculptBrush,
+        dynamicTopology: Boolean = false
+    ): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mesh != null) { "Sculpting requires a mesh object." }
+        val source = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
+        val sculpted = if (dynamicTopology) {
+            MeshSculpting.applyDynamicBrush(source, center, radius, strength, brush)
+        } else {
+            MeshSculpting.applyBrush(source, center, radius, strength, brush)
+        }
+        obj.editableMesh = sculpted
+        obj.morphBaseMesh = null
+        obj.morphWeights = emptyMap()
+        return sculpted
     }
 
     /**

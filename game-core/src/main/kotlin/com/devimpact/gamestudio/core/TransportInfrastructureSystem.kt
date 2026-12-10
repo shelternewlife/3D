@@ -172,7 +172,7 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
  }
  fun clearFlightForDeparture(flightId:String) {
   val f=flights[flightId]?:error("Flight not found.")
-  val required=AirportServiceKind.entries.toSet()
+  val required=AirportServiceKind.values().toSet()
   val done=tasks.values.filter{it.flightId==flightId}.map{it.kind}.toSet()
   require(done.containsAll(required) || tasks.values.none{it.flightId==flightId}){"Requested airport services are not complete."}
   val runway=runways[f.departureRunwayId]?:error("Departure runway missing.");require(runway.operational && runway.occupiedBy==null)

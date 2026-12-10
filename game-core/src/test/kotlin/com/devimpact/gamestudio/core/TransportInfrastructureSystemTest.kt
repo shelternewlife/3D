@@ -39,7 +39,7 @@ class TransportInfrastructureSystemTest {
   system.buildRunway(scene,"yr","y",Float3(0f,0f,10000f),Float3(0f,0f,11800f))
   val aircraft=scene.create(GameObjectType.CUBE,"Civil aircraft")
   system.scheduleFlight(scene,"f",aircraft.id,"x","y","xr","yr",120)
-  AirportServiceKind.entries.forEach{system.requestAirportService("f",it,0.25f)}
+  AirportServiceKind.values().forEach{system.requestAirportService("f",it,0.25f)}
   repeat(2){system.advance(scene,0.25f)}
   system.clearFlightForDeparture("f")
   repeat(90){system.advance(scene,0.25f)}

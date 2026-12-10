@@ -92,11 +92,12 @@ class RealityStudioActivity : Activity() {
         cameraButton("EXPOSURE +"){exposure=(exposure+0.1f).coerceAtMost(1.8f);renderer.setCameraControls(zoom,exposure,filter)}
         cameraButton("FILTER"){filter=(filter+1)%filters.size;renderer.setCameraControls(zoom,exposure,filter);toast("Camera filter: ${filters[filter]}")}
         val capture=Button(this).apply{text="CAPTURE PHOTO";setOnClickListener{capturePhoto()}}
+        val cinema=Button(this).apply{text="OPEN CINEMATIC STUDIO";setOnClickListener{startActivity(android.content.Intent(this@RealityStudioActivity,CinematicStudioActivity::class.java))}}
         val root=FrameLayout(this)
         root.addView(gl,FrameLayout.LayoutParams(-1,-1))
         root.addView(status,FrameLayout.LayoutParams(-1,-2,Gravity.TOP))
         val panel=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL}
-        panel.addView(controls);panel.addView(cameraControls);panel.addView(capture,LinearLayout.LayoutParams(-1,-2))
+        panel.addView(controls);panel.addView(cameraControls);panel.addView(capture,LinearLayout.LayoutParams(-1,-2));panel.addView(cinema,LinearLayout.LayoutParams(-1,-2))
         root.addView(panel,FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM))
         setContentView(root)
     }

@@ -4609,6 +4609,12 @@ private class EmbeddedGameCanvas(
                 glDisable(GL_TEXTURE_2D)
                 glColor4f(layer.color.x, layer.color.y, layer.color.z, layer.alpha)
             }
+            val translucent = layer.alpha < 0.999f
+            if (translucent) {
+                glEnable(GL_BLEND)
+                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+                glDepthMask(false)
+            }
             glBegin(GL_TRIANGLES)
             for (corner in layer.indexStart until layer.indexStart + layer.indexCount) {
                 val vertexIndex = mesh.indices[corner]
@@ -4633,6 +4639,10 @@ private class EmbeddedGameCanvas(
             if (textureId != null) {
                 glBindTexture(GL_TEXTURE_2D, 0)
                 glDisable(GL_TEXTURE_2D)
+            }
+            if (translucent) {
+                glDepthMask(true)
+                glDisable(GL_BLEND)
             }
         }
         return true

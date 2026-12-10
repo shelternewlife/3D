@@ -476,9 +476,11 @@ data class GameObject(
             "An accessory requires a renderable object and editable mesh geometry."
         }
         require(weaponAttachment == null || (mesh != null && editableMesh != null)) { "A weapon attachment requires a renderable object with editable geometry." }
-        require(weaponAttachment?.characterId == null || parentId == weaponAttachment.characterId) { "An equipped weapon must be parented to its target character." }
-        require(accessory?.characterId == null || parentId == accessory.characterId) {
-            "An attached accessory must be parented to its target character."
+        weaponAttachment?.let { attachment ->
+            require(parentId == attachment.characterId) { "An equipped weapon must be parented to its target character." }
+        }
+        accessory?.let { attached ->
+            require(parentId == attached.characterId) { "An attached accessory must be parented to its target character." }
         }
         require(secondaryMotionSettings == null || accessory != null) {
             "Secondary motion settings can only be assigned to an accessory or strap."
@@ -3628,9 +3630,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
             machine = obj.animationStateMachine
             animation = obj.rigAnimation
-            var rig = obj.autoRig
-            if (machine != null && machine.enabled && obj.autoRig != null && machine.layers.isNotEmpty()) {
-                var layeredRig = obj.autoRig!!
+            val rigBeforeLayers = obj.autoRig
+            if (machine != null && machine.enabled && rigBeforeLayers != null && machine.layers.isNotEmpty()) {
+                var layeredRig = rigBeforeLayers
                 val updatedLayers = machine.layers.map { layer ->
                     if (!layer.enabled || layer.weight <= 0f) layer else {
                         val sourceClip = animation?.clips?.firstOrNull { it.name.equals(layer.clipName,true) }
@@ -3649,10 +3651,10 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 obj.animationStateMachine = machine.copy(layers = updatedLayers)
             }
             machine = obj.animationStateMachine
-            rig = obj.autoRig
-            if (machine != null && machine.enabled && rig != null && machine.ikBindings.isNotEmpty()) {
+            val rigAfterLayers = obj.autoRig
+            if (machine != null && machine.enabled && rigAfterLayers != null && machine.ikBindings.isNotEmpty()) {
                 val clipTime = animation?.playbackTimeSeconds ?: 0f
-                var solved = rig
+                var solved: AutoRigComponent = rigAfterLayers
                 machine.ikBindings.filter { it.enabled }.forEach { binding ->
                     val indices = binding.boneNames.map { name -> solved.bones.indexOfFirst { it.name.equals(name,true) } }
                     require(indices.all { it >= 0 }) { "Animated IK binding references a removed bone." }

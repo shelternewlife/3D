@@ -8,7 +8,16 @@ data class IosBuildResult(val output: File, val message: String)
 
 object IosXcodeBuildManager {
     fun execute(projectDirectory: File, kind: IosBuildKind, signing: AppleSigningProfile?, p12Password: String?, log: (String) -> Unit): IosBuildResult {
-        require(System.getProperty("os.name").lowercase().contains("mac")) { "iOS Simulator, device builds, Archive and IPA export require macOS with Xcode. Generate the project on any supported desktop OS, then run these actions on a Mac." }
+        val compatibility = PlatformCompatibilityRuntime.assess(
+            RuntimePlatform.IOS,
+            osVersion = 15,
+            memoryMb = (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt(),
+            cpuCores = Runtime.getRuntime().availableProcessors(),
+            hostOs = System.getProperty("os.name")
+        )
+        require(compatibility.supported) {
+            compatibility.blockers.joinToString(" ") { it.message } + " Generate the project on any supported desktop OS, then run Xcode actions on a Mac."
+        }
         val project = projectDirectory.canonicalFile
         val settings = Properties().apply { File(project, ".devimpact/ios-export.properties").takeIf(File::isFile)?.inputStream()?.use(::load) }
         val bundleId = settings.getProperty("bundleIdentifier").orEmpty()

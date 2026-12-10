@@ -59,9 +59,11 @@ class CinematicSequenceRuntime {
     fun skipShot()=synchronized(lock){
         if(state.completed)return@synchronized state
         val shots=sequences[state.sequenceIndex].shots
+        val current=shots[state.shotIndex]
+        val triggered=state.triggeredEvents+current.eventId
         val next=state.shotIndex+1
-        if(next>=shots.size) state=state.copy(shotIndex=shots.lastIndex,elapsed=shots.last().duration,playing=false,completed=true,transitionAlpha=1f)
-        else state=state.copy(shotIndex=next,elapsed=0f)
+        if(next>=shots.size) state=state.copy(shotIndex=shots.lastIndex,elapsed=shots.last().duration,playing=false,completed=true,triggeredEvents=triggered,transitionAlpha=1f)
+        else state=state.copy(shotIndex=next,elapsed=0f,triggeredEvents=triggered)
         updatePoseLocked();state
     }
     fun advance(deltaSeconds:Float)=synchronized(lock){

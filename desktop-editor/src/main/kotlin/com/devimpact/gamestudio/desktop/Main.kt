@@ -1297,6 +1297,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 val created = DevImpactProjectStore.createProject(workspace, enteredName)
                 directory = created.directory
                 projectDirectory = directory
+                GameplayPluginManagerRegistry.activate(directory)
                 workspaceDirectory = workspace
                 gameProjects.clear()
                 gameProjects.addAll(DevImpactProjectStore.listProjects(workspace))
@@ -1371,6 +1372,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             sceneUndoIndex = 0
             selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             projectDirectory = validatedDirectory
+            GameplayPluginManagerRegistry.activate(validatedDirectory)
             val physicsProperties = readProjectSettings(directory)
             PhysicsSettingsRuntime.apply(
                 PhysicsSettings(

@@ -156,10 +156,19 @@ internal object GameplayPluginManagerRegistry {
     @Volatile var revision: Long = 0L
         private set
 
-    fun managerFor(projectDirectory: File): GameplayPluginManager {
+    @Synchronized
+    fun activate(projectDirectory: File) {
         val key = projectDirectory.canonicalPath
-        activeProjectKey = key
-        return managers.computeIfAbsent(key) { GameplayPluginManager(projectDirectory) { ConsoleLogStore.info("Plugins", it) } }
+        managers.computeIfAbsent(key) { GameplayPluginManager(projectDirectory) { ConsoleLogStore.info("Plugins", it) } }
+        if (activeProjectKey != key) {
+            activeProjectKey = key
+            revision++
+        }
+    }
+
+    fun managerFor(projectDirectory: File): GameplayPluginManager {
+        activate(projectDirectory)
+        return managers.getValue(projectDirectory.canonicalPath)
     }
 
     fun apiBindings(): Map<String, (List<Double>) -> Double> =

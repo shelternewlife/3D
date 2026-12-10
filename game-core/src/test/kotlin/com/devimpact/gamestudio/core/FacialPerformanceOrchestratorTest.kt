@@ -54,4 +54,16 @@ class FacialPerformanceOrchestratorTest {
             assertTrue(true)
         }
     }
+    @Test fun higherPriorityMouthActionWinsWithoutErasingTheLowerPriorityAction() {
+        val result = FacialPerformanceOrchestrator.resolve(
+            listOf(
+                FacialMotionLayer("frown", 10, mapOf("mouth_corner_drop" to 0.8f)),
+                FacialMotionLayer("user-smile", 100, mapOf("mouth_corner_angle" to 0.7f))
+            )
+        )
+        assertEquals(0.7f, result.weights.getValue("mouth_corner_angle"), 0.0001f)
+        assertEquals(0.3f, result.weights.getValue("mouth_corner_drop"), 0.0001f)
+        assertEquals(FacialConflictPolicy.PRIORITY_OVERRIDE, result.conflicts.single().policy)
+    }
+
 }

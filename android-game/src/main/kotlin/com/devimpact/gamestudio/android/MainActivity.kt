@@ -488,9 +488,8 @@ class MainActivity : Activity() {
             if (puzzle.solved) {
                 android.widget.Toast.makeText(this, "Puzzle already solved.", android.widget.Toast.LENGTH_SHORT).show()
             } else if (puzzle.kind == com.devimpact.gamestudio.core.PuzzleKind.INTERACTIVE && survivalRuntime.beginPuzzle(puzzle.id)) {
-                val sequence = arrayOf("red", "blue", "green")
                 fun step(position: Int) {
-                    if (position >= sequence.size) {
+                    if (position >= 3) {
                         android.widget.Toast.makeText(this, "Interactive circuit solved.", android.widget.Toast.LENGTH_LONG).show()
                         persistSurvivalManagement()
                     } else {
@@ -508,14 +507,44 @@ class MainActivity : Activity() {
                 }
                 step(0)
             } else {
-                val prompt = puzzle.prompt + if (puzzle.kind == com.devimpact.gamestudio.core.PuzzleKind.TEMPORAL) "\nWait for at least three world simulation ticks before submitting." else ""
-                val input = android.widget.EditText(this).apply { hint = "Your solution" }
-                AlertDialog.Builder(this).setTitle(puzzle.title).setMessage(prompt).setView(input)
-                    .setPositiveButton("Submit") { _, _ ->
-                        val solved = survivalRuntime.submitPuzzle(puzzle.id, input.text.toString())
-                        android.widget.Toast.makeText(this, if (solved) "Puzzle solved." else "Incorrect answer or timing condition not met.", android.widget.Toast.LENGTH_LONG).show()
+                survivalRuntime.beginPuzzle(puzzle.id)
+                when (puzzle.kind) {
+                    com.devimpact.gamestudio.core.PuzzleKind.LOGIC -> showNumericInput("Sequence lock", "Enter the next number after 2, 4, 8, 16.") { value ->
+                        val solved = value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() && survivalRuntime.submitLogicSequence(puzzle.id, value.toInt())
+                        android.widget.Toast.makeText(this, if (solved) "Sequence solved." else "Incorrect sequence value.", android.widget.Toast.LENGTH_LONG).show()
                         persistSurvivalManagement()
-                    }.setNegativeButton("Cancel", null).show()
+                    }
+                    com.devimpact.gamestudio.core.PuzzleKind.PHYSICS -> {
+                        val input = android.widget.EditText(this).apply {
+                            hint = "Mass in kg at the 2 m arm"
+                            inputType = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
+                        }
+                        AlertDialog.Builder(this).setTitle("Lever balance")
+                            .setMessage("Balance 2 kg at 3 m against a mass at 2 m. Equal torque is required.")
+                            .setView(input).setPositiveButton("Balance") { _, _ ->
+                                val mass = input.text.toString().toDoubleOrNull()
+                                val solved = mass != null && survivalRuntime.balanceLever(puzzle.id, 2.0, 3.0, mass, 2.0)
+                                android.widget.Toast.makeText(this, if (solved) "Lever balanced." else "Torque is not balanced.", android.widget.Toast.LENGTH_LONG).show()
+                                persistSurvivalManagement()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    com.devimpact.gamestudio.core.PuzzleKind.SPATIAL -> showNumericInput("Rotate the corridor", "Enter clockwise quarter turns from north (0 to 4).") { turns ->
+                        val solved = turns in 0L..4L && survivalRuntime.rotateSpatialPath(puzzle.id, "north", turns.toInt())
+                        android.widget.Toast.makeText(this, if (solved) "Path aligned east; door unlocked." else "Path is not aligned with the exit.", android.widget.Toast.LENGTH_LONG).show()
+                        persistSurvivalManagement()
+                    }
+                    com.devimpact.gamestudio.core.PuzzleKind.TEMPORAL -> {
+                        val input = android.widget.EditText(this).apply { hint = "Enter OPEN" }
+                        AlertDialog.Builder(this).setTitle(puzzle.title)
+                            .setMessage(puzzle.prompt + "\nWait approximately four seconds of simulation time before submitting.")
+                            .setView(input).setPositiveButton("Submit") { _, _ ->
+                                val solved = survivalRuntime.submitPuzzle(puzzle.id, input.text.toString())
+                                android.widget.Toast.makeText(this, if (solved) "Timed gate opened." else "Gate is still charging or the code is incorrect.", android.widget.Toast.LENGTH_LONG).show()
+                                persistSurvivalManagement()
+                            }.setNegativeButton("Cancel", null).show()
+                    }
+                    com.devimpact.gamestudio.core.PuzzleKind.INTERACTIVE -> Unit
+                }
             }
         }.show()
     }

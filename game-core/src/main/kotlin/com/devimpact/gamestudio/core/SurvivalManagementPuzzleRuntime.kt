@@ -233,10 +233,17 @@ class SurvivalManagementPuzzleRuntime {
         val shelters = state.shelters.map { shelter ->
             val occupied = shelter.occupants.size
             if (occupied == 0) shelter else {
-                val foodUse = min(resources.food, occupied * billableHours.toInt())
-                val waterUse = min(resources.water, occupied * 2 * billableHours.toInt())
-                resources = resources.copy(food = resources.food - foodUse, water = resources.water - waterUse)
-                shelter.copy(integrity = max(0, shelter.integrity - if (billableHours >= 24L) 1 else 0))
+                val foodNeed = occupied * billableHours.toInt()
+                val waterNeed = occupied * 2 * billableHours.toInt()
+                val shelterFood = min(shelter.supplies.food, foodNeed)
+                val shelterWater = min(shelter.supplies.water, waterNeed)
+                val globalFood = min(resources.food, foodNeed - shelterFood)
+                val globalWater = min(resources.water, waterNeed - shelterWater)
+                resources = resources.copy(food = resources.food - globalFood, water = resources.water - globalWater)
+                shelter.copy(
+                    supplies = shelter.supplies.copy(food = shelter.supplies.food - shelterFood, water = shelter.supplies.water - shelterWater),
+                    integrity = max(0, shelter.integrity - if (billableHours >= 24L) 1 else 0)
+                )
             }
         }
         val challenge = state.challenge?.let { c ->
@@ -252,9 +259,10 @@ class SurvivalManagementPuzzleRuntime {
         var institutions = state.institutions
         institutions = institutions.map { org ->
             val payroll = org.employees.sumOf { it.salaryPerHour.toLong() } * billableHours
-            val revenue = org.facilities.filter { it.operating && it.condition > 0 }.sumOf { it.revenuePerHour.toLong() } * billableHours
+            val staffedFacilities = org.employees.mapNotNull { it.assignedFacilityId }.toSet()
+            val revenue = org.facilities.filter { it.operating && it.condition > 0 && it.id in staffedFacilities }.sumOf { it.revenuePerHour.toLong() } * billableHours
             val nextBudget = org.budget + revenue - payroll
-            org.copy(budget = nextBudget, debt = if (nextBudget < 0) org.debt + -nextBudget else org.debt,
+            org.copy(budget = nextBudget, debt = if (nextBudget < 0) -nextBudget else 0L,
                 cumulativeRevenue = org.cumulativeRevenue + revenue, cumulativeExpenses = org.cumulativeExpenses + payroll)
         }
         val expired = state.emergencies.map { emergency ->
@@ -271,19 +279,39 @@ class SurvivalManagementPuzzleRuntime {
         true
     }
 
+    fun submitLogicSequence(puzzleId: String, nextNumber: Int): Boolean = lock.withLock {
+        val puzzle = state.puzzles.firstOrNull { it.id == puzzleId && it.kind == PuzzleKind.LOGIC && !it.solved } ?: return false
+        recordPuzzleAttempt(puzzle, nextNumber == 32)
+    }
+
+    fun balanceLever(puzzleId: String, leftMass: Double, leftArmMeters: Double, rightMass: Double, rightArmMeters: Double): Boolean = lock.withLock {
+        val puzzle = state.puzzles.firstOrNull { it.id == puzzleId && it.kind == PuzzleKind.PHYSICS && !it.solved } ?: return false
+        require(listOf(leftMass, leftArmMeters, rightMass, rightArmMeters).all { it.isFinite() && it > 0.0 })
+        val leftTorque = leftMass * leftArmMeters
+        val rightTorque = rightMass * rightArmMeters
+        recordPuzzleAttempt(puzzle, kotlin.math.abs(leftTorque - rightTorque) <= 0.01)
+    }
+
+    fun rotateSpatialPath(puzzleId: String, initialDirection: String, clockwiseQuarterTurns: Int): Boolean = lock.withLock {
+        val puzzle = state.puzzles.firstOrNull { it.id == puzzleId && it.kind == PuzzleKind.SPATIAL && !it.solved } ?: return false
+        val directions = listOf("north", "east", "south", "west")
+        val start = directions.indexOf(initialDirection.trim().lowercase())
+        require(start >= 0 && clockwiseQuarterTurns in -4..4)
+        val result = directions[Math.floorMod(start + clockwiseQuarterTurns, 4)]
+        recordPuzzleAttempt(puzzle, result == "east")
+    }
+
     fun submitPuzzle(puzzleId: String, action: String): Boolean = lock.withLock {
         val puzzle = state.puzzles.firstOrNull { it.id == puzzleId && !it.solved } ?: return false
-        val normalized = action.trim().lowercase()
-        val valid = when (puzzle.kind) {
-            PuzzleKind.LOGIC -> normalized == puzzle.solution
-            PuzzleKind.PHYSICS -> normalized == puzzle.solution
-            PuzzleKind.SPATIAL -> normalized == puzzle.solution
-            PuzzleKind.TEMPORAL -> state.elapsedHours - puzzle.openedAtHours >= 0.001 && normalized == puzzle.solution
-            PuzzleKind.INTERACTIVE -> normalized == puzzle.solution
-        }
-        val updated = puzzle.copy(attempts = puzzle.attempts + 1, solved = valid)
-        state = state.copy(puzzles = state.puzzles.map { if (it.id == puzzleId) updated else it }, revision = state.revision + 1)
-        valid
+        if (puzzle.kind != PuzzleKind.TEMPORAL) return false
+        val valid = state.elapsedHours - puzzle.openedAtHours >= 0.001 && action.trim().equals(puzzle.solution, true)
+        recordPuzzleAttempt(puzzle, valid)
+    }
+
+    private fun recordPuzzleAttempt(puzzle: PuzzleState, solved: Boolean): Boolean {
+        val updated = puzzle.copy(attempts = puzzle.attempts + 1, solved = solved)
+        state = state.copy(puzzles = state.puzzles.map { if (it.id == puzzle.id) updated else it }, revision = state.revision + 1)
+        return solved
     }
 
     fun performPuzzleStep(puzzleId: String, step: String): Boolean = lock.withLock {

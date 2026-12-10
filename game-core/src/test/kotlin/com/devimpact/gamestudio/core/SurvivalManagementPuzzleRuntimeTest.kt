@@ -17,6 +17,17 @@ class SurvivalManagementPuzzleRuntimeTest {
         assertEquals(30, runtime.snapshot().resources.materials)
     }
 
+    @Test fun shelterOccupantsConsumeShelterStoresBeforeGlobalResources() {
+        val runtime = SurvivalManagementPuzzleRuntime()
+        assertTrue(runtime.enterShelter("p1", "old-bunker"))
+        runtime.advance(1.0)
+        val shelter = runtime.snapshot().shelters.single()
+        assertEquals(39, shelter.supplies.food)
+        assertEquals(38, shelter.supplies.water)
+        assertEquals(40, runtime.snapshot().resources.food)
+        assertEquals(40, runtime.snapshot().resources.water)
+    }
+
     @Test fun hazardsCreateEmergenciesAndSuccessfulResponseRemovesRisk() {
         val runtime = SurvivalManagementPuzzleRuntime()
         assertTrue(runtime.triggerRisk("fire-1", SurvivalRiskKind.FIRE, 75))
@@ -51,6 +62,8 @@ class SurvivalManagementPuzzleRuntimeTest {
         val runtime = SurvivalManagementPuzzleRuntime()
         assertTrue(runtime.createInstitution("org", "Civic Works", 10000))
         assertTrue(runtime.buildFacility("org", FacilityState("clinic", "Clinic", FacilityKind.CLINIC, revenuePerHour = 35), 2500))
+        runtime.advance(1.0)
+        assertEquals(7500L, runtime.snapshot().institutions.single().budget)
         assertTrue(runtime.hireEmployee("org", EmployeeState("medic", "Mira", EmployeeRole.MEDIC, 12)))
         assertTrue(runtime.assignEmployee("org", "medic", "clinic"))
         runtime.advance(1.0)
@@ -85,9 +98,12 @@ class SurvivalManagementPuzzleRuntimeTest {
 
     @Test fun fourPuzzleMechanicsRequireTheirActualConditions() {
         val runtime = SurvivalManagementPuzzleRuntime()
-        assertTrue(runtime.submitPuzzle("logic-sequence", "32"))
-        assertTrue(runtime.submitPuzzle("physics-lever", "3"))
-        assertTrue(runtime.submitPuzzle("spatial-rotation", "east"))
+        assertFalse(runtime.submitLogicSequence("logic-sequence", 31))
+        assertTrue(runtime.submitLogicSequence("logic-sequence", 32))
+        assertFalse(runtime.balanceLever("physics-lever", 2.0, 3.0, 2.0, 2.0))
+        assertTrue(runtime.balanceLever("physics-lever", 2.0, 3.0, 3.0, 2.0))
+        assertFalse(runtime.rotateSpatialPath("spatial-rotation", "north", 0))
+        assertTrue(runtime.rotateSpatialPath("spatial-rotation", "north", 1))
         assertTrue(runtime.beginPuzzle("temporal-gate"))
         assertFalse(runtime.submitPuzzle("temporal-gate", "open"))
         runtime.advance(0.001)
@@ -113,7 +129,7 @@ class SurvivalManagementPuzzleRuntimeTest {
             runtime.triggerRisk("flood", SurvivalRiskKind.FLOOD, 45)
             runtime.createInstitution("org", "Civic Works", 5000)
             runtime.buildFacility("org", FacilityState("farm", "Farm", FacilityKind.FARM, revenuePerHour = 20), 1000)
-            runtime.submitPuzzle("logic-sequence", "32")
+            runtime.submitLogicSequence("logic-sequence", 32)
             runtime.save(file)
             val restored = SurvivalManagementPuzzleRuntime()
             restored.restore(file)

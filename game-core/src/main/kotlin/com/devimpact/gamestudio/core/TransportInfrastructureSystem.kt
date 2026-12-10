@@ -93,6 +93,25 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
    deck.transform=ObjectTransform(Float3((a.x+b.x)*.5f,(a.y+b.y)*.5f,(a.z+b.z)*.5f),Float3(0f,yaw,0f),Float3(width*.5f,max(.12f,if(kind==TransportRoadKind.BRIDGE).55f else .18f),len*.51f))
    deck.material=MaterialComponent(when(kind){TransportRoadKind.SIDEWALK->Float3(.55f,.54f,.5f);TransportRoadKind.BRIDGE->Float3(.38f,.4f,.43f);TransportRoadKind.TUNNEL->Float3(.25f,.26f,.28f);else->Float3(.16f,.17f,.18f)},.05f,.86f)
    deck.collider=ColliderComponent(ColliderShape.BOX,radius=width*.5f,height=if(kind==TransportRoadKind.BRIDGE).8f else .35f)
+   if(kind==TransportRoadKind.BRIDGE || kind==TransportRoadKind.TUNNEL) {
+    val sideX=cos(Math.toRadians(yaw.toDouble())).toFloat()
+    val sideZ=-sin(Math.toRadians(yaw.toDouble())).toFloat()
+    for(side in listOf(-1f,1f)) {
+     val wall=scene.create(GameObjectType.CUBE,if(kind==TransportRoadKind.BRIDGE)"Bridge guardrail" else "Tunnel side wall",root.id)
+     wall.transform=ObjectTransform(Float3((a.x+b.x)*.5f+side*sideX*width*.48f,(a.y+b.y)*.5f+(if(kind==TransportRoadKind.BRIDGE)0.75f else 2.1f),(a.z+b.z)*.5f+side*sideZ*width*.48f),Float3(0f,yaw,0f),Float3(.18f,if(kind==TransportRoadKind.BRIDGE).65f else 2.1f,len*.51f))
+     wall.material=MaterialComponent(if(kind==TransportRoadKind.BRIDGE)Float3(.34f,.36f,.39f) else Float3(.29f,.3f,.31f),.18f,.65f)
+     wall.collider=ColliderComponent(ColliderShape.BOX,radius=.2f,height=if(kind==TransportRoadKind.BRIDGE).65f else 4.2f)
+    }
+    if(kind==TransportRoadKind.BRIDGE) {
+     val pier=scene.create(GameObjectType.CYLINDER,"Bridge pier",root.id)
+     pier.transform=ObjectTransform(Float3((a.x+b.x)*.5f,(a.y+b.y)*.5f-2.2f,(a.z+b.z)*.5f),scale=Float3(.65f,2.2f,.65f))
+     pier.material=MaterialComponent(Float3(.42f,.43f,.44f),.05f,.82f);pier.collider=ColliderComponent(radius=.65f,height=4.4f)
+    } else {
+     val roof=scene.create(GameObjectType.CUBE,"Tunnel roof",root.id)
+     roof.transform=ObjectTransform(Float3((a.x+b.x)*.5f,(a.y+b.y)*.5f+4.25f,(a.z+b.z)*.5f),Float3(0f,yaw,0f),Float3(width*.58f,.22f,len*.51f))
+     roof.material=MaterialComponent(Float3(.27f,.28f,.29f),.02f,.9f);roof.collider=ColliderComponent(ColliderShape.BOX,radius=width*.58f,height=.44f)
+    }
+   }
   }
   roads[id]=road
   return road
@@ -117,6 +136,21 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
  private fun applyLamp(obj:GameObject,phase:TrafficAspect) { val c=when(phase){TrafficAspect.RED->Float3(.95f,.03f,.02f);TrafficAspect.AMBER->Float3(1f,.55f,.02f);TrafficAspect.GREEN->Float3(.02f,.85f,.08f)};obj.material=MaterialComponent(c,emissive=c) }
 
  fun createParking(id:String,capacity:Int):ParkingFacility { require(id !in parking);return ParkingFacility(id,capacity).also{parking[id]=it} }
+ fun buildParking(scene:GameObjectScene,id:String,position:Float3,capacity:Int,stallWidth:Float=2.8f,stallLength:Float=5.8f):ParkingFacility {
+  require(id !in parking && capacity in 1..500 && stallWidth in 2f..4f && stallLength in 4f..9f)
+  val columns=min(capacity,20);val rows=ceil(capacity/columns.toFloat()).toInt()
+  val width=columns*stallWidth+2f;val length=rows*(stallLength+1.2f)+2f
+  val lot=scene.create(GameObjectType.CUBE,"Parking lot $id")
+  lot.transform=ObjectTransform(Float3(position.x,position.y-0.08f,position.z),scale=Float3(width*.5f,.08f,length*.5f))
+  lot.material=MaterialComponent(Float3(.19f,.2f,.21f),.02f,.92f);lot.collider=ColliderComponent(ColliderShape.BOX,radius=max(width,length)*.5f,height=.16f)
+  repeat(capacity) { index ->
+   val col=index%columns;val row=index/columns
+   val stripe=scene.create(GameObjectType.CUBE,"Parking stall $id $index")
+   stripe.transform=ObjectTransform(Float3(position.x-width*.5f+stallWidth*(col+.5f),position.y+.015f,position.z-length*.5f+1f+stallLength*.5f+row*(stallLength+1.2f)),scale=Float3(.035f,.025f,stallLength*.5f))
+   stripe.material=MaterialComponent(Float3(.9f,.88f,.72f),emissive=Float3(.02f,.02f,.01f))
+  }
+  return createParking(id,capacity)
+ }
  fun park(facilityId:String,vehicleId:String):ParkingFacility { val p=parking[facilityId]?:error("Parking facility not found.");require(vehicleId !in p.occupied && p.occupied.size<p.capacity);return p.copy(occupied=p.occupied+vehicleId).also{parking[facilityId]=it} }
  fun leaveParking(facilityId:String,vehicleId:String):ParkingFacility { val p=parking[facilityId]?:error("Parking facility not found.");require(vehicleId in p.occupied);return p.copy(occupied=p.occupied-vehicleId).also{parking[facilityId]=it} }
 

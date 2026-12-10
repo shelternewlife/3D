@@ -39,6 +39,8 @@ import java.awt.event.MouseWheelEvent
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.io.File
+import java.io.ByteArrayInputStream
+import javax.imageio.ImageIO
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import java.nio.ByteBuffer
@@ -3168,6 +3170,7 @@ private class EmbeddedGameCanvas(
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
+    private val characterMaterialTextureCache = mutableMapOf<Int, Int>()
     private val vehicleModelCache = mutableMapOf<String, Pair<Long, GltfModel>>()
     private val skyAtmosphere = GlslSkyAtmosphere()
     private val environmentWorldRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings()).apply {
@@ -4138,7 +4141,8 @@ private class EmbeddedGameCanvas(
                             Unit
                         } else if (obj.editableMesh != null) {
                             val source = obj.editableMesh!!
-                            drawEditableMesh(deformObjectMesh(obj, source))
+                            val deformed = deformObjectMesh(obj, source)
+                            if (!drawCharacterMaterialSet(obj.characterMaterialSet, deformed)) drawEditableMesh(deformed)
                         } else {
                             val radius = settings.radius
                             val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
@@ -4548,6 +4552,89 @@ private class EmbeddedGameCanvas(
             result
         }
         drawEditableMesh(evaluated)
+        return true
+    }
+
+    /**
+     * Draws package-imported character submeshes with their own material and base-colour texture.
+     * Other embedded PBR maps remain serialized on the scene component for the PBR renderer path.
+     */
+    private fun drawCharacterMaterialSet(
+        materialSet: CharacterMaterialSetComponent?,
+        mesh: EditableMesh
+    ): Boolean {
+        if (materialSet == null) return false
+        val layers = materialSet.layers
+        if (layers.any { it.indexStart + it.indexCount > mesh.indices.size }) return false
+        val normals = MeshSculpting.vertexNormals(mesh)
+        layers.forEach { layer ->
+            val textureId = layer.baseColorImage?.let { bytes ->
+                val key = bytes.contentHashCode()
+                characterMaterialTextureCache[key] ?: run {
+                    val image = ImageIO.read(ByteArrayInputStream(bytes))
+                        ?: error("Unsupported character base-colour texture format for material '${layer.materialName}'.")
+                    val pixels = ByteBuffer.allocateDirect(image.width * image.height * 4).order(ByteOrder.nativeOrder())
+                    for (y in image.height - 1 downTo 0) for (x in 0 until image.width) {
+                        val argb = image.getRGB(x, y)
+                        pixels.put(((argb shr 16) and 255).toByte())
+                        pixels.put(((argb shr 8) and 255).toByte())
+                        pixels.put((argb and 255).toByte())
+                        pixels.put(((argb ushr 24) and 255).toByte())
+                    }
+                    pixels.flip()
+                    val id = glGenTextures()
+                    glBindTexture(GL_TEXTURE_2D, id)
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
+                    glBindTexture(GL_TEXTURE_2D, 0)
+                    characterMaterialTextureCache[key] = id
+                    id
+                }
+            }
+            setMaterial(Material3D(
+                layer.materialName,
+                Vec3(layer.color.x, layer.color.y, layer.color.z),
+                metallic = layer.metallic,
+                roughness = layer.roughness,
+                emissive = Vec3(layer.emissive.x, layer.emissive.y, layer.emissive.z)
+            ))
+            if (textureId != null) {
+                glEnable(GL_TEXTURE_2D)
+                glBindTexture(GL_TEXTURE_2D, textureId)
+                glColor4f(1f, 1f, 1f, layer.alpha)
+            } else {
+                glDisable(GL_TEXTURE_2D)
+                glColor4f(layer.color.x, layer.color.y, layer.color.z, layer.alpha)
+            }
+            glBegin(GL_TRIANGLES)
+            for (corner in layer.indexStart until layer.indexStart + layer.indexCount) {
+                val vertexIndex = mesh.indices[corner]
+                val point = mesh.vertices[vertexIndex]
+                val normal = normals[vertexIndex]
+                glNormal3f(normal.x, normal.y, normal.z)
+                if (textureId != null) {
+                    val uv = mesh.cornerUvSets[layer.baseColorTexCoord]?.get(corner)
+                        ?: mesh.uvSets[layer.baseColorTexCoord]?.get(vertexIndex)
+                        ?: (0f to 0f)
+                    val c = kotlin.math.cos(layer.baseColorUvRotation)
+                    val s = kotlin.math.sin(layer.baseColorUvRotation)
+                    val u = layer.baseColorUvOffset.first + c * layer.baseColorUvScale.first * uv.first -
+                        s * layer.baseColorUvScale.second * uv.second
+                    val v = layer.baseColorUvOffset.second + s * layer.baseColorUvScale.first * uv.first +
+                        c * layer.baseColorUvScale.second * uv.second
+                    glTexCoord2f(u, 1f - v)
+                }
+                glVertex3f(point.x, point.y, point.z)
+            }
+            glEnd()
+            if (textureId != null) {
+                glBindTexture(GL_TEXTURE_2D, 0)
+                glDisable(GL_TEXTURE_2D)
+            }
+        }
         return true
     }
 

@@ -606,6 +606,10 @@ fun CharacterCreatorDialog(
                         "Eye deformation: left ${report.movedLeftVertices} vertices · right ${report.movedRightVertices} vertices · eyelid surface ${report.movedEyelidVertices} vertices.",
                         style = MaterialTheme.typography.bodySmall
                     )
+                    Text(
+                        "Eye contact: tested ${report.testedLidVertices} lid vertices · initial penetrations ${report.penetratingLidVertices} · corrected ${report.correctedLidVertices} · max penetration ${"%.5f".format(report.maximumPenetration)} · remaining clearance ${"%.5f".format(report.minimumSurfaceClearance)} · satisfied: ${report.contactConstraintSatisfied}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 Text("Generated glTF muscle simulation", style = MaterialTheme.typography.titleMedium)
                 Text(

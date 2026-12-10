@@ -217,13 +217,20 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
             UtilityNetworkKind.TELECOMMUNICATIONS->Float3(0.15f,0.72f,0.78f)
         })
         obj.collider=ColliderComponent(ColliderShape.CAPSULE,isTrigger=true,radius=0.09f,height=length)
-        return UtilityPipe(id,obj.id,fromNodeId,toNodeId,from.network,capacityPerSecond,diameterMeters=diameterMeters,
-            frictionFactor=frictionFactor,resistanceOhms=resistanceOhms,latencyMs=latencyMs,packetLossRate=packetLossRate).also{pipes[id]=it}
+        val created=UtilityPipe(id,obj.id,fromNodeId,toNodeId,from.network,capacityPerSecond,diameterMeters=diameterMeters,
+            frictionFactor=frictionFactor,resistanceOhms=resistanceOhms,latencyMs=latencyMs,packetLossRate=packetLossRate)
+        pipes[id]=created
+        if(from.network==UtilityNetworkKind.WATER)waterHammer.register(WaterHammerPipeState(
+            id=id,lengthMeters=length,diameterMeters=diameterMeters,frictionFactor=frictionFactor,
+            pressureKpa=from.pressureKpa
+        ))
+        return created
     }
 
     fun setValve(scene:GameObjectScene,pipeId:String,open:Boolean):UtilityPipe {
         val old=pipes[pipeId]?:error("Pipe does not exist.")
         scene.find(old.sceneObjectId)?.let{it.material=it.material?.copy(color=if(open)pipeColor(old.network)else Float3(0.28f,0.28f,0.28f))}
+        if(old.network==UtilityNetworkKind.WATER)waterHammer.setValveOpening(pipeId,if(open)1f else 0f)
         return old.copy(open=open).also{pipes[pipeId]=it}
     }
 
@@ -233,6 +240,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         val next=old.copy(integrity=(old.integrity-damage).coerceAtLeast(0f),
             leakRate=(old.leakRate+damage*old.capacityPerSecond*0.25f).coerceAtMost(old.capacityPerSecond*2f))
         pipes[pipeId]=next
+        if(old.network==UtilityNetworkKind.WATER&&next.integrity<=0f)waterHammer.rupture(pipeId)
         scene.find(old.sceneObjectId)?.let{it.material=it.material?.copy(color=Float3(0.8f,0.12f,0.08f))}
         return next
     }
@@ -243,6 +251,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         val next=old.copy(integrity=(old.integrity+repair).coerceAtMost(1f),
             leakRate=(old.leakRate-repair*old.capacityPerSecond*0.25f).coerceAtLeast(0f))
         pipes[pipeId]=next
+        if(old.network==UtilityNetworkKind.WATER&&next.integrity>0f)waterHammer.repair(pipeId)
         scene.find(old.sceneObjectId)?.let{it.material=it.material?.copy(color=if(next.open)pipeColor(next.network)else Float3(0.28f,0.28f,0.28f))}
         return next
     }

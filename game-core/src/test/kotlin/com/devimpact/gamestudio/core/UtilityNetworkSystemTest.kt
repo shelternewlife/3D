@@ -198,4 +198,64 @@ class UtilityNetworkSystemTest {
         assertEquals(5f,system.powerStation("gas-turbine")!!.generatedTotal,0.001f)
     }
 
+
+    @Test fun transientWaterHammerRespondsToValveClosureAndPipeRupture() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createNode(scene,"transient-source",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(),capacity=100f,initialStored=50f,pressureKpa=250f)
+        system.createNode(scene,"transient-sink",UtilityNetworkKind.WATER,UtilityNodeRole.CONSUMER,Float3(20f,0f,0f),demandPerSecond=1f)
+        system.connect(scene,"transient-main","transient-source","transient-sink",2f,diameterMeters=0.2f)
+        system.waterHammerSimulation().setVelocity("transient-main",2f)
+        system.waterHammerSimulation().setValveOpening("transient-main",0f)
+        val result=system.waterHammerSimulation().advance(0.02f)
+        assertTrue(result.maximumPressureKpa>0f)
+        system.damagePipe(scene,"transient-main",1f)
+        assertTrue(system.waterHammerSimulation().state("transient-main").rupture)
+        assertEquals(1,system.snapshot().engineering.waterHammer.pipes.size)
+    }
+
+    @Test fun threePhaseGridCalculatesPhaseImbalanceAndTripsProtection() {
+        val grid=ThreePhasePowerGrid()
+        grid.addBus(ThreePhaseBus("source",nominalVoltageV=400f))
+        grid.addBus(ThreePhaseBus("load",nominalVoltageV=400f))
+        grid.addFeeder(GridFeeder("feeder","source","load",0.08f,0.03f,1f))
+        grid.addBreaker(GridBreaker("main-breaker","load",pickupCurrentA=5f,tripSeconds=0.01f))
+        grid.setLoads("load",listOf(PhaseLoad("A",6000f),PhaseLoad("B",100f),PhaseLoad("C",100f)))
+        val result=grid.advance(0.1f)
+        assertTrue(result.maximumUnbalancePercent>0f)
+        assertTrue(result.events.any{it=="BREAKER_TRIP:main-breaker"})
+        assertFalse(result.breakers.single().closed)
+    }
+
+    @Test fun simulatedTcpConnectionPerformsHandshakeDataAndAcknowledgement() {
+        val stack=IpTcpProtocolSimulator()
+        stack.openTcp("game-session","10.0.0.2","10.0.0.1",41000,443)
+        stack.receiveSynAck("game-session",2)
+        assertEquals(TcpConnectionState.ESTABLISHED,stack.connection("game-session").state)
+        stack.send("game-session",1200)
+        stack.acknowledge("game-session",1201)
+        assertEquals(1200,stack.deliveredBytes)
+        assertEquals(0,stack.connection("game-session").pendingPayloadBytes)
+    }
+
+    @Test fun wastewaterBiologicalTreatmentTracksPollutantsAndSludge() {
+        val process=WastewaterProcessSimulator()
+        process.addPlant(WastewaterProcessState("bio-plant",10f,dissolvedOxygenMgL=4f,chlorineMgL=0.2f))
+        process.addInfluent("bio-plant",10f)
+        val quality=process.advance(1f).getValue("bio-plant")
+        assertTrue(quality.bodMgL<250f)
+        assertTrue(quality.tssMgL<220f)
+        assertTrue(quality.ammoniaMgL<30f)
+        assertTrue(process.snapshot().plants.single().sludgeKg>0f)
+    }
+
+    @Test fun thermalPrimeMoverModelsGovernorRampAndTripState() {
+        val prime=PrimeMoverSimulator()
+        prime.add(PrimeMoverState("steam-unit",UtilityPowerPlantType.COAL))
+        prime.setLoad("steam-unit",0.8f)
+        prime.advance(1f)
+        assertTrue(prime.unit("steam-unit").thermalEnergyMj>0f)
+        assertTrue(prime.unit("steam-unit").mechanicalPowerKw>0f)
+        assertTrue(prime.unit("steam-unit").fuelFlowKgPerSecond>0f)
+    }
 }

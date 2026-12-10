@@ -6,6 +6,15 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
+@Serializable
+data class UtilityEngineeringSnapshot(
+    val waterHammer:WaterHammerSnapshot=WaterHammerSnapshot(),
+    val threePhaseGrid:ThreePhaseGridSnapshot=ThreePhaseGridSnapshot(),
+    val protocols:ProtocolNetworkSnapshot=ProtocolNetworkSnapshot(),
+    val wastewater:WastewaterProcessSnapshot=WastewaterProcessSnapshot(),
+    val primeMovers:PrimeMoverSnapshot=PrimeMoverSnapshot()
+)
+
 /**
  * Persisted engineering-grade extensions. These are deterministic in-game models, not
  * substitutes for certified utility-design software or external network hardware.
@@ -186,7 +195,7 @@ class IpTcpProtocolSimulator(initial:ProtocolNetworkSnapshot=ProtocolNetworkSnap
     fun acknowledge(id:String,ack:Int):TcpConnection {
         val c=connections[id]?:error("TCP connection missing.")
         require(ack in c.sendSequence-c.pendingPayloadBytes..c.sendSequence)
-        val acknowledged=c.sendSequence-ack
+        val acknowledged=(ack-(c.sendSequence-c.pendingPayloadBytes)).coerceAtLeast(0)
         val n=c.copy(pendingPayloadBytes=(c.pendingPayloadBytes-acknowledged).coerceAtLeast(0),retransmissions=0,retransmitTimerSeconds=0f)
         connections[id]=n;deliveredBytes+=acknowledged.toLong();return n
     }

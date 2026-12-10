@@ -27,7 +27,8 @@ data class CharacterDefinition(
     /** Anatomical skeletal facial rig bound to the same immutable head surface. */
     val anatomicalFacialRig: AnatomicalFacialRig? = null,
     val anatomicalFacialBindMesh: EditableMesh? = null,
-    val anatomicalFacialPose: List<FacialJointPose> = emptyList()
+    val anatomicalFacialPose: List<FacialJointPose> = emptyList(),
+    val anatomicalFacialActionUnits: Map<String, Float> = emptyMap()
 ) {
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
@@ -196,6 +197,11 @@ object CharacterBuildService {
         val facialBind = definition.facialBindMesh
         val anatomicalBind = definition.anatomicalFacialBindMesh
         val anatomicalRig = definition.anatomicalFacialRig
+        val supportedActionUnits = setOf("AU1", "AU2", "AU4", "AU5", "AU6", "AU7", "AU9", "AU10", "AU12", "AU15", "AU17", "AU20", "AU23", "AU25", "AU26", "AU27")
+        definition.anatomicalFacialActionUnits.forEach { (id, weight) ->
+            if (id !in supportedActionUnits) errors += "Unsupported facial Action Unit: $id."
+            if (!weight.isFinite() || weight !in 0f..1f) errors += "Facial Action Unit '$id' must be between 0 and 1."
+        }
         if ((anatomicalRig != null) != (anatomicalBind != null)) {
             errors += "Anatomical facial rig and its immutable bind mesh must be stored together."
         }

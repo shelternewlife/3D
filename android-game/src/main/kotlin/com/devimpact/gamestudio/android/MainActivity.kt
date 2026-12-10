@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.app.AlertDialog
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import android.opengl.GLSurfaceView
 import android.os.Bundle
 import android.view.Gravity
@@ -52,6 +54,7 @@ class MainActivity : Activity() {
     private var lastWorldTickNanos = 0L
     private var lastWorldSaveNanos = 0L
     private var horrorTone: ToneGenerator? = null
+    private val worldSaveExecutor = Executors.newSingleThreadExecutor { task -> Thread(task, "living-world-save").apply { isDaemon = true } }
     private val saveCompatibility = GameSaveCompatibilityRuntime(1, listOf(
         com.devimpact.gamestudio.core.SaveMigrationStep(0, 1, "legacy-runner-progress-v0-to-v1") { it }
     ))
@@ -333,8 +336,10 @@ class MainActivity : Activity() {
 
     private fun persistLivingWorld() {
         if (!::livingWorld.isInitialized) return
-        runCatching { livingWorld.save(livingWorldSaveFile) }
-            .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "world-save", it.message ?: "Could not persist world state.") }
+        worldSaveExecutor.execute {
+            runCatching { livingWorld.save(livingWorldSaveFile) }
+                .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "world-save", it.message ?: "Could not persist world state.") }
+        }
     }
 
     private fun submitGameAction(action: Int) {
@@ -625,6 +630,8 @@ class MainActivity : Activity() {
         persistLivingWorld()
         horrorTone?.release()
         horrorTone = null
+        worldSaveExecutor.shutdown()
+        runCatching { worldSaveExecutor.awaitTermination(2, TimeUnit.SECONDS) }
         if (::adMob.isInitialized) adMob.destroy()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity destroyed.")

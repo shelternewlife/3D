@@ -191,6 +191,13 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
   units[unitId]=unit.copy(status=EmergencyUnitStatus.RESPONDING,incidentId=incidentId)
   incidents[incidentId]=incident.copy(status=EmergencyStatus.DISPATCHED,assignedUnitIds=(incident.assignedUnitIds+unitId).distinct())
  }
+ fun recordEvacuation(incidentId:String,people:Int) {
+  require(people>=0)
+  val incident=incidents[incidentId]?:error("Incident not found.")
+  require(incident.status==EmergencyStatus.EVACUATING)
+  val evacuated=(incident.peopleEvacuated+people).coerceAtMost(incident.peopleAtRisk)
+  incidents[incidentId]=incident.copy(peopleEvacuated=evacuated,status=if(evacuated>=incident.peopleAtRisk)EmergencyStatus.RESOLVED else EmergencyStatus.EVACUATING)
+ }
  fun beginEvacuation(incidentId:String) {
   val i=incidents[incidentId]?:error("Incident not found.");require(i.peopleAtRisk>0 && i.status !in setOf(EmergencyStatus.RESOLVED,EmergencyStatus.CONTAINED))
   incidents[incidentId]=i.copy(status=EmergencyStatus.EVACUATING)

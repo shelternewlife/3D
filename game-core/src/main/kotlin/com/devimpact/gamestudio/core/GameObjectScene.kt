@@ -907,7 +907,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             utilityNetworkSnapshot=utilityNetworkRuntime.snapshot()
             transportInfrastructureRuntime.advance(this,dt)
             portMunicipalEmergencyRuntime.advance(this,dt)
-            portFieldOperationsRuntime.advance(this,dt)
+            portFieldOperationsRuntime.advance(this,dt,hazards=null,municipal=portMunicipalEmergencyRuntime)
             societySimulationRuntime?.advance(dt)
             farmingSimulationRuntime?.let { farm ->
                 farm.advance(this,dt)

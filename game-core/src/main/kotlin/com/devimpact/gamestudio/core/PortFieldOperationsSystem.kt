@@ -100,7 +100,16 @@ class PortFieldOperationsSystem(initial:PortFieldOperationsSnapshot=PortFieldOpe
   return StreetDebrisRecord(id,obj.id,roadId,massKg,recyclable).also{debris[id]=it}
  }
 
- fun advance(scene:GameObjectScene,dt:Float,hazards:PollutionFireDisasterSystem?=null) {
+ fun collectStreetDebris(id:String,cleanerObjectId:String,scene:GameObjectScene):StreetDebrisRecord {
+  val record=debris[id]?:error("Street debris not found.")
+  val cleaner=scene.find(cleanerObjectId)?:error("Cleaning vehicle not found.")
+  require(cleaner.vehicle?.mobility==VehicleMobility.ROAD){"Street cleaning requires a road vehicle."}
+  scene.remove(record.sceneObjectId)
+  debris.remove(id)
+  return record
+ }
+
+ fun advance(scene:GameObjectScene,dt:Float,hazards:PollutionFireDisasterSystem?=null,municipal:PortMunicipalEmergencySystem?=null) {
   require(dt.isFinite()&&dt in 0f..0.25f)
   lifts.values.toList().forEach{job->
    if(job.status in setOf(CraneJobStatus.COMPLETED,CraneJobStatus.BLOCKED))return@forEach
@@ -148,6 +157,8 @@ class PortFieldOperationsSystem(initial:PortFieldOperationsSnapshot=PortFieldOpe
     character.transform=character.transform.copy(position=position)
     if(waypoint>=route.waypointPositions.size)completed+=characterId
    }
+   val newlyEvacuated=completed.size-route.completedCharacterIds.size
+   if(newlyEvacuated>0)runCatching{municipal?.recordEvacuation(route.incidentId,newlyEvacuated)}
    routes[route.id]=route.copy(completedCharacterIds=completed.toList())
   }
   suppression.values.toList().forEach{job->

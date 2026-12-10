@@ -34,10 +34,13 @@ class PortFieldOperationsSystemTest {
  @Test fun evacuationRouteMovesRealCharactersToSafeWaypoint() {
   val scene=GameObjectScene();val system=scene.portFieldOperationsSystem()
   val survivor=scene.create(GameObjectType.CHARACTER,"Survivor")
+  scene.portMunicipalEmergencySystem().reportIncident("incident",EmergencyKind.EVACUATION,Float3(),.5f,10f,peopleAtRisk=1)
+  scene.portMunicipalEmergencySystem().beginEvacuation("incident")
   system.createEvacuationRoute("route","incident",listOf(Float3(),Float3(2f,0f,0f)),listOf(survivor.id),2f)
   repeat(4){system.advance(scene,.25f)}
   assertEquals(2f,survivor.transform.position.x,.001f)
   assertEquals(listOf(survivor.id),system.evacuationRoute("route")!!.completedCharacterIds)
+  assertEquals(1,scene.portMunicipalEmergencySystem().incident("incident")!!.peopleEvacuated)
  }
  @Test fun suppressionConsumesWaterAndExtinguishesRegisteredFire() {
   val scene=GameObjectScene();val system=scene.portFieldOperationsSystem()
@@ -55,4 +58,14 @@ class PortFieldOperationsSystemTest {
   val restored=GameObjectScene(scene.document()).portFieldOperationsSystem().snapshot()
   assertEquals(system.snapshot(),restored)
  }
+ @Test fun streetCleaningRemovesDebrisWithARealMunicipalVehicle() {
+  val scene=GameObjectScene();val system=scene.portFieldOperationsSystem()
+  val debris=system.registerStreetDebris(scene,"litter","road-1",Float3(2f,0f,0f),3f)
+  val truck=VehicleSystem.create(scene,VehicleKind.GARBAGE_TRUCK,position=Float3())
+  val removed=system.collectStreetDebris(debris.id,truck.rootId,scene)
+  assertEquals(3f,removed.massKg,.001f)
+  assertNull(scene.find(debris.sceneObjectId))
+  assertTrue(system.debrisRecords().isEmpty())
+ }
+
 }

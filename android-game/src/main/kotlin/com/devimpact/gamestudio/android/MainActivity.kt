@@ -486,13 +486,13 @@ class MainActivity : Activity() {
     private fun showDiveMenu() {
         val d = diveRhythm.snapshot().dive
         val message = "Status: " + if (d.active) "UNDERWATER" else if (d.surfaced) "SURFACED" else "INACTIVE"
-        val details = message + "\nDepth " + "%.1f".format(d.depthMeters) + " m • pressure " + "%.1f".format(d.ambientPressureBar) +
+        val details = message + "\nDepth " + "%.1f".format(d.depthMeters) + " m / target " + "%.1f".format(d.targetDepthMeters) + " m • pressure " + "%.1f".format(d.ambientPressureBar) +
             " bar\nCylinder " + "%.1f".format(d.cylinderPressureBar) + " bar • gas " + d.remainingGasLiters.toInt() +
             " L • health " + d.health.toInt() + "%\nNitrogen load " + d.nitrogenLoad.toInt() + "% • decompression debt " +
             d.decompressionDebtSeconds.toInt() + " s\nDiscovered species " + d.creatures.count { it.discovered } +
             " • samples " + d.samples.size + " • zones " + d.exploredZones.size
         val choices = arrayOf("Start a new dive", "Descend to 20 m", "Descend to 60 m", "Descend to 180 m",
-            "Consume gas / simulate 30 seconds", "Sonar scan marine life", "Explore current deep zone",
+            "Descend / breathe / simulate 30 seconds", "Sonar scan marine life", "Explore current deep zone",
             "Collect a discovered specimen", "Controlled ascent (one minute)", "Dive log")
         AlertDialog.Builder(this).setTitle("Scuba diving • pressure and life support").setMessage(details).setItems(choices) { _, index ->
             when (index) {
@@ -544,6 +544,7 @@ class MainActivity : Activity() {
                 0 -> diveRhythm.startRhythmStage(((r.activeStage % 5) + 1).coerceIn(1, 5))
                 1 -> {
                     val judgement = runCatching { diveRhythm.hitRhythm() }.getOrNull()
+                    if (judgement != null && judgement.name != "MISS") applyRhythmMovement()
                     android.widget.Toast.makeText(this, judgement?.name ?: "Start a stage first.", android.widget.Toast.LENGTH_SHORT).show()
                 }
                 2 -> startMicrophoneAnalysis()
@@ -567,6 +568,17 @@ class MainActivity : Activity() {
         }.setNegativeButton("Close", null).show()
     }
 
+    private fun applyRhythmMovement() {
+        val pulse = diveRhythm.snapshot().rhythm
+        surface.queueEvent {
+            if (engine.snapshot().isGameOver) return@queueEvent
+            if (pulse.movementX <= -0.6) engine.moveLeft()
+            else if (pulse.movementX >= 0.6) engine.moveRight()
+            if (pulse.movementY >= 0.6) engine.jump()
+            else if (pulse.movementY > 0.0) engine.slide()
+        }
+    }
+
     private fun startMicrophoneAnalysis() {
         if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), audioPermissionRequestCode)
@@ -586,6 +598,7 @@ class MainActivity : Activity() {
                 recorder.stop()
                 if (read < 256) error("Not enough microphone samples were captured.")
                 val result = diveRhythm.analyzeAudio(samples.copyOf(read), rate)
+                applyRhythmMovement()
                 persistDiveRhythm()
                 runOnUiThread { android.widget.Toast.makeText(this, "Dominant tone: " + result.second + " • " + "%.1f".format(result.first) + " Hz", android.widget.Toast.LENGTH_LONG).show() }
             } catch (failure: Exception) {

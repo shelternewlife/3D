@@ -87,6 +87,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private var uploadedTerrainRevision = -1L
     @Volatile private var requestedTerrain: Terrain3D? = null
     private val particleEffects = ParticleEffectSystem3D(12000, 0x3DFA71L)
+    private val particleEffectLock = Any()
     private lateinit var vertices: FloatBuffer
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -126,22 +127,22 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
 
     /** Emit a real simulated burst; returned count is the number accepted by the bounded particle pool. */
     fun emitParticleEffect(kind: ParticleEffectKind, origin: Vec3, count: Int): Int =
-        particleEffects.emit(kind, origin, count)
+        synchronized(particleEffectLock) { particleEffects.emit(kind, origin, count) }
 
     fun startParticleEmitter(emitter: ContinuousParticleEmitter3D) {
-        particleEffects.startEmitter(emitter)
+        synchronized(particleEffectLock) { particleEffects.startEmitter(emitter) }
     }
 
     fun moveParticleEmitter(id: String, position: Vec3) {
-        particleEffects.moveEmitter(id, position)
+        synchronized(particleEffectLock) { particleEffects.moveEmitter(id, position) }
     }
 
     fun stopParticleEmitter(id: String) {
-        particleEffects.stopEmitter(id)
+        synchronized(particleEffectLock) { particleEffects.stopEmitter(id) }
     }
 
     fun setParticleWind(wind: Vec3) {
-        particleEffects.wind = wind
+        synchronized(particleEffectLock) { particleEffects.wind = wind }
     }
 
     /** Attach an editable height-field terrain; mesh upload/rebuild occurs on the GL render thread. */
@@ -579,6 +580,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val skyLighting = environmentRuntime.advance(dt)
         if (requestedShadowResolution != shadowResolution) createShadowTarget(requestedShadowResolution)
+        rebuildTerrainIfNeeded()
         renderShadowMap(frame, replayFrame, skyLighting.sunDirection)
         skyAtmosphere.draw(skyLighting, camera, aspectRatio, elapsedSeconds)
         GLES30.glUseProgram(program)
@@ -604,7 +606,6 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             (0.08f + skyLighting.ambientIntensity * 0.45f).coerceIn(0.06f, 0.34f))
         if (moonIntensityLocation >= 0) GLES30.glUniform1f(moonIntensityLocation, skyLighting.moonIntensity)
         syncImportedModel()
-        rebuildTerrainIfNeeded()
         GLES30.glUniform1i(useVertexColorLocation, 0)
         GLES30.glUniform3f(cameraLocation, camera.position.x, camera.position.y, camera.position.z)
         vertices.position(0)
@@ -714,7 +715,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val alpha = (1f - particle.ageSeconds / particle.lifetimeSeconds).coerceIn(0f, 1f)
             drawBox(particle.position.x, particle.position.y, particle.position.z, 0.035f, 0.035f, 0.035f, 1f, 0.68f, 0.16f, emissive = 0.4f * alpha, roughness = 0.4f)
         }
-        val activeEffects = particleEffects.update(dt)
+        val activeEffects = synchronized(particleEffectLock) { particleEffects.update(dt) }
         if (activeEffects.isNotEmpty()) {
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
@@ -1105,6 +1106,19 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
         }
 
+        if (terrainVertexBuffer != 0 && terrainIndexCount > 0) {
+            Matrix.setIdentityM(model, 0)
+            GLES30.glUniformMatrix4fv(shadowModelLocation, 1, false, model, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, terrainVertexBuffer)
+            GLES30.glEnableVertexAttribArray(0)
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 48, 0)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, terrainIndexBuffer)
+            GLES30.glDrawElements(GLES30.GL_TRIANGLES, terrainIndexCount, GLES30.GL_UNSIGNED_INT, 0)
+            GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+            GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+            vertices.position(0)
+            GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, vertices)
+        }
         scene.visibleNodes().filter { it.second.material.opacity >= 0.999f }.forEach { (node, asset) ->
             castSceneNode(node, asset)
         }

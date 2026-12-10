@@ -110,6 +110,24 @@ internal fun SceneManagerDialog(
                         else onFrame("FRAME_SELECTED", selected.id)
                     }) { Text("Frame Selected") }
                     OutlinedButton(onClick = { onFrame("FRAME_ALL", null) }) { Text("Frame All") }
+                    OutlinedButton(onClick = {
+                        try {
+                            val report = PlatformSceneBridge.convert(document)
+                            val details = buildString {
+                                append("Android primitive preview: ${report.renderedObjectCount} object(s) ready; ")
+                                append("${report.skippedObjectIds.size} object(s) skipped.")
+                                if (report.warnings.isNotEmpty()) {
+                                    append("\\n\\n")
+                                    append(report.warnings.joinToString("\\n"))
+                                }
+                            }
+                            JOptionPane.showMessageDialog(null, details, "Android Scene Compatibility", JOptionPane.INFORMATION_MESSAGE)
+                            onStatus("Android compatibility checked: ${report.renderedObjectCount} renderable, ${report.skippedObjectIds.size} skipped.")
+                        } catch (failure: Exception) {
+                            onStatus("Android compatibility check failed: ${failure.message}")
+                            JOptionPane.showMessageDialog(null, failure.message ?: "Scene validation failed.", "Android Scene Compatibility", JOptionPane.ERROR_MESSAGE)
+                        }
+                    }) { Text("Android Compatibility") }
                 }
                 Divider()
                 Text("Scene Settings", style = MaterialTheme.typography.titleMedium)

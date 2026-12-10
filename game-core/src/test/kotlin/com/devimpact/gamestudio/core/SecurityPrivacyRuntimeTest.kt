@@ -57,4 +57,15 @@ class SecurityPrivacyRuntimeTest {
         assertEquals(3L, report.deletedRecords)
         assertEquals(1L, deleted)
     }
+    @Test fun personalDataAdapterDeletesLocalPlayerProfileAndCredential() {
+        val accounts = PlayerAccountRuntime()
+        val profile = accounts.createAccount("user@example.com", "long-password".toCharArray(), "Player", 1L)
+        accounts.notify(PlayerNotificationCategory.IN_GAME, "Welcome", "Hello", 2L)
+        val store = PlayerAccountPersonalDataStore(accounts)
+        assertTrue(store.export(profile.playerId).containsKey("profile.json"))
+        assertEquals(3L, store.delete(profile.playerId))
+        assertTrue(store.export(profile.playerId).isEmpty())
+        assertNull(accounts.currentProfile())
+    }
+
 }

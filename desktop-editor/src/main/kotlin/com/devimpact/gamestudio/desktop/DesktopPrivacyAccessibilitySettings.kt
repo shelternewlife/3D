@@ -6,8 +6,13 @@ import com.devimpact.gamestudio.core.AlternativeControlMode
 import com.devimpact.gamestudio.core.ColorVisionMode
 import com.devimpact.gamestudio.core.PrivacyPreferences
 import com.devimpact.gamestudio.core.UserConsentLedger
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
 
 internal object DesktopPrivacyAccessibilitySettings {
+    var revision by mutableIntStateOf(0)
+        private set
     val accessibility = AccessibilityRuntime()
     val consentLedger = UserConsentLedger()
     @Volatile var privacy: PrivacyPreferences = PrivacyPreferences()
@@ -31,6 +36,7 @@ internal object DesktopPrivacyAccessibilitySettings {
             personalization = values.getProperty("privacy.personalization", "false").toBoolean(),
             targetedAdvertising = values.getProperty("privacy.targetedAds", "false").toBoolean()
         )
+        revision++
     }
 
     fun recordExplicitConsent(subjectId: String, values: java.util.Properties, nowMillis: Long = System.currentTimeMillis()) {

@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Color
 
 /**
  * Shared desktop editor palette inspired by professional game-engine workspaces.
@@ -45,8 +46,26 @@ private val DevImpactEditorColors = darkColorScheme(
 
 @Composable
 internal fun DevImpactEditorTheme(content: @Composable () -> Unit) {
+    val revision = DesktopPrivacyAccessibilitySettings.revision
+    val preferences = DesktopPrivacyAccessibilitySettings.accessibility.preferences()
+    val palette = com.devimpact.gamestudio.core.AccessibleColorPalette.forMode(preferences.colorVisionMode)
+    val base = MaterialTheme.typography
+    val scale = preferences.textScale
+    fun androidx.compose.ui.text.TextStyle.scaled() = copy(fontSize = fontSize * scale, lineHeight = lineHeight * scale)
+    val typography = base.copy(
+        displayLarge = base.displayLarge.scaled(), displayMedium = base.displayMedium.scaled(), displaySmall = base.displaySmall.scaled(),
+        headlineLarge = base.headlineLarge.scaled(), headlineMedium = base.headlineMedium.scaled(), headlineSmall = base.headlineSmall.scaled(),
+        titleLarge = base.titleLarge.scaled(), titleMedium = base.titleMedium.scaled(), titleSmall = base.titleSmall.scaled(),
+        bodyLarge = base.bodyLarge.scaled(), bodyMedium = base.bodyMedium.scaled(), bodySmall = base.bodySmall.scaled(),
+        labelLarge = base.labelLarge.scaled(), labelMedium = base.labelMedium.scaled(), labelSmall = base.labelSmall.scaled()
+    )
+    val accessibleColors = DevImpactEditorColors.copy(
+        primary = Color(palette.information), secondary = Color(palette.success),
+        tertiary = Color(palette.warning), error = Color(palette.danger)
+    )
     MaterialTheme(
-        colorScheme = DevImpactEditorColors,
+        colorScheme = accessibleColors,
+        typography = typography,
         shapes = androidx.compose.material3.Shapes(
             small = RoundedCornerShape(5.dp),
             medium = RoundedCornerShape(8.dp),

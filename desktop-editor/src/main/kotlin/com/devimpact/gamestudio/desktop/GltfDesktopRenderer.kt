@@ -15,7 +15,7 @@ import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X
 import org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.GL13.*
-import org.lwjgl.opengl.GL15.glDeleteQueries
+import org.lwjgl.opengl.GL15.*
 import org.lwjgl.opengl.GL33.*
 import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL

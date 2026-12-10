@@ -94,7 +94,7 @@ class CombatPlatformerVrRuntime {
    if(cooldown<=0f){
     val kind=when{wave.number>=4&&wave.spawned%5==0->"armored";wave.spawned%4==3->"runner";else->"scout"}
     val hp=(38f+wave.number*13f+d.stage*5f)*(if(kind=="armored")2.1f else 1f)
-    enemies+=DefenseEnemy("enemy-$nextId",kind,hp,hp,(if(kind=="runner")42f else 25f)+wave.number*2f,8+wave.number*2f,x=d.path.first().x,y=d.path.first().y)
+    enemies+=DefenseEnemy("enemy-$nextId",kind,hp,hp,(if(kind=="runner")42f else 25f)+wave.number*2f,8+wave.number*2,x=d.path.first().x,y=d.path.first().y)
     nextId++;wave=wave.copy(spawned=wave.spawned+1,spawnCooldown=if(kind=="runner")0.55f else 0.9f)
    }else wave=wave.copy(spawnCooldown=cooldown)
   }

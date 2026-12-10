@@ -58,9 +58,8 @@ class RealityStudioActivity : Activity() {
         gl = GLSurfaceView(this).apply {
             preserveEGLContextOnPause = true
             setEGLContextClientVersion(2)
-            renderer = RealityArRenderer { message -> runOnUiThread { status.text = message } }
-            this@RealityStudioActivity.renderer = renderer
-            setRenderer(renderer)
+            this@RealityStudioActivity.renderer = RealityArRenderer { message -> runOnUiThread { status.text = message } }
+            setRenderer(this@RealityStudioActivity.renderer)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_UP) {
@@ -87,8 +86,8 @@ class RealityStudioActivity : Activity() {
         }
         cameraButton("ZOOM −"){zoom=(zoom-0.15f).coerceAtLeast(1f);renderer.setCameraControls(zoom,exposure,filter)}
         cameraButton("ZOOM +"){zoom=(zoom+0.15f).coerceAtMost(2.5f);renderer.setCameraControls(zoom,exposure,filter)}
-        cameraButton("EXPOSURE −"){exposure=(exposure-0.1f).coerceAtLeast(0.4f);renderer.setCameraControls(zoom,exposure,filter)}
-        cameraButton("EXPOSURE +"){exposure=(exposure+0.1f).coerceAtMost(1.8f);renderer.setCameraControls(zoom,exposure,filter)}
+        cameraButton("BRIGHT −"){exposure=(exposure-0.1f).coerceAtLeast(0.4f);renderer.setCameraControls(zoom,exposure,filter)}
+        cameraButton("BRIGHT +"){exposure=(exposure+0.1f).coerceAtMost(1.8f);renderer.setCameraControls(zoom,exposure,filter)}
         cameraButton("FILTER"){filter=(filter+1)%filters.size;renderer.setCameraControls(zoom,exposure,filter);toast("Camera filter: ${filters[filter]}")}
         val capture=Button(this).apply{text="CAPTURE PHOTO";setOnClickListener{capturePhoto()}}
         val cinema=Button(this).apply{text="OPEN CINEMATIC STUDIO";setOnClickListener{startActivity(android.content.Intent(this@RealityStudioActivity,CinematicStudioActivity::class.java))}}

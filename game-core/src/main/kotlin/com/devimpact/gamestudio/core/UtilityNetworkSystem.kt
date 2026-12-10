@@ -342,7 +342,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                     val area=3.14159265f*pipe.diameterMeters*pipe.diameterMeters*0.25f
                     waterHammer.setVelocity(pipe.id,(flowLps/1000f)/area)
                 }
-                val pressureLoss=pathPipes.sumOf{pipe->
+                val pressureLoss=pathPipes.fold(0f){total,pipe-> total + (
                     val from=working[pipe.fromNodeId];val to=working[pipe.toNodeId]
                     if(from==null||to==null)0f else {
                         val dx=to.position.x-from.position.x;val dy=to.position.y-from.position.y;val dz=to.position.z-from.position.z
@@ -351,16 +351,16 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                         val velocity=(flowLps/1000f)/area
                         val headLoss=pipe.frictionFactor*(length/pipe.diameterMeters)*(velocity*velocity/(2f*9.81f))
                         9.81f*headLoss
-                    }
+                    })
                 }
                 val elevationRise=if(sourceNode==null)0f else (consumer.position.y-sourceNode.position.y).coerceAtLeast(0f)*9.81f
                 val pressure=(sourceNode?.pressureKpa?:0f)-elevationRise-pressureLoss
                 val current=if(kind==UtilityNetworkKind.ELECTRICITY&&consumer.voltageV>0f)
                     consumer.demandPerSecond*1000f/(consumer.voltageV*consumer.powerFactor) else 0f
-                val resistance=pathPipes.sumOf{it.resistanceOhms}
+                val resistance=pathPipes.fold(0f){total,pipe->total+pipe.resistanceOhms}
                 val voltage=((sourceNode?.voltageV?:consumer.voltageV)-current*resistance).coerceAtLeast(0f)
                 val powerLoss=current*current*resistance
-                val latency=pathPipes.sumOf{it.latencyMs}+(pathPipes.size*0.5f)
+                val latency=pathPipes.fold(0f){total,pipe->total+pipe.latencyMs}+(pathPipes.size*0.5f)
                 val packetLoss=1f-pathPipes.fold(1f){reliability,pipe->reliability*(1f-pipe.packetLossRate)}
                 val pressureOk=kind !in setOf(UtilityNetworkKind.WATER,UtilityNetworkKind.GAS,UtilityNetworkKind.SEWER)||pressure>=50f
                 val voltageOk=kind!=UtilityNetworkKind.ELECTRICITY||voltage>=consumer.voltageV*0.9f

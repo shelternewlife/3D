@@ -26,18 +26,48 @@ object CharacterPackageSceneImporter {
         character.transform = character.transform.copy(position = position)
         scene.setEditableMesh(character.id, editable)
 
-        loaded.model.primitives.firstOrNull()?.material?.let { source ->
+        val generatedMesh = editableMeshFromModel(loaded.model)
+        val materialTopologyMatches = editable.vertices.size == generatedMesh.vertices.size &&
+            editable.indices == generatedMesh.indices
+        val materialLayers = mutableListOf<CharacterMaterialLayerComponent>()
+        var indexStart = 0
+        loaded.model.primitives.forEach { primitive ->
+            val source = primitive.material
             val color = Float3(
                 source.baseColor.x.coerceIn(0f, 1f),
                 source.baseColor.y.coerceIn(0f, 1f),
                 source.baseColor.z.coerceIn(0f, 1f)
             )
-            character.material = MaterialComponent(
+            materialLayers += CharacterMaterialLayerComponent(
+                materialName = source.name,
+                indexStart = indexStart,
+                indexCount = primitive.indices.size,
                 color = color,
-                metallic = source.metallic,
-                roughness = source.roughness.coerceIn(0.04f, 1f)
+                alpha = source.alpha.coerceIn(0f, 1f),
+                metallic = source.metallic.coerceIn(0f, 1f),
+                roughness = source.roughness.coerceIn(0f, 1f),
+                emissive = Float3(
+                    source.emissive.x.coerceIn(0f, 1f),
+                    source.emissive.y.coerceIn(0f, 1f),
+                    source.emissive.z.coerceIn(0f, 1f)
+                ),
+                baseColorImage = source.baseColorImage?.copyOf(),
+                metallicRoughnessImage = source.metallicRoughnessImage?.copyOf(),
+                normalImage = source.normalImage?.copyOf(),
+                occlusionImage = source.occlusionImage?.copyOf(),
+                emissiveImage = source.emissiveImage?.copyOf(),
+                baseColorTexCoord = source.baseColorTextureBinding.texCoord,
+                baseColorUvOffset = source.baseColorTextureBinding.offset,
+                baseColorUvScale = source.baseColorTextureBinding.scale,
+                baseColorUvRotation = source.baseColorTextureBinding.rotation
             )
-            character.mesh = character.mesh?.copy(color = color)
+            indexStart += primitive.indices.size
+        }
+        if (materialTopologyMatches && materialLayers.isNotEmpty()) {
+            character.characterMaterialSet = CharacterMaterialSetComponent(materialLayers)
+            val first = materialLayers.first()
+            character.material = MaterialComponent(first.color, first.metallic, first.roughness, first.emissive)
+            character.mesh = character.mesh?.copy(color = first.color)
         }
         return CharacterPackageSceneImportResult(
             document = scene.document(),

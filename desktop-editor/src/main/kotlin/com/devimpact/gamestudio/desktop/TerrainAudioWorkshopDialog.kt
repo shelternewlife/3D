@@ -118,6 +118,16 @@ internal fun TerrainAudioWorkshopDialog(
     }
     LaunchedEffect(projectDirectory) { refreshAudio() }
 
+    fun initializeTerrainMesh() {
+        val obj = selected ?: error("Select a Terrain object first.")
+        require(obj.type == GameObjectType.TERRAIN) { "Only Terrain objects can initialize a height-field mesh." }
+        val settings = obj.terrain ?: error("The selected object has no Terrain component.")
+        val mesh = TerrainAuthoring3D.createHeightField(settings.width, settings.depth, settings.resolution)
+        onSceneChange(scene.copy(objects = scene.objects.map { if (it.id == obj.id) it.copy(editableMesh = mesh) else it }))
+        result = "Generated editable terrain heightfield for ${obj.name}: ${mesh.vertices.size} vertices • ${mesh.triangleCount} triangles."
+        onStatus(result)
+    }
+
     fun applyBrush() {
         val obj = selected ?: error("Select a terrain GameObject first.")
         val mesh = obj.editableMesh ?: error("The selected object has no editable mesh. Create a Terrain object and generate its editable geometry first.")
@@ -249,13 +259,16 @@ internal fun TerrainAudioWorkshopDialog(
                     Box {
                         OutlinedButton(onClick = { terrainMenuOpen = true }) { Text(selected?.name ?: "Select terrain object") }
                         DropdownMenu(expanded = terrainMenuOpen, onDismissRequest = { terrainMenuOpen = false }) {
-                            scene.objects.filter { it.editableMesh != null }.forEach { obj ->
+                            scene.objects.filter { it.type == GameObjectType.TERRAIN || it.editableMesh != null }.forEach { obj ->
                                 DropdownMenuItem(text = { Text(obj.name) }, onClick = { onSelectObject(obj.id); terrainMenuOpen = false })
                             }
                         }
                     }
                     Text("Editable meshes: ${scene.objects.count { it.editableMesh != null }}", style = MaterialTheme.typography.bodySmall)
                     Text("Selected vertices: ${selected?.editableMesh?.vertices?.size ?: 0}", style = MaterialTheme.typography.bodySmall)
+                    if (selected?.type == GameObjectType.TERRAIN && selected.editableMesh == null) {
+                        Button(onClick = { runCatching { initializeTerrainMesh() }.onFailure { result = it.message ?: "Terrain mesh generation failed." } }) { Text("Generate Editable Heightfield") }
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     TerrainBrushMode3D.entries.forEach { mode ->

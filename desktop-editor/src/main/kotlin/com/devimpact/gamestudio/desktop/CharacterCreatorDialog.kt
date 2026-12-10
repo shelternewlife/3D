@@ -232,7 +232,18 @@ private fun chooseCharacterPackageToSave(definition: CharacterDefinition): File?
     val selected = chooser.selectedFile
     val target = if (selected.name.endsWith(".gcharacter", true)) selected
         else File(selected.parentFile, selected.name + ".gcharacter")
-    return CharacterAssetPackageStore.save(target, definition)
+    val assetChooser = JFileChooser().apply {
+        dialogTitle = "Optional: embed texture, audio and other character assets"
+        isMultiSelectionEnabled = true
+    }
+    val selectedAssets = if (assetChooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION)
+        assetChooser.selectedFiles.toList() else emptyList()
+    val embedded = selectedAssets.mapIndexed { index, file ->
+        require(file.isFile && file.canRead()) { "Asset is not readable: ${file.name}" }
+        val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        "attachments/${index}_$safeName" to file.readBytes()
+    }.toMap()
+    return CharacterAssetPackageStore.save(target, definition, embedded)
 }
 
 private fun chooseCharacterPackageToLoad(): LoadedCharacterPackage? {

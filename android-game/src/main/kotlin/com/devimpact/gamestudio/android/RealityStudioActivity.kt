@@ -157,19 +157,27 @@ class RealityStudioActivity : Activity() {
         val bitmap=Bitmap.createBitmap(gl.width.coerceAtLeast(1),gl.height.coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         android.view.PixelCopy.request(gl,bitmap,{result->
             if(result!=android.view.PixelCopy.SUCCESS){bitmap.recycle();toast("Could not capture the AR camera frame.");return@request}
+            var savedUri:android.net.Uri?=null
             try{
                 val values=ContentValues().apply{
                     put(MediaStore.Images.Media.DISPLAY_NAME,"GPlatform-AR-${System.currentTimeMillis()}.jpg")
                     put(MediaStore.Images.Media.MIME_TYPE,"image/jpeg")
-                    if(Build.VERSION.SDK_INT>=29)put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/GPlatform")
+                    if(Build.VERSION.SDK_INT>=29){
+                        put(MediaStore.Images.Media.RELATIVE_PATH,"Pictures/GPlatform")
+                        put(MediaStore.Images.Media.IS_PENDING,1)
+                    }
                 }
                 val uri=contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,values)
                     ?:error("Could not create image in the photo library.")
+                savedUri=uri
                 contentResolver.openOutputStream(uri)?.use{out->check(bitmap.compress(Bitmap.CompressFormat.JPEG,94,out)){"JPEG encoding failed."}}
                     ?:error("Could not open image destination.")
+                if(Build.VERSION.SDK_INT>=29)contentResolver.update(uri,ContentValues().apply{put(MediaStore.Images.Media.IS_PENDING,0)},null,null)
                 toast("Photo saved to Pictures/GPlatform.")
-            }catch(failure:Exception){toast(failure.message?:"Photo save failed.")}
-            finally{bitmap.recycle()}
+            }catch(failure:Exception){
+                savedUri?.let{runCatching{contentResolver.delete(it,null,null)}}
+                toast(failure.message?:"Photo save failed.")
+            }finally{bitmap.recycle()}
         },ui)
     }
 

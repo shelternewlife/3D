@@ -117,6 +117,13 @@ data class AnatomicalFacialRig(
     }
 }
 
+@Serializable
+data class FacialActionUnitWeight(val id: String, val intensity: Float) {
+    init {
+        require(id.matches(Regex("AU[0-9]{1,2}")) && intensity.isFinite() && intensity in 0f..1f)
+    }
+}
+
 object AnatomicalFacialRigging {
     private data class JointSeed(val id: String, val name: String, val parent: String, val x: Float, val y: Float, val z: Float, val radius: Float)
 
@@ -257,6 +264,53 @@ object AnatomicalFacialRigging {
         }
         joints.indices.forEach(::visit)
         return world
+    }
+
+    /** Drives skeletal joints from weighted FACS Action Units; multiple units accumulate before constraints. */
+    fun applyActionUnits(
+        rig: AnatomicalFacialRig,
+        basePoses: List<FacialJointPose>,
+        actionUnits: List<FacialActionUnitWeight>
+    ): List<FacialJointPose> {
+        require(basePoses.size == rig.joints.size)
+        val supported = setOf("AU1", "AU2", "AU4", "AU5", "AU6", "AU7", "AU9", "AU10", "AU12", "AU15", "AU17", "AU20", "AU23", "AU25", "AU26", "AU27")
+        require(actionUnits.all { it.id in supported }) { "One or more FACS Action Units are not supported by this skeletal driver." }
+        val poses = basePoses.toMutableList()
+        fun move(id: String, x: Float = 0f, y: Float = 0f, z: Float = 0f, amount: Float) {
+            val index = rig.joints.indexOfFirst { it.id == id }
+            if (index < 0) return
+            val current = poses[index]
+            val t = current.translation
+            poses[index] = current.copy(translation = Float3(t.x + x * amount, t.y + y * amount, t.z + z * amount))
+        }
+        fun jaw(amount: Float) {
+            val index = rig.joints.indexOfFirst { it.id == "jaw" }
+            if (index < 0) return
+            val current = poses[index]
+            val e = quaternionToEuler(normalizeQuaternion(current.rotation))
+            poses[index] = current.copy(rotation = eulerToQuaternion(Float3(e.x + 0.45f * amount, e.y, e.z)).toList())
+        }
+        actionUnits.forEach { au ->
+            val a = au.intensity
+            when (au.id) {
+                "AU1" -> { move("left_brow_inner", y = 0.025f, amount = a); move("right_brow_inner", y = 0.025f, amount = a) }
+                "AU2" -> { move("left_brow_outer", y = 0.025f, amount = a); move("right_brow_outer", y = 0.025f, amount = a) }
+                "AU4" -> { move("left_brow_inner", y = -0.02f, amount = a); move("right_brow_inner", y = -0.02f, amount = a) }
+                "AU5" -> { move("left_upper_lid", y = 0.02f, amount = a); move("right_upper_lid", y = 0.02f, amount = a) }
+                "AU6" -> { move("left_cheek", y = 0.025f, amount = a); move("right_cheek", y = 0.025f, amount = a) }
+                "AU7" -> { move("left_upper_lid", y = -0.012f, amount = a); move("right_upper_lid", y = -0.012f, amount = a) }
+                "AU9" -> move("nose_tip", y = 0.012f, amount = a)
+                "AU10" -> move("upper_lip_center", y = 0.02f, amount = a)
+                "AU12" -> { move("left_mouth_corner", x = -0.018f, y = 0.012f, amount = a); move("right_mouth_corner", x = 0.018f, y = 0.012f, amount = a) }
+                "AU15" -> { move("left_mouth_corner", y = -0.02f, amount = a); move("right_mouth_corner", y = -0.02f, amount = a) }
+                "AU17" -> move("chin", y = 0.015f, amount = a)
+                "AU20" -> { move("left_mouth_corner", x = -0.025f, amount = a); move("right_mouth_corner", x = 0.025f, amount = a) }
+                "AU23" -> { move("upper_lip_center", z = 0.008f, amount = a); move("lower_lip_center", z = 0.008f, amount = a) }
+                "AU25" -> move("lower_lip_center", y = -0.012f, amount = a)
+                "AU26", "AU27" -> jaw(a * if (au.id == "AU27") 1.5f else 1f)
+            }
+        }
+        return constrainPoses(rig, poses)
     }
 
     /** Applies anatomical translation and Euler rotation envelopes before hierarchy evaluation. */

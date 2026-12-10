@@ -586,7 +586,8 @@ class MainActivity : Activity() {
         controls.addView(holdButton("LEFT", -1f), LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(holdButton("RIGHT", 1f), LinearLayout.LayoutParams(0, -2, 1f))
         controls.addView(Button(this).apply { text = "JUMP"; setOnClickListener { combatRuntime.jumpPlatformer() } }, LinearLayout.LayoutParams(0, -2, 1f))
-        controls.addView(Button(this).apply { text = "RESTART"; setOnClickListener { combatRuntime.restartPlatformer();arena.invalidate() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(Button(this).apply { text = "RESTART"; setOnClickListener { combatRuntime.restartPlatformer(combatRuntime.snapshot().platformer.stage);arena.invalidate() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(Button(this).apply { text = "STAGE+"; setOnClickListener { combatRuntime.restartPlatformer((combatRuntime.snapshot().platformer.stage+1).coerceAtMost(20));arena.invalidate() } }, LinearLayout.LayoutParams(0, -2, 1f))
         layout.addView(controls)
         val dialog=AlertDialog.Builder(this).setTitle("2D platformer • physics • collision • side camera").setView(layout).setPositiveButton("Close",null).create()
         dialog.setOnDismissListener { combatRuntime.setPlatformerInput(0f);persistCombatPlatformerVr() }
@@ -1066,6 +1067,17 @@ class MainActivity : Activity() {
         }
         submitGameAction(action)
         return true
+    }
+
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (::combatRuntime.isInitialized && combatRuntime.snapshot().vr.enabled &&
+            (keyCode == KeyEvent.KEYCODE_BUTTON_A || keyCode == KeyEvent.KEYCODE_BUTTON_B ||
+             keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_ENTER)
+        ) {
+            combatRuntime.updateVrController(false, 0f, 0f, 0f, 0f, 0f, emptySet())
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     private fun handleGamepadMotion(event: MotionEvent): Boolean {

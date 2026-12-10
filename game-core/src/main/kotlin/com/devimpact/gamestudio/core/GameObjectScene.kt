@@ -2112,6 +2112,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.rigAnimation = null
         obj.animationStateMachine = null
         obj.facialRig = null
+        obj.anatomicalFacialRig = null
+        obj.anatomicalFacialBindMesh = null
+        obj.anatomicalFacialPose = emptyList()
         obj.facialBlendShapes = result.facialBlendShapes
         refreshBoundGarmentSkinning(id)
         return result.report
@@ -2260,6 +2263,13 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.anatomicalFacialPose = neutral
         obj.editableMesh = restored
         return restored
+    }
+
+    fun removeAnatomicalFacialRig(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.anatomicalFacialRig = null
+        obj.anatomicalFacialBindMesh = null
+        obj.anatomicalFacialPose = emptyList()
     }
 
     fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {

@@ -199,9 +199,9 @@ object MuscleJointBiomechanics {
         require(length > 1e-6f && length.isFinite())
         val ux = fx / length; val uy = fy / length; val uz = fz / length
         val rx = origin.x - jointCenter.x; val ry = origin.y - jointCenter.y; val rz = origin.z - jointCenter.z
-        val cx = uy * az - uz * ay
-        val cy = uz * ax - ux * az
-        val cz = ux * ay - uy * ax
-        return rx * cx + ry * cy + rz * cz
+        val cx = ry * uz - rz * uy
+        val cy = rz * ux - rx * uz
+        val cz = rx * uy - ry * ux
+        return ax * cx + ay * cy + az * cz
     }
 }

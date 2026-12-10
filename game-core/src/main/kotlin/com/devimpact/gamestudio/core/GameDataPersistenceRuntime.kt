@@ -135,6 +135,7 @@ class GameDataStore(private val root: File, private val keepAutomaticBackups: In
         try {
             ZipOutputStream(FileOutputStream(temp)).use { zip ->
                 val manifest = Properties()
+                manifest.setProperty("count", files.size.toString())
                 files.forEachIndexed { index, file ->
                     val relative = file.relativeTo(root).invariantSeparatorsPath
                     require(isSafeRelativePath(relative)) { "Unsafe save path: $relative" }
@@ -161,10 +162,14 @@ class GameDataStore(private val root: File, private val keepAutomaticBackups: In
         val staging = File(root.parentFile, ".${root.name}-restore-${UUID.randomUUID()}")
         require(staging.mkdirs()) { "Cannot create restore staging directory." }
         try {
+            require(archive.length() in 1..(512L * 1024L * 1024L)) { "Backup archive is empty or exceeds the 512 MB safety limit." }
             val manifest = Properties()
+            val seenEntries = mutableSetOf<String>()
+            var extractedBytes = 0L
             ZipInputStream(FileInputStream(archive)).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
+                    require(seenEntries.add(entry.name)) { "Backup contains a duplicate entry: ${entry.name}" }
                     if (entry.isDirectory) continue
                     require(entry.name == "backup.properties" || (entry.name.startsWith("data/") && isSafeRelativePath(entry.name.removePrefix("data/")))) {
                         "Backup contains an unsafe path: ${entry.name}"
@@ -172,7 +177,20 @@ class GameDataStore(private val root: File, private val keepAutomaticBackups: In
                     val target = if (entry.name == "backup.properties") File(staging, entry.name) else File(staging, entry.name.removePrefix("data/"))
                     require(target.canonicalFile.toPath().startsWith(staging.canonicalFile.toPath())) { "Backup entry escapes staging directory." }
                     require(target.parentFile.exists() || target.parentFile.mkdirs()) { "Cannot create restore folder." }
-                    target.outputStream().use { output -> zip.copyTo(output) }
+                    target.outputStream().use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        var entryBytes = 0L
+                        while (true) {
+                            val read = zip.read(buffer)
+                            if (read < 0) break
+                            entryBytes += read
+                            extractedBytes += read
+                            require(entryBytes <= 256L * 1024L * 1024L && extractedBytes <= 1024L * 1024L * 1024L) {
+                                "Backup expands beyond the permitted extraction limits."
+                            }
+                            output.write(buffer, 0, read)
+                        }
+                    }
                     zip.closeEntry()
                 }
             }
@@ -198,12 +216,17 @@ class GameDataStore(private val root: File, private val keepAutomaticBackups: In
             // Snapshot the live data before applying the restore. A failed restore leaves this archive available.
             val safetyArchive = File(root.parentFile, "${root.name}-before-restore-${System.currentTimeMillis()}.zip")
             createBackup(safetyArchive)
+            val expectedPaths = validated.map { it.first }.toSet()
             validated.forEach { (relative, source) ->
                 val destination = File(root, relative)
                 require(destination.canonicalFile.toPath().startsWith(root.canonicalFile.toPath()))
                 require(destination.parentFile.exists() || destination.parentFile.mkdirs())
                 copyVerified(source, destination)
                 restored++; total += destination.length()
+            }
+            root.walkTopDown().filter { it.isFile }.toList().forEach { existing ->
+                val relative = existing.relativeTo(root).invariantSeparatorsPath
+                if (!relative.startsWith("automatic-backups/") && relative !in expectedPaths) existing.delete()
             }
             return GameDataRestoreResult(restored, total, archiveHash)
         } finally { staging.deleteRecursively() }

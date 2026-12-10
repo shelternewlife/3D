@@ -7,6 +7,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /** Persistent event/crash logging, real JVM heap sampling, and bounded frame telemetry. */
 class RuntimeHealthRuntime(
@@ -16,6 +17,9 @@ class RuntimeHealthRuntime(
 ) : AutoCloseable {
     val performance = RuntimePerformanceMonitor(600)
     private val closed = AtomicBoolean(false)
+    private val foreground = AtomicBoolean(false)
+    private val lastFrameAtMillis = AtomicLong(0L)
+    private val stallReported = AtomicBoolean(false)
     private val scheduler = Executors.newSingleThreadScheduledExecutor { task ->
         Thread(task, "devimpact-runtime-watchdog").apply { isDaemon = true }
     }
@@ -44,12 +48,36 @@ class RuntimeHealthRuntime(
         if (!closed.get()) diagnostics.log(RuntimeLogEntry(System.currentTimeMillis(), level, category, message))
     }
 
+    fun setForeground(active: Boolean) {
+        foreground.set(active)
+        if (active) {
+            lastFrameAtMillis.set(System.currentTimeMillis())
+            stallReported.set(false)
+        }
+    }
+
     fun recordFrame(timestampNanos: Long, frameTimeNanos: Long) {
         if (closed.get()) return
+        lastFrameAtMillis.set(System.currentTimeMillis())
+        stallReported.set(false)
         val runtime = Runtime.getRuntime()
         val used = (runtime.totalMemory() - runtime.freeMemory()).coerceAtLeast(0L)
         performance.record(RuntimeFrameSample(timestampNanos, frameTimeNanos, memoryBytes = used))
         if (frameTimeNanos > 50_000_000L) log(RuntimeLogLevel.WARNING, "performance", "Frame exceeded 50 ms: ${frameTimeNanos / 1_000_000.0} ms")
+    }
+
+    /** Detects a renderer that stops submitting frames while the app is foregrounded. */
+    @Synchronized fun startFrameStallWatchdog(intervalMillis: Long = 3000L, stallAfterMillis: Long = 10000L) {
+        require(intervalMillis in 1000L..30000L && stallAfterMillis >= intervalMillis * 2)
+        scheduler.scheduleAtFixedRate({
+            if (!closed.get() && foreground.get()) {
+                val last = lastFrameAtMillis.get()
+                val stalledFor = if (last == 0L) 0L else System.currentTimeMillis() - last
+                if (last != 0L && stalledFor >= stallAfterMillis && stallReported.compareAndSet(false, true)) {
+                    log(RuntimeLogLevel.ERROR, "renderer-watchdog", "No rendered frame received for $stalledFor ms while the app was foregrounded.")
+                }
+            }
+        }, intervalMillis, intervalMillis, TimeUnit.MILLISECONDS)
     }
 
     /** Samples actual process heap usage; CPU/GPU are intentionally not inferred when unavailable. */

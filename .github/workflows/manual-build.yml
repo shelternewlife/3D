@@ -115,12 +115,31 @@ jobs:
           gradle :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed" }
 
-      - name: Build Android APK and AAB
+      - name: Build Android APK and optional signed release APK/AAB
         shell: pwsh
         working-directory: source
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle :android-game:assembleDebug :android-game:bundleRelease --stacktrace --console=plain
-          if ($LASTEXITCODE -ne 0) { throw "Android APK/AAB build failed" }
+          $ErrorActionPreference = "Stop"
+          gradle :android-game:assembleDebug --stacktrace --console=plain
+          if ($LASTEXITCODE -ne 0) { throw "Android debug APK build failed" }
+          $signingValues = @($env:ANDROID_KEYSTORE_BASE64, $env:ANDROID_KEYSTORE_PASSWORD, $env:ANDROID_KEY_ALIAS, $env:ANDROID_KEY_PASSWORD)
+          if (($signingValues | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -eq 0) {
+            $keystore = Join-Path $env:RUNNER_TEMP "gplatform-release.jks"
+            [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+            $env:ORG_GRADLE_PROJECT_devimpactSigningStoreFile = $keystore
+            $env:ORG_GRADLE_PROJECT_devimpactSigningStorePassword = $env:ANDROID_KEYSTORE_PASSWORD
+            $env:ORG_GRADLE_PROJECT_devimpactSigningKeyAlias = $env:ANDROID_KEY_ALIAS
+            $env:ORG_GRADLE_PROJECT_devimpactSigningKeyPassword = $env:ANDROID_KEY_PASSWORD
+            gradle :android-game:assembleRelease :android-game:bundleRelease --no-daemon --stacktrace --console=plain
+            if ($LASTEXITCODE -ne 0) { throw "Signed Android release APK/AAB build failed" }
+          } else {
+            Write-Host "Android signing secrets are not all configured; signed release outputs are skipped. Debug APK remains available."
+          }
 
       - name: Collect build outputs
         if: success()

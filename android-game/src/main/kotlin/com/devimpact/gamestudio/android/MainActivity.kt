@@ -56,6 +56,8 @@ class MainActivity : Activity() {
         loadSavedProgress()
         runtimeHealth = RuntimeHealthRuntime(java.io.File(filesDir, "diagnostics"))
         runtimeHealth.installUncaughtExceptionHandler()
+        runtimeHealth.setForeground(true)
+        runtimeHealth.startFrameStallWatchdog()
         runtimeHealth.startMemoryWatchdog(heapBudgetBytes = Runtime.getRuntime().maxMemory()) { used, budget ->
             runOnUiThread { hudOrNull()?.text = "MEMORY PRESSURE  ${used / (1024 * 1024)} / ${budget / (1024 * 1024)} MB" }
         }
@@ -484,7 +486,10 @@ class MainActivity : Activity() {
 
     override fun onPause() {
         persistProgress()
-        if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
+        if (::runtimeHealth.isInitialized) {
+            runtimeHealth.setForeground(false)
+            runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
+        }
         if (::adMob.isInitialized) adMob.onPause()
         super.onPause()
         surface.onPause()
@@ -492,7 +497,10 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity resumed.")
+        if (::runtimeHealth.isInitialized) {
+            runtimeHealth.setForeground(true)
+            runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity resumed.")
+        }
         surface.onResume()
         if (::adMob.isInitialized) { adMob.onActivityResume(); adMob.onResume() }
     }

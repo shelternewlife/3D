@@ -119,6 +119,7 @@ fun CharacterCreatorDialog(
         morphWeights = baseDefinition?.morphWeights.orEmpty(),
         tags = baseDefinition?.tags.orEmpty(),
         facialRig = facialRig,
+        facialBindMesh = facialBindMesh,
         facialBlendShapes = facialExpressions
     )
 

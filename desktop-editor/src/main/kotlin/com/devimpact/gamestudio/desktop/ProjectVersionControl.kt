@@ -144,8 +144,8 @@ internal class ProjectVersionControl(projectDirectory:File) {
                     val existing=resolve(path)
                     if(existing.exists()) { require(existing.isFile && existing.delete()) { "Could not delete $path" }; deleted++ }
                 } else {
-                    val source=File(File(history,id),"files/$path").canonicalFile
-                    require(source.isFile && hash(source)==record.hash) { "Revision file is missing or corrupt: $path" }
+                    val source=snapshotFile(id,path)
+                    require(source.isFile && !Files.isSymbolicLink(source.toPath()) && hash(source)==record.hash) { "Revision file is missing or corrupt: $path" }
                     val destination=resolve(path)
                     require(destination.parentFile.exists() || destination.parentFile.mkdirs()) { "Could not create folder for $path" }
                     val temp=File(destination.parentFile,".${destination.name}.${UUID.randomUUID()}.restore")

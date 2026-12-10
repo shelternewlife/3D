@@ -178,13 +178,13 @@ object SkeletalDeformationCorrection {
     }
 
     private fun neighborhood(mesh: EditableMesh): Array<Set<Int>> {
-        val result = Array(mesh.vertices.size) { linkedSetOf<Int>() }
+        val mutableResult = Array(mesh.vertices.size) { linkedSetOf<Int>() }
         mesh.indices.chunked(3).filter { it.size == 3 }.forEach { face ->
             for (i in face.indices) {
                 val a = face[i]
                 val b = face[(i + 1) % face.size]
-                result[a].add(b)
-                result[b].add(a)
+                mutableResult[a].add(b)
+                mutableResult[b].add(a)
             }
         }
         mesh.quadFaces.forEach { face ->
@@ -195,7 +195,7 @@ object SkeletalDeformationCorrection {
                 result[b].add(a)
             }
         }
-        return result
+        return Array<Set<Int>>(mutableResult.size) { mutableResult[it] }
     }
 
     private fun collectEdges(mesh: EditableMesh): Set<Edge> {

@@ -65,7 +65,7 @@ class RealityStudioActivity : Activity() {
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             setOnTouchListener { _, event ->
                 if (event.action == MotionEvent.ACTION_UP) {
-                    renderer.tap(event.x, event.y)
+                    this@RealityStudioActivity.renderer.tap(event.x, event.y)
                     true
                 } else true
             }
@@ -104,9 +104,14 @@ class RealityStudioActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        gl.onResume()
         if (ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA),9101);return
         }
+        startArSession()
+    }
+
+    private fun startArSession() {
         try {
             val install=ArCoreApk.getInstance().requestInstall(this,!installRequested)
             if(install==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return}
@@ -122,7 +127,6 @@ class RealityStudioActivity : Activity() {
                 renderer.attachSession(session!!)
             }
             session?.resume()
-            gl.onResume()
         } catch (failure: Exception) {
             toast("AR could not start: ${failure.message ?: failure.javaClass.simpleName}")
             status.text="AR unavailable on this device. Check Google Play Services for AR and camera support."
@@ -145,7 +149,7 @@ class RealityStudioActivity : Activity() {
     override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
         super.onRequestPermissionsResult(requestCode,permissions,grantResults)
         if(requestCode==9101){
-            if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) onResume()
+            if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) startArSession()
             else toast("Camera permission is required for AR tracking and capture.")
         }
     }
@@ -192,6 +196,8 @@ private class RealityArRenderer(private val onStatus:(String)->Unit):GLSurfaceVi
     private var objectColor=0
     private var planeMvp=0
     private var planeColor=0
+    private var objectPosition=0
+    private var planePosition=0
     private val ndc=direct(floatArrayOf(-1f,-1f,1f,-1f,-1f,1f,1f,1f))
     private val tex=direct(FloatArray(8))
     private val vertices=direct(floatArrayOf(
@@ -235,6 +241,8 @@ private class RealityArRenderer(private val onStatus:(String)->Unit):GLSurfaceVi
         filterUniform=GLES20.glGetUniformLocation(cameraProgram,"uFilter")
         exposureUniform=GLES20.glGetUniformLocation(cameraProgram,"uExposure")
         zoomUniform=GLES20.glGetUniformLocation(cameraProgram,"uZoom")
+        objectPosition=GLES20.glGetAttribLocation(objectProgram,"aPosition")
+        planePosition=GLES20.glGetAttribLocation(planeProgram,"aPosition")
         objectMvp=GLES20.glGetUniformLocation(objectProgram,"uMvp")
         objectColor=GLES20.glGetUniformLocation(objectProgram,"uColor")
         planeMvp=GLES20.glGetUniformLocation(planeProgram,"uMvp")
@@ -267,7 +275,7 @@ private class RealityArRenderer(private val onStatus:(String)->Unit):GLSurfaceVi
         }catch(failure:Exception){postStatus("AR frame: ${failure.message?:failure.javaClass.simpleName}")}
     }
     private fun drawCamera(frame:Frame){
-        frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,ndc,Coordinates2d.TEXTURE_NORMALIZED,tex)
+        ndc.position(0);tex.position(0);frame.transformCoordinates2d(Coordinates2d.OPENGL_NORMALIZED_DEVICE_COORDINATES,ndc,Coordinates2d.TEXTURE_NORMALIZED,tex);ndc.position(0);tex.position(0)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)
         GLES20.glUseProgram(cameraProgram)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);GLES20.glBindTexture(0x8D65,cameraTexture)
@@ -287,8 +295,8 @@ private class RealityArRenderer(private val onStatus:(String)->Unit):GLSurfaceVi
             GLES20.glUseProgram(planeProgram);GLES20.glUniformMatrix4fv(planeMvp,1,false,mvp,0)
             GLES20.glUniform4f(planeColor,.15f,.85f,.55f,.24f)
             GLES20.glEnable(GLES20.GL_BLEND);GLES20.glBlendFunc(GLES20.GL_SRC_ALPHA,GLES20.GL_ONE_MINUS_SRC_ALPHA)
-            GLES20.glEnableVertexAttribArray(0);GLES20.glVertexAttribPointer(0,3,GLES20.GL_FLOAT,false,0,planeQuad)
-            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN,0,4);GLES20.glDisableVertexAttribArray(0);GLES20.glDisable(GLES20.GL_BLEND)
+            GLES20.glEnableVertexAttribArray(planePosition);GLES20.glVertexAttribPointer(planePosition,3,GLES20.GL_FLOAT,false,0,planeQuad)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_FAN,0,4);GLES20.glDisableVertexAttribArray(planePosition);GLES20.glDisable(GLES20.GL_BLEND)
         }
     }
     private fun processTap(frame:Frame){
@@ -321,8 +329,8 @@ private class RealityArRenderer(private val onStatus:(String)->Unit):GLSurfaceVi
                 val color=colors[obj.style]
                 GLES20.glUseProgram(objectProgram);GLES20.glUniformMatrix4fv(objectMvp,1,false,mvp,0)
                 GLES20.glUniform4f(objectColor,color[0]*light,color[1]*light,color[2]*light,1f)
-                GLES20.glEnableVertexAttribArray(0);GLES20.glVertexAttribPointer(0,3,GLES20.GL_FLOAT,false,0,cube)
-                GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36);GLES20.glDisableVertexAttribArray(0)
+                GLES20.glEnableVertexAttribArray(objectPosition);GLES20.glVertexAttribPointer(objectPosition,3,GLES20.GL_FLOAT,false,0,cube)
+                GLES20.glDrawArrays(GLES20.GL_TRIANGLES,0,36);GLES20.glDisableVertexAttribArray(objectPosition)
             }
         }
     }

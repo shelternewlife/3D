@@ -172,6 +172,11 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (targetSdk != null && compileSdk != null && targetSdk > compileSdk) errors += "Target SDK cannot exceed compile SDK."
     decimal("input.sensitivity", 0.01, 10.0)
     decimal("input.deadZone", 0.0, 0.9)
+    decimal("accessibility.textScale", 0.75, 2.5)
+    decimal("accessibility.sensitivity", 0.1, 5.0)
+    if (!values.getProperty("accessibility.locale", "en").matches(Regex("[a-z]{2,3}(-[A-Z]{2})?"))) errors += "Accessibility locale must be a language tag such as en, fr, or ar."
+    if (values.getProperty("accessibility.colorVision", "STANDARD") !in setOf("STANDARD", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA", "HIGH_CONTRAST")) errors += "Unsupported color-vision mode."
+    if (values.getProperty("accessibility.controls", "STANDARD") !in setOf("STANDARD", "LEFT_HANDED", "ONE_HANDED", "KEYBOARD_ONLY", "GAMEPAD_ONLY")) errors += "Unsupported alternative control mode."
     decimal("physics.gravityX", -1000.0, 1000.0)
     decimal("physics.gravityY", -1000.0, 1000.0)
     decimal("physics.gravityZ", -1000.0, 1000.0)
@@ -191,7 +196,7 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
     if (listOf("platform.android", "platform.windows", "platform.linux", "platform.web").none { values.getProperty(it, if (it == "platform.web") "true" else "false").toBoolean() }) errors += "Enable at least one supported build platform."
-    listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web").forEach {
+    listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web", "accessibility.reduceMotion", "privacy.analytics", "privacy.crashReports", "privacy.diagnostics", "privacy.personalization", "privacy.targetedAds").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
     }
     if (!project.isDirectory || !project.canWrite()) errors += "Project directory is missing or not writable."

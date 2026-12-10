@@ -150,10 +150,17 @@ class RealityStudioActivity : Activity() {
         if(requestCode==9101){
             if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) startArSession()
             else toast("Camera permission is required for AR tracking and capture.")
+        }else if(requestCode==9102){
+            if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED) capturePhoto()
+            else toast("Storage permission is required to save photos on this Android version.")
         }
     }
 
     private fun capturePhoto(){
+        if(Build.VERSION.SDK_INT<=28&&checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE),9102)
+            return
+        }
         val bitmap=Bitmap.createBitmap(gl.width.coerceAtLeast(1),gl.height.coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         android.view.PixelCopy.request(gl,bitmap,{result->
             if(result!=android.view.PixelCopy.SUCCESS){

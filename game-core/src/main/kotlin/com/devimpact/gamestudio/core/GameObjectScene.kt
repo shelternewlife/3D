@@ -443,8 +443,8 @@ data class GameObjectSceneDocument(
     val businessOperations:BusinessOperationsSnapshot = BusinessOperationsSnapshot(),
     val utilityNetworks:UtilityNetworkSnapshot = UtilityNetworkSnapshot(),
     val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot(),
-    val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot()
-    val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot()
+    val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot(),
+    val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot(),
     val pollutionFireDisaster:PollutionFireDisasterSnapshot = PollutionFireDisasterSnapshot()
 ) {
     init { require(formatVersion == 1) }
@@ -3495,8 +3495,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         businessOperations = businessOperationsRuntime.snapshot(),
         utilityNetworks = utilityNetworkRuntime.snapshot(),
         transportInfrastructure = transportInfrastructureRuntime.snapshot(),
-        portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot()
-        ,portFieldOperations = portFieldOperationsRuntime.snapshot(),
+        portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot(),
+        portFieldOperations = portFieldOperationsRuntime.snapshot(),
         pollutionFireDisaster = pollutionFireRuntime.snapshot()
     )
 

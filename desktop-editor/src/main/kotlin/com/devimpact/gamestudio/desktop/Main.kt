@@ -3830,7 +3830,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 it.id == selectedGameObjectId && it.type == GameObjectType.CHARACTER
             }?.editableMesh,
             onDismiss = { showCharacterCreatorDialog = false },
-            onApply = { definition, report ->
+            onApply = { definition, report, editableMesh ->
                 val body = definition.body
                 val appearance = definition.appearance
                 val directives = buildList {
@@ -3887,6 +3887,24 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                         viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
                         sendRunCommand("RESTART")
                         status = "Built '${definition.name}': ${report.vertexCount} vertices, ${report.triangleCount} triangles. Character settings applied; live 3D preview is rebuilding."
+                        if (editableMesh != null) {
+                            runCatching {
+                                val scene = GameObjectScene(gameObjectScene)
+                                val selected = selectedGameObjectId?.let { scene.find(it) }
+                                    ?.takeIf { it.type == GameObjectType.CHARACTER }
+                                val target = selected?.takeIf {
+                                    it.editableMesh == null || it.editableMesh == editableMesh
+                                } ?: scene.create(GameObjectType.CHARACTER, definition.name)
+                                target.name = definition.name
+                                scene.setEditableMesh(target.id, editableMesh)
+                                updateGameObjectScene(scene.document())
+                                selectedGameObjectId = target.id
+                                showGameObjectEditor = true
+                                status = "Restored sculpted character mesh: ${editableMesh.vertices.size} vertices, ${editableMesh.triangleCount} triangles. It is now in the live scene and editable."
+                            }.onFailure {
+                                status = "Character definition applied, but the sculpted mesh could not be inserted into the scene: ${it.message}"
+                            }
+                        }
                     }
                     .onFailure { status = "Character was built, but the editor preview could not be updated: ${it.message}" }
                 showCharacterCreatorDialog = false

@@ -8,6 +8,7 @@ import kotlin.math.sqrt
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.min
+import kotlin.math.atan
 import kotlin.math.atan2
 import kotlin.math.PI
 import kotlinx.serialization.Serializable
@@ -2831,6 +2832,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 grounded = false
             }
             vertical -= settings.gravity*dt
+            val nextY = y + vertical * dt
             val current = obj.transform.position
             val candidateX = current.x+vx*dt
             val candidateZ = current.z+vz*dt

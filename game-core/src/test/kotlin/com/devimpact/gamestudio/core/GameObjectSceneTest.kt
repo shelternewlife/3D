@@ -445,17 +445,19 @@ class GameObjectSceneTest {
             else FacialJointPose()
         }
 
-        scene.setAnatomicalFacialAuthoringData(character.id, rig, bind, poses)
+        scene.setAnatomicalFacialAuthoringData(character.id, rig, bind, poses, mapOf("AU12" to 0.7f, "AU26" to 0.4f))
         val applied = scene.find(character.id)!!
         assertTrue(applied.editableMesh!!.vertices.indices.any { bind.vertices[it] != applied.editableMesh!!.vertices[it] })
         assertEquals(rig, applied.anatomicalFacialRig)
         assertEquals(bind, applied.anatomicalFacialBindMesh)
         assertEquals(rig.joints.size, applied.anatomicalFacialPose.size)
+        assertEquals(mapOf("AU12" to 0.7f, "AU26" to 0.4f), applied.anatomicalFacialActionUnits)
 
         val restored = GameObjectScene(scene.document()).find(character.id)!!
         assertEquals(rig, restored.anatomicalFacialRig)
         assertEquals(bind, restored.anatomicalFacialBindMesh)
         assertEquals(applied.anatomicalFacialPose, restored.anatomicalFacialPose)
+        assertEquals(applied.anatomicalFacialActionUnits, restored.anatomicalFacialActionUnits)
     }
 
     @Test fun mandibleRigDeformsCharacterAndSurvivesSceneDocumentRoundTrip() {

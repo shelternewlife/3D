@@ -59,6 +59,7 @@ fun CharacterCreatorDialog(
     var materialTarget by remember { mutableStateOf("*") }
     var textureAssets by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
     var materialBindings by remember { mutableStateOf<List<CharacterMaterialAssetBinding>>(emptyList()) }
+    var anatomicalControls by remember { mutableStateOf(CharacterMeshControl.values().associateWith { 0f }) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -162,6 +163,54 @@ fun CharacterCreatorDialog(
                         ?: "No sculpted scene mesh is attached. The package will retain the procedural character definition.",
                     style = MaterialTheme.typography.bodySmall
                 )
+                Text("Anatomical body & face deformation", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    editableMesh?.let { "Live editable mesh: ${it.vertices.size} vertices • ${it.triangleCount} triangles. Controls deform this mesh while retaining its topology." }
+                        ?: "Attach/select a character with an EditableMesh in the scene to enable geometric deformation.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                val faceControls = listOf(
+                    CharacterMeshControl.JAW_WIDTH, CharacterMeshControl.CHEEK_FULLNESS,
+                    CharacterMeshControl.CHEEKBONE_PROMINENCE, CharacterMeshControl.CHIN_PROJECTION,
+                    CharacterMeshControl.CHIN_WIDTH, CharacterMeshControl.NOSE_WIDTH,
+                    CharacterMeshControl.NOSE_PROJECTION, CharacterMeshControl.LIP_FULLNESS,
+                    CharacterMeshControl.EYE_SPACING, CharacterMeshControl.FOREHEAD_HEIGHT,
+                    CharacterMeshControl.HEAD_WIDTH
+                )
+                val bodyControls = listOf(
+                    CharacterMeshControl.CHEST_WIDTH, CharacterMeshControl.CHEST_DEPTH,
+                    CharacterMeshControl.WAIST_WIDTH, CharacterMeshControl.BELLY_FULLNESS,
+                    CharacterMeshControl.HIP_WIDTH, CharacterMeshControl.SHOULDER_WIDTH,
+                    CharacterMeshControl.UPPER_ARM_VOLUME, CharacterMeshControl.THIGH_VOLUME,
+                    CharacterMeshControl.CALF_VOLUME
+                )
+                Text("Face", style = MaterialTheme.typography.titleSmall)
+                faceControls.forEach { control ->
+                    Measure(control.name.replace('_', ' '), anatomicalControls.getValue(control), -1f..1f) {
+                        anatomicalControls = anatomicalControls + (control to it)
+                    }
+                }
+                Text("Body", style = MaterialTheme.typography.titleSmall)
+                bodyControls.forEach { control ->
+                    Measure(control.name.replace('_', ' '), anatomicalControls.getValue(control), -1f..1f) {
+                        anatomicalControls = anatomicalControls + (control to it)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { anatomicalControls = anatomicalControls.mapValues { 0f } }) {
+                        Text("Reset deformation")
+                    }
+                    OutlinedButton(
+                        enabled = editableMesh != null && anatomicalControls.values.any { it != 0f },
+                        onClick = {
+                            runCatching {
+                                editableMesh = CharacterMeshDeformation.apply(editableMesh!!, anatomicalControls)
+                                anatomicalControls = anatomicalControls.mapValues { 0f }
+                                error = null
+                            }.onFailure { error = it.message ?: "Anatomical deformation failed." }
+                        }
+                    ) { Text("Bake into editable mesh") }
+                }
                 Text("PBR texture assignment", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                 Choice("Texture slot", materialSlot, CharacterMaterialSlot.values()) { materialSlot = it }
                 OutlinedTextField(

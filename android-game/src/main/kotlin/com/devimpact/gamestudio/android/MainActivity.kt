@@ -52,6 +52,8 @@ import com.devimpact.gamestudio.core.DefenseTowerKind
 import com.devimpact.gamestudio.core.SportKind
 import com.devimpact.gamestudio.core.FlightWeather
 import com.devimpact.gamestudio.core.Vec3
+import com.devimpact.gamestudio.core.GameObjectSceneDocument
+import com.devimpact.gamestudio.core.GameObjectSceneStore
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -61,6 +63,9 @@ class MainActivity : Activity() {
     private lateinit var runnerRenderer: RunnerRenderer
     private val importRequestCode = 7312
     private val importFolderRequestCode = 7313
+    private val sceneImportRequestCode = 7318
+    private val sceneExportRequestCode = 7319
+    @Volatile private var activeImportedSceneDocument: GameObjectSceneDocument? = null
     private val inputScheme get() = BuildConfig.DEVIMPACT_INPUT_SCHEME.lowercase()
     private val inputSensitivity get() = BuildConfig.DEVIMPACT_INPUT_SENSITIVITY.coerceIn(0.01f, 10f)
     private val invertInputY get() = BuildConfig.DEVIMPACT_INPUT_INVERT_Y
@@ -270,6 +275,32 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, importRequestCode)
             }
         }
+        val importSceneButton = Button(this).apply {
+            text = "SCENE IN"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain", "*/*"))
+                }
+                startActivityForResult(intent, sceneImportRequestCode)
+            }
+        }
+        val exportSceneButton = Button(this).apply {
+            text = "SCENE OUT"
+            setOnClickListener {
+                if (activeImportedSceneDocument == null) {
+                    android.widget.Toast.makeText(this@MainActivity, "Import a GPlatform scene before exporting it.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, "gplatform-scene.scene.json")
+                    }
+                    startActivityForResult(intent, sceneExportRequestCode)
+                }
+            }
+        }
         val backupButton = Button(this).apply {
             text = "BACK UP GAME DATA"
             setOnClickListener {
@@ -330,6 +361,8 @@ class MainActivity : Activity() {
             addView(LinearLayout(this@MainActivity).apply {
                 addView(hud, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(importButton, LinearLayout.LayoutParams(-2, -2))
+                addView(importSceneButton, LinearLayout.LayoutParams(-2, -2))
+                addView(exportSceneButton, LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-1, -2))
             addView(worldButton, LinearLayout.LayoutParams(-1, -2))
             addView(survivalButton, LinearLayout.LayoutParams(-1, -2))
@@ -1192,6 +1225,43 @@ class MainActivity : Activity() {
                 }, "gltf-folder-import").start()
             } catch (failure: Exception) {
                 android.widget.Toast.makeText(this, failure.message ?: "Could not access the selected folder", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode == sceneImportRequestCode) {
+            try {
+                val jsonText = contentResolver.openInputStream(uri)?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                    ?: error("Could not read the selected GPlatform scene.")
+                Thread({
+                    try {
+                        val document = GameObjectSceneStore.decodeDocument(jsonText)
+                        val report = runnerRenderer.setEditorSceneDocument(document)
+                        activeImportedSceneDocument = document
+                        runOnUiThread {
+                            val warningCount = report.warnings.size
+                            val summary = "Scene loaded: ${report.renderedObjectCount} rendered objects, ${report.skippedObjectIds.size} skipped, $warningCount compatibility warnings."
+                            android.widget.Toast.makeText(this, summary, android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    } catch (failure: Exception) {
+                        runOnUiThread {
+                            android.widget.Toast.makeText(this, failure.message ?: "GPlatform scene import failed.", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }, "gplatform-scene-import").start()
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Could not open the selected scene.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
+        if (requestCode == sceneExportRequestCode) {
+            try {
+                val document = activeImportedSceneDocument ?: error("No imported scene is available to export.")
+                val jsonText = GameObjectSceneStore.encodeDocument(document)
+                contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use { it.write(jsonText) }
+                    ?: error("Could not open the selected scene destination.")
+                android.widget.Toast.makeText(this, "GPlatform scene exported successfully.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "GPlatform scene export failed.", android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }

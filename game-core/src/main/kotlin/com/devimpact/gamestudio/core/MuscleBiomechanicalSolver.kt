@@ -81,7 +81,7 @@ object MuscleBiomechanicalSolver {
                     MuscleJointBiomechanics.torque(force.resultantMuscleForce, momentArm)
             }
 
-            val maximum = definition.maximumIsometricForce
+            val maximum = definition.effectiveMaximumIsometricForce
             val forceActivation = (force.resultantMuscleForce / maximum).coerceIn(0f, 1f)
             val surfaceIndex = forceDrivenSurface.indexOfFirst { it.id == id }
             if (surfaceIndex >= 0) {

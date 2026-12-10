@@ -121,11 +121,10 @@ end""") }
 
 @Composable
 internal fun GameplayPluginManagerDialog(projectDirectory: File, onStatus: (String) -> Unit, onDismiss: () -> Unit) {
-    val manager = remember(projectDirectory.canonicalPath) { GameplayPluginManager(projectDirectory) { ConsoleLogStore.info("Plugins", it) } }
+    val manager = remember(projectDirectory.canonicalPath) { GameplayPluginManagerRegistry.managerFor(projectDirectory) }
     var refresh by remember { mutableIntStateOf(0) }
     var message by remember { mutableStateOf("Project-scoped JAR plugins run with editor-process permissions. Install trusted code only.") }
     val plugins = remember(projectDirectory, refresh) { manager.list() }
-    DisposableEffect(manager) { onDispose { runCatching { manager.close() } } }
     AlertDialog(
         onDismissRequest = onDismiss, modifier = Modifier.fillMaxWidth(0.92f),
         title = { Text("Gameplay Plugin Manager") },

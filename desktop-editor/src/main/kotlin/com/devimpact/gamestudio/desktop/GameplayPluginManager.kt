@@ -7,6 +7,7 @@ import java.io.File
 import java.net.URLClassLoader
 import java.util.ServiceLoader
 import java.util.jar.JarFile
+import java.util.concurrent.ConcurrentHashMap
 
 data class ManagedPlugin(
     val id: String,
@@ -48,6 +49,7 @@ internal class GameplayPluginManager(
         return target
     }
 
+    @Synchronized
     fun load(jar: File): List<ManagedPlugin> {
         require(jar.canonicalFile.parentFile == directory.canonicalFile && jar.isFile) {
             "Plugin must be installed in this project's plugins directory."
@@ -77,14 +79,17 @@ internal class GameplayPluginManager(
             runCatching { loader.close() }
             throw failure
         }
+        GameplayPluginManagerRegistry.markChanged()
         return list()
     }
 
+    @Synchronized
     fun unload(pluginId: String): Boolean {
         val entry = loaded.remove(pluginId) ?: return false
         runCatching { entry.plugin.onUnload() }.onFailure { log("Plugin unload failed: ${it.message}") }
         registeredApis.entries.removeAll { it.value.ownerId == pluginId }
         if (loaded.values.none { it.loader === entry.loader }) entry.loader.close()
+        GameplayPluginManagerRegistry.markChanged()
         return true
     }
 
@@ -103,7 +108,11 @@ internal class GameplayPluginManager(
         }
     }
 
+    @Synchronized
     fun apiFunctions(): Set<String> = registeredApis.keys.toSet()
+
+    @Synchronized
+    fun apiBindings(): Map<String, (List<Double>) -> Double> = registeredApis.mapValues { it.value.function }
 
     fun invokeApi(name: String, arguments: List<Double>): Double =
         (registeredApis[name] ?: error("Unregistered gameplay API: $name")).function(arguments)
@@ -136,5 +145,34 @@ internal class GameplayPluginManager(
     private fun compare(a: List<Int>, b: List<Int>): Int {
         for (i in 0..2) if (a[i] != b[i]) return a[i].compareTo(b[i])
         return 0
+    }
+}
+
+
+/** Keeps project plugin classloaders alive after the manager window is closed. */
+internal object GameplayPluginManagerRegistry {
+    private val managers = ConcurrentHashMap<String, GameplayPluginManager>()
+    @Volatile private var activeProjectKey: String? = null
+    @Volatile var revision: Long = 0L
+        private set
+
+    fun managerFor(projectDirectory: File): GameplayPluginManager {
+        val key = projectDirectory.canonicalPath
+        activeProjectKey = key
+        return managers.computeIfAbsent(key) { GameplayPluginManager(projectDirectory) { ConsoleLogStore.info("Plugins", it) } }
+    }
+
+    fun apiBindings(): Map<String, (List<Double>) -> Double> =
+        activeProjectKey?.let { managers[it]?.apiBindings() }.orEmpty()
+
+    @Synchronized
+    fun markChanged() { revision++ }
+
+    @Synchronized
+    fun closeProject(projectDirectory: File) {
+        val key = projectDirectory.canonicalPath
+        managers.remove(key)?.close()
+        if (activeProjectKey == key) activeProjectKey = null
+        revision++
     }
 }

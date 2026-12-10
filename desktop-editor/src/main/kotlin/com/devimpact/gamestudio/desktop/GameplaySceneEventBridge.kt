@@ -22,7 +22,7 @@ internal class GameplaySceneEventBridge {
                 entries.remove(obj.id); failedSources.remove(obj.id)
                 return@map obj
             }
-            val entry = entries[obj.id]?.takeIf { it.source == component.source } ?: run {
+            val entry = entries[obj.id]?.takeIf { it.source == component.source && it.pluginApiRevision == GameplayPluginManagerRegistry.revision } ?: run {
                 entries.remove(obj.id)
                 runCatching { createEntry(obj, component.source) }.getOrElse { failure ->
                     val reason = failure.message ?: failure.javaClass.simpleName
@@ -60,7 +60,7 @@ internal class GameplaySceneEventBridge {
     private fun createEntry(obj: GameObject, source: String): Entry {
         val program = GameplayScriptCompiler.compile(source)
         val target = Target(obj.transform, obj.active)
-        val api = mapOf<String, (List<Double>) -> Double>(
+        val api = GameplayPluginManagerRegistry.apiBindings().toMutableMap().apply { putAll(mapOf<String, (List<Double>) -> Double>(
             "set_position" to { args ->
                 require(args.size == 3) { "set_position requires x y z." }
                 target.transform = target.transform.copy(position = Float3(args[0].toFloat(), args[1].toFloat(), args[2].toFloat()))
@@ -91,8 +91,8 @@ internal class GameplaySceneEventBridge {
                 ConsoleLogStore.info("Gameplay Script", "${obj.name}: ${args.joinToString()}")
                 0.0
             }
-        )
-        return Entry(source, target, GameplayScriptRuntime(program, api), lastSceneInputTransform = obj.transform)
+        )) }
+        return Entry(source, target, GameplayScriptRuntime(program, api), GameplayPluginManagerRegistry.revision, lastSceneInputTransform = obj.transform)
     }
 
     private fun isGameplayDsl(source: String): Boolean = source.lineSequence().any { line ->

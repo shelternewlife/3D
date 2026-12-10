@@ -281,3 +281,24 @@ data class GameplayPluginDescriptor(
         require(maximumHostVersion == null || maximumHostVersion.matches(Regex("^\\d+\\.\\d+\\.\\d+$")))
     }
 }
+
+/** Public extension point implemented by plugin JARs and discovered through ServiceLoader. */
+interface GameplayPlugin {
+    val descriptor: GameplayPluginDescriptor
+    fun onLoad(context: GameplayPluginContext)
+    fun onUnload()
+}
+
+class GameplayPluginContext(
+    val hostVersion: String,
+    private val apiRegistrar: (String, (List<Double>) -> Double) -> Unit,
+    private val logger: (String) -> Unit
+) {
+    fun registerApi(name: String, function: (List<Double>) -> Double) {
+        require(Regex("^[A-Za-z][A-Za-z0-9_.-]{0,63}$").matches(name))
+        apiRegistrar(name, function)
+    }
+    fun log(message: String) {
+        logger(message.take(2000))
+    }
+}

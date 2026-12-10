@@ -1,0 +1,81 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlatformSceneBridgeTest {
+    @Test fun convertsPrimitiveObjectsAndKeepsTheirWorldTransformsAndMaterials() {
+        val parent = GameObject(
+            id = "parent",
+            name = "Parent",
+            type = GameObjectType.EMPTY_PARENT,
+            transform = ObjectTransform(
+                position = Float3(3f, 0f, 0f),
+                scale = Float3(2f, 2f, 2f)
+            )
+        )
+        val child = GameObject(
+            id = "child",
+            name = "Blue Cube",
+            type = GameObjectType.CUBE,
+            parentId = "parent",
+            transform = ObjectTransform(position = Float3(1f, 2f, 0f)),
+            mesh = MeshComponent(GameObjectType.CUBE),
+            material = MaterialComponent(
+                color = Float3(0.1f, 0.2f, 0.9f),
+                metallic = 0.7f,
+                roughness = 0.3f
+            )
+        )
+
+        val result = PlatformSceneBridge.convert(GameObjectSceneDocument(objects = listOf(parent, child)).let {
+            GameObjectScene(it).document()
+        })
+        val rendered = result.scene.visibleNodes().single()
+        assertEquals(1, result.renderedObjectCount)
+        assertEquals(MeshPrimitive.CUBE, rendered.second.primitive)
+        assertEquals(Vec3(0.1f, 0.2f, 0.9f), rendered.second.material.baseColor)
+        assertEquals(0.7f, rendered.second.material.metallic)
+        assertEquals(Vec3(5f, 4f, 0f), rendered.first.transform.position)
+    }
+
+    @Test fun unsupportedEditableMeshIsReportedInsteadOfPretendingToRender() {
+        val character = GameObject(
+            id = "sculpted-character",
+            name = "Sculpted Character",
+            type = GameObjectType.CHARACTER,
+            mesh = MeshComponent(GameObjectType.CHARACTER),
+            editableMesh = EditableMesh(
+                vertices = listOf(
+                    MeshVertex(Float3(0f, 0f, 0f)),
+                    MeshVertex(Float3(1f, 0f, 0f)),
+                    MeshVertex(Float3(0f, 1f, 0f))
+                ),
+                indices = listOf(0, 1, 2)
+            )
+        )
+        val result = PlatformSceneBridge.convert(GameObjectSceneDocument(objects = listOf(character)))
+        assertEquals(0, result.renderedObjectCount)
+        assertEquals(listOf("sculpted-character"), result.skippedObjectIds)
+        assertTrue(result.warnings.any { it.contains("EditableMesh") })
+    }
+
+    @Test fun sceneDocumentCodecRoundTripsTheSharedFormat() {
+        val document = GameObjectSceneDocument(
+            objects = listOf(
+                GameObject(
+                    id = "sphere",
+                    name = "Shared Sphere",
+                    type = GameObjectType.SPHERE,
+                    mesh = MeshComponent(GameObjectType.SPHERE),
+                    transform = ObjectTransform(position = Float3(1f, 2f, 3f))
+                )
+            )
+        )
+        val encoded = GameObjectSceneStore.encodeDocument(document)
+        val decoded = GameObjectSceneStore.decodeDocument(encoded)
+        assertEquals(document, decoded)
+        assertEquals(1, PlatformSceneBridge.convert(decoded).renderedObjectCount)
+    }
+}

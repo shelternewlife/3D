@@ -10,7 +10,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
+import kotlin.math.pow
 
 @Serializable enum class CompetitiveMatchStatus { CREATED, RUNNING, VERIFIED, REJECTED }
 @Serializable enum class IntegritySeverity { INFO, WARNING, CRITICAL }
@@ -68,6 +68,11 @@ import kotlin.math.min
  val matchId:String,val category:String,val startedAtMillis:Long,val durationMillis:Long,
  val frames:List<ReplayFrame>,val events:List<RecordedGameplayEvent>,val digest:String
 ) { init { require(matchId.isNotBlank()&&category.isNotBlank()&&startedAtMillis>=0L&&durationMillis>=0L&&frames.zipWithNext().all{it.first.timeMillis<=it.second.timeMillis}) } }
+
+@Serializable data class ReplayPlayerAnalysis(
+ val playerId:String,val movementDistance:Double,val movementSamples:Int,val scoreEarned:Long,
+ val actions:Int,val eliminations:Int,val averageMovementSpeed:Double
+) { init { require(playerId.isNotBlank()&&movementDistance>=0.0&&movementDistance.isFinite()&&movementSamples>=0&&scoreEarned>=0L&&actions>=0&&eliminations>=0&&averageMovementSpeed>=0.0&&averageMovementSpeed.isFinite()) } }
 
 @Serializable data class SpectatorCamera(
  val cameraId:String,val mode:SpectatorCameraMode,val targetPlayerId:String?=null,
@@ -164,6 +169,12 @@ class CompetitiveIntegrityReplayRuntime(
    finding(matchId,playerId,IntegrityReason.UNKNOWN_PARTICIPANT,IntegritySeverity.CRITICAL,1.0,0.0,serverTimeMillis,"Event submitted by a non-participant.")
    error("Unknown match participant.")
   }
+  val previousEventTime=match.events.lastOrNull()?.serverTimeMillis?:match.startedAtMillis
+  require(serverTimeMillis>=previousEventTime){"Server event timestamps must be monotonic."}
+  if(targetPlayerId!=null&&targetPlayerId !in match.participantIds) {
+   finding(matchId,playerId,IntegrityReason.UNKNOWN_PARTICIPANT,IntegritySeverity.WARNING,1.0,0.0,serverTimeMillis,"Event references a non-participant target.")
+  }
+  if(type==ReplayEventType.SCORE_CHANGE&&value<0L)finding(matchId,playerId,IntegrityReason.SCORE_MISMATCH,IntegritySeverity.CRITICAL,value.toDouble(),0.0,serverTimeMillis,"Negative score delta is not permitted.")
   val drift=abs(serverTimeMillis-clientTimeMillis)
   if(drift>maxClientClockDriftMillis)finding(matchId,playerId,IntegrityReason.CLIENT_CLOCK_DRIFT,IntegritySeverity.WARNING,drift.toDouble(),maxClientClockDriftMillis.toDouble(),serverTimeMillis,"Client clock differs from trusted server time.")
   val rateKey=matchId to playerId
@@ -218,14 +229,16 @@ class CompetitiveIntegrityReplayRuntime(
  private fun updateStandings(match:CompetitiveMatchRecord,result:VerifiedCompetitiveResult) {
   val category=requireCategory(match.category)
   val current=match.participantIds.associateWith{standings.getValue(standingKey(it,match.category,match.seasonId))}
-  val averageOpponent=current.values.map{it.rating}.average()
   val maximum=result.scores.values.maxOrNull()?:0L
   val winners=result.scores.filterValues{it==maximum}.keys
   current.forEach{(player,standing)->
-   val expected=1.0/(1.0+kotlin.math.pow(10.0,(averageOpponent-standing.rating)/400.0))
+   val opponentRatings=current.filterKeys{it!=player}.values.map{it.rating}
+   val averageOpponent=if(opponentRatings.isEmpty())standing.rating.toDouble() else opponentRatings.average()
+   val expected=1.0/(1.0+10.0.pow((averageOpponent-standing.rating)/400.0))
    val actual=when{winners.size>1->0.5;player in winners->1.0;else->0.0}
    val rating=(standing.rating+category.ratingK*(actual-expected)).toInt().coerceIn(0,5000)
-   val points=max(0L,(result.scores[player]?:0L)-(result.scores.values.filterIndexed{index,_->match.participantIds.toList()[index]!=player}.maxOrNull()?:0L))
+   val opponentBest=result.scores.filterKeys{it!=player}.values.maxOrNull()?:0L
+   val points=max(0L,(result.scores[player]?:0L)-opponentBest)
    standings[standingKey(player,match.category,match.seasonId)]=standing.copy(rating=rating,points=standing.points+points,
     wins=standing.wins+if(actual==1.0)1 else 0,losses=standing.losses+if(actual==0.0)1 else 0,
     draws=standing.draws+if(actual==0.5)1 else 0,matches=standing.matches+1)
@@ -270,6 +283,21 @@ class CompetitiveIntegrityReplayRuntime(
   return archive
  }
  @Synchronized fun replay(matchId:String)=replays[matchId]
+ @Synchronized fun analyzeReplay(matchId:String):List<ReplayPlayerAnalysis> {
+  val archive=replays[matchId]?:error("Replay has not been archived.")
+  val match=requireMatch(matchId)
+  return match.participantIds.sorted().map{player->
+   val events=archive.events.filter{it.playerId==player}
+   var distance=0.0;var samples=0;var previous:ReplayPosition?=null;var elapsedMillis=0L
+   events.filter{it.type==ReplayEventType.PLAYER_MOVE}.forEach{event->
+    val current=ReplayPosition(event.x,event.y,event.z)
+    previous?.let{p->distance+=kotlin.math.sqrt((current.x-p.x)*(current.x-p.x)+(current.y-p.y)*(current.y-p.y)+(current.z-p.z)*(current.z-p.z));elapsedMillis+=max(0L,event.serverTimeMillis-(events.filter{it.type==ReplayEventType.PLAYER_MOVE}.firstOrNull{it.sequence==event.sequence-1}?.serverTimeMillis?:event.serverTimeMillis))}
+    previous=current;samples++
+   }
+   val score=events.filter{it.type==ReplayEventType.SCORE_CHANGE}.sumOf{it.value.coerceAtLeast(0L)}
+   ReplayPlayerAnalysis(player,distance,samples,score,events.count{it.type==ReplayEventType.PLAYER_ACTION},events.count{it.type==ReplayEventType.ELIMINATION},if(elapsedMillis>0L)distance/(elapsedMillis/1000.0) else 0.0)
+  }
+ }
 
  @Synchronized fun joinSpectator(spectatorId:String,matchId:String,nowMillis:Long):SpectatorSession {
   require(spectatorId.isNotBlank()&&nowMillis>=0L)

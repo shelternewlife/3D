@@ -63,6 +63,21 @@ class CompetitiveIntegrityReplayRuntimeTest {
   assertNotNull(playback.currentFrame())
   assertFailsWith<IllegalArgumentException>{playback.setSpeed(10.0)}
  }
+ @Test fun replayAnalysisSummarizesRecordedMovementAndActions() {
+  val r=runtime()
+  r.appendEvent("m1","p1",ReplayEventType.PLAYER_MOVE,2000L,2000L,x=0.0)
+  r.appendEvent("m1","p1",ReplayEventType.PLAYER_MOVE,3000L,3000L,x=3.0)
+  r.appendEvent("m1","p1",ReplayEventType.PLAYER_ACTION,3100L,3100L)
+  r.appendEvent("m1","p1",ReplayEventType.SCORE_CHANGE,3200L,3200L,value=2)
+  r.appendEvent("m1","p2",ReplayEventType.SCORE_CHANGE,3200L,3200L,value=1)
+  r.verifyAndFinalize("m1",mapOf("p1" to 2L,"p2" to 1L),"p1",4000L)
+  r.buildReplay("m1")
+  val analysis=r.analyzeReplay("m1").first{it.playerId=="p1"}
+  assertEquals(3.0,analysis.movementDistance,0.0001)
+  assertEquals(1,analysis.actions)
+  assertEquals(2L,analysis.scoreEarned)
+ }
+
  @Test fun spectatorCanFollowPlayersAndChangeCamera() {
   val r=runtime()
   val session=r.joinSpectator("viewer","m1",1500L)

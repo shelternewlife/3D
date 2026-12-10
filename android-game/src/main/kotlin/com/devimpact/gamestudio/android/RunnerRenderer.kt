@@ -128,6 +128,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val pendingGltf = AtomicReference<com.devimpact.gamestudio.core.GltfModel?>(null)
     private var activeGltf: com.devimpact.gamestudio.core.GltfModel? = null
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
+    private data class PrimitiveGeometry(val buffer: FloatBuffer, val vertexCount: Int)
+    private val generatedPrimitiveGeometry = mutableMapOf<MeshPrimitive, PrimitiveGeometry>()
     private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>, val morphTargets: List<com.devimpact.gamestudio.core.GltfMorphTarget>)
 
     init {
@@ -599,14 +601,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         visibleSceneNodes.filter { it.second.material.opacity >= 0.999f }
             .sortedWith(compareBy<Pair<SceneNode, MeshAsset>> { it.first.renderOrder }
                 .thenBy { distanceSquared(it.first.transform.position, camera.position) })
-            .forEach { (node, asset) ->
-                val p = node.transform.position
-                val s = node.transform.scale
-                val material = asset.material
-                drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
-                    metallic = material.metallic, roughness = material.roughness,
-                    emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z), alpha = material.opacity)
-            }
+            .forEach { (node, asset) -> drawSceneNode(node, asset) }
 
         // Reconstruct every recorded participant as a live 3D scene actor at the sampled replay pose.
         replayFrame?.positions?.forEach { (playerId, position) ->
@@ -655,14 +650,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glEnable(GLES30.GL_BLEND)
             GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
             GLES30.glDepthMask(false)
-            transparentNodes.forEach { (node, asset) ->
-                val p = node.transform.position
-                val s = node.transform.scale
-                val material = asset.material
-                drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
-                    metallic = material.metallic, roughness = material.roughness,
-                    emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z), alpha = material.opacity)
-            }
+            transparentNodes.forEach { (node, asset) -> drawSceneNode(node, asset) }
             GLES30.glDepthMask(true)
         }
         if (transparentGltfDraws.isNotEmpty()) {
@@ -683,6 +671,148 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glDisableVertexAttribArray(0)
     }
 
+
+    private fun geometryFor(primitive: MeshPrimitive): PrimitiveGeometry {
+        if (primitive == MeshPrimitive.CUBE) return PrimitiveGeometry(vertices, 36)
+        return generatedPrimitiveGeometry.getOrPut(primitive) {
+            val data = ArrayList<Float>()
+            fun vertex(p: FloatArray, n: FloatArray) {
+                data += p[0]; data += p[1]; data += p[2]
+                data += n[0]; data += n[1]; data += n[2]
+            }
+            fun tri(a: FloatArray, b: FloatArray, c: FloatArray, na: FloatArray, nb: FloatArray, nc: FloatArray) {
+                vertex(a, na); vertex(b, nb); vertex(c, nc)
+            }
+            when (primitive) {
+                MeshPrimitive.PLANE -> {
+                    val n = floatArrayOf(0f, 1f, 0f)
+                    val a = floatArrayOf(-1f, 0f, -1f)
+                    val b = floatArrayOf(1f, 0f, -1f)
+                    val c = floatArrayOf(1f, 0f, 1f)
+                    val d = floatArrayOf(-1f, 0f, 1f)
+                    tri(a, c, b, n, n, n); tri(a, d, c, n, n, n)
+                }
+                MeshPrimitive.SPHERE -> {
+                    val latitudes = 18
+                    val longitudes = 28
+                    fun point(lat: Float, lon: Float): FloatArray {
+                        val ring = kotlin.math.cos(lat)
+                        return floatArrayOf(ring * kotlin.math.cos(lon), kotlin.math.sin(lat), ring * kotlin.math.sin(lon))
+                    }
+                    for (lat in 0 until latitudes) for (lon in 0 until longitudes) {
+                        val p00 = point((-Math.PI / 2.0 + Math.PI * lat / latitudes).toFloat(), (2.0 * Math.PI * lon / longitudes).toFloat())
+                        val p10 = point((-Math.PI / 2.0 + Math.PI * (lat + 1) / latitudes).toFloat(), (2.0 * Math.PI * lon / longitudes).toFloat())
+                        val p11 = point((-Math.PI / 2.0 + Math.PI * (lat + 1) / latitudes).toFloat(), (2.0 * Math.PI * (lon + 1) / longitudes).toFloat())
+                        val p01 = point((-Math.PI / 2.0 + Math.PI * lat / latitudes).toFloat(), (2.0 * Math.PI * (lon + 1) / longitudes).toFloat())
+                        tri(p00, p10, p11, p00, p10, p11)
+                        tri(p00, p11, p01, p00, p11, p01)
+                    }
+                }
+                MeshPrimitive.CYLINDER -> {
+                    val segments = 32
+                    for (i in 0 until segments) {
+                        val a0 = (2.0 * Math.PI * i / segments).toFloat()
+                        val a1 = (2.0 * Math.PI * (i + 1) / segments).toFloat()
+                        val b0 = floatArrayOf(kotlin.math.cos(a0), -1f, kotlin.math.sin(a0))
+                        val b1 = floatArrayOf(kotlin.math.cos(a1), -1f, kotlin.math.sin(a1))
+                        val t0 = floatArrayOf(kotlin.math.cos(a0), 1f, kotlin.math.sin(a0))
+                        val t1 = floatArrayOf(kotlin.math.cos(a1), 1f, kotlin.math.sin(a1))
+                        val n0 = floatArrayOf(kotlin.math.cos(a0), 0f, kotlin.math.sin(a0))
+                        val n1 = floatArrayOf(kotlin.math.cos(a1), 0f, kotlin.math.sin(a1))
+                        tri(b0, t0, t1, n0, n0, n1); tri(b0, t1, b1, n0, n1, n1)
+                        val bottom = floatArrayOf(0f, -1f, 0f)
+                        val top = floatArrayOf(0f, 1f, 0f)
+                        tri(bottom, b1, b0, bottom, bottom, bottom)
+                        tri(top, t0, t1, top, top, top)
+                    }
+                }
+                MeshPrimitive.CAPSULE -> {
+                    val segments = 28
+                    val profile = mutableListOf<Pair<Float, Float>>()
+                    for (i in 0..8) {
+                        val angle = (-Math.PI / 2.0 + Math.PI / 2.0 * i / 8.0).toFloat()
+                        profile += (-0.5f + kotlin.math.sin(angle)) to kotlin.math.cos(angle)
+                    }
+                    profile += 0.5f to 1f
+                    for (i in 1..8) {
+                        val angle = (Math.PI / 2.0 * i / 8.0).toFloat()
+                        profile += (0.5f + kotlin.math.sin(angle)) to kotlin.math.cos(angle)
+                    }
+                    for (row in 0 until profile.lastIndex) for (segment in 0 until segments) {
+                        val a0 = (2.0 * Math.PI * segment / segments).toFloat()
+                        val a1 = (2.0 * Math.PI * (segment + 1) / segments).toFloat()
+                        fun ring(rowIndex: Int, angle: Float): Pair<FloatArray, FloatArray> {
+                            val (y, radius) = profile[rowIndex]
+                            val normalY = when {
+                                rowIndex <= 8 -> kotlin.math.sin((-Math.PI / 2.0 + Math.PI / 2.0 * rowIndex / 8.0).toFloat())
+                                rowIndex == 9 -> 0f
+                                else -> kotlin.math.sin((Math.PI / 2.0 * (rowIndex - 9) / 8.0).toFloat())
+                            }
+                            val normalRadius = kotlin.math.sqrt((1f - normalY * normalY).coerceAtLeast(0f))
+                            val normal = floatArrayOf(normalRadius * kotlin.math.cos(angle), normalY, normalRadius * kotlin.math.sin(angle))
+                            return floatArrayOf(radius * kotlin.math.cos(angle), y, radius * kotlin.math.sin(angle)) to normal
+                        }
+                        val p00 = ring(row, a0); val p01 = ring(row, a1)
+                        val p10 = ring(row + 1, a0); val p11 = ring(row + 1, a1)
+                        tri(p00.first, p10.first, p11.first, p00.second, p10.second, p11.second)
+                        tri(p00.first, p11.first, p01.first, p00.second, p11.second, p01.second)
+                    }
+                }
+                MeshPrimitive.CUBE -> Unit
+            }
+            val floats = FloatArray(data.size) { data[it] }
+            val buffer = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            buffer.put(floats).position(0)
+            PrimitiveGeometry(buffer, floats.size / 6)
+        }
+    }
+
+    private fun applyNodeTransform(node: SceneNode) {
+        val p = node.transform.position
+        val r = node.transform.rotationDegrees
+        val scale = node.transform.scale
+        Matrix.setIdentityM(model, 0)
+        Matrix.translateM(model, 0, p.x, p.y, p.z)
+        if (r.x != 0f) Matrix.rotateM(model, 0, r.x, 1f, 0f, 0f)
+        if (r.y != 0f) Matrix.rotateM(model, 0, r.y, 0f, 1f, 0f)
+        if (r.z != 0f) Matrix.rotateM(model, 0, r.z, 0f, 0f, 1f)
+        Matrix.scaleM(model, 0, scale.x, scale.y, scale.z)
+    }
+
+    private fun drawSceneNode(node: SceneNode, asset: MeshAsset) {
+        val material = asset.material
+        applyNodeTransform(node)
+        Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
+        GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+        GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
+        GLES30.glUniform4f(colorLocation, material.baseColor.x, material.baseColor.y, material.baseColor.z, material.opacity)
+        GLES30.glUniform3f(materialLocation, material.metallic, material.roughness, 0f)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uEmissiveFactor"),
+            material.emissive.x, material.emissive.y, material.emissive.z)
+        for (name in arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")) {
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, name), 0)
+        }
+        val geometry = geometryFor(asset.primitive)
+        geometry.buffer.position(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, geometry.buffer)
+        geometry.buffer.position(3)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, geometry.buffer)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, geometry.vertexCount)
+        geometry.buffer.position(0)
+    }
+
+    private fun castSceneNode(node: SceneNode, asset: MeshAsset) {
+        applyNodeTransform(node)
+        GLES30.glUniformMatrix4fv(shadowModelLocation, 1, false, model, 0)
+        val geometry = geometryFor(asset.primitive)
+        geometry.buffer.position(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, geometry.buffer)
+        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, geometry.vertexCount)
+        geometry.buffer.position(0)
+    }
 
     private fun distanceSquared(a: Vec3, b: Vec3): Float {
         val x = a.x - b.x
@@ -792,10 +922,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
         }
 
-        scene.visibleNodes().filter { it.second.material.opacity >= 0.999f }.forEach { (node, _) ->
-            val p = node.transform.position
-            val s = node.transform.scale
-            castBox(p.x, p.y, p.z, s.x, s.y, s.z)
+        scene.visibleNodes().filter { it.second.material.opacity >= 0.999f }.forEach { (node, asset) ->
+            castSceneNode(node, asset)
         }
         val replayPositions = replayFrame?.positions
         replayPositions?.values?.forEach { p ->

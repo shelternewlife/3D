@@ -267,6 +267,6 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
  }
  fun serviceWasteTruck(taskId:String,truckObjectId:String,scene:GameObjectScene) {
   val t=tasks[taskId]?:error("Task not found.");require(t.kind==MunicipalTaskKind.WASTE_COLLECTION||t.kind==MunicipalTaskKind.STREET_SWEEPING)
-  require(scene.find(truckObjectId)!=null);tasks[taskId]=t.copy(assignedUnitId=truckObjectId,status=MunicipalTaskStatus.IN_PROGRESS)
+  val truck=scene.find(truckObjectId)?:error("Waste truck not found.");require(truck.vehicle?.mobility==VehicleMobility.ROAD){"Waste collection requires a road vehicle."};tasks[taskId]=t.copy(assignedUnitId=truckObjectId,status=MunicipalTaskStatus.IN_PROGRESS)
  }
 }

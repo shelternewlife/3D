@@ -28,7 +28,8 @@ class PortMunicipalEmergencySystemTest {
   assertTrue(system.vessel("ship")!!.position.z>0f)
   system.addWaste(scene,"bin",Float3(),80f)
   system.createMunicipalTask("clean","WASTE_COLLECTION".let{MunicipalTaskKind.WASTE_COLLECTION},"bin",Float3(),.25f)
-  system.serviceWasteTruck("clean","truck",scene)
+  val truck=VehicleSystem.create(scene,VehicleKind.GARBAGE_TRUCK,position=Float3())
+  system.serviceWasteTruck("clean",truck.rootId,scene)
   system.advance(scene,.25f)
   assertEquals(0f,system.snapshot().wastePoints.single().wasteKg,0.001f)
  }

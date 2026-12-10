@@ -185,7 +185,7 @@ object CharacterAssetPackageStore {
 
     private fun normalizeAssetPath(raw: String): String {
         require(raw.isNotBlank() && raw.length <= 240) { "Asset path must contain 1–240 characters." }
-        val path = raw.replace('\\\\', '/')
+        val path = raw.replace('\\', '/')
         require(!path.startsWith('/') && !Regex("^[A-Za-z]:").containsMatchIn(path)) {
             "Asset paths must be package-relative."
         }

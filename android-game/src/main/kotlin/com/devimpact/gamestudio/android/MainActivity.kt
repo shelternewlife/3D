@@ -8,6 +8,10 @@ import java.net.URLDecoder
 import android.graphics.Color
 import android.media.AudioManager
 import android.media.ToneGenerator
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.app.AlertDialog
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -43,6 +47,8 @@ import com.devimpact.gamestudio.core.EmployeeRole
 import com.devimpact.gamestudio.core.SurvivalRiskKind
 import com.devimpact.gamestudio.core.SportsAviationSpaceRuntime
 import com.devimpact.gamestudio.core.DiveRhythmRuntime
+import com.devimpact.gamestudio.core.CombatPlatformerVrRuntime
+import com.devimpact.gamestudio.core.DefenseTowerKind
 import com.devimpact.gamestudio.core.SportKind
 import com.devimpact.gamestudio.core.FlightWeather
 import com.devimpact.gamestudio.core.Vec3
@@ -72,6 +78,20 @@ class MainActivity : Activity() {
     private lateinit var diveRhythm: DiveRhythmRuntime
     private lateinit var diveRhythmSaveFile: java.io.File
     private val audioPermissionRequestCode = 7317
+    private lateinit var combatRuntime: CombatPlatformerVrRuntime
+    private lateinit var combatSaveFile: java.io.File
+    private lateinit var sensorManager: SensorManager
+    private val headPoseListener = object : SensorEventListener {
+        private val rotation = FloatArray(9)
+        private val orientation = FloatArray(3)
+        override fun onSensorChanged(event: SensorEvent) {
+            if (!::combatRuntime.isInitialized || event.sensor.type != Sensor.TYPE_ROTATION_VECTOR) return
+            SensorManager.getRotationMatrixFromVector(rotation, event.values)
+            SensorManager.getOrientation(rotation, orientation)
+            combatRuntime.updateHeadPose(orientation[0], orientation[1], orientation[2], true)
+        }
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+    }
     private var lastWorldTickNanos = 0L
     private var lastWorldSaveNanos = 0L
     private var horrorTone: ToneGenerator? = null
@@ -103,6 +123,10 @@ class MainActivity : Activity() {
         diveRhythmSaveFile = java.io.File(filesDir, "game-data/dive-rhythm/state.json")
         diveRhythm = DiveRhythmRuntime(seed = BuildConfig.VERSION_CODE.toLong() + 1771L)
         if (diveRhythmSaveFile.isFile) runCatching { diveRhythm.restore(diveRhythmSaveFile) }
+        combatSaveFile = java.io.File(filesDir, "game-data/combat-platformer-vr/state.json")
+        combatRuntime = CombatPlatformerVrRuntime()
+        if (combatSaveFile.isFile) runCatching { combatRuntime.restore(combatSaveFile) }
+        sensorManager = getSystemService(SENSOR_SERVICE) as SensorManager
         if (livingWorld.snapshot().players.none { it.id == "local-player" }) {
             livingWorld.createCharacter("local-player", "Explorer", CharacterClass.SCOUT)
             livingWorld.acceptQuest("local-player", "first-patrol")
@@ -156,9 +180,10 @@ class MainActivity : Activity() {
             }
 
             override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-                if (inputScheme == "gamepad" && event.action == MotionEvent.ACTION_MOVE &&
-                    event.isFromSource(InputDevice.SOURCE_JOYSTICK)
-                ) return handleGamepadMotion(event)
+                if (event.action == MotionEvent.ACTION_MOVE && event.isFromSource(InputDevice.SOURCE_JOYSTICK)) {
+                    updateVrControllerFromMotion(event)
+                    if (inputScheme == "gamepad") return handleGamepadMotion(event)
+                }
                 return super.onGenericMotionEvent(event)
             }
         }.apply {
@@ -316,6 +341,10 @@ class MainActivity : Activity() {
             addView(Button(this@MainActivity).apply {
                 text = "DIVING • RHYTHM • CARD BATTLE"
                 setOnClickListener { showDiveRhythmMenu() }
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(Button(this@MainActivity).apply {
+                text = "TOWER DEFENSE • 2D PLATFORMER • VR"
+                setOnClickListener { showCombatPlatformerVrMenu() }
             }, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
@@ -475,6 +504,109 @@ class MainActivity : Activity() {
         }.setNegativeButton("Close", null).show()
     }
 
+
+
+    private fun updateVrControllerFromMotion(event: MotionEvent) {
+        if (!::combatRuntime.isInitialized || !combatRuntime.snapshot().vr.enabled) return
+        val leftX = event.getAxisValue(MotionEvent.AXIS_X)
+        val leftY = event.getAxisValue(MotionEvent.AXIS_Y)
+        val rightX = event.getAxisValue(MotionEvent.AXIS_RX)
+        val rightY = event.getAxisValue(MotionEvent.AXIS_RY)
+        val leftTrigger = maxOf(event.getAxisValue(MotionEvent.AXIS_LTRIGGER), event.getAxisValue(MotionEvent.AXIS_BRAKE))
+        val rightTrigger = maxOf(event.getAxisValue(MotionEvent.AXIS_RTRIGGER), event.getAxisValue(MotionEvent.AXIS_GAS))
+        combatRuntime.updateVrController(true, leftX, leftY, 0f, leftTrigger, 0f, emptySet())
+        combatRuntime.updateVrController(false, rightX, rightY, 0f, rightTrigger, 0f, emptySet())
+    }
+
+    private fun showCombatPlatformerVrMenu() {
+        val choices = arrayOf("Tower defense battlefield", "2D side-scrolling platformer", "VR head tracking and spatial interaction")
+        AlertDialog.Builder(this).setTitle("Combat • platforming • spatial input")
+            .setItems(choices) { _, which ->
+                when (which) {
+                    0 -> showTowerDefenseArena()
+                    1 -> showPlatformerArena()
+                    2 -> showVrSpatialMenu()
+                }
+            }.show()
+    }
+
+    private fun showTowerDefenseArena() {
+        if (combatRuntime.snapshot().defense.wave == 0 && combatRuntime.snapshot().defense.towers.isEmpty()) combatRuntime.startDefenseStage(1)
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val arena = CombatArcadeView(this, combatRuntime, false)
+        layout.addView(arena, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = (resources.displayMetrics.heightPixels * 0.48f).toInt() })
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun actionButton(label: String, action: () -> Unit) {
+            controls.addView(Button(this@MainActivity).apply { text = label; setOnClickListener {
+                runCatching(action).onFailure { android.widget.Toast.makeText(this@MainActivity, it.message ?: "Action unavailable.", android.widget.Toast.LENGTH_SHORT).show() }
+                arena.invalidate()
+                persistCombatPlatformerVr()
+            } }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        actionButton("WAVE") { combatRuntime.startNextWave() }
+        actionButton("ARROW") { val d=combatRuntime.snapshot().defense;combatRuntime.buildTower(d.buildPads.indices.first{idx->d.towers.none{t->kotlin.math.hypot(t.x-d.buildPads[idx].x,t.y-d.buildPads[idx].y)<1f}},DefenseTowerKind.ARROW) }
+        actionButton("CANNON") { val d=combatRuntime.snapshot().defense;combatRuntime.buildTower(d.buildPads.indices.first{idx->d.towers.none{t->kotlin.math.hypot(t.x-d.buildPads[idx].x,t.y-d.buildPads[idx].y)<1f}},DefenseTowerKind.CANNON) }
+        actionButton("UPGRADE") { val t=combatRuntime.snapshot().defense.towers.firstOrNull()?:error("Build a tower first.");combatRuntime.upgradeTower(t.id) }
+        layout.addView(controls)
+        val dialog = AlertDialog.Builder(this).setTitle("Tower defense • waves • weapons • projectiles")
+            .setView(layout).setPositiveButton("Close", null).create()
+        dialog.setOnDismissListener { persistCombatPlatformerVr() }
+        dialog.show()
+    }
+
+    private fun showPlatformerArena() {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val arena = CombatArcadeView(this, combatRuntime, true)
+        layout.addView(arena, LinearLayout.LayoutParams(-1, 0, 1f).apply { height = (resources.displayMetrics.heightPixels * 0.48f).toInt() })
+        val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun holdButton(label: String, axis: Float) = Button(this).apply {
+            text = label
+            setOnTouchListener { _, event ->
+                if (event.action == MotionEvent.ACTION_DOWN) combatRuntime.setPlatformerInput(axis)
+                if (event.action == MotionEvent.ACTION_UP || event.action == MotionEvent.ACTION_CANCEL) combatRuntime.setPlatformerInput(0f)
+                true
+            }
+        }
+        controls.addView(holdButton("LEFT", -1f), LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(holdButton("RIGHT", 1f), LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(Button(this).apply { text = "JUMP"; setOnClickListener { combatRuntime.jumpPlatformer() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        controls.addView(Button(this).apply { text = "RESTART"; setOnClickListener { combatRuntime.restartPlatformer();arena.invalidate() } }, LinearLayout.LayoutParams(0, -2, 1f))
+        layout.addView(controls)
+        val dialog=AlertDialog.Builder(this).setTitle("2D platformer • physics • collision • side camera").setView(layout).setPositiveButton("Close",null).create()
+        dialog.setOnDismissListener { combatRuntime.setPlatformerInput(0f);persistCombatPlatformerVr() }
+        dialog.show()
+    }
+
+    private fun showVrSpatialMenu() {
+        val sensor = sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
+        val vr = combatRuntime.snapshot().vr
+        val details = "Head sensor: " + if (sensor != null) "available" else "not available" +
+            "\nTracking: " + if (vr.headTracked) "active" else "inactive" +
+            "\nYaw " + "%.1f".format(Math.toDegrees(vr.yaw.toDouble())) + "° • pitch " + "%.1f".format(Math.toDegrees(vr.pitch.toDouble())) +
+            "° • roll " + "%.1f".format(Math.toDegrees(vr.roll.toDouble())) + "°" +
+            "\nLeft controller " + if (vr.left.connected) "connected" else "waiting" +
+            " • right controller " + if (vr.right.connected) "connected" else "waiting" +
+            "\nGaze target: " + (vr.gazeTargetId ?: "none")
+        val choices = arrayOf("Enable spatial mode", "Disable spatial mode", "Gaze-select a battlefield target", "Refresh tracking status")
+        AlertDialog.Builder(this).setTitle("VR sensor tracking and spatial input").setMessage(details).setItems(choices) { _, index ->
+            when (index) {
+                0 -> { combatRuntime.setVrEnabled(true); if (sensor == null) android.widget.Toast.makeText(this, "No rotation-vector sensor; head tracking is unavailable on this device.", android.widget.Toast.LENGTH_LONG).show() }
+                1 -> combatRuntime.setVrEnabled(false)
+                2 -> runCatching { combatRuntime.spatialInteract() }.onSuccess { id ->
+                    android.widget.Toast.makeText(this, id?.let { "Gaze selected $it" } ?: "No target in gaze direction.", android.widget.Toast.LENGTH_LONG).show()
+                }.onFailure { android.widget.Toast.makeText(this, "Enable spatial mode and head tracking first.", android.widget.Toast.LENGTH_LONG).show() }
+                3 -> Unit
+            }
+            persistCombatPlatformerVr()
+            showVrSpatialMenu()
+        }.setNegativeButton("Close",null).show()
+    }
+
+    private fun persistCombatPlatformerVr() {
+        if (!::combatRuntime.isInitialized) return
+        worldSaveExecutor.execute { runCatching { combatRuntime.save(combatSaveFile) }
+            .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR,"combat-platformer-vr-save",it.message ?: "Save failed.") } }
+    }
 
     private fun showDiveRhythmMenu() {
         val choices = arrayOf("Deep-sea diving systems", "Rhythm stages and card battle")
@@ -897,6 +1029,14 @@ class MainActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
         if (inputScheme != "keyboard" && inputScheme != "gamepad") return super.onKeyDown(keyCode, event)
         if (event.repeatCount > 0) return true
+        if (::combatRuntime.isInitialized && combatRuntime.snapshot().vr.enabled) {
+            val buttons = when (keyCode) {
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_SPACE -> setOf("trigger")
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ENTER -> setOf("grip")
+                else -> emptySet()
+            }
+            if (buttons.isNotEmpty()) combatRuntime.updateVrController(false, 0f, 0f, 0f, if ("trigger" in buttons) 1f else 0f, if ("grip" in buttons) 1f else 0f, buttons)
+        }
         val action = when (keyCode) {
             KeyEvent.KEYCODE_A, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_BUTTON_L1 -> -1
             KeyEvent.KEYCODE_D, KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_BUTTON_R1 -> 1
@@ -1147,6 +1287,7 @@ class MainActivity : Activity() {
         persistSurvivalManagement()
         persistSimulationSuite()
         persistDiveRhythm()
+        persistCombatPlatformerVr()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.setForeground(false)
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
@@ -1154,6 +1295,7 @@ class MainActivity : Activity() {
         if (::adMob.isInitialized) adMob.onPause()
         super.onPause()
         surface.onPause()
+        if (::sensorManager.isInitialized) sensorManager.unregisterListener(headPoseListener)
     }
 
     override fun onResume() {
@@ -1163,6 +1305,7 @@ class MainActivity : Activity() {
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity resumed.")
         }
         surface.onResume()
+        if (::combatRuntime.isInitialized && combatRuntime.snapshot().vr.enabled) sensorManager.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)?.let { sensorManager.registerListener(headPoseListener, it, SensorManager.SENSOR_DELAY_GAME) }
         if (::adMob.isInitialized) { adMob.onActivityResume(); adMob.onResume() }
     }
 
@@ -1171,6 +1314,7 @@ class MainActivity : Activity() {
         persistSurvivalManagement()
         persistSimulationSuite()
         persistDiveRhythm()
+        persistCombatPlatformerVr()
         horrorTone?.release()
         horrorTone = null
         worldSaveExecutor.shutdown()

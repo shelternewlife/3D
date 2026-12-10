@@ -345,4 +345,34 @@ class GameObjectSceneTest {
         assertEquals(0f,stopped.vehicle!!.state.speed,0.0001f)
     }
 
+
+    @Test fun mandibleRigDeformsCharacterAndSurvivesSceneDocumentRoundTrip() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER)
+        val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+        val mesh = EditableMesh(
+            vertices = skin.vertices.map { Float3(it.position.x,it.position.y,it.position.z) },
+            indices = skin.indices,
+            quadFaces = skin.quadFaces
+        )
+        scene.setEditableMesh(character.id,mesh)
+        val rig = scene.generateMandibleRig(character.id)
+        assertEquals(mesh.vertices.size,rig.bindVertexCount)
+        val result = scene.setMandibleControls(character.id,MandibleControls(opening=0.65f,protrusion=0.3f))
+        assertTrue(result.mesh.vertices.indices.any { mesh.vertices[it] != result.mesh.vertices[it] })
+        scene.setMandibleMuscleActivation(character.id,"masseter",0.8f)
+        scene.setMandibleMuscleDrivenMode(character.id,true)
+        val saved = scene.document()
+        val restoredObject = saved.objects.first { it.id == character.id }
+        assertNotNull(restoredObject.mandibleRig)
+        assertEquals(mesh.vertices.size,restoredObject.mandibleBindMesh!!.vertices.size)
+        assertEquals(0.8f,restoredObject.mandibleMuscleActivations["masseter"]!!,0.0001f)
+        assertTrue(restoredObject.mandibleMuscleDriven)
+        val restoredScene = GameObjectScene(saved)
+        val restored = restoredScene.updateMandibleMotion(character.id)
+        assertTrue(restored.usedMuscleDrivenMode)
+        assertEquals(rig.muscles.size,restored.muscleResults.size)
+        restoredScene.resetMandiblePose(character.id)
+        assertEquals(mesh.vertices,restoredScene.find(character.id)!!.editableMesh!!.vertices)
+    }
 }

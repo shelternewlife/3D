@@ -2297,6 +2297,19 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         return rig
     }
 
+    /** Attaches a rig authored in Character Creator to the exact mesh used as its bind surface. */
+    fun setMandibleRig(id: String, rig: MandibleRig, bindMesh: EditableMesh) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Mandible rigging requires a CHARACTER object." }
+        require(bindMesh.vertices.size == rig.bindVertexCount) { "Mandible rig and bind mesh vertex counts differ." }
+        obj.mandibleRig = rig
+        obj.mandibleBindMesh = bindMesh
+        obj.mandibleControls = MandibleControls()
+        obj.mandibleMuscleActivations = MandibleBiomechanics.neutralActivations(rig)
+        obj.mandibleMuscleDriven = false
+        obj.editableMesh = bindMesh
+    }
+
     /** Evaluates jaw motion from the immutable bind mesh, avoiding cumulative vertex drift. */
     fun updateMandibleMotion(id: String): MandibleSimulationResult {
         val obj = entries[id] ?: error("GameObject does not exist.")

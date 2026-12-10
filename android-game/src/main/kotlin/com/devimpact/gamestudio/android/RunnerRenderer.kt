@@ -706,7 +706,7 @@ class RunnerRenderer(
             }
             world.vehicles.forEachIndexed { index, vehicle ->
                 val x = (vehicle.position.x * 0.12).toFloat().coerceIn(-2.3f, 2.3f)
-                val z = -34f - index * 8f
+                val z = (-34.0 + vehicle.position.z * 0.08 - index * 8.0).toFloat()
                 val length = if (vehicle.kind == com.devimpact.gamestudio.core.VehicleKind.TRUCK || vehicle.kind == com.devimpact.gamestudio.core.VehicleKind.BOAT) 0.95f else 0.65f
                 val healthTint = (vehicle.durability / 100f).coerceIn(0.15f, 1f)
                 drawBox(x, 0.45f, z, 0.55f, 0.28f, length, 0.18f + (1f-healthTint)*0.65f, 0.42f*healthTint, 0.78f*healthTint, metallic = 0.55f, roughness = 0.3f)

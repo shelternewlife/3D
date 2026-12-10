@@ -168,7 +168,7 @@ class CombatPlatformerVrRuntime {
  }
  fun restartPlatformer(stage:Int=1)=synchronized(lock){require(stage in 1..20);val p=PlatformerState(stage=stage);state=state.copy(platformer=p);p}
 
- fun setVrEnabled(enabled:Boolean)=synchronized(lock){state=state.copy(vr=state.vr.copy(enabled=enabled));state.vr}
+ fun setVrEnabled(enabled:Boolean)=synchronized(lock){state=state.copy(vr=state.vr.copy(enabled=enabled,headTracked=if(enabled)state.vr.headTracked else false,gazeTargetId=if(enabled)state.vr.gazeTargetId else null));state.vr}
  fun updateHeadPose(yaw:Float,pitch:Float,roll:Float,tracked:Boolean=true)=synchronized(lock){
   require(listOf(yaw,pitch,roll).all{it.isFinite()});val v=state.vr.copy(yaw=wrapAngle(yaw),pitch=pitch.coerceIn(-1.55f,1.55f),roll=wrapAngle(roll),headTracked=tracked,supported=tracked)
   state=state.copy(vr=v);v

@@ -193,6 +193,7 @@ object CharacterBuildService {
                 errors += "Morph weight '$id' must be finite and between 0 and 1."
             }
         }
+        val facialBind = definition.facialBindMesh
         val anatomicalBind = definition.anatomicalFacialBindMesh
         val anatomicalRig = definition.anatomicalFacialRig
         if ((anatomicalRig != null) != (anatomicalBind != null)) {
@@ -214,7 +215,6 @@ object CharacterBuildService {
         } else if (definition.anatomicalFacialPose.isNotEmpty()) {
             errors += "Anatomical facial poses cannot exist without an anatomical facial rig."
         }
-        val facialBind = definition.facialBindMesh
         if ((definition.facialRig != null || definition.facialBlendShapes != null) && facialBind == null) {
             errors += "Facial rig and blend shapes require their immutable facial bind mesh."
         }

@@ -145,7 +145,9 @@ class MainActivity : Activity() {
                     lastWorldTickNanos = now
                     if (elapsedHours > 0.0) livingWorld.advance(elapsedHours)
                     livingWorld.recordRunnerMetrics("local-player", frame.score, frame.coins)
-                    val player = livingWorld.snapshot().players.firstOrNull { it.id == "local-player" }
+                    val worldSnapshot = livingWorld.snapshot()
+                    runnerRenderer.updateLivingWorld(worldSnapshot)
+                    val player = worldSnapshot.players.firstOrNull { it.id == "local-player" }
                     if (lastWorldSaveNanos == 0L || now - lastWorldSaveNanos >= 30_000_000_000L) {
                         lastWorldSaveNanos = now
                         persistLivingWorld()

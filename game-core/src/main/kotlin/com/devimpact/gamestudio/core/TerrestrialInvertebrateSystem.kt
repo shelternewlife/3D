@@ -242,7 +242,7 @@ class TerrestrialInvertebrateSystem(initial:InvertebrateSnapshot=InvertebrateSna
             soilConsumed,nutrientsReleased,aeration,reports)
     }
     private fun report(h:InvertebrateHabitat,pollination:Float,prey:Float,detritus:Float,soil:Float,
-        nutrients:Float,aeration:Float,unused:Float)=InvertebrateHabitatReport(
+        nutrients:Float,aeration:Float)=InvertebrateHabitatReport(
         h.habitatId,h.populations.mapValues { (_,groups)->groups.sumOf { it.count } },
         pollination,prey,detritus,soil,nutrients,aeration,h.nectarUnits,h.pollenUnits)
 }

@@ -2318,6 +2318,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.anatomicalFacialBindMesh = mesh
         obj.anatomicalFacialRig = rig
         obj.anatomicalFacialPose = List(rig.joints.size) { FacialJointPose() }
+        obj.anatomicalFacialActionUnits = emptyMap()
         return rig
     }
 
@@ -2335,8 +2336,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             }
             values[jointIndex] = pose
         }
-        val deformed = AnatomicalFacialRigging.deform(bindMesh, rig, poses)
-        obj.anatomicalFacialPose = poses
+        val constrained = AnatomicalFacialRigging.constrainPoses(rig, poses)
+        val deformed = AnatomicalFacialRigging.deform(bindMesh, rig, constrained)
+        obj.anatomicalFacialPose = constrained
         obj.editableMesh = deformed
         return deformed
     }
@@ -2349,12 +2351,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val neutral = List(rig.joints.size) { FacialJointPose() }
         val restored = AnatomicalFacialRigging.deform(bindMesh, rig, neutral)
         obj.anatomicalFacialPose = neutral
+        obj.anatomicalFacialActionUnits = emptyMap()
         obj.editableMesh = restored
         return restored
     }
 
     fun removeAnatomicalFacialRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.anatomicalFacialBindMesh?.let { obj.editableMesh = it }
         obj.anatomicalFacialRig = null
         obj.anatomicalFacialBindMesh = null
         obj.anatomicalFacialPose = emptyList()
@@ -2499,7 +2503,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val mesh = obj.editableMesh ?: error("The character has no editable bind mesh.")
         require((rig == null) == (bindMesh == null)) { "Anatomical facial rig and bind mesh must be supplied together." }
         if (rig == null) {
-            require(poses.isEmpty()) { "Joint poses cannot be supplied without an anatomical facial rig." }
+            require(poses.isEmpty() && actionUnits.isEmpty()) { "Joint poses or Action Units cannot be supplied without an anatomical facial rig." }
             obj.anatomicalFacialRig = null
             obj.anatomicalFacialBindMesh = null
             obj.anatomicalFacialPose = emptyList()

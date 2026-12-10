@@ -33,6 +33,8 @@ import com.devimpact.gamestudio.core.CharacterClass
 import com.devimpact.gamestudio.core.LivingWorldSimulationRuntime
 import com.devimpact.gamestudio.core.WorldPosition
 import com.devimpact.gamestudio.core.Profession
+import com.devimpact.gamestudio.core.VehicleKind
+import com.devimpact.gamestudio.core.VehicleState
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -296,8 +298,8 @@ class MainActivity : Activity() {
         val actions = arrayOf(
             "World status", "Change character class", "Accept field patrol", "Search for loot",
             "Equip scout vest", "Choose profession", "Start food production", "Buy food",
-            "Sell food", "Start horror chase", "Use medkit", "Escape chase",
-            "Contribute to team mission", "Attack world boss"
+            "Sell food", "Start horror chase", "Spawn / drive vehicle", "Use medkit",
+            "Escape chase", "Contribute to team mission", "Attack world boss"
         )
         AlertDialog.Builder(this).setTitle("Living World").setItems(actions) { _, index ->
             val playerId = "local-player"
@@ -341,20 +343,27 @@ class MainActivity : Activity() {
                     hud.setTextColor(0xFFFF7777.toInt())
                     hud.setBackgroundColor(0xCC35000A.toInt())
                 }
-                10 -> android.widget.Toast.makeText(this, if (livingWorld.healPlayer(playerId, playerId)) "Medkit used." else "No medkit or no health missing.", android.widget.Toast.LENGTH_SHORT).show()
-                11 -> {
+                10 -> {
+                    if (livingWorld.snapshot().vehicles.none { it.id == "local-car" }) {
+                        livingWorld.addVehicle(VehicleState("local-car", VehicleKind.CAR, playerId, WorldPosition(), speed = 8.0))
+                    }
+                    livingWorld.setVehicleDestination(playerId, "local-car", WorldPosition(0.0, 0.0, -120.0))
+                    android.widget.Toast.makeText(this, "Vehicle route started; fuel and durability are simulated.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                11 -> android.widget.Toast.makeText(this, if (livingWorld.healPlayer(playerId, playerId)) "Medkit used." else "No medkit or no health missing.", android.widget.Toast.LENGTH_SHORT).show()
+                12 -> {
                     livingWorld.movePlayer(playerId, WorldPosition(50.0, 0.0, 50.0))
                     val escaped = livingWorld.escapeThreat(playerId)
                     if (escaped) { hud.setTextColor(Color.WHITE); hud.setBackgroundColor(0x77081120) }
-                    android.widget.Toast.makeText(this, if (escaped) "You escaped the pursuit." else "No active pursuit.", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, if (escaped) "You escaped the pursuit." else "Move farther from the threat first.", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                12 -> {
+                13 -> {
                     if (livingWorld.snapshot().teamMission == null || livingWorld.snapshot().teamMission?.completed == true) livingWorld.createTeamMission("community-repair", "Community repair", 5)
                     livingWorld.contributeToTeamMission(playerId)
                     val mission = livingWorld.snapshot().teamMission
                     android.widget.Toast.makeText(this, "Team mission: " + (mission?.contributions?.values?.sum() ?: 0) + "/" + (mission?.requiredContributions ?: 5), android.widget.Toast.LENGTH_SHORT).show()
                 }
-                13 -> {
+                14 -> {
                     if (livingWorld.snapshot().boss == null || livingWorld.snapshot().boss?.defeated == true) livingWorld.spawnBoss("old-guardian", "Old Guardian", 300)
                     livingWorld.damageBoss(playerId, 35)
                     val boss = livingWorld.snapshot().boss

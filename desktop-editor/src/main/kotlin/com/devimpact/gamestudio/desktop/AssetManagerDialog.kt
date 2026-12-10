@@ -25,6 +25,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.*
 import java.awt.image.BufferedImage
 import java.io.File
 import java.security.MessageDigest
@@ -194,6 +195,36 @@ internal object ProjectAssetPipeline {
         }
     }
 
+    /** Edits source glTF material factors consumed by GltfImporter and the desktop PBR renderer. */
+    fun updateGltfMaterialSurface(project: File, modelFile: File, materialIndex: Int, baseColor: Float3, opacity: Float, metallic: Float, roughness: Float): File {
+        val assetsRoot = root(project).canonicalFile
+        val source = modelFile.canonicalFile
+        require(source.toPath().startsWith(assetsRoot.toPath()) && source.isFile && source.extension.equals("gltf", true)) {
+            "Choose an imported .gltf JSON model inside this project assets folder. GLB editing is not enabled in this tool."
+        }
+        require(materialIndex >= 0 && opacity.isFinite() && opacity in 0f..1f)
+        require(listOf(baseColor.x, baseColor.y, baseColor.z).all { it.isFinite() && it in 0f..1f })
+        require(metallic.isFinite() && metallic in 0f..1f && roughness.isFinite() && roughness in 0f..1f)
+        val rootObject = Json.parseToJsonElement(source.readText()).jsonObject.toMutableMap()
+        val materials = rootObject["materials"]?.jsonArray ?: error("The glTF file contains no materials array.")
+        require(materialIndex in materials.indices) { "Material index is outside the model material list." }
+        val material = materials[materialIndex].jsonObject.toMutableMap()
+        val pbr = material["pbrMetallicRoughness"]?.jsonObject?.toMutableMap() ?: mutableMapOf()
+        val oldFactor = pbr["baseColorFactor"]?.jsonArray?.map { it.jsonPrimitive.content.toFloatOrNull() ?: 1f } ?: listOf(1f, 1f, 1f, 1f)
+        val factor = (oldFactor + listOf(1f, 1f, 1f, 1f)).take(4).toMutableList()
+        factor[0] = baseColor.x; factor[1] = baseColor.y; factor[2] = baseColor.z; factor[3] = opacity
+        pbr["baseColorFactor"] = JsonArray(factor.map { JsonPrimitive(it) })
+        pbr["metallicFactor"] = JsonPrimitive(metallic)
+        pbr["roughnessFactor"] = JsonPrimitive(roughness)
+        material["pbrMetallicRoughness"] = JsonObject(pbr)
+        material["alphaMode"] = JsonPrimitive(if (opacity < 0.999f) "BLEND" else "OPAQUE")
+        rootObject["materials"] = JsonArray(materials.mapIndexed { index, value -> if (index == materialIndex) JsonObject(material) else value })
+        val updated = Json { prettyPrint = true; explicitNulls = false }.encodeToString(JsonObject(rootObject))
+        val temporary = File(source.parentFile, source.name + ".editing")
+        temporary.writeText(updated)
+        check(temporary.renameTo(source)) { temporary.delete(); "Could not atomically replace the glTF material file." }
+        return source
+    }
     fun createMaterial(project: File, name: String, material: MaterialComponent): File {
         val shader = File(root(project), "shaders/standard.glsl")
         if (!shader.exists()) createShader(project, "standard", """

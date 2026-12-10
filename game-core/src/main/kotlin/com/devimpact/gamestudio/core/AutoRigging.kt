@@ -381,13 +381,24 @@ object AutoRigging {
         require(requested.values.all { it.isFinite() && it in 0f..1f })
         val locked = previous.filterKeys { it in lockedBones }
         require(locked.size <= 4) { "A vertex cannot retain more than four locked bone influences." }
-        val candidates = (requested + locked).filterValues { it > 0.00001f }
-        val selected = (locked.keys.mapNotNull { key -> candidates[key]?.let { key to it } } +
-            candidates.filterKeys { it !in lockedBones }.entries.sortedByDescending { it.value }
-                .take((4-locked.size).coerceAtLeast(0)).map { it.key to it.value }).toMap()
-        if (selected.isEmpty()) return listOf(VertexBoneWeight(0,1f))
-        val total = selected.values.sum().coerceAtLeast(0.000001f)
-        return selected.entries.map { VertexBoneWeight(it.key,it.value/total) }
+        val fixed = locked.filterValues { it > 0.00001f }
+        require(fixed.size <= 4) { "A vertex cannot retain more than four locked bone influences." }
+        val remaining = (1f-fixed.values.sum()).coerceAtLeast(0f)
+        val candidates = (requested + locked).filterKeys { it !in lockedBones }.filterValues { it > 0.00001f }
+            .entries.sortedByDescending { it.value }.take((4-fixed.size).coerceAtLeast(0))
+        val candidateTotal = candidates.sumOf { it.value.toDouble() }.toFloat()
+        val normalized = fixed.map { VertexBoneWeight(it.key,it.value) }.toMutableList()
+        if (candidateTotal > 0.000001f && remaining > 0f) {
+            candidates.forEach { normalized.add(VertexBoneWeight(it.key,it.value/candidateTotal*remaining)) }
+        } else if (remaining > 0.000001f) {
+            val fallback = if (0 !in lockedBones && fixed.size < 4) 0 else fixed.keys.firstOrNull()
+                ?: 0
+            val existing = normalized.indexOfFirst { it.boneIndex == fallback }
+            if (existing >= 0) normalized[existing] = normalized[existing].copy(weight = normalized[existing].weight+remaining)
+            else normalized.add(VertexBoneWeight(fallback,remaining))
+        }
+        val total = normalized.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.000001f)
+        return normalized.map { it.copy(weight = it.weight/total) }
     }
 
     fun renameBone(rig: AutoRigComponent, index: Int, name: String): AutoRigComponent {

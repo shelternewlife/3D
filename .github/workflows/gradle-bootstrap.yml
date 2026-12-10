@@ -45,7 +45,7 @@ jobs:
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -- gradlew gradlew.bat gradle/wrapper ':(glob)**/gradle.lockfile'
+          git add -- gradlew gradlew.bat gradle/wrapper gradle.lockfile ':(glob)**/gradle.lockfile'
           if git diff --cached --quiet; then
             echo "Gradle wrapper and dependency lockfiles are already up to date."
             exit 0

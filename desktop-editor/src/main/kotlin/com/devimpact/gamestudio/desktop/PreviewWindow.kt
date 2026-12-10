@@ -4511,6 +4511,11 @@ private class EmbeddedGameCanvas(
             }
         }
         obj.autoRig?.let { result = AutoRigging.deform(result,it) }
+        obj.anatomicalFacialRig?.let { rig ->
+            val bind = obj.anatomicalFacialBindMesh ?: result
+            val poses = obj.anatomicalFacialPose.ifEmpty { List(rig.joints.size) { FacialJointPose() } }
+            result = AnatomicalFacialRigging.deform(bind, rig, poses)
+        }
         obj.facialRig?.let { result = FacialRigging.deform(result,it) }
         obj.facialBlendShapes?.let { component ->
             val transition = facialExpressionTransitions[obj.id]
@@ -4541,7 +4546,7 @@ private class EmbeddedGameCanvas(
     private fun drawSubdivisionPreview(obj: GameObject, sceneObjects: List<GameObject> = latestGameObjectScene.get().objects): Boolean {
         val modifier = obj.subdivisionModifier?.takeIf { it.enabled } ?: return false
         val base = obj.editableMesh ?: return false
-        if (obj.autoRig != null || obj.garmentSkinning != null || obj.facialRig != null || obj.facialBlendShapes != null) {
+        if (obj.autoRig != null || obj.garmentSkinning != null || obj.facialRig != null || obj.anatomicalFacialRig != null || obj.facialBlendShapes != null) {
             val evaluated = SubdivisionSurface.subdivide(QuadMesh.fromEditableMesh(deformObjectMesh(obj,base,sceneObjects)), modifier.levels, modifier.smoothness).toEditableMesh()
             drawEditableMesh(evaluated)
             return true

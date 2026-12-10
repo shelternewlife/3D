@@ -182,6 +182,17 @@ object ProjectReleaseManager {
         properties.setProperty("$index.release", isRelease.toString())
         properties.setProperty("$index.artifact", artifact?.name.orEmpty())
         properties.setProperty("$index.sha256", hash)
+        properties.setProperty("$index.artifact.count", artifacts.count { it.isFile }.toString())
+        artifacts.filter { it.isFile }.forEachIndexed { artifactIndex, file ->
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().buffered().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) { val count = input.read(buffer); if (count < 0) break; digest.update(buffer, 0, count) }
+            }
+            properties.setProperty("$index.artifact.$artifactIndex.name", file.name)
+            properties.setProperty("$index.artifact.$artifactIndex.size", file.length().toString())
+            properties.setProperty("$index.artifact.$artifactIndex.sha256", digest.digest().joinToString("") { "%02x".format(it) })
+        }
         properties.setProperty("$index.createdAt", Instant.now().toString())
         val bytes = java.io.ByteArrayOutputStream().also { properties.store(it, "Successful project releases") }.toByteArray()
         SecureProjectFiles(project).write(".devimpact/releases/releases.properties", bytes)

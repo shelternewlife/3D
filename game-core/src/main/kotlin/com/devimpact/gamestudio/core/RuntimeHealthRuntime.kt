@@ -145,6 +145,27 @@ data class AssetMigrationResult(val bytes: ByteArray, val migratedFrom: Int, val
 
 class AssetFormatCompatibilityRuntime(migrations: List<AssetFormatMigration>) {
     private val migrations = migrations.groupBy { it.format }.mapValues { (_, list) -> list.associateBy { it.fromVersion } }
+    fun migrateFile(file: File, fromVersion: Int, targetVersion: Int, backupDirectory: File): File {
+        require(file.isFile && file.length() <= 512L * 1024L * 1024L) { "Asset file is missing or exceeds the 512 MB migration limit." }
+        require(backupDirectory.exists() || backupDirectory.mkdirs()) { "Cannot create asset migration backup directory." }
+        val source = file.readBytes()
+        val result = migrate(file.extension.lowercase(), fromVersion, targetVersion, source)
+        require(result.bytes.isNotEmpty() || source.isEmpty()) { "Asset migration produced an empty file." }
+        val backup = File(backupDirectory, "${file.name}.${System.currentTimeMillis()}.v$fromVersion.bak")
+        java.nio.file.Files.copy(file.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.COPY_ATTRIBUTES)
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        require(digest.digest(source).contentEquals(digest.digest(backup.readBytes()))) { "Asset migration backup verification failed." }
+        val temp = File(file.parentFile, ".${file.name}.${java.util.UUID.randomUUID()}.migration")
+        try {
+            temp.writeBytes(result.bytes)
+            val verify = java.security.MessageDigest.getInstance("SHA-256")
+            require(verify.digest(temp.readBytes()).contentEquals(verify.digest(result.bytes))) { "Migrated asset verification failed." }
+            try { java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+            catch (_: java.nio.file.AtomicMoveNotSupportedException) { java.nio.file.Files.move(temp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING) }
+        } finally { temp.delete() }
+        return backup
+    }
+
     fun migrate(format: String, fromVersion: Int, targetVersion: Int, source: ByteArray): AssetMigrationResult {
         require(fromVersion >= 0 && targetVersion >= fromVersion)
         var version = fromVersion

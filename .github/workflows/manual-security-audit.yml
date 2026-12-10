@@ -32,6 +32,9 @@ jobs:
       - name: Resolve and lock declared dependencies
         run: gradle :game-core:dependencies :desktop-editor:dependencies :android-game:dependencies --write-locks --console=plain
 
+      - name: Check for newer pinned dependency releases
+        run: gradle dependencyUpdates -Drevision=release --console=plain
+
       - name: Scan dependency lockfiles for known vulnerabilities
         uses: google/osv-scanner-action/osv-scanner-action@v2.2.2
         with:
@@ -40,3 +43,14 @@ jobs:
             --format
             table
             .
+
+      - name: Upload dependency update and vulnerability reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gplatform-dependency-audit
+          path: |
+            build/dependencyUpdates/
+            **/gradle.lockfile
+          if-no-files-found: warn
+          retention-days: 30

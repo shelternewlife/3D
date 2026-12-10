@@ -41,11 +41,14 @@ class MainActivity : Activity() {
     private var lastGamepadVertical = 0
     private lateinit var runtimeHealth: RuntimeHealthRuntime
     private lateinit var gameDataStore: GameDataStore
-    private val saveCompatibility = GameSaveCompatibilityRuntime(1)
+    private val saveCompatibility = GameSaveCompatibilityRuntime(1, listOf(
+        com.devimpact.gamestudio.core.SaveMigrationStep(0, 1, "legacy-runner-progress-v0-to-v1") { it }
+    ))
     private var bestScore = 0
     private var highestCoins = 0
     private val backupRequestCode = 7314
     private val restoreRequestCode = 7315
+    private val diagnosticsExportRequestCode = 7316
     private lateinit var adMob: AdMobController
     private lateinit var bannerSlot: FrameLayout
     private lateinit var nativeAdSlot: FrameLayout
@@ -62,6 +65,7 @@ class MainActivity : Activity() {
             runOnUiThread { hudOrNull()?.text = "MEMORY PRESSURE  ${used / (1024 * 1024)} / ${budget / (1024 * 1024)} MB" }
         }
         runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity created.")
+        val deviceProfile = AndroidDevicePerformanceProfile.detect(this)
         surface = object : GLSurfaceView(this) {
             private var downX = 0f
             private var downY = 0f
@@ -108,7 +112,6 @@ class MainActivity : Activity() {
             setEGLContextClientVersion(3)
             isFocusable = true
             isFocusableInTouchMode = true
-            val deviceProfile = AndroidDevicePerformanceProfile.detect(this)
             runnerRenderer = RunnerRenderer(
                 engine,
                 onFrame = { frame: EngineSnapshot ->
@@ -117,7 +120,7 @@ class MainActivity : Activity() {
                         hud.text = if (frame.isGameOver) {
                             "GAME OVER  •  SCORE ${frame.score}  •  BEST ${bestScore}  •  SWIPE TO RESTART"
                         } else {
-                            "SCORE ${frame.score}  •  BEST ${bestScore}  •  COINS ${frame.coins}  •  BANKED ${highestCoins}  •  SPEED ${"%.1f".format(frame.speed)}"
+                            "SCORE ${frame.score}  •  BEST ${bestScore}  •  COINS ${frame.coins}  •  COIN RECORD ${highestCoins}  •  SPEED ${"%.1f".format(frame.speed)}"
                         }
                     }
                 },
@@ -173,6 +176,17 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, backupRequestCode)
             }
         }
+        val diagnosticsButton = Button(this).apply {
+            text = "EXPORT DIAGNOSTICS"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TITLE, "GPlatform-runtime-diagnostics.txt")
+                }
+                startActivityForResult(intent, diagnosticsExportRequestCode)
+            }
+        }
         val restoreButton = Button(this).apply {
             text = "RESTORE GAME DATA"
             setOnClickListener {
@@ -215,6 +229,7 @@ class MainActivity : Activity() {
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
             addView(restoreButton, LinearLayout.LayoutParams(-1, -2))
+            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(privacyButton, LinearLayout.LayoutParams(-1, -2))
             addView(rewardedButton, LinearLayout.LayoutParams(-1, -2))
             addView(rewardedInterstitialButton, LinearLayout.LayoutParams(-1, -2))
@@ -313,6 +328,19 @@ class MainActivity : Activity() {
             } catch (failure: Exception) {
                 android.widget.Toast.makeText(this, failure.message ?: "Game data backup failed.", android.widget.Toast.LENGTH_LONG).show()
                 if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "backup", failure.message ?: "Backup failed.")
+            }
+            return
+        }
+        if (requestCode == diagnosticsExportRequestCode) {
+            try {
+                val export = java.io.File(cacheDir, "runtime-diagnostics-${System.currentTimeMillis()}.txt")
+                runtimeHealth.exportDiagnostics(export)
+                contentResolver.openOutputStream(uri)?.use { output -> export.inputStream().use { it.copyTo(output) } }
+                    ?: error("Could not open the selected diagnostics destination.")
+                export.delete()
+                android.widget.Toast.makeText(this, "Runtime diagnostics exported.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Diagnostics export failed.", android.widget.Toast.LENGTH_LONG).show()
             }
             return
         }

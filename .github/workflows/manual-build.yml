@@ -152,7 +152,8 @@ jobs:
           $patterns = @(
             @{ Path = (Join-Path $sourceDir "desktop-editor/build/compose/binaries/main/exe"); Name = "windows-exe" },
             @{ Path = (Join-Path $sourceDir "desktop-editor/build/compose/binaries/main/msi"); Name = "windows-msi" },
-            @{ Path = (Join-Path $sourceDir "android-game/build/outputs/apk/debug"); Name = "android-apk" },
+            @{ Path = (Join-Path $sourceDir "android-game/build/outputs/apk/debug"); Name = "android-apk-debug" },
+            @{ Path = (Join-Path $sourceDir "android-game/build/outputs/apk/release"); Name = "android-apk-release" },
             @{ Path = (Join-Path $sourceDir "android-game/build/outputs/bundle/release"); Name = "android-aab" }
           )
           foreach ($item in $patterns) {

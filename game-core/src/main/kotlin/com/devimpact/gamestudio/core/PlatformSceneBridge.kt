@@ -49,6 +49,13 @@ object PlatformSceneBridge {
             return Vec3(afterY.x * cz - afterY.y * sz, afterY.x * sz + afterY.y * cz, afterY.z)
         }
 
+        fun isEffectivelyVisible(obj: GameObject, visiting: MutableSet<String> = mutableSetOf()): Boolean {
+            require(visiting.add(obj.id)) { "Scene hierarchy cycle detected at ${obj.id}." }
+            if (!obj.active || obj.meshRenderer?.enabled == false || obj.meshFilter?.visible == false) return false
+            val parent = obj.parentId?.let(objects::get) ?: return true
+            return isEffectivelyVisible(parent, visiting)
+        }
+
         fun worldTransform(obj: GameObject, visiting: MutableSet<String> = mutableSetOf()): Transform3D {
             require(visiting.add(obj.id)) { "Scene hierarchy cycle detected at ${obj.id}." }
             val local = obj.transform
@@ -73,8 +80,7 @@ object PlatformSceneBridge {
         }
 
         objects.values.forEach { obj ->
-            val isVisible = obj.active && obj.meshRenderer?.enabled != false && obj.meshFilter?.visible != false
-            if (!isVisible) return@forEach
+            if (!isEffectivelyVisible(obj)) return@forEach
             val primitive = primitiveFor(obj)
             if (primitive == null) {
                 if (obj.type !in setOf(GameObjectType.EMPTY, GameObjectType.EMPTY_PARENT, GameObjectType.CAMERA, GameObjectType.LIGHT, GameObjectType.PARTICLE_SYSTEM)) {

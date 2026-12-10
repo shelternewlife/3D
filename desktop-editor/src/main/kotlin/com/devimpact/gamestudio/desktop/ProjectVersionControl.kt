@@ -154,6 +154,8 @@ internal class ProjectVersionControl(projectDirectory:File) {
         return p.stringPropertyNames().filter { it.endsWith(".sha") }.associate { key ->
             val encoded=key.removeSuffix(".sha")
             val path=String(Base64.getUrlDecoder().decode(encoded),Charsets.UTF_8)
+            require(path.isNotBlank() && !path.startsWith('/') && path.split('/').none { it.isBlank() || it=="." || it==".." } &&
+                !path.contains(92.toChar())) { "Unsafe path in revision manifest." }
             path to Record(p.getProperty(key),p.getProperty("$encoded.size")?.toLongOrNull()?:-1L)
         }
     }

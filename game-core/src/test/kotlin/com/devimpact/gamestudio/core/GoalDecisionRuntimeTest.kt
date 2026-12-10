@@ -52,7 +52,7 @@ class GoalDecisionRuntimeTest {
         runtime.registerGoal(GoalDefinition("deliver",successEvents=setOf("DELIVERED")))
         runtime.registerOption(DecisionOption("route","deliver","move_cargo",2.0))
         runtime.decide(); runtime.observe(AgentEvent("DELIVERED"))
-        assertEquals(GoalAgentState.EVALUATING,runtime.snapshot().state)
+        assertEquals(GoalAgentState.SUCCEEDED,runtime.snapshot().state)
         assertTrue(runtime.snapshot().history.single().success)
     }
 }

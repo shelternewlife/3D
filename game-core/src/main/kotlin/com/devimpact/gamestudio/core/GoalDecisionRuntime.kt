@@ -45,11 +45,19 @@ class GoalDecisionRuntime(initialValues:Map<String,Double> = emptyMap(),private 
 
     fun observe(event:AgentEvent) {
         values.putAll(event.values); events.addLast(event); while(events.size>64) events.removeFirst()
+        var terminalEventObserved=false
         goals.values.forEach { goal ->
-            if(event.name in goal.successEvents && currentGoal==goal.id) { learn(currentOption,1.0,true,"Observed ${event.name}"); transition(GoalAgentState.SUCCEEDED) }
-            else if(event.name in goal.failureEvents && currentGoal==goal.id) { learn(currentOption,-1.0,false,"Observed ${event.name}"); transition(GoalAgentState.FAILED) }
+            if(event.name in goal.successEvents && currentGoal==goal.id) {
+                learn(currentOption,1.0,true,"Observed ${event.name}")
+                transition(GoalAgentState.SUCCEEDED)
+                terminalEventObserved=true
+            } else if(event.name in goal.failureEvents && currentGoal==goal.id) {
+                learn(currentOption,-1.0,false,"Observed ${event.name}")
+                transition(GoalAgentState.FAILED)
+                terminalEventObserved=true
+            }
         }
-        if(state==GoalAgentState.WAITING_FOR_EVENT || state==GoalAgentState.SUCCEEDED || state==GoalAgentState.FAILED) transition(GoalAgentState.EVALUATING)
+        if(!terminalEventObserved && state==GoalAgentState.WAITING_FOR_EVENT) transition(GoalAgentState.EVALUATING)
     }
 
     fun plan(goalId:String):GoalPlan {
@@ -80,8 +88,12 @@ class GoalDecisionRuntime(initialValues:Map<String,Double> = emptyMap(),private 
         transition(GoalAgentState.EXECUTING)
         val result=try { executor(decision.option,values.toMap()) }
             catch(failure:Exception) { GoalActionResult(false,-1.0,detail=failure.message?:failure.javaClass.simpleName) }
-        values.putAll(result.outputValues); learn(decision,result.reward,result.success,result.detail)
-        transition(if(result.success) GoalAgentState.SUCCEEDED else GoalAgentState.FAILED)
+        values.putAll(result.outputValues)
+        // An explicit success/failure event observed during the action wins and is not learned twice.
+        if(state==GoalAgentState.EXECUTING) {
+            learn(decision,result.reward,result.success,result.detail)
+            transition(if(result.success) GoalAgentState.SUCCEEDED else GoalAgentState.FAILED)
+        }
         return result
     }
 
@@ -100,8 +112,8 @@ class GoalDecisionRuntime(initialValues:Map<String,Double> = emptyMap(),private 
     private fun transition(next:GoalAgentState) {
         val allowed=when(state) {
             GoalAgentState.IDLE->setOf(GoalAgentState.EVALUATING)
-            GoalAgentState.EVALUATING->setOf(GoalAgentState.PLANNING,GoalAgentState.WAITING_FOR_EVENT,GoalAgentState.FAILED)
-            GoalAgentState.PLANNING->setOf(GoalAgentState.EXECUTING,GoalAgentState.EVALUATING,GoalAgentState.WAITING_FOR_EVENT,GoalAgentState.SUCCEEDED,GoalAgentState.FAILED)
+            GoalAgentState.EVALUATING->setOf(GoalAgentState.PLANNING,GoalAgentState.WAITING_FOR_EVENT,GoalAgentState.FAILED,GoalAgentState.IDLE)
+            GoalAgentState.PLANNING->setOf(GoalAgentState.EXECUTING,GoalAgentState.EVALUATING,GoalAgentState.WAITING_FOR_EVENT,GoalAgentState.SUCCEEDED,GoalAgentState.FAILED,GoalAgentState.IDLE)
             GoalAgentState.EXECUTING->setOf(GoalAgentState.SUCCEEDED,GoalAgentState.FAILED)
             GoalAgentState.WAITING_FOR_EVENT->setOf(GoalAgentState.EVALUATING,GoalAgentState.IDLE)
             GoalAgentState.SUCCEEDED,GoalAgentState.FAILED->setOf(GoalAgentState.EVALUATING,GoalAgentState.IDLE)

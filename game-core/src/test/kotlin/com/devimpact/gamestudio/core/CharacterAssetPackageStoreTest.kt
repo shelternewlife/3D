@@ -75,6 +75,21 @@ class CharacterAssetPackageStoreTest {
                 CharacterMaterialSlot.NORMAL,
                 "textures/all-materials.bin",
                 materialName = "*"
+            ),
+            CharacterMaterialAssetBinding(
+                CharacterMaterialSlot.METALLIC_ROUGHNESS,
+                "textures/all-materials.bin",
+                materialName = "*"
+            ),
+            CharacterMaterialAssetBinding(
+                CharacterMaterialSlot.OCCLUSION,
+                "textures/all-materials.bin",
+                materialName = "*"
+            ),
+            CharacterMaterialAssetBinding(
+                CharacterMaterialSlot.EMISSIVE,
+                "textures/all-materials.bin",
+                materialName = "*"
             )
         )
         val resolved = CharacterAssetPackageStore.resolveMaterialBindings(built.asset, assets, bindings)
@@ -90,7 +105,10 @@ class CharacterAssetPackageStoreTest {
             editableMesh = null,
             materialBindings = mapOf(
                 ("*" to CharacterMaterialSlot.BASE_COLOR) to ("textures/all-materials.bin" to texture),
-                ("*" to CharacterMaterialSlot.NORMAL) to ("textures/all-materials.bin" to texture)
+                ("*" to CharacterMaterialSlot.NORMAL) to ("textures/all-materials.bin" to texture),
+                ("*" to CharacterMaterialSlot.METALLIC_ROUGHNESS) to ("textures/all-materials.bin" to texture),
+                ("*" to CharacterMaterialSlot.OCCLUSION) to ("textures/all-materials.bin" to texture),
+                ("*" to CharacterMaterialSlot.EMISSIVE) to ("textures/all-materials.bin" to texture)
             )
         )
 
@@ -105,6 +123,9 @@ class CharacterAssetPackageStoreTest {
         assertEquals(0, layers.first().indexStart)
         assertArrayEquals(texture, layers.first().baseColorImage)
         assertArrayEquals(texture, layers.first().normalImage)
+        assertArrayEquals(texture, layers.first().metallicRoughnessImage)
+        assertArrayEquals(texture, layers.first().occlusionImage)
+        assertArrayEquals(texture, layers.first().emissiveImage)
         assertTrue(character.editableMesh!!.uvSets.isNotEmpty())
     }
 

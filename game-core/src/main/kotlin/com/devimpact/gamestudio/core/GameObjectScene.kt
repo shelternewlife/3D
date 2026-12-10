@@ -355,6 +355,12 @@ data class GameObject(
     /** Immutable source surface used to reevaluate the anatomical facial pose without cumulative drift. */
     var anatomicalFacialBindMesh: EditableMesh? = null,
     var anatomicalFacialPose: List<FacialJointPose> = emptyList(),
+    /** Bilateral TMJ kinematics and muscle-driven jaw state, serialized with the character. */
+    var mandibleRig: MandibleRig? = null,
+    var mandibleBindMesh: EditableMesh? = null,
+    var mandibleControls: MandibleControls = MandibleControls(),
+    var mandibleMuscleActivations: Map<String, Float> = emptyMap(),
+    var mandibleMuscleDriven: Boolean = false,
     var facialBlendShapes: FacialBlendShapeComponent? = null,
     var rigAnimation: RigAnimationComponent? = null,
     var animationStateMachine: AnimationStateMachineComponent? = null,
@@ -1989,6 +1995,11 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.anatomicalFacialRig = null
             obj.anatomicalFacialBindMesh = null
             obj.anatomicalFacialPose = emptyList()
+            obj.mandibleRig = null
+            obj.mandibleBindMesh = null
+            obj.mandibleControls = MandibleControls()
+            obj.mandibleMuscleActivations = emptyMap()
+            obj.mandibleMuscleDriven = false
             obj.rigAnimation = null
             obj.animationStateMachine = null
         }
@@ -2270,6 +2281,74 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.anatomicalFacialRig = null
         obj.anatomicalFacialBindMesh = null
         obj.anatomicalFacialPose = emptyList()
+    }
+
+    /** Generates bilateral condylar landmarks, lower-jaw influence weights and muscle attachments. */
+    fun generateMandibleRig(id: String): MandibleRig {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Mandible rigging requires a CHARACTER object." }
+        val bindMesh = obj.editableMesh ?: error("The character needs an editable head mesh before mandible rigging.")
+        val rig = MandibleBiomechanics.generate(bindMesh)
+        obj.mandibleRig = rig
+        obj.mandibleBindMesh = bindMesh
+        obj.mandibleControls = MandibleControls()
+        obj.mandibleMuscleActivations = MandibleBiomechanics.neutralActivations(rig)
+        obj.mandibleMuscleDriven = false
+        return rig
+    }
+
+    /** Evaluates jaw motion from the immutable bind mesh, avoiding cumulative vertex drift. */
+    fun updateMandibleMotion(id: String): MandibleSimulationResult {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.mandibleRig ?: error("Generate a mandible rig first.")
+        val bindMesh = obj.mandibleBindMesh ?: error("Mandible bind mesh is missing.")
+        val result = MandibleBiomechanics.simulate(
+            bindMesh, rig, obj.mandibleControls, obj.mandibleMuscleActivations, obj.mandibleMuscleDriven
+        )
+        obj.editableMesh = result.mesh
+        return result
+    }
+
+    fun setMandibleControls(id: String, controls: MandibleControls): MandibleSimulationResult {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mandibleRig != null) { "Generate a mandible rig first." }
+        obj.mandibleControls = controls
+        return updateMandibleMotion(id)
+    }
+
+    fun setMandibleMuscleActivation(id: String, muscleId: String, activation: Float): MandibleSimulationResult {
+        require(activation.isFinite() && activation in 0f..1f)
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.mandibleRig ?: error("Generate a mandible rig first.")
+        require(rig.muscles.any { it.id == muscleId }) { "Unknown mandible muscle: $muscleId" }
+        obj.mandibleMuscleActivations = obj.mandibleMuscleActivations.toMutableMap().apply { put(muscleId, activation) }
+        return updateMandibleMotion(id)
+    }
+
+    fun setMandibleMuscleDrivenMode(id: String, enabled: Boolean): MandibleSimulationResult {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.mandibleRig != null) { "Generate a mandible rig first." }
+        obj.mandibleMuscleDriven = enabled
+        return updateMandibleMotion(id)
+    }
+
+    fun resetMandiblePose(id: String): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val bindMesh = obj.mandibleBindMesh ?: error("Generate a mandible rig first.")
+        val rig = obj.mandibleRig ?: error("Generate a mandible rig first.")
+        obj.mandibleControls = MandibleControls()
+        obj.mandibleMuscleActivations = MandibleBiomechanics.neutralActivations(rig)
+        obj.mandibleMuscleDriven = false
+        return bindMesh.also { obj.editableMesh = it }
+    }
+
+    fun removeMandibleRig(id: String) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        obj.mandibleRig = null
+        obj.mandibleBindMesh = null
+        obj.mandibleControls = MandibleControls()
+        obj.mandibleMuscleActivations = emptyMap()
+        obj.mandibleMuscleDriven = false
     }
 
     fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {

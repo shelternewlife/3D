@@ -4,7 +4,9 @@ package com.devimpact.gamestudio.core
 data class CharacterPackageSceneImportResult(
     val document: GameObjectSceneDocument,
     val objectId: String,
-    val usedStoredEditableMesh: Boolean
+    val usedStoredEditableMesh: Boolean,
+    val materialAssignmentsApplied: Boolean = false,
+    val materialAssignmentWarning: String? = null
 )
 
 /**
@@ -50,7 +52,11 @@ object CharacterPackageSceneImporter {
         return CharacterPackageSceneImportResult(
             document = scene.document(),
             objectId = character.id,
-            usedStoredEditableMesh = storedMesh != null
+            usedStoredEditableMesh = storedMesh != null,
+            materialAssignmentsApplied = materialTopologyMatches && materialSet != null,
+            materialAssignmentWarning = if (materialSet != null && !materialTopologyMatches) {
+                "The stored sculpt mesh topology differs from the generated primitive layout; per-primitive materials were retained by the package but cannot be mapped safely onto this mesh."
+            } else null
         )
     }
 

@@ -318,14 +318,14 @@ object AutoRigging {
         require(listOf(center.x, center.y, center.z).all { it.isFinite() })
         require(boneIndex !in lockedBones) { "The active paint bone is locked." }
 
-        val neighbors = if (mode == WeightPaintMode.SMOOTH) Array(mesh.vertices.size) { linkedSetOf<Int>() }.also { adjacency ->
+        val neighbors: List<MutableSet<Int>> = if (mode == WeightPaintMode.SMOOTH) List(mesh.vertices.size) { linkedSetOf<Int>() }.also { adjacency ->
             mesh.indices.chunked(3).forEach { tri ->
                 val (a,b,c) = tri
                 adjacency[a].add(b); adjacency[a].add(c)
                 adjacency[b].add(a); adjacency[b].add(c)
                 adjacency[c].add(a); adjacency[c].add(b)
             }
-        } else emptyArray()
+        } else emptyList()
 
         val oldValues = rig.vertexWeights.map { influences -> influences.associate { it.boneIndex to it.weight } }
         val painted = rig.vertexWeights.mapIndexed { vertexIndex, influences ->
@@ -338,7 +338,7 @@ object AutoRigging {
                 val values = oldValues[vertexIndex].toMutableMap()
                 val current = values[boneIndex] ?: 0f
                 val desired = when (mode) {
-                    WeightPaintMode.ADD -> current + (1f-current)*falloff
+                    WeightPaintMode.ADD -> (current + falloff).coerceAtMost(1f)
                     WeightPaintMode.REMOVE -> current*(1f-falloff)
                     WeightPaintMode.REPLACE -> current+(1f-current)*falloff
                     WeightPaintMode.SMOOTH -> {

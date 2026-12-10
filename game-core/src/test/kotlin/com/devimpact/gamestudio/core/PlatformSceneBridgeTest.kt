@@ -64,6 +64,29 @@ class PlatformSceneBridgeTest {
         assertEquals(listOf(0, 1, 2, 0, 2, 3), asset.customIndices)
     }
 
+
+    @Test fun characterPackageImporterUsesSavedSculptMeshAndCreatesRenderableSceneObject() {
+        val definition = CharacterDefinition(id = "character-import-test", name = "Imported Scout")
+        val generated = CharacterBuildService.build(definition) as CharacterBuildResult.Success
+        val sculpted = MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 6)
+        val loaded = LoadedCharacterPackage(
+            manifest = CharacterAssetManifest(definition = definition, editableMesh = sculpted),
+            model = generated.asset,
+            assets = emptyMap()
+        )
+
+        val imported = CharacterPackageSceneImporter.append(loaded)
+        val storedObject = imported.document.objects.single { it.id == imported.objectId }
+        assertTrue(imported.usedStoredEditableMesh)
+        assertEquals(sculpted, storedObject.editableMesh)
+
+        val rendered = PlatformSceneBridge.convert(imported.document)
+        val characterAsset = rendered.scene.visibleNodes().single().second
+        assertEquals(1, rendered.renderedObjectCount)
+        assertEquals(sculpted.vertices.size, characterAsset.customVertices.size)
+        assertEquals(sculpted.indices, characterAsset.customIndices)
+    }
+
     @Test fun inactiveParentHidesItsRenderableChildrenOnEveryPlatform() {
         val parent = GameObject(
             id = "hidden-parent",

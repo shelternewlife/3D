@@ -4,6 +4,8 @@ package com.devimpact.gamestudio.core
  * Serializes the real shared Scene3D graph into the native iOS runtime manifest.
  * The format is intentionally small and dependency-free so commonMain remains portable.
  */
+private fun Vec3.isFinite(): Boolean = x.isFinite() && y.isFinite() && z.isFinite()
+
 fun Scene3D.exportNativeManifestJson(gravity: Vec3 = Vec3(0f, -9.81f, 0f)): String {
     require(gravity.isFinite()) { "Scene gravity must be finite." }
     val allNodes = nodes()

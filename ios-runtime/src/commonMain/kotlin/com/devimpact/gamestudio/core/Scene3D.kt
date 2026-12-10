@@ -222,6 +222,13 @@ class Scene3D {
         return roots.values.any { removeFrom(it) }
     }
     fun asset(id: String): MeshAsset? = meshes[id]
+
+    /** Removes an asset only after every scene node has released its reference. */
+    fun removeAsset(id: String): Boolean {
+        if (nodes().any { it.assetId == id }) return false
+        return meshes.remove(id) != null
+    }
+
     fun nodes(): List<SceneNode> = buildList {
         roots.values.forEach { root -> collectNodes(root, this) }
     }

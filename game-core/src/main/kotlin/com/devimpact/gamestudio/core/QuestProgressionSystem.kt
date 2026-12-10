@@ -7,7 +7,7 @@ enum class QuestKind { MAIN, SIDE }
 @Serializable
 enum class QuestStatus { AVAILABLE, ACTIVE, COMPLETED, FAILED }
 @Serializable
-data class QuestObjective(
+data class ProgressionQuestObjective(
     val id: String,
     val eventType: String,
     val requiredCount: Int = 1,
@@ -20,11 +20,11 @@ data class QuestObjective(
     }
 }
 @Serializable
-data class QuestDefinition(
+data class ProgressionQuestDefinition(
     val id: String,
     val title: String,
     val kind: QuestKind,
-    val objectives: List<QuestObjective>,
+    val objectives: List<ProgressionQuestObjective>,
     val experienceReward: Int,
     val skillExperience: Map<String, Int> = emptyMap()
 ) {
@@ -99,11 +99,11 @@ data class QuestProgressionUpdate(
  * persisted in snapshot and can be restored without replaying old events.
  */
 class QuestProgressionSystem(
-    definitions: List<QuestDefinition> = emptyList(),
+    definitions: List<ProgressionQuestDefinition> = emptyList(),
     upgrades: List<UpgradeDefinition> = emptyList(),
     initial: QuestProgressionSnapshot = QuestProgressionSnapshot()
 ) {
-    private val definitions = linkedMapOf<String, QuestDefinition>().apply {
+    private val definitions = linkedMapOf<String, ProgressionQuestDefinition>().apply {
         definitions.forEach { require(it.id !in this); put(it.id, it) }
     }
     private val upgrades = linkedMapOf<String, UpgradeDefinition>().apply {
@@ -121,7 +121,7 @@ class QuestProgressionSystem(
         require(purchased.all { id -> this.upgrades[id]!!.prerequisites.all { it in purchased } })
     }
 
-    fun registerQuest(definition: QuestDefinition) {
+    fun registerQuest(definition: ProgressionQuestDefinition) {
         require(definition.id !in definitions) { "Quest ID already exists." }
         definitions[definition.id] = definition
     }
@@ -131,7 +131,7 @@ class QuestProgressionSystem(
         upgrades[definition.id] = definition
     }
     fun quest(id: String) = records[id]
-    fun availableQuests(kind: QuestKind? = null): List<QuestDefinition> =
+    fun availableQuests(kind: QuestKind? = null): List<ProgressionQuestDefinition> =
         definitions.values.filter { (kind == null || it.kind == kind) &&
             records[it.id]?.status.let { status -> status == null || status == QuestStatus.AVAILABLE } }
     fun allQuests() = records.values.toList()

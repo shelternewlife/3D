@@ -713,6 +713,8 @@ fun CharacterCreatorDialog(
                     val loaded = chooseCharacterPackageToLoad() ?: return@OutlinedButton
                     val d = loaded.manifest.definition
                     baseDefinition = d
+                    facialRig = d.facialRig
+                    facialExpressions = d.facialBlendShapes
                     name = d.name
                     style = enumValueOf(d.appearance.style)
                     clothing = enumValueOf(d.appearance.clothing)

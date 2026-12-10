@@ -43,6 +43,22 @@ class ProjectVersionControlTest {
         } finally { root.deleteRecursively() }
     }
 
+    @Test fun textDiffShowsChangedLines() {
+        val root=Files.createTempDirectory("gplatform-textdiff").toFile()
+        try {
+            File(root,"specifications").mkdirs()
+            val file=File(root,"specifications/working-copy.txt")
+            file.writeText("alpha\nbeta\n")
+            val vcs=ProjectVersionControl(root)
+            val before=vcs.createSnapshot("before")
+            file.writeText("alpha\ngamma\n")
+            val after=vcs.createSnapshot("after")
+            val diff=vcs.textDiff(before.id,after.id,"specifications/working-copy.txt")
+            assertTrue(diff.contains("- beta"))
+            assertTrue(diff.contains("+ gamma"))
+        } finally { root.deleteRecursively() }
+    }
+
     @Test fun identicalSnapshotsAreDeduplicated() {
         val root=Files.createTempDirectory("gplatform-dedupe").toFile()
         try {

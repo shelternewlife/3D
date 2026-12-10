@@ -342,16 +342,19 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                     val area=3.14159265f*pipe.diameterMeters*pipe.diameterMeters*0.25f
                     waterHammer.setVelocity(pipe.id,(flowLps/1000f)/area)
                 }
-                val pressureLoss=pathPipes.fold(0f){total,pipe-> total + (
-                    val from=working[pipe.fromNodeId];val to=working[pipe.toNodeId]
-                    if(from==null||to==null)0f else {
-                        val dx=to.position.x-from.position.x;val dy=to.position.y-from.position.y;val dz=to.position.z-from.position.z
+                val pressureLoss=pathPipes.fold(0f){total,pipe->
+                    val from=working[pipe.fromNodeId]
+                    val to=working[pipe.toNodeId]
+                    total + if(from==null||to==null) 0f else {
+                        val dx=to.position.x-from.position.x
+                        val dy=to.position.y-from.position.y
+                        val dz=to.position.z-from.position.z
                         val length=sqrt(dx*dx+dy*dy+dz*dz).coerceAtLeast(0.1f)
                         val area=3.14159265f*pipe.diameterMeters*pipe.diameterMeters*0.25f
                         val velocity=(flowLps/1000f)/area
                         val headLoss=pipe.frictionFactor*(length/pipe.diameterMeters)*(velocity*velocity/(2f*9.81f))
                         9.81f*headLoss
-                    })
+                    }
                 }
                 val elevationRise=if(sourceNode==null)0f else (consumer.position.y-sourceNode.position.y).coerceAtLeast(0f)*9.81f
                 val pressure=(sourceNode?.pressureKpa?:0f)-elevationRise-pressureLoss

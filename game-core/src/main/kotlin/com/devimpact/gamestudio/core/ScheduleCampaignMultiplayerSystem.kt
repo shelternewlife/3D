@@ -6,28 +6,28 @@ import kotlinx.serialization.Serializable
 enum class DailyActionKind { SLEEP, WAKE, WORK, EAT, DRINK, REST, SOCIALIZE, PATROL, TRAIN, CUSTOM }
 
 @Serializable
-data class DailyScheduleEntry(val id:String,val minuteOfDay:Int,val action:DailyActionKind,val targetId:String?=null,val durationMinutes:Int=30,val priority:Int=0) {
+data class CampaignDailyScheduleEntry(val id:String,val minuteOfDay:Int,val action:DailyActionKind,val targetId:String?=null,val durationMinutes:Int=30,val priority:Int=0) {
     init { require(id.isNotBlank() && minuteOfDay in 0..1439 && targetId?.isNotBlank()!=false && durationMinutes in 1..1440) }
 }
 @Serializable
-data class CharacterDailySchedule(val characterId:String,val entries:List<DailyScheduleEntry>,val enabled:Boolean=true) {
+data class CampaignCharacterDailySchedule(val characterId:String,val entries:List<CampaignDailyScheduleEntry>,val enabled:Boolean=true) {
     init { require(characterId.isNotBlank() && entries.map{it.id}.distinct().size==entries.size) }
 }
 @Serializable
-data class ScheduledCharacterAction(val characterId:String,val entry:DailyScheduleEntry,val absoluteMinute:Long)
+data class ScheduledCharacterAction(val characterId:String,val entry:CampaignDailyScheduleEntry,val absoluteMinute:Long)
 @Serializable
-data class DailyScheduleSnapshot(val schedules:List<CharacterDailySchedule> = emptyList(),val lastProcessedMinute:Map<String,Long> = emptyMap(),val firedOccurrenceKeys:Set<String> = emptySet()) {
+data class DailyScheduleSnapshot(val schedules:List<CampaignCharacterDailySchedule> = emptyList(),val lastProcessedMinute:Map<String,Long> = emptyMap(),val firedOccurrenceKeys:Set<String> = emptySet()) {
     init { require(schedules.map{it.characterId}.distinct().size==schedules.size && lastProcessedMinute.keys.all{it.isNotBlank()}) }
 }
 
 /** Independent recurring 24-hour schedules; advance emits every action crossed by the time interval. */
 class CharacterDailyScheduleSystem(initial:DailyScheduleSnapshot=DailyScheduleSnapshot()) {
-    private val schedules=linkedMapOf<String,CharacterDailySchedule>().apply{initial.schedules.forEach{put(it.characterId,it)}}
+    private val schedules=linkedMapOf<String,CampaignCharacterDailySchedule>().apply{initial.schedules.forEach{put(it.characterId,it)}}
     private val last=initial.lastProcessedMinute.toMutableMap()
     private val fired=initial.firedOccurrenceKeys.toMutableSet()
     fun schedule(characterId:String)=schedules[characterId]
     fun allSchedules()=schedules.values.toList()
-    fun setSchedule(schedule:CharacterDailySchedule){schedules[schedule.characterId]=schedule}
+    fun setSchedule(schedule:CampaignCharacterDailySchedule){schedules[schedule.characterId]=schedule}
     fun removeSchedule(characterId:String):Boolean { last.remove(characterId); fired.removeAll{it.startsWith("$characterId|")}; return schedules.remove(characterId)!=null }
 
     fun advance(absoluteMinute:Long):List<ScheduledCharacterAction> {

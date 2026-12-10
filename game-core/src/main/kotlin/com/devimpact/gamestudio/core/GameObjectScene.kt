@@ -3501,8 +3501,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         transportInfrastructure = transportInfrastructureRuntime.snapshot(),
         portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot(),
         portFieldOperations = portFieldOperationsRuntime.snapshot(),
-        pollutionFireDisaster = pollutionFireRuntime.snapshot()
-        ,multiplayerNetwork = multiplayerNetworkRuntime?.snapshot()
+        pollutionFireDisaster = pollutionFireRuntime.snapshot(),
+        multiplayerNetwork = multiplayerNetworkRuntime?.snapshot()
     )
 
     private fun validateGraph() {

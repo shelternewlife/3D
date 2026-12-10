@@ -37,6 +37,7 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
 import javax.imageio.ImageIO
+import java.util.IdentityHashMap
 
 /** Uploads imported glTF geometry and embedded/external images to the desktop OpenGL context. */
 internal class GltfDesktopRenderer {
@@ -44,6 +45,7 @@ internal class GltfDesktopRenderer {
     private val meshBuffers = DesktopGlBufferPool()
     private val materialTextures = mutableMapOf<String, Int>()
     private val externalTextureIds = mutableSetOf<Int>()
+    private val gpuMorphTextures = IdentityHashMap<GltfPrimitive, Pair<Int, Int>>()
     private val pbrPipeline = GlslPbrPipeline()
     private val gpuQueries = IntArray(3)
     private val gpuQueryPending = BooleanArray(3)
@@ -155,6 +157,7 @@ internal class GltfDesktopRenderer {
         meshBuffers.dispose()
         externalTextureIds.forEach(::glDeleteTextures)
         externalTextureIds.clear()
+        gpuMorphTextures.clear()
         materialTextures.clear()
     }
 
@@ -260,8 +263,63 @@ internal class GltfDesktopRenderer {
         glPopMatrix()
     }
 
+    /** Creates immutable RGBA32F delta textures indexed by (vertex, target) for GLSL 1.20 vertex sampling. */
+    private fun ensureGpuMorphTextures(primitive: GltfPrimitive): Pair<Int, Int>? {
+        gpuMorphTextures[primitive]?.let { return it }
+        val vertexCount = primitive.vertices.size
+        val targetCount = primitive.morphTargets.size
+        if (vertexCount <= 0 || targetCount !in 1..16) return null
+        val maximumTextureSize = IntArray(1)
+        glGetIntegerv(GL_MAX_TEXTURE_SIZE, maximumTextureSize)
+        if (vertexCount > maximumTextureSize[0] || targetCount > maximumTextureSize[0]) return null
+
+        fun upload(channel: (com.devimpact.gamestudio.core.GltfMorphTarget) -> FloatArray): Int {
+            val data = ByteBuffer.allocateDirect(vertexCount * targetCount * 4 * 4)
+                .order(ByteOrder.nativeOrder()).asFloatBuffer()
+            primitive.morphTargets.forEach { target ->
+                val deltas = channel(target)
+                if (deltas.size != vertexCount * 3) return 0
+                for (vertex in 0 until vertexCount) {
+                    val offset = vertex * 3
+                    data.put(deltas[offset]).put(deltas[offset + 1]).put(deltas[offset + 2]).put(0f)
+                }
+            }
+            data.flip()
+            val texture = glGenTextures()
+            glBindTexture(GL_TEXTURE_2D, texture)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE)
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE)
+            glTexImage2D(GL_TEXTURE_2D, 0, 0x8814, vertexCount, targetCount, 0, GL_RGBA, GL_FLOAT, data)
+            glBindTexture(GL_TEXTURE_2D, 0)
+            externalTextureIds += texture
+            return texture
+        }
+
+        val positions = upload { it.positionDeltas }
+        if (positions == 0) return null
+        val normals = upload { it.normalDeltas }
+        if (normals == 0) {
+            glDeleteTextures(positions)
+            externalTextureIds.remove(positions)
+            return null
+        }
+        return (positions to normals).also { gpuMorphTextures[primitive] = it }
+    }
+
     private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList(), morphWeights: FloatArray = FloatArray(0)) {
-        val vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
+        // GPU blending is used for unskinned glTF primitives when vertex texture fetch is available.
+        // Skinned meshes and unsupported GPUs retain the established CPU reference path.
+        val activeMorphWeights = morphWeights.copyOf(minOf(morphWeights.size, primitive.morphTargets.size))
+        val gpuMorphTexturesForPrimitive = if (
+            skinPalette.isEmpty() && activeMorphWeights.any { it != 0f } &&
+            primitive.morphTargets.isNotEmpty() && primitive.morphTargets.size <= 16 &&
+            pbrPipeline.supportsGpuMorphTargets()
+        ) ensureGpuMorphTextures(primitive) else null
+        val gpuMorphActive = gpuMorphTexturesForPrimitive != null
+        val vertices = if (gpuMorphActive) primitive.vertices else
+            GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
         val material = primitive.material
         val translucent = material.alpha < 0.999f
         if (translucent) {
@@ -282,6 +340,15 @@ internal class GltfDesktopRenderer {
             val occlusion = texture(material.occlusionImage, material.occlusionTextureBinding)
             val emissive = texture(material.emissiveImage, material.emissiveTextureBinding)
             pbrPipeline.bindMaterial(material, base, metallicRoughness, normal, occlusion, emissive)
+            val morphBound = if (gpuMorphActive) {
+                pbrPipeline.bindGpuMorphTargets(
+                    gpuMorphTexturesForPrimitive!!.first,
+                    gpuMorphTexturesForPrimitive.second,
+                    primitive.vertices.size,
+                    activeMorphWeights
+                )
+            } else pbrPipeline.bindGpuMorphTargets(0, 0, 0, FloatArray(0))
+            val useGpuMorphForDraw = gpuMorphActive && morphBound
             val bindings = listOf(
                 material.baseColorTextureBinding,
                 material.metallicRoughnessTextureBinding,
@@ -302,6 +369,7 @@ internal class GltfDesktopRenderer {
                         c * binding.scale.second + c * binding.scale.second * uv.second
                     glMultiTexCoord2f(GL_TEXTURE0 + unit, u, v)
                 }
+                if (useGpuMorphForDraw) glMultiTexCoord1f(GL_TEXTURE7, (index.toFloat() + 0.5f) / vertices.size.toFloat())
                 glVertex3f(vertex.position.x, vertex.position.y, vertex.position.z)
             }
             glEnd()

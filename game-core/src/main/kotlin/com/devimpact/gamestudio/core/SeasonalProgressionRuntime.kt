@@ -74,6 +74,8 @@ import kotlinx.serialization.json.Json
     val playerId:String,
     val seasonId:String,
     val points:Long=0L,
+    val softCurrency:Long=0L,
+    val premiumCurrency:Long=0L,
     val premiumPass:Boolean=false,
     val missions:Map<String,SeasonalMissionProgress> = emptyMap(),
     val claimedFreeTiers:Set<Int> = emptySet(),
@@ -82,7 +84,7 @@ import kotlinx.serialization.json.Json
     val inventory:Map<String,Int> = emptyMap(),
     val unlockedContent:Set<String> = emptySet()
 ) {
-    init { require(playerId.isNotBlank()&&seasonId.isNotBlank()&&points>=0L&&inventory.all{it.key.isNotBlank()&&it.value>=0}) }
+    init { require(playerId.isNotBlank()&&seasonId.isNotBlank()&&points>=0L&&softCurrency>=0L&&premiumCurrency>=0L&&inventory.all{it.key.isNotBlank()&&it.value>=0}) }
 }
 @Serializable data class SeasonalProgressSnapshot(val seasons:List<SeasonDefinition> = emptyList(),val players:List<SeasonPlayerProgress> = emptyList()) {
     init { require(seasons.map{it.seasonId}.distinct().size==seasons.size&&players.map{it.playerId to it.seasonId}.distinct().size==players.size) }
@@ -118,13 +120,15 @@ class SeasonalProgressionRuntime(initial:SeasonalProgressSnapshot=SeasonalProgre
         s.missions.filter{it.eventName==eventName}.forEach{m->
             val old=p.missions[m.missionId]?:SeasonalMissionProgress()
             if(m.repeatable||old.completedCount==0L) {
-                val before=old.completedCount;val after=Math.addExact(before,amount).coerceAtMost(m.targetCount)
-                val completed=after==m.targetCount&&before<m.targetCount
+                val before=old.completedCount
+                val after=if(m.repeatable)Math.addExact(before,amount) else Math.addExact(before,amount).coerceAtMost(m.targetCount)
+                val completedCycles=if(m.repeatable)after/m.targetCount-before/m.targetCount else if(after==m.targetCount&&before<m.targetCount)1L else 0L
+                val newlyCompleted=completedCycles>0L
                 val newProgress=old.copy(completedCount=after)
                 p=p.copy(missions=p.missions+(m.missionId to newProgress))
-                val points=if(completed)m.pointsReward else 0L
+                val points=Math.multiplyExact(m.pointsReward,completedCycles)
                 if(points>0L)p=p.copy(points=Math.addExact(p.points,points))
-                updates+=SeasonalMissionUpdate(m.missionId,newProgress,completed,points)
+                updates+=SeasonalMissionUpdate(m.missionId,newProgress,newlyCompleted,points)
             }
         }
         players[playerId to seasonId]=p;return updates
@@ -148,7 +152,7 @@ class SeasonalProgressionRuntime(initial:SeasonalProgressSnapshot=SeasonalProgre
     @Synchronized fun claimMissionReward(playerId:String,seasonId:String,missionId:String,premium:Boolean=false):SeasonalClaimResult {
         val s=season(seasonId);val m=s.missions.firstOrNull{it.missionId==missionId}?:error("Unknown seasonal mission.")
         val old=progress(playerId,seasonId);val mp=old.missions[missionId]?:error("Mission has no progress.")
-        require(mp.completedCount>=m.targetCount&&mp.claimedCount<mp.completedCount){"Mission reward is not ready."}
+        require(mp.completedCount/m.targetCount>mp.claimedCount){"Mission reward is not ready."}
         if(premium)require(old.premiumPass){"Premium pass is not unlocked."}
         val key="$missionId:${mp.claimedCount}:$premium";require(key !in old.claimedMissionRewards){"Mission reward already claimed."}
         val reward=if(premium)m.premiumReward else m.freeReward
@@ -168,7 +172,7 @@ class SeasonalProgressionRuntime(initial:SeasonalProgressSnapshot=SeasonalProgre
     private fun applyReward(old:SeasonPlayerProgress,r:SeasonalReward):SeasonPlayerProgress {
         val inventory=old.inventory.toMutableMap()
         r.items.forEach{(id,count)->inventory[id]=Math.addExact(inventory[id]?:0,count)}
-        return old.copy(inventory=inventory,unlockedContent=old.unlockedContent+r.unlockIds)
+        return old.copy(softCurrency=Math.addExact(old.softCurrency,r.softCurrency),premiumCurrency=Math.addExact(old.premiumCurrency,r.premiumCurrency),inventory=inventory,unlockedContent=old.unlockedContent+r.unlockIds)
     }
     companion object {
         fun encode(snapshot:SeasonalProgressSnapshot)=Json.encodeToString(snapshot)

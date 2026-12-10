@@ -45,6 +45,17 @@ class SeasonalProgressionRuntimeTest {
   assertTrue("zone:glacier" in unlocked.unlockedContent)
   assertTrue("expansion:frozen" in unlocked.unlockedContent)
  }
+ @Test fun repeatableMissionCanBeCompletedAndClaimedMoreThanOnce() {
+  val r=SeasonalProgressionRuntime();val s=season().copy(missions=listOf(SeasonalMission("repeat","Repeat","win",2,5,repeatable=true)))
+  r.registerSeason(s)
+  r.recordGameplayEvent("p","winter","win",2,200)
+  assertEquals(5L,r.progress("p","winter").points)
+  r.claimMissionReward("p","winter","repeat")
+  r.recordGameplayEvent("p","winter","win",2,201)
+  assertEquals(10L,r.progress("p","winter").points)
+  r.claimMissionReward("p","winter","repeat")
+  assertEquals(2L,r.progress("p","winter").missions.getValue("repeat").claimedCount)
+ }
  @Test fun snapshotRoundTrip() {
   val r=SeasonalProgressionRuntime();r.registerSeason(season());r.awardPoints("p","winter",50,200)
   val restored=SeasonalProgressionRuntime.decode(SeasonalProgressionRuntime.encode(r.snapshot()))

@@ -106,7 +106,7 @@ object CharacterAssetPackageStore {
         }
 
         val normalizedAssetPaths = normalizedAssets.map { it.first }.toSet()
-        require(materialBindings.map { it.slot }.distinct().size == materialBindings.size) {
+        require(materialBindings.map { it.materialName to it.slot }.distinct().size == materialBindings.size) {
             "Each PBR material slot may be assigned only once."
         }
         val normalizedBindings = materialBindings.map { binding ->
@@ -200,7 +200,7 @@ object CharacterAssetPackageStore {
         require(manifest.assets.size <= MAX_ASSET_COUNT) { "Manifest declares too many assets." }
 
         val expectedEntries = manifest.assets.map { "assets/${normalizeAssetPath(it.path)}" }.toSet()
-        require(manifest.materialBindings.map { it.slot }.distinct().size == manifest.materialBindings.size) {
+        require(manifest.materialBindings.map { it.materialName to it.slot }.distinct().size == manifest.materialBindings.size) {
             "Manifest assigns more than one asset to a PBR material slot."
         }
         manifest.materialBindings.forEach { binding ->

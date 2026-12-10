@@ -143,13 +143,28 @@ internal fun TerrainAudioWorkshopDialog(
     }
 
     fun createRoad() {
-        val points = roadPath.split(';').map { token ->
+        val localPoints = roadPath.split(';').map { token ->
             val pair = token.trim().split(',')
             require(pair.size == 2) { "Every road point must use an x,z pair." }
             val x = pair[0].trim().toFloatOrNull()?.takeIf { it.isFinite() } ?: error("Road X must be finite.")
             val z = pair[1].trim().toFloatOrNull()?.takeIf { it.isFinite() } ?: error("Road Z must be finite.")
             Float3(x, 0f, z)
         }
+        val terrain = selected?.takeIf { it.type == GameObjectType.TERRAIN && it.editableMesh != null }
+        val points = if (terrain != null) {
+            val mesh = terrain.editableMesh!!
+            localPoints.map { point ->
+                val ground = mesh.vertices.minByOrNull { vertex ->
+                    val dx = vertex.x - point.x; val dz = vertex.z - point.z
+                    dx * dx + dz * dz
+                } ?: error("Terrain has no vertices to sample.")
+                Float3(
+                    terrain.transform.position.x + point.x * terrain.transform.scale.x,
+                    terrain.transform.position.y + ground.y * terrain.transform.scale.y,
+                    terrain.transform.position.z + point.z * terrain.transform.scale.z
+                )
+            }
+        } else localPoints
         val width = roadWidth.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.5f..100f } ?: error("Road width must be between 0.5 and 100.")
         val mesh = TerrainAuthoring3D.buildRoad(points, width)
         val color = Float3(0.18f, 0.19f, 0.20f)

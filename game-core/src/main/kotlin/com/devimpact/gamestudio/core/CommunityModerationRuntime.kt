@@ -1,32 +1,32 @@
-package com.devimpact.gamestudio.core\n\nimport kotlinx.serialization.Serializable\n\npackage com.devimpact.gamestudio.core
+package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
 
-@Serializable @Serializable enum class CommunityContentKind { POST, IMAGE, VIDEO, GUIDE, CREATION }
-@Serializable @Serializable enum class CommunityContentStatus { PUBLISHED, HIDDEN, REMOVED }
-@Serializable @Serializable enum class CommunityReportTarget { PLAYER, CONTENT, COMMENT }
-@Serializable @Serializable enum class CommunityReportReason { SPAM, HARASSMENT, HATE, IMPERSONATION, CHEATING, INAPPROPRIATE_CONTENT, OTHER }
-@Serializable @Serializable enum class CommunityReportStatus { OPEN, UNDER_REVIEW, RESOLVED, DISMISSED }
-@Serializable @Serializable enum class CommunityModerationAction { WARN, HIDE_CONTENT, REMOVE_CONTENT, SUSPEND_PLAYER, BAN_PLAYER, RESTORE_CONTENT, DISMISS_REPORT }
-@Serializable @Serializable data class Community(val communityId:String,val name:String,val ownerId:String,val memberIds:Set<String>,val createdAtMillis:Long) {
+@Serializable enum class CommunityContentKind { POST, IMAGE, VIDEO, GUIDE, CREATION }
+@Serializable enum class CommunityContentStatus { PUBLISHED, HIDDEN, REMOVED }
+@Serializable enum class CommunityReportTarget { PLAYER, CONTENT, COMMENT }
+@Serializable enum class CommunityReportReason { SPAM, HARASSMENT, HATE, IMPERSONATION, CHEATING, INAPPROPRIATE_CONTENT, OTHER }
+@Serializable enum class CommunityReportStatus { OPEN, UNDER_REVIEW, RESOLVED, DISMISSED }
+@Serializable enum class CommunityModerationAction { WARN, HIDE_CONTENT, REMOVE_CONTENT, SUSPEND_PLAYER, BAN_PLAYER, RESTORE_CONTENT, DISMISS_REPORT }
+@Serializable data class Community(val communityId:String,val name:String,val ownerId:String,val memberIds:Set<String>,val createdAtMillis:Long) {
  init { require(communityId.isNotBlank()&&name.isNotBlank()&&ownerId in memberIds&&createdAtMillis>=0L) }
 }
-@Serializable @Serializable data class CommunityPost(val contentId:String,val communityId:String,val authorId:String,val kind:CommunityContentKind,val title:String,val body:String,val createdAtMillis:Long,val status:CommunityContentStatus=CommunityContentStatus.PUBLISHED,val reactions:Map<String,Set<String>> = emptyMap()) {
+@Serializable data class CommunityPost(val contentId:String,val communityId:String,val authorId:String,val kind:CommunityContentKind,val title:String,val body:String,val createdAtMillis:Long,val status:CommunityContentStatus=CommunityContentStatus.PUBLISHED,val reactions:Map<String,Set<String>> = emptyMap()) {
  init { require(contentId.isNotBlank()&&communityId.isNotBlank()&&authorId.isNotBlank()&&title.isNotBlank()&&body.isNotBlank()&&body.length<=20000&&createdAtMillis>=0L) }
 }
-@Serializable @Serializable data class CommunityComment(val commentId:String,val contentId:String,val authorId:String,val body:String,val createdAtMillis:Long,val status:CommunityContentStatus=CommunityContentStatus.PUBLISHED) {
+@Serializable data class CommunityComment(val commentId:String,val contentId:String,val authorId:String,val body:String,val createdAtMillis:Long,val status:CommunityContentStatus=CommunityContentStatus.PUBLISHED) {
  init { require(commentId.isNotBlank()&&contentId.isNotBlank()&&authorId.isNotBlank()&&body.isNotBlank()&&body.length<=4000&&createdAtMillis>=0L) }
 }
-@Serializable @Serializable data class CommunityReport(val reportId:String,val reporterId:String,val targetType:CommunityReportTarget,val targetId:String,val reason:CommunityReportReason,val details:String,val createdAtMillis:Long,val status:CommunityReportStatus=CommunityReportStatus.OPEN,val reviewerId:String?=null,val resolution:String?=null) {
+@Serializable data class CommunityReport(val reportId:String,val reporterId:String,val targetType:CommunityReportTarget,val targetId:String,val reason:CommunityReportReason,val details:String,val createdAtMillis:Long,val status:CommunityReportStatus=CommunityReportStatus.OPEN,val reviewerId:String?=null,val resolution:String?=null) {
  init { require(reportId.isNotBlank()&&reporterId.isNotBlank()&&targetId.isNotBlank()&&details.length<=2000&&createdAtMillis>=0L) }
 }
-@Serializable @Serializable data class CommunityModerationRecord(val recordId:String,val reportId:String,val moderatorId:String,val action:CommunityModerationAction,val targetId:String,val note:String,val createdAtMillis:Long) {
+@Serializable data class CommunityModerationRecord(val recordId:String,val reportId:String,val moderatorId:String,val action:CommunityModerationAction,val targetId:String,val note:String,val createdAtMillis:Long) {
  init { require(recordId.isNotBlank()&&reportId.isNotBlank()&&moderatorId.isNotBlank()&&targetId.isNotBlank()&&createdAtMillis>=0L) }
 }
-@Serializable @Serializable data class CommunityBlock(val blockerId:String,val blockedId:String,val createdAtMillis:Long) {
+@Serializable data class CommunityBlock(val blockerId:String,val blockedId:String,val createdAtMillis:Long) {
  init { require(blockerId.isNotBlank()&&blockedId.isNotBlank()&&blockerId!=blockedId&&createdAtMillis>=0L) }
 }
-@Serializable @Serializable data class CommunitySnapshot(val communities:List<Community> = emptyList(),val posts:List<CommunityPost> = emptyList(),val comments:List<CommunityComment> = emptyList(),val reports:List<CommunityReport> = emptyList(),val moderation:List<CommunityModerationRecord> = emptyList(),val blocks:List<CommunityBlock> = emptyList(),val bannedPlayerIds:Set<String> = emptySet(),val suspendedUntilMillis:Map<String,Long> = emptyMap(),val warningCounts:Map<String,Int> = emptyMap(),val nextId:Long=1L) {
+@Serializable data class CommunitySnapshot(val communities:List<Community> = emptyList(),val posts:List<CommunityPost> = emptyList(),val comments:List<CommunityComment> = emptyList(),val reports:List<CommunityReport> = emptyList(),val moderation:List<CommunityModerationRecord> = emptyList(),val blocks:List<CommunityBlock> = emptyList(),val bannedPlayerIds:Set<String> = emptySet(),val suspendedUntilMillis:Map<String,Long> = emptyMap(),val warningCounts:Map<String,Int> = emptyMap(),val nextId:Long=1L) {
  init { require(nextId>0L&&communities.map{it.communityId}.distinct().size==communities.size&&posts.map{it.contentId}.distinct().size==posts.size&&reports.map{it.reportId}.distinct().size==reports.size) }
 }
 

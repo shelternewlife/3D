@@ -421,8 +421,8 @@ class ReplayPlaybackController(private val archive:ReplayArchive) {
  @Synchronized fun interpolatedFrame():ReplayFrame? {
   if(archive.frames.isEmpty())return null
   val nextIndex=archive.frames.indexOfFirst{it.timeMillis>=playheadMillis}
-  if(nextIndex<=0)return archive.frames.first()
   if(nextIndex<0)return archive.frames.last()
+  if(nextIndex==0)return archive.frames.first()
   val before=archive.frames[nextIndex-1]
   val after=archive.frames[nextIndex]
   val span=(after.timeMillis-before.timeMillis).coerceAtLeast(1L).toDouble()

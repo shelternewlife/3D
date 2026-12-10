@@ -44,7 +44,8 @@ data class CharacterAssetManifest(
     /** Independent sculpt/topology result; when present this takes precedence over procedural reconstruction. */
     val editableMesh: EditableMesh? = null,
     /** Explicit mapping from embedded package files to real PBR material texture slots. */
-    val materialBindings: List<CharacterMaterialAssetBinding> = emptyList()
+    val materialBindings: List<CharacterMaterialAssetBinding> = emptyList(),
+    val eyeMotion: EyeMotionControls = EyeMotionControls()
 ) {
     companion object {
         const val FORMAT_ID = "gplatform.character-package"
@@ -83,7 +84,8 @@ object CharacterAssetPackageStore {
         definition: CharacterDefinition,
         assets: Map<String, ByteArray> = emptyMap(),
         editableMesh: EditableMesh? = null,
-        materialBindings: List<CharacterMaterialAssetBinding> = emptyList()
+        materialBindings: List<CharacterMaterialAssetBinding> = emptyList(),
+        eyeMotion: EyeMotionControls = EyeMotionControls()
     ): File {
         val validation = CharacterBuildService.validate(definition)
         require(validation.isValid) { validation.errors.joinToString("; ") }
@@ -123,7 +125,8 @@ object CharacterAssetPackageStore {
                 CharacterAssetFile(path, bytes.size.toLong(), sha256(bytes))
             },
             editableMesh = editableMesh,
-            materialBindings = normalizedBindings
+            materialBindings = normalizedBindings,
+            eyeMotion = eyeMotion
         )
         val canonical = target.canonicalFile
         canonical.parentFile?.mkdirs()
@@ -232,7 +235,8 @@ object CharacterAssetPackageStore {
             is CharacterBuildResult.Success -> build.asset
             is CharacterBuildResult.Failure -> error("Stored character definition is invalid: ${build.errors.joinToString("; ")}")
         }
-        val texturedModel = applyMaterialBindings(model, assets, manifest.materialBindings)
+        val posedModel = EyeballMotionSystem.apply(model, manifest.eyeMotion).first
+        val texturedModel = applyMaterialBindings(posedModel, assets, manifest.materialBindings)
         return LoadedCharacterPackage(manifest, texturedModel, assets, manifest.editableMesh)
     }
 

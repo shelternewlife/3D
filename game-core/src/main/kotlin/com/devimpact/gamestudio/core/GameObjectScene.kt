@@ -2044,6 +2044,58 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
     }
 
+
+    /** Persists a brush stroke into the selected object's rig and refreshes dependent garment skinning. */
+    fun paintAutoRigWeights(
+        id: String,
+        boneIndex: Int,
+        center: Float3,
+        radius: Float,
+        strength: Float,
+        mode: AutoRigging.WeightPaintMode,
+        lockedBones: Set<Int> = emptySet()
+    ): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an auto rig before painting vertex weights.")
+        val mesh = obj.editableMesh ?: error("The rigged object has no editable mesh.")
+        return AutoRigging.paintWeights(rig, mesh, boneIndex, center, radius, strength, mode, lockedBones)
+            .also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
+    }
+
+    /** Persists an explicit per-vertex influence edit. */
+    fun setAutoRigVertexWeights(
+        id: String,
+        vertexIndex: Int,
+        weights: List<VertexBoneWeight>,
+        lockedBones: Set<Int> = emptySet()
+    ): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an auto rig before editing vertex weights.")
+        return AutoRigging.setVertexWeights(rig, vertexIndex, weights, lockedBones)
+            .also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
+    }
+
+    /** Applies a non-destructive bone rotation edit to the stored rig. */
+    fun setAutoRigBoneRotation(id: String, boneIndex: Int, rotationDegrees: Float3): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an auto rig before editing bones.")
+        return AutoRigging.setBoneRotation(rig, boneIndex, rotationDegrees)
+            .also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
+    }
+
+    fun renameAutoRigBone(id: String, boneIndex: Int, name: String): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an auto rig before editing bones.")
+        return AutoRigging.renameBone(rig, boneIndex, name).also { obj.autoRig = it }
+    }
+
+    fun setAutoRigBoneEndpoints(id: String, boneIndex: Int, head: Float3, tail: Float3): AutoRigComponent {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.autoRig ?: error("Generate an auto rig before editing bones.")
+        return AutoRigging.setBoneEndpoints(rig, boneIndex, head, tail)
+            .also { obj.autoRig = it; refreshBoundGarmentSkinning(id) }
+    }
+
     fun removeAutoRig(id: String) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         entries.values.filter { it.accessory?.characterId == id }.map { it.id }.forEach(::detachAccessory)

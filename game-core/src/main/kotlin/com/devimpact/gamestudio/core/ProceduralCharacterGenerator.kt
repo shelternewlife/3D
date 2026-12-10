@@ -377,19 +377,7 @@ object ProceduralCharacterGenerator {
                 }
             }
         }
-        // Eye presets deform the actual sclera, iris and pupil meshes.
-        val eyeWidthScale = when (eyeShape) {
-            CharacterEyeShape.ALMOND -> 1f
-            CharacterEyeShape.ROUND -> 0.88f
-            CharacterEyeShape.NARROW -> 1.12f
-            CharacterEyeShape.WIDE -> 1.22f
-        }
-        val eyeHeightScale = when (eyeShape) {
-            CharacterEyeShape.ALMOND -> 1f
-            CharacterEyeShape.ROUND -> 1.22f
-            CharacterEyeShape.NARROW -> 0.72f
-            CharacterEyeShape.WIDE -> 0.92f
-        }
+        // Eye shape scales are defined once at the start of create() and reused here.
         // Independent iris geometry gives each eye a selectable real material colour.
         for (side in listOf(-1f, 1f)) {
             sphere(irisMesh, side * 0.052f * headScale, 1.665f * headScale, -0.128f * headScale,
@@ -468,6 +456,8 @@ object ProceduralCharacterGenerator {
                 quadFaces = surface.quadFaces.toList(),
                 quadFeatureLoops = surface.quadFeatureLoops.toMap()
             )
+        }.map { primitive ->
+            if (primitive.name == "lips") FacialLipGeometry.rebuild(primitive).first else primitive
         }
         val nodes = primitives.indices.map { index ->
             GltfNode(slots[index].name, index, Vec3(), floatArrayOf(0f, 0f, 0f, 1f), Vec3(1f, 1f, 1f), emptyList())

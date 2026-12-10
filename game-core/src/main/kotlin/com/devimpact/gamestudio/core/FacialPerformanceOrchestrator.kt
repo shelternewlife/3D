@@ -57,10 +57,17 @@ object FacialPerformanceOrchestrator {
     private val rules = listOf(
         Rule("mouth_corner_angle", "mouth_corner_drop", FacialConflictRegion.MOUTH, FacialConflictPolicy.PRIORITY_OVERRIDE),
         Rule("smile", "frown", FacialConflictRegion.MOUTH, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("jaw_open", "lip_press", FacialConflictRegion.MOUTH, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("pout", "viseme_ee", FacialConflictRegion.MOUTH, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("pout", "viseme_oh", FacialConflictRegion.MOUTH, FacialConflictPolicy.NORMALIZED_BLEND),
         Rule("eye_blink", "eyelid_opening", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES),
         Rule("blink_left", "eye_wide_left", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES),
         Rule("blink_right", "eye_wide_right", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES),
-        Rule("brow_raise", "brow_furrow", FacialConflictRegion.BROWS, FacialConflictPolicy.PRIORITY_OVERRIDE)
+        Rule("eye_squint_left", "eye_wide_left", FacialConflictRegion.EYES, FacialConflictPolicy.NORMALIZED_BLEND),
+        Rule("eye_squint_right", "eye_wide_right", FacialConflictRegion.EYES, FacialConflictPolicy.NORMALIZED_BLEND),
+        Rule("brow_raise", "brow_furrow", FacialConflictRegion.BROWS, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("brow_raise_left", "brow_furrow_left", FacialConflictRegion.BROWS, FacialConflictPolicy.PRIORITY_OVERRIDE),
+        Rule("brow_raise_right", "brow_furrow_right", FacialConflictRegion.BROWS, FacialConflictPolicy.PRIORITY_OVERRIDE)
     )
 
     /** Resolve only IDs supported by the caller's active deformation component. */

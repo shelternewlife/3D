@@ -50,4 +50,26 @@ class FacialRiggingTest {
             FacialRigging.setControl(rig,"unknown",0.5f)
         }
     }
+
+    @Test
+    fun jawUsesHingeMotionAndLipsAndEyelidsHaveIndependentControls() {
+        val mesh = generatedSkinMesh()
+        val rig = FacialRigging.generate(mesh)
+        val jaw = FacialRigging.deform(mesh, FacialRigging.setControl(rig, "jaw_open", 1f))
+        assertTrue(mesh.vertices.indices.any { i ->
+            val a=mesh.vertices[i]; val b=jaw.vertices[i]
+            kotlin.math.abs(b.z-a.z)>0.00001f
+        })
+
+        val upper = FacialRigging.deform(mesh, FacialRigging.setControl(rig, "upper_lip_raise", 1f))
+        val lower = FacialRigging.deform(mesh, FacialRigging.setControl(rig, "lower_lip_drop", 1f))
+        assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != upper.vertices[it] })
+        assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != lower.vertices[it] })
+
+        val lid = FacialRigging.deform(mesh, FacialRigging.setControl(rig, "upper_lid_left", 1f))
+        assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != lid.vertices[it] })
+        val reset = FacialRigging.reset(FacialRigging.setControl(rig, "lip_pucker", 0.7f))
+        assertEquals(0f, reset.lipPucker, 0.0001f)
+    }
+
 }

@@ -49,6 +49,29 @@ object TerrainAuthoring3D {
         return mesh.copy(vertices = next)
     }
 
+    /** Creates an editable, indexed height-field mesh matching a TerrainComponent footprint. */
+    fun createHeightField(width: Float, depth: Float, resolution: Int): EditableMesh {
+        require(width.isFinite() && width > 0f && depth.isFinite() && depth > 0f)
+        require(resolution in 2..256)
+        val stride = resolution + 1
+        val vertices = ArrayList<Float3>(stride * stride)
+        val uv = ArrayList<Pair<Float, Float>>(stride * stride)
+        for (z in 0..resolution) for (x in 0..resolution) {
+            vertices += Float3(-width * 0.5f + width * x / resolution, 0f, -depth * 0.5f + depth * z / resolution)
+            uv += (x.toFloat() / resolution to z.toFloat() / resolution)
+        }
+        val indices = ArrayList<Int>(resolution * resolution * 6)
+        val faces = ArrayList<List<Int>>(resolution * resolution)
+        for (z in 0 until resolution) for (x in 0 until resolution) {
+            val a = z * stride + x
+            val b = a + 1
+            val c = a + stride
+            val d = c + 1
+            indices += listOf(a, d, b, a, c, d)
+            faces += listOf(a, b, d, c)
+        }
+        return EditableMesh(vertices, indices, quadFaces = faces, uvSets = mapOf(0 to uv))
+    }
     /** Builds a triangulated ribbon road along world/local XZ points with continuous UVs. */
     fun buildRoad(points: List<Float3>, width: Float, uvRepeatPerUnit: Float = 0.2f): EditableMesh {
         require(points.size in 2..4096) { "A road needs between 2 and 4096 path points." }

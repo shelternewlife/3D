@@ -40,8 +40,8 @@ object EditableMeshMorphTargets {
                 val dy = (normalizedY - target.center.y) / target.radius.y
                 val dz = (normalizedZ - target.center.z) / target.radius.z
                 val sideMatches = target.side == 0 ||
-                    (target.side < 0 && point.x < 0f) ||
-                    (target.side > 0 && point.x > 0f)
+                    (target.side < 0 && point.x < centerX) ||
+                    (target.side > 0 && point.x > centerX)
                 val falloff = if (sideMatches) exp(-0.5f * (dx * dx + dy * dy + dz * dz)) else 0f
                 val localY = point.y - (minY + target.center.y * sizeY)
                 val localZ = point.z - (minZ + target.center.z * sizeZ)

@@ -52,6 +52,19 @@ class MandibleBiomechanicsTest {
     }
 
     @Test
+    fun relaxedMusclesKeepMuscleDrivenJawAtNeutralPose() {
+        val mesh=mesh()
+        val rig=MandibleBiomechanics.generate(mesh)
+        val result=MandibleBiomechanics.simulate(
+            mesh,rig,MandibleControls(),
+            MandibleBiomechanics.neutralActivations(rig),
+            muscleDriven=true
+        )
+        assertEquals(0f,result.openingRadians,0.0001f)
+        assertEquals(mesh.vertices, result.mesh.vertices)
+    }
+
+    @Test
     fun rejectsInvalidControlsAndStaleTopology() {
         val mesh=mesh()
         val rig=MandibleBiomechanics.generate(mesh)

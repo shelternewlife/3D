@@ -4519,14 +4519,16 @@ private class EmbeddedGameCanvas(
                     FacialExpressionSystem.blend(transition.from, transition.to, amount)
                 }
             }
-            val combinedWeights = expressionWeights.toMutableMap()
             val liveWeights = liveLipSyncWeights(obj.id)
-            liveWeights.forEach { (target, weight) ->
-                if (target in component.targetDeltas) {
-                    if (weight <= 0f) combinedWeights.remove(target) else combinedWeights[target] = weight
-                }
-            }
-            result = FacialBlendShapes.deform(result,component.copy(weights = combinedWeights))
+                .filterKeys { it in component.targetDeltas }
+            val resolved = FacialPerformanceOrchestrator.resolve(
+                listOf(
+                    FacialMotionLayer("expression", 20, expressionWeights.filterKeys { it in component.targetDeltas }),
+                    FacialMotionLayer("lip-sync", 40, liveWeights)
+                ),
+                component.targetDeltas.keys
+            )
+            result = FacialBlendShapes.deform(result, component.copy(weights = resolved.weights))
         }
         return result
     }

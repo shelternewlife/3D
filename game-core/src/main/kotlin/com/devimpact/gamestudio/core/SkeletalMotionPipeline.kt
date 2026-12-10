@@ -162,7 +162,10 @@ class MotionCaptureRecorder3D(private val framesPerSecond: Int = 30, private val
 
 /** Maps captured source joints onto a target rig by explicit names and applies scale correction. */
 object MotionRetargeter3D {
-    fun retargetRootMotion(source: MotionCaptureClip3D, profile: MotionRetargetProfile3D): List<Float3> =\n        source.frames.map { it.rootTranslation * profile.translationScale }\n\n    fun retarget(source: MotionCaptureClip3D, target: AutoRigComponent, profile: MotionRetargetProfile3D): RigAnimationClip {
+    fun retargetRootMotion(source: MotionCaptureClip3D, profile: MotionRetargetProfile3D): List<Float3> =
+        source.frames.map { it.rootTranslation * profile.translationScale }
+
+    fun retarget(source: MotionCaptureClip3D, target: AutoRigComponent, profile: MotionRetargetProfile3D): RigAnimationClip {
         val targetNames=target.bones.map { it.name.lowercase() }.toSet()
         require(profile.sourceToTargetBone.values.all { it.lowercase() in targetNames }) {
             "Retarget profile references a target bone that does not exist."

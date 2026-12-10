@@ -3918,9 +3918,13 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                     definition.facialBindMesh
                                 )
                                 scene.subtree(target.id)
-                                    .filter { it.id != target.id && it.name.startsWith("__gplatform_eye_") }
+                                    .filter {
+                                        it.id != target.id &&
+                                            (it.name.startsWith("__gplatform_eye_") ||
+                                                it.name.startsWith("__gplatform_material_"))
+                                    }
                                     .forEach { scene.remove(it.id) }
-                                val eyePrimitives = eyeModel.primitives.filter {
+                                val eyePrimitives = materialModel.primitives.filter {
                                     it.name.startsWith("eye-white-") || it.name.startsWith("iris-") ||
                                         it.name.startsWith("pupil-") || it.name.startsWith("eyelid-")
                                 }
@@ -3959,14 +3963,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                         )
                                     }
                                 eyePrimitives.forEach { primitive ->
-                                    val eyeGeometry = EditableMesh(
-                                        vertices = primitive.vertices.map { vertex ->
-                                            Float3(vertex.position.x, vertex.position.y, vertex.position.z)
-                                        },
-                                        indices = primitive.indices.toList(),
-                                        quadFaces = primitive.quadFaces,
-                                        uvSets = mapOf(0 to primitive.vertices.map { it.uv })
-                                    )
+                                    val eyeGeometry = CharacterPackageSceneImporter.editableMeshFromPrimitive(primitive)
                                     val eyeObject = scene.create(
                                         GameObjectType.CHARACTER,
                                         "__gplatform_eye_${primitive.name}",

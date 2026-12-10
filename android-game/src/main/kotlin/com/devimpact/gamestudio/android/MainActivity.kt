@@ -519,18 +519,24 @@ class MainActivity : Activity() {
         combatRuntime.updateVrController(false, rightX, rightY, 0f, rightTrigger, 0f, emptySet())
         if (rightTrigger > 0.82f && lastVrTriggerPressed.not()) {
             lastVrTriggerPressed = true
-            runCatching {
-                val targetId = combatRuntime.spatialInteract()
-                val snapshot = combatRuntime.snapshot()
-                val enemy = snapshot.defense.enemies.firstOrNull { it.id == targetId }
-                val tower = snapshot.defense.towers.firstOrNull { it.id == targetId }
-                when {
-                    enemy != null -> combatRuntime.firePlayerWeapon(260f, 180f, enemy.x, enemy.y)
-                    tower != null -> combatRuntime.upgradeTower(tower.id)
-                }
-                persistCombatPlatformerVr()
-            }
+            performVrSpatialAction()
         } else if (rightTrigger < 0.2f) lastVrTriggerPressed = false
+    }
+
+    private fun performVrSpatialAction() {
+        runCatching {
+            val targetId = combatRuntime.spatialInteract()
+            val snapshot = combatRuntime.snapshot()
+            val enemy = snapshot.defense.enemies.firstOrNull { it.id == targetId }
+            val tower = snapshot.defense.towers.firstOrNull { it.id == targetId }
+            when {
+                enemy != null -> combatRuntime.firePlayerWeapon(260f, 180f, enemy.x, enemy.y)
+                tower != null -> combatRuntime.upgradeTower(tower.id)
+            }
+            persistCombatPlatformerVr()
+        }.onFailure {
+            android.widget.Toast.makeText(this, "Spatial action needs an active head-tracking target and sufficient tower resources.", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showCombatPlatformerVrMenu() {
@@ -1055,7 +1061,10 @@ class MainActivity : Activity() {
                 KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_ENTER -> setOf("grip")
                 else -> emptySet()
             }
-            if (buttons.isNotEmpty()) combatRuntime.updateVrController(false, 0f, 0f, 0f, if ("trigger" in buttons) 1f else 0f, if ("grip" in buttons) 1f else 0f, buttons)
+            if (buttons.isNotEmpty()) {
+                combatRuntime.updateVrController(false, 0f, 0f, 0f, if ("trigger" in buttons) 1f else 0f, if ("grip" in buttons) 1f else 0f, buttons)
+                if ("trigger" in buttons) performVrSpatialAction()
+            }
         }
         if (inputScheme != "keyboard" && inputScheme != "gamepad") return super.onKeyDown(keyCode, event)
         val action = when (keyCode) {
@@ -1076,6 +1085,7 @@ class MainActivity : Activity() {
              keyCode == KeyEvent.KEYCODE_SPACE || keyCode == KeyEvent.KEYCODE_ENTER)
         ) {
             combatRuntime.updateVrController(false, 0f, 0f, 0f, 0f, 0f, emptySet())
+            lastVrTriggerPressed = false
         }
         return super.onKeyUp(keyCode, event)
     }

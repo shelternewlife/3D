@@ -134,6 +134,7 @@ class RunnerRenderer(
         importedEditorAssets.forEach { (nodeId, assetId) ->
             scene.removeNode(nodeId)
             scene.removeAsset(assetId)
+            customAssetGeometry.remove(assetId)
         }
         importedEditorAssets.clear()
         editorSceneGeneration++
@@ -220,6 +221,7 @@ class RunnerRenderer(
     private val gltfMeshes = mutableListOf<GpuGltfPrimitive>()
     private data class PrimitiveGeometry(val buffer: FloatBuffer, val vertexCount: Int)
     private val generatedPrimitiveGeometry = mutableMapOf<MeshPrimitive, PrimitiveGeometry>()
+    private val customAssetGeometry = mutableMapOf<String, PrimitiveGeometry>()
     private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>, val morphTargets: List<com.devimpact.gamestudio.core.GltfMorphTarget>)
 
     init {
@@ -950,6 +952,37 @@ class RunnerRenderer(
         GLES30.glUniform1i(useVertexColorLocation, 0)
     }
 
+    private fun geometryFor(asset: MeshAsset): PrimitiveGeometry {
+        if (asset.customVertices.isEmpty()) return geometryFor(asset.primitive)
+        return customAssetGeometry.getOrPut(asset.id) {
+            val data = ArrayList<Float>(asset.customIndices.size * 6)
+            fun vertex(index: Int, normalX: Float, normalY: Float, normalZ: Float) {
+                val point = asset.customVertices[index]
+                data += point.x; data += point.y; data += point.z
+                data += normalX; data += normalY; data += normalZ
+            }
+            asset.customIndices.chunked(3).forEach { triangle ->
+                val a = asset.customVertices[triangle[0]]
+                val b = asset.customVertices[triangle[1]]
+                val c = asset.customVertices[triangle[2]]
+                val abX = b.x - a.x; val abY = b.y - a.y; val abZ = b.z - a.z
+                val acX = c.x - a.x; val acY = c.y - a.y; val acZ = c.z - a.z
+                val nx = abY * acZ - abZ * acY
+                val ny = abZ * acX - abX * acZ
+                val nz = abX * acY - abY * acX
+                val length = kotlin.math.sqrt(nx * nx + ny * ny + nz * nz).coerceAtLeast(0.000001f)
+                val normalX = nx / length; val normalY = ny / length; val normalZ = nz / length
+                vertex(triangle[0], normalX, normalY, normalZ)
+                vertex(triangle[1], normalX, normalY, normalZ)
+                vertex(triangle[2], normalX, normalY, normalZ)
+            }
+            val floats = FloatArray(data.size) { data[it] }
+            val buffer = ByteBuffer.allocateDirect(floats.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            buffer.put(floats).position(0)
+            PrimitiveGeometry(buffer, floats.size / 6)
+        }
+    }
+
     private fun geometryFor(primitive: MeshPrimitive): PrimitiveGeometry {
         if (primitive == MeshPrimitive.CUBE) return PrimitiveGeometry(vertices, 36)
         return generatedPrimitiveGeometry.getOrPut(primitive) {
@@ -1070,7 +1103,7 @@ class RunnerRenderer(
         for (name in arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")) {
             GLES30.glUniform1i(GLES30.glGetUniformLocation(program, name), 0)
         }
-        val geometry = geometryFor(asset.primitive)
+        val geometry = geometryFor(asset)
         geometry.buffer.position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glEnableVertexAttribArray(0); GLES30.glEnableVertexAttribArray(1)
@@ -1084,7 +1117,7 @@ class RunnerRenderer(
     private fun castSceneNode(node: SceneNode, asset: MeshAsset) {
         applyNodeTransform(node)
         GLES30.glUniformMatrix4fv(shadowModelLocation, 1, false, model, 0)
-        val geometry = geometryFor(asset.primitive)
+        val geometry = geometryFor(asset)
         geometry.buffer.position(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, geometry.buffer)

@@ -70,6 +70,10 @@ class FacialLipGeometryTest {
         assertTrue(lowerReport.topologyPreserved && lowerReport.validation.isValid)
         assertTrue(upperReport.affectedVertexCount > 0)
         assertTrue(lowerReport.affectedVertexCount > 0)
+        assertTrue(upperReport.contactConstraintSatisfied)
+        assertTrue(lowerReport.contactConstraintSatisfied)
+        assertTrue(upperReport.testedContactSamples > 0)
+        assertTrue(lowerReport.minimumGap >= 0f)
         assertNotEquals(
             upperMoved.vertices.map { it.position },
             lowerMoved.vertices.map { it.position }
@@ -77,6 +81,25 @@ class FacialLipGeometryTest {
         assertEquals(bind.indices.toList(), upperMoved.indices.toList())
         assertEquals(bind.quadFeatureLoops, upperMoved.quadFeatureLoops)
         assertEquals(bind.quadFaces, lowerMoved.quadFaces)
+    }
+
+    @Test
+    fun extremeLipCompressionCannotInvertTheUpperAndLowerInnerMargins() {
+        val bind = ProceduralCharacterGenerator.create().primitives.single { it.name == "lips" }
+        val (posed, report) = FacialLipGeometry.deform(
+            bind,
+            LipGeometryControls(
+                upperThickness = 1f,
+                lowerThickness = -1f,
+                compression = 1f,
+                pucker = 1f,
+                protrusion = 1f
+            )
+        )
+        assertTrue(report.contactConstraintSatisfied)
+        assertTrue(report.correctedContactSamples > 0)
+        assertTrue(report.minimumGap >= 0f)
+        assertTrue(FacialLipGeometry.validate(posed).isValid)
     }
 
     @Test

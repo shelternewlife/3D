@@ -221,9 +221,36 @@ internal class GlslPbrPipeline {
         glActiveTexture(GL_TEXTURE0)
     }
 
+    /** GPU vertex-texture morphing is enabled only when the current GL 2.x driver exposes vertex texture fetch. */
+    fun supportsGpuMorphTargets(): Boolean {
+        if (!available) return false
+        val vertexUnits = IntArray(1)
+        val combinedUnits = IntArray(1)
+        glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, vertexUnits)
+        glGetIntegerv(GL_MAX_COMBINED_TEXTURE_IMAGE_UNITS, combinedUnits)
+        return vertexUnits[0] >= 2 && combinedUnits[0] >= 9
+    }
+
+    /** Binds precomputed per-vertex morph deltas; the weighted blend itself executes in the vertex shader. */
+    fun bindGpuMorphTargets(positionTexture: Int, normalTexture: Int, vertexCount: Int, weights: FloatArray): Boolean {
+        if (!supportsGpuMorphTargets() || positionTexture == 0 || normalTexture == 0 ||
+            vertexCount <= 0 || weights.isEmpty() || weights.size > MAX_GPU_MORPH_TARGETS) return false
+        glActiveTexture(GL_TEXTURE7)
+        glBindTexture(GL_TEXTURE_2D, positionTexture)
+        glActiveTexture(GL_TEXTURE8)
+        glBindTexture(GL_TEXTURE_2D, normalTexture)
+        uniform1i("uMorphPositionMap", 7)
+        uniform1i("uMorphNormalMap", 8)
+        uniform1i("uMorphTargetCount", weights.size)
+        val location = glGetUniformLocation(pbrProgram, "uMorphWeights")
+        if (location >= 0) glUniform1fv(location, floatBuffer(FloatArray(MAX_GPU_MORPH_TARGETS) { weights.getOrElse(it) { 0f } }))
+        uniform1f("uMorphVertexCount", vertexCount.toFloat())
+        return true
+    }
+
     fun endMaterial() {
         if (!available) return
-        for (unit in 6 downTo 0) {
+        for (unit in 8 downTo 0) {
             glActiveTexture(GL_TEXTURE0 + unit)
             glBindTexture(GL_TEXTURE_2D, 0)
         }
@@ -410,6 +437,7 @@ internal class GlslPbrPipeline {
         ByteBuffer.allocateDirect(values.size * 4).order(ByteOrder.nativeOrder()).asFloatBuffer().put(values).flip() as FloatBuffer
 
     companion object {
+        private const val MAX_GPU_MORPH_TARGETS = 16
         private val DEPTH_VERTEX = """
             #version 120
             void main() { gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex; }
@@ -429,17 +457,33 @@ internal class GlslPbrPipeline {
             varying vec2 vUvOcclusion;
             varying vec2 vUvEmissive;
             varying vec4 vShadowCoord;
+            uniform sampler2D uMorphPositionMap;
+            uniform sampler2D uMorphNormalMap;
+            uniform int uMorphTargetCount;
+            uniform float uMorphWeights[16];
+            uniform float uMorphVertexCount;
             void main() {
-                vec4 viewPosition = gl_ModelViewMatrix * gl_Vertex;
+                vec4 objectVertex = gl_Vertex;
+                vec3 objectNormal = gl_Normal;
+                if (uMorphTargetCount > 0 && uMorphVertexCount > 0.0) {
+                    for (int target = 0; target < 16; target++) {
+                        if (target < uMorphTargetCount) {
+                            vec2 morphUv = vec2(gl_MultiTexCoord7.x, (float(target) + 0.5) / float(uMorphTargetCount));
+                            objectVertex.xyz += texture2D(uMorphPositionMap, morphUv).xyz * uMorphWeights[target];
+                            objectNormal += texture2D(uMorphNormalMap, morphUv).xyz * uMorphWeights[target];
+                        }
+                    }
+                }
+                vec4 viewPosition = gl_ModelViewMatrix * objectVertex;
                 vViewPosition = viewPosition.xyz;
-                vNormal = normalize(gl_NormalMatrix * gl_Normal);
+                vNormal = normalize(gl_NormalMatrix * objectNormal);
                 vUvBase = gl_MultiTexCoord0.xy;
                 vUvMetal = gl_MultiTexCoord1.xy;
                 vUvNormal = gl_MultiTexCoord2.xy;
                 vUvOcclusion = gl_MultiTexCoord3.xy;
                 vUvEmissive = gl_MultiTexCoord4.xy;
                 vShadowCoord = uLightViewProjection * viewPosition;
-                gl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;
+                gl_Position = gl_ModelViewProjectionMatrix * objectVertex;
             }
         """.trimIndent()
         private val PBR_FRAGMENT = """

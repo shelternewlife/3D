@@ -118,7 +118,7 @@ class CombatPlatformerVrRuntime {
   shots.forEach{p->
    val nx=p.x+p.vx*delta;val ny=p.y+p.vy*delta
    val target=if(p.targetId!=null)enemies.firstOrNull{it.id==p.targetId} else enemies.minByOrNull{hypot(it.x-nx,it.y-ny)}
-   if(target!=null&&hypot(target.x-nx,target.y-ny)<=p.radius+9f){
+   if(target!=null&&distanceToSegment(target.x,target.y,p.x,p.y,nx,ny)<=p.radius+9f){
     enemies=enemies.mapNotNull{e->
      if(e.id!=target.id)e else{
       val hp=e.health-p.damage
@@ -144,7 +144,14 @@ class CombatPlatformerVrRuntime {
   return e.copy(pathProgress=progress,x=path.last().x,y=path.last().y)
  }
 
- fun setPlatformerInput(axis:Float)=synchronized(lock){require(axis.isFinite());val p=state.platformer;val a=p.actor.copy(vx=axis.coerceIn(-1f,1f)*170f,facing=if(axis<0)-1 else if(axis>0)1 else p.actor.facing);state=state.copy(platformer=p.copy(actor=a,inputAxis=axis.coerceIn(-1f,1f)))}
+
+ private fun distanceToSegment(px:Float,py:Float,ax:Float,ay:Float,bx:Float,by:Float):Float{
+  val dx=bx-ax;val dy=by-ay;val lengthSquared=dx*dx+dy*dy
+  if(lengthSquared<=0.0001f)return hypot(px-ax,py-ay)
+  val t=(((px-ax)*dx+(py-ay)*dy)/lengthSquared).coerceIn(0f,1f)
+  return hypot(px-(ax+t*dx),py-(ay+t*dy))
+ }
+\n fun setPlatformerInput(axis:Float)=synchronized(lock){require(axis.isFinite());val p=state.platformer;val a=p.actor.copy(vx=axis.coerceIn(-1f,1f)*170f,facing=if(axis<0)-1 else if(axis>0)1 else p.actor.facing);state=state.copy(platformer=p.copy(actor=a,inputAxis=axis.coerceIn(-1f,1f)))}
  fun jumpPlatformer()=synchronized(lock){val p=state.platformer;if(!p.actor.grounded)return@synchronized false;state=state.copy(platformer=p.copy(actor=p.actor.copy(vy=-390f,grounded=false)));true}
  fun advancePlatformer(delta:Float)=synchronized(lock){
   require(delta.isFinite()&&delta in 0f..0.1f);var p=state.platformer;var a=p.actor

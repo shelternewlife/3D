@@ -21,6 +21,11 @@ import com.devimpact.gamestudio.core.SceneNode
 import com.devimpact.gamestudio.core.Transform3D
 import com.devimpact.gamestudio.core.EngineSnapshot
 import com.devimpact.gamestudio.core.ParticleEmitter3D
+import com.devimpact.gamestudio.core.ParticleEffectKind
+import com.devimpact.gamestudio.core.ParticleEffectSystem3D
+import com.devimpact.gamestudio.core.ContinuousParticleEmitter3D
+import com.devimpact.gamestudio.core.Terrain3D
+import com.devimpact.gamestudio.core.TerrainMaterialLayer
 import com.devimpact.gamestudio.core.Vec3
 import com.devimpact.gamestudio.core.GltfVertex
 import com.devimpact.gamestudio.core.Ktx2BasisTranscoder
@@ -74,6 +79,14 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private var cameraLocation = 0
     private var jointMatricesLocation = 0
     private var skinningLocation = 0
+    private var vertexColorLocation = -1
+    private var useVertexColorLocation = -1
+    private var terrainVertexBuffer = 0
+    private var terrainIndexBuffer = 0
+    private var terrainIndexCount = 0
+    private var uploadedTerrainRevision = -1L
+    @Volatile private var requestedTerrain: Terrain3D? = null
+    private val particleEffects = ParticleEffectSystem3D(12000, 0x3DFA71L)
     private lateinit var vertices: FloatBuffer
     private val projection = FloatArray(16)
     private val view = FloatArray(16)
@@ -109,6 +122,31 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         require(textureId >= 0 && intensity.isFinite() && intensity in 0f..4f)
         environmentCubemapTexture = textureId
         environmentReflectionIntensity = intensity
+    }
+
+    /** Emit a real simulated burst; returned count is the number accepted by the bounded particle pool. */
+    fun emitParticleEffect(kind: ParticleEffectKind, origin: Vec3, count: Int): Int =
+        particleEffects.emit(kind, origin, count)
+
+    fun startParticleEmitter(emitter: ContinuousParticleEmitter3D) {
+        particleEffects.startEmitter(emitter)
+    }
+
+    fun moveParticleEmitter(id: String, position: Vec3) {
+        particleEffects.moveEmitter(id, position)
+    }
+
+    fun stopParticleEmitter(id: String) {
+        particleEffects.stopEmitter(id)
+    }
+
+    fun setParticleWind(wind: Vec3) {
+        particleEffects.wind = wind
+    }
+
+    /** Attach an editable height-field terrain; mesh upload/rebuild occurs on the GL render thread. */
+    fun setTerrain(terrain: Terrain3D?) {
+        requestedTerrain = terrain
     }
 
     /** Attach/detach a recorded replay. Playback is advanced and rendered on the GL thread. */
@@ -180,6 +218,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             layout(location=9) in vec2 aUv5;
             layout(location=10) in vec2 aUv6;
             layout(location=11) in vec2 aUv7;
+            layout(location=12) in vec4 aVertexColor;
             out vec2 vUv0;
             out vec2 vUv1;
             out vec2 vUv2;
@@ -196,6 +235,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             uniform int uSkinning;
             out vec3 vNormal;
             out vec3 vWorldPosition;
+            out vec4 vVertexColor;
+            uniform int uUseVertexColor;
             void main() {
                 mat4 skin = mat4(1.0);
                 if (uSkinning == 1) {
@@ -211,6 +252,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vShadowCoord = uLightVP * world;
                 vUv0 = aUv; vUv1 = aUv1; vUv2 = aUv2; vUv3 = aUv3;
                 vUv4 = aUv4; vUv5 = aUv5; vUv6 = aUv6; vUv7 = aUv7;
+                vVertexColor = uUseVertexColor == 1 ? aVertexColor : vec4(1.0);
                 vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * aNormal);
                 gl_Position = uMvp * localPosition;
             }
@@ -221,6 +263,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             in vec3 vNormal;
             in vec3 vWorldPosition;
             in vec4 vShadowCoord;
+            in vec4 vVertexColor;
             in vec2 vUv0; in vec2 vUv1; in vec2 vUv2; in vec2 vUv3;
             in vec2 vUv4; in vec2 vUv5; in vec2 vUv6; in vec2 vUv7;
             uniform sampler2D uBaseColorTexture;
@@ -284,7 +327,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             }
             void main() {
                 vec4 baseSample = uHasBaseColorTexture == 1 ? texture(uBaseColorTexture, textureUv(0)) : vec4(1.0);
-                vec3 base = srgbToLinear(baseSample.rgb) * uColor.rgb;
+                vec3 base = srgbToLinear(baseSample.rgb) * uColor.rgb * vVertexColor.rgb;
                 float metallic = uMaterial.x;
                 float roughness = uMaterial.y;
                 if (uHasMetallicRoughnessTexture == 1) {
@@ -344,7 +387,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                     vec3 reflectionFresnel = f0 + (1.0 - f0) * pow(1.0 - ndotv, 5.0);
                     color += environmentRadiance * reflectionFresnel * uEnvironmentIntensity * (0.22 + metallic * 0.78);
                 }
-                fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a);
+                fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a * vVertexColor.a);
             }
         """.trimIndent())
         program = GLES30.glCreateProgram()
@@ -363,6 +406,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         cameraLocation = GLES30.glGetUniformLocation(program, "uCamera")
         jointMatricesLocation = GLES30.glGetUniformLocation(program, "uJointMatrices[0]")
         skinningLocation = GLES30.glGetUniformLocation(program, "uSkinning")
+        vertexColorLocation = GLES30.glGetAttribLocation(program, "aVertexColor")
+        useVertexColorLocation = GLES30.glGetUniformLocation(program, "uUseVertexColor")
         sunDirectionLocation = GLES30.glGetUniformLocation(program, "uSunDirection")
         sunIntensityLocation = GLES30.glGetUniformLocation(program, "uSunIntensity")
         moonDirectionLocation = GLES30.glGetUniformLocation(program, "uMoonDirection")
@@ -559,6 +604,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             (0.08f + skyLighting.ambientIntensity * 0.45f).coerceIn(0.06f, 0.34f))
         if (moonIntensityLocation >= 0) GLES30.glUniform1f(moonIntensityLocation, skyLighting.moonIntensity)
         syncImportedModel()
+        rebuildTerrainIfNeeded()
+        GLES30.glUniform1i(useVertexColorLocation, 0)
         GLES30.glUniform3f(cameraLocation, camera.position.x, camera.position.y, camera.position.z)
         vertices.position(0)
         GLES30.glEnableVertexAttribArray(0)
@@ -599,6 +646,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
         GLES30.glDisableVertexAttribArray(2)
 
+        drawTerrain()
         val visibleSceneNodes = scene.visibleNodes()
         visibleSceneNodes.filter { it.second.material.opacity >= 0.999f }
             .sortedWith(compareBy<Pair<SceneNode, MeshAsset>> { it.first.renderOrder }
@@ -666,6 +714,33 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val alpha = (1f - particle.ageSeconds / particle.lifetimeSeconds).coerceIn(0f, 1f)
             drawBox(particle.position.x, particle.position.y, particle.position.z, 0.035f, 0.035f, 0.035f, 1f, 0.68f, 0.16f, emissive = 0.4f * alpha, roughness = 0.4f)
         }
+        val activeEffects = particleEffects.update(dt)
+        if (activeEffects.isNotEmpty()) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            activeEffects.forEach { particle ->
+                val age = particle.normalizedAge
+                val growth = if (particle.kind == ParticleEffectKind.SMOKE || particle.kind == ParticleEffectKind.DUST) 0.65f + age else 1f
+                val sx = if (particle.kind == ParticleEffectKind.RAIN) particle.size * 0.32f else particle.size * growth
+                val sy = if (particle.kind == ParticleEffectKind.RAIN) particle.size * 5f else particle.size * growth
+                val sz = if (particle.kind == ParticleEffectKind.RAIN) particle.size * 0.32f else particle.size * growth
+                val emissive = when (particle.kind) {
+                    ParticleEffectKind.EXPLOSION, ParticleEffectKind.SPARKS, ParticleEffectKind.METAL_SPARK,
+                    ParticleEffectKind.FIRE, ParticleEffectKind.ELECTRIC_ARC, ParticleEffectKind.MAGIC_ENERGY,
+                    ParticleEffectKind.EMBER -> 0.75f * particle.alpha
+                    else -> 0.05f
+                }
+                drawBox(
+                    particle.position.x, particle.position.y, particle.position.z,
+                    sx, sy, sz, particle.color.x, particle.color.y, particle.color.z,
+                    metallic = 0.05f, roughness = 0.72f, emissive = emissive,
+                    rotationZ = particle.rotationRadians * 57.29578f,
+                    alpha = particle.alpha
+                )
+            }
+            GLES30.glDepthMask(true)
+        }
         GLES30.glDisableVertexAttribArray(4)
         GLES30.glDisableVertexAttribArray(3)
         GLES30.glDisableVertexAttribArray(2)
@@ -673,6 +748,93 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glDisableVertexAttribArray(0)
     }
 
+
+    private fun rebuildTerrainIfNeeded() {
+        val terrain = requestedTerrain
+        if (terrain == null) {
+            if (terrainVertexBuffer != 0) GLES30.glDeleteBuffers(1, intArrayOf(terrainVertexBuffer), 0)
+            if (terrainIndexBuffer != 0) GLES30.glDeleteBuffers(1, intArrayOf(terrainIndexBuffer), 0)
+            terrainVertexBuffer = 0
+            terrainIndexBuffer = 0
+            terrainIndexCount = 0
+            uploadedTerrainRevision = -1L
+            return
+        }
+        if (terrain.revision == uploadedTerrainRevision && terrainVertexBuffer != 0) return
+        val mesh = terrain.buildMesh()
+        val vertexCount = mesh.positions.size / 3
+        val interleaved = FloatArray(vertexCount * 12)
+        val layerColors = arrayOf(
+            floatArrayOf(0.20f, 0.42f, 0.14f),
+            floatArrayOf(0.38f, 0.36f, 0.33f),
+            floatArrayOf(0.72f, 0.60f, 0.38f),
+            floatArrayOf(0.88f, 0.93f, 0.98f)
+        )
+        for (i in 0 until vertexCount) {
+            val offset = i * 12
+            for (axis in 0..2) {
+                interleaved[offset + axis] = mesh.positions[i * 3 + axis]
+                interleaved[offset + 3 + axis] = mesh.normals[i * 3 + axis]
+            }
+            interleaved[offset + 6] = mesh.uvs[i * 2]
+            interleaved[offset + 7] = mesh.uvs[i * 2 + 1]
+            for (channel in 0..2) {
+                var color = 0f
+                for (layer in 0..3) color += mesh.materialWeights[i * 4 + layer] * layerColors[layer][channel]
+                interleaved[offset + 8 + channel] = color
+            }
+            interleaved[offset + 11] = 1f
+        }
+        val vertexData = ByteBuffer.allocateDirect(interleaved.size * 4).order(ByteOrder.nativeOrder())
+            .asFloatBuffer().put(interleaved).apply { position(0) }
+        val indexData = ByteBuffer.allocateDirect(mesh.indices.size * 4).order(ByteOrder.nativeOrder())
+            .asIntBuffer().put(mesh.indices).apply { position(0) }
+        if (terrainVertexBuffer == 0) {
+            val buffers = IntArray(2)
+            GLES30.glGenBuffers(2, buffers, 0)
+            terrainVertexBuffer = buffers[0]
+            terrainIndexBuffer = buffers[1]
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, terrainVertexBuffer)
+        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, interleaved.size * 4, vertexData, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, terrainIndexBuffer)
+        GLES30.glBufferData(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indices.size * 4, indexData, GLES30.GL_DYNAMIC_DRAW)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        terrainIndexCount = mesh.indices.size
+        uploadedTerrainRevision = mesh.revision
+    }
+
+    private fun drawTerrain() {
+        if (terrainVertexBuffer == 0 || terrainIndexCount == 0) return
+        Matrix.setIdentityM(model, 0)
+        Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
+        GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
+        GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
+        GLES30.glUniform4f(colorLocation, 1f, 1f, 1f, 1f)
+        GLES30.glUniform3f(materialLocation, 0f, 0.92f, 0f)
+        GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), 0f, 0f, 0f)
+        GLES30.glUniform1i(useVertexColorLocation, 1)
+        for (name in arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")) {
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, name), 0)
+        }
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, terrainVertexBuffer)
+        GLES30.glEnableVertexAttribArray(0)
+        GLES30.glEnableVertexAttribArray(1)
+        GLES30.glEnableVertexAttribArray(2)
+        GLES30.glEnableVertexAttribArray(vertexColorLocation)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 48, 0)
+        GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 48, 12)
+        GLES30.glVertexAttribPointer(2, 2, GLES30.GL_FLOAT, false, 48, 24)
+        GLES30.glVertexAttribPointer(vertexColorLocation, 4, GLES30.GL_FLOAT, false, 48, 32)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, terrainIndexBuffer)
+        GLES30.glDrawElements(GLES30.GL_TRIANGLES, terrainIndexCount, GLES30.GL_UNSIGNED_INT, 0)
+        GLES30.glDisableVertexAttribArray(vertexColorLocation)
+        GLES30.glDisableVertexAttribArray(2)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES30.glUniform1i(useVertexColorLocation, 0)
+    }
 
     private fun geometryFor(primitive: MeshPrimitive): PrimitiveGeometry {
         if (primitive == MeshPrimitive.CUBE) return PrimitiveGeometry(vertices, 36)

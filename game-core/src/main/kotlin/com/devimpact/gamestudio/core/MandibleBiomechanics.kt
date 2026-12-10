@@ -114,25 +114,25 @@ object MandibleBiomechanics {
         val height=(maxY-minY).coerceAtLeast(1e-5f)
         val depth=(maxZ-minZ).coerceAtLeast(1e-5f)
         val cx=(minX+maxX)*0.5f
-        val cy=minY+height*0.31f
+        val cy=minY+height*0.90f
         val cz=minZ+depth*0.50f
         val left=Float3(cx-width*0.19f, minY+height*0.48f, cz-depth*0.04f)
         val right=Float3(cx+width*0.19f, minY+height*0.48f, cz-depth*0.04f)
         val pivot=Float3(cx, (left.y+right.y)*0.5f, (left.z+right.z)*0.5f)
         val weights=mesh.vertices.map { v ->
             val normalizedY=(v.y-minY)/height
-            val lower=(1f-smoothstep(0.27f,0.55f,normalizedY))
+            val lower=smoothstep(0.79f,0.84f,normalizedY)*(1f-smoothstep(0.91f,0.96f,normalizedY))
             val lateral=1f-0.12f*(abs(v.x-cx)/(width*0.5f)).coerceIn(0f,1f)
             val frontFactor=if(v.z >= minZ+depth*0.20f) 1f else 0.78f
             (lower*lateral*frontFactor).coerceIn(0f,1f)
         }
         fun point(nx:Float, ny:Float, nz:Float)=Float3(cx+nx*width,minY+ny*height,minZ+nz*depth)
         val muscles=listOf(
-            MandibleMuscleAttachment(MASS,point(-0.25f,0.91f,0.48f),point(-0.18f,0.36f,0.54f),1f),
-            MandibleMuscleAttachment(TEMPORALIS,point(-0.16f,0.98f,0.36f),point(-0.12f,0.48f,0.47f),0.9f),
-            MandibleMuscleAttachment(MEDIAL_PTERYGOID,point(0.22f,0.55f,0.42f),point(0.17f,0.34f,0.48f),0.75f),
-            MandibleMuscleAttachment(LATERAL_PTERYGOID,point(0.10f,0.73f,0.66f),point(0.19f,0.48f,0.46f),0.65f),
-            MandibleMuscleAttachment(DIGASTRIC,point(0f,0.17f,0.42f),point(0f,0.36f,0.51f),0.45f)
+            MandibleMuscleAttachment(MASS,point(-0.25f,0.97f,0.48f),point(-0.18f,0.84f,0.54f),1f),
+            MandibleMuscleAttachment(TEMPORALIS,point(-0.16f,0.99f,0.36f),point(-0.12f,0.91f,0.47f),0.9f),
+            MandibleMuscleAttachment(MEDIAL_PTERYGOID,point(0.22f,0.91f,0.42f),point(0.17f,0.84f,0.48f),0.75f),
+            MandibleMuscleAttachment(LATERAL_PTERYGOID,point(0.10f,0.93f,0.66f),point(0.19f,0.91f,0.46f),0.65f),
+            MandibleMuscleAttachment(DIGASTRIC,point(0f,0.75f,0.42f),point(0f,0.84f,0.51f),0.45f)
         )
         return MandibleRig(mesh.vertices.size,left,right,pivot,weights,muscles,
             maximumOpeningRadians=0.62f,maximumProtrusion=depth*0.075f,maximumLateralExcursion=width*0.035f)

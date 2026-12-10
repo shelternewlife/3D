@@ -3880,6 +3880,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 runCatching { PromptParser.parse(updatedSource) }
                     .onSuccess { parsed ->
                         spec = parsed
+                        viewportCommandSequence += 1
+                        viewportCommand = Triple("FRAME_ALL", null, viewportCommandSequence)
+                        sendRunCommand("RESTART")
                         status = "Built '${definition.name}': ${report.vertexCount} vertices, ${report.triangleCount} triangles. Character settings applied; live 3D preview is rebuilding."
                     }
                     .onFailure { status = "Character was built, but the editor preview could not be updated: ${it.message}" }

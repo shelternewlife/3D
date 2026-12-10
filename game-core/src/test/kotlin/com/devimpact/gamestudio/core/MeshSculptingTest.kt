@@ -18,8 +18,8 @@ class MeshSculptingTest {
     @Test
     fun inflateAndDeflateChangeActualVertexPositions() {
         val source = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE)
-        val inflated = MeshSculpting.applyBrush(source, Float3(), 1f, 0.8f, SculptBrush.INFLATE)
-        val deflated = MeshSculpting.applyBrush(source, Float3(), 1f, 0.8f, SculptBrush.DEFLATE)
+        val inflated = MeshSculpting.applyBrush(source, Float3(), 1f, 0.8f, MeshSculptBrush.INFLATE)
+        val deflated = MeshSculpting.applyBrush(source, Float3(), 1f, 0.8f, MeshSculptBrush.DEFLATE)
         assertNotEquals(source.vertices, inflated.vertices)
         assertNotEquals(source.vertices, deflated.vertices)
         assertNotEquals(inflated.vertices, deflated.vertices)
@@ -28,8 +28,8 @@ class MeshSculptingTest {
     @Test
     fun smoothingAndFlatteningModifyOnlyTheirTargetedGeometry() {
         val source = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
-        val smoothed = MeshSculpting.applyBrush(source, Float3(), 1f, 0.6f, SculptBrush.SMOOTH)
-        val flattened = MeshSculpting.applyBrush(source, Float3(0f, 0.25f, 0f), 1f, 0.7f, SculptBrush.FLATTEN)
+        val smoothed = MeshSculpting.applyBrush(source, Float3(), 1f, 0.6f, MeshSculptBrush.SMOOTH)
+        val flattened = MeshSculpting.applyBrush(source, Float3(0f, 0.25f, 0f), 1f, 0.7f, MeshSculptBrush.FLATTEN)
         assertNotEquals(source.vertices, smoothed.vertices)
         assertNotEquals(source.vertices, flattened.vertices)
         assertTrue(flattened.vertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
@@ -129,13 +129,13 @@ class MeshSculptingTest {
         val source = base.copy(creaseWeights = mapOf(edgeKey to 4f))
 
         listOf(
-            SculptBrush.INFLATE,
-            SculptBrush.DEFLATE,
-            SculptBrush.SMOOTH,
-            SculptBrush.FLATTEN,
-            SculptBrush.PINCH,
-            SculptBrush.CLAY,
-            SculptBrush.CREASE
+            MeshSculptBrush.INFLATE,
+            MeshSculptBrush.DEFLATE,
+            MeshSculptBrush.SMOOTH,
+            MeshSculptBrush.FLATTEN,
+            MeshSculptBrush.PINCH,
+            MeshSculptBrush.CLAY,
+            MeshSculptBrush.CREASE
         ).forEach { brush ->
             val result = MeshSculpting.applyBrush(source, Float3(), 0.9f, 0.35f, brush)
             assertEquals("quad boundaries lost by $brush", source.quadFaces, result.quadFaces)

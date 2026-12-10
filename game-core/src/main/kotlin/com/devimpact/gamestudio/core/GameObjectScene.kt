@@ -2377,6 +2377,28 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.mandibleMuscleDriven = false
     }
 
+    /**
+     * Atomically assigns the Character Creator facial authoring payload to a scene character.
+     * Both systems are bound to the currently assigned editable surface; stale topology is rejected.
+     */
+    fun setCharacterFacialAuthoringData(
+        id: String,
+        facialRig: FacialRigComponent?,
+        facialBlendShapes: FacialBlendShapeComponent?
+    ) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Facial authoring data requires a CHARACTER object." }
+        val mesh = obj.editableMesh ?: error("The character has no editable bind mesh.")
+        require(facialRig == null || facialRig.bindVertexCount == mesh.vertices.size) {
+            "Facial rig bind topology does not match the character mesh."
+        }
+        require(facialBlendShapes == null || facialBlendShapes.bindVertexCount == mesh.vertices.size) {
+            "Facial blend-shape bind topology does not match the character mesh."
+        }
+        obj.facialRig = facialRig
+        obj.facialBlendShapes = facialBlendShapes
+    }
+
     fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {
         val obj = entries[id] ?: error("GameObject does not exist.")
         val rig = obj.facialRig ?: error("Generate a facial rig first.")

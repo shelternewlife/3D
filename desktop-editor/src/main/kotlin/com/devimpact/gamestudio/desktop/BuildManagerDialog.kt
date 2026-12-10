@@ -188,6 +188,12 @@ internal fun BuildManagerDialog(
             }
         }
         if (kind == IosBuildKind.ARCHIVE || kind == IosBuildKind.IPA) {
+            if (configuration.versionCode < 1) {
+                iosBuildStatus = "iOS build number must be at least 1."
+                return
+            }
+            runCatching { ProjectReleaseManager.saveVersionCode(selectedProject, configuration.versionCode) }
+                .onFailure { iosBuildStatus = "Could not save iOS build number: ${it.message}"; return }
             val lastReleased = ProjectReleaseManager.lastReleasedVersionCode(selectedProject, "IOS")
             if (configuration.versionCode <= lastReleased) {
                 iosBuildStatus = "iOS CURRENT_PROJECT_VERSION ${configuration.versionCode} must be greater than the last successful iOS release number $lastReleased."

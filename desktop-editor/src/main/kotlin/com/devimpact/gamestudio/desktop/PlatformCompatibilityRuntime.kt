@@ -87,6 +87,7 @@ object ProjectSettingsMigrations {
     fun migrate(project: File, settings: Properties): List<String> {
         require(project.isDirectory) { "Cannot migrate settings outside a valid project directory." }
         var schema = settings.getProperty("project.schemaVersion", "0").toIntOrNull() ?: 0
+        val originalSchema = schema
         require(schema in 0..CURRENT_SCHEMA) { "Project settings schema $schema is newer than this editor supports ($CURRENT_SCHEMA)." }
         val changes = mutableListOf<String>()
         while (schema < CURRENT_SCHEMA) {
@@ -111,7 +112,7 @@ object ProjectSettingsMigrations {
             val secureFiles = SecureProjectFiles(project)
             val settingsPath = ".devimpact/settings.properties"
             if (File(project, settingsPath).isFile) {
-                val backupPath = ".devimpact/migrations/settings-schema-$schema.properties"
+                val backupPath = ".devimpact/migrations/settings-schema-$originalSchema.properties"
                 if (!File(project, backupPath).exists()) secureFiles.write(backupPath, secureFiles.read(settingsPath))
             }
             val output = java.io.ByteArrayOutputStream()
@@ -147,6 +148,15 @@ object ProjectReleaseManager {
     fun nextVersionCode(project: File): Int {
         val settings = readProjectSettings(project)
         return (settings.getProperty("release.versionCode", "1").toIntOrNull() ?: 1).coerceAtLeast(1)
+    }
+
+    fun saveVersionCode(project: File, versionCode: Int) {
+        require(versionCode >= 1) { "Release build number must be at least 1." }
+        val settings = readProjectSettings(project)
+        settings.setProperty("release.versionCode", versionCode.toString())
+        val output = java.io.ByteArrayOutputStream()
+        settings.store(output, "GPlatform release metadata")
+        SecureProjectFiles(project).write(".devimpact/settings.properties", output.toByteArray())
     }
 
     fun recordSuccessfulRelease(project: File, platform: String, version: String, versionCode: Int, artifacts: List<File>, isRelease: Boolean = true) {

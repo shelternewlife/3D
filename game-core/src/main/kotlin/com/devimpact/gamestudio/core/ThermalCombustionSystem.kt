@@ -150,7 +150,8 @@ class ThermalCombustionSystem{
    if(remaining<=0.0001f){fires.remove(fire.id);objects[fire.objectId]=fuel.copy(remainingMassKg=remaining,burning=false);visualIds.remove(fire.id)?.let(scene::remove);smokeIds.remove(fire.id)?.let(scene::remove);events+=CombustionEvent("FUEL_EXHAUSTED",fire.id,fire.objectId,burnKg)}
    else{fires[fire.id]=updated;objects[fire.objectId]=fuel.copy(remainingMassKg=remaining)}
    events+=CombustionEvent("COMBUSTION_HEAT_RELEASED",fire.id,fire.objectId,burnKg*fuel.profile.heatOfCombustionMJPerKg)
-   if(burnKg>0f)events+=CombustionEvent("SMOKE_EMITTED",fire.id,fire.smokeObjectId,burnKg*fuel.profile.smokeYieldKgPerKg)\n   scene.find(fire.smokeObjectId)?.let{it.particleSystem=it.particleSystem?.copy(emissionRate=(52f+burnKg*fuel.profile.smokeYieldKgPerKg*1000f).coerceAtMost(240f))}
+   if(burnKg>0f)events+=CombustionEvent("SMOKE_EMITTED",fire.id,fire.smokeObjectId,burnKg*fuel.profile.smokeYieldKgPerKg)
+   scene.find(fire.smokeObjectId)?.let{it.particleSystem=it.particleSystem?.copy(emissionRate=(52f+burnKg*fuel.profile.smokeYieldKgPerKg*1000f).coerceAtMost(240f))}
   }
   objects.values.toList().forEach{state->
    val conduction=objects.values.filter{it.objectId!=state.objectId}.sumOf{other->

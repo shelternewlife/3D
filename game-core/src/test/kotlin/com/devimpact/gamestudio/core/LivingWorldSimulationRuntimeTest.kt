@@ -106,4 +106,40 @@ class LivingWorldSimulationRuntimeTest {
         assertFalse(world.recordRunnerMetrics("p1", 100, 2))
         assertEquals(afterFirst, world.snapshot().players.single().experience)
     }
+
+    @Test fun classesApplyMedicTraderAndEngineerMechanics() {
+        val world = LivingWorldSimulationRuntime(seed = 21)
+        world.connectPlayer(PlayerCharacter("medic", "Mira", CharacterClass.MEDIC, health = 40, inventory = mapOf("medkit" to 1)))
+        world.connectPlayer(PlayerCharacter("target", "Ari", CharacterClass.SCOUT, health = 20))
+        assertTrue(world.healPlayer("medic", "target"))
+        assertEquals(80, world.snapshot().players.first { it.id == "target" }.health)
+        assertEquals(0, world.snapshot().players.first { it.id == "medic" }.inventory["medkit"])
+
+        world.createCharacter("trader", "Nora", CharacterClass.TRADER)
+        world.createCharacter("scout", "Rafi", CharacterClass.SCOUT)
+        assertTrue(world.buy("trader", "food", 2))
+        assertTrue(world.buy("scout", "food", 2))
+        val traderCredits = world.snapshot().players.first { it.id == "trader" }.credits
+        val scoutCredits = world.snapshot().players.first { it.id == "scout" }.credits
+        assertEquals(86, traderCredits)
+        assertEquals(84, scoutCredits)
+
+        world.setProfession("trader", Profession.MERCHANT)
+        world.setProfession("scout", Profession.BUILDER)
+        val traderOrder = world.startProduction("trader", "food", 10)
+        val scoutOrder = world.startProduction("scout", "food", 10)
+        val orders = world.snapshot().production.associateBy { it.id }
+        assertTrue(orders.getValue(traderOrder).hoursRequired < orders.getValue(scoutOrder).hoursRequired)
+    }
+
+    @Test fun runnerProgressResetsCleanlyBetweenRuns() {
+        val world = LivingWorldSimulationRuntime()
+        world.createCharacter("p1", "Ari", CharacterClass.SCOUT)
+        world.recordRunnerMetrics("p1", 100, 5)
+        val firstRunXp = world.snapshot().players.single().experience
+        world.recordRunnerMetrics("p1", 0, 0)
+        world.recordRunnerMetrics("p1", 20, 1)
+        assertTrue(world.snapshot().players.single().experience > firstRunXp)
+    }
+
 }

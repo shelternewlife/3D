@@ -116,15 +116,16 @@ object EyeballMotionSystem {
             val xNorm = (t * 2f - 1f) * 0.94f
             val arch = sin((t * Math.PI).toFloat())
             val yNorm = (if (upper) 1f else -1f) * 0.78f * arch
-            val surface = sqrt((1.015f * 1.015f - xNorm * xNorm - yNorm * yNorm).coerceAtLeast(0f))
             val x = center.x + xNorm * rx
             val y = center.y + yNorm * ry
-            val z = center.z - rz * surface - 0.0005f
             // Two rows form a narrow, shaded lid margin with real surface area.
             for (row in 0..1) {
-                val offset = if (row == 0) 0f else (if (upper) -1f else 1f) * 0.004f * ry / 0.018f
+                val offset = if (row == 0) 0f else (if (upper) -1f else 1f) * 0.004f
+                val rowYNorm = yNorm + offset / ry
+                val surface = sqrt((1.015f * 1.015f - xNorm * xNorm - rowYNorm * rowYNorm).coerceAtLeast(0f))
+                val z = center.z - rz * surface - 0.0013f
                 vertices += GltfVertex(
-                    Vec3(x, y + offset, z - 0.0008f),
+                    Vec3(x, y + offset, z),
                     Vec3(0f, 0f, -1f),
                     t to row.toFloat()
                 )

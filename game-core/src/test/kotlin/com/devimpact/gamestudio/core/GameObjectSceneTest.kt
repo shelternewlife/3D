@@ -346,6 +346,26 @@ class GameObjectSceneTest {
     }
 
 
+    @Test fun characterSceneAcceptsAndSerializesCreatorFacialAuthoringData() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER)
+        val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
+        val mesh = EditableMesh(
+            vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+            indices = skin.indices,
+            quadFaces = skin.quadFaces
+        )
+        scene.setEditableMesh(character.id, mesh)
+        val rig = FacialRigging.setControl(FacialRigging.generate(mesh), "smile_left", 0.6f)
+        val blendShapes = FacialBlendShapes.setWeight(FacialBlendShapes.generate(mesh), "jaw_open", 0.45f)
+
+        scene.setCharacterFacialAuthoringData(character.id, rig, blendShapes)
+        val restored = GameObjectScene(scene.document()).find(character.id)!!
+
+        assertEquals(rig, restored.facialRig)
+        assertEquals(blendShapes, restored.facialBlendShapes)
+    }
+
     @Test fun mandibleRigDeformsCharacterAndSurvivesSceneDocumentRoundTrip() {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER)

@@ -715,6 +715,7 @@ fun CharacterCreatorDialog(
                     val d = loaded.manifest.definition
                     baseDefinition = d
                     facialRig = d.facialRig
+                    facialBindMesh = d.facialBindMesh
                     facialExpressions = d.facialBlendShapes
                     name = d.name
                     style = enumValueOf(d.appearance.style)

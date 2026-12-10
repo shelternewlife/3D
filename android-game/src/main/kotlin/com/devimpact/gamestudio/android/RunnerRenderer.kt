@@ -34,6 +34,9 @@ import com.devimpact.gamestudio.core.GltfTextureBinding
 import com.devimpact.gamestudio.core.GltfSkinning
 import com.devimpact.gamestudio.core.WorldEntityType
 import com.devimpact.gamestudio.core.LivingWorldSnapshot
+import com.devimpact.gamestudio.core.GameObjectSceneDocument
+import com.devimpact.gamestudio.core.PlatformSceneBridge
+import com.devimpact.gamestudio.core.PlatformSceneConversionResult
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -112,6 +115,36 @@ class RunnerRenderer(
     private var frameCounter = 0
     private val particles = ParticleEmitter3D(96, 0.72f, 0x3D5EED)
     private val scene = Scene3D()
+    private val pendingEditorScene = AtomicReference<PlatformSceneConversionResult?>(null)
+    private val importedEditorAssets = linkedMapOf<String, String>()
+    private var editorSceneGeneration = 0L
+
+    /**
+     * Converts the shared editor document off the GL thread and queues its real
+     * primitive geometry for upload/draw on the renderer thread.
+     */
+    fun setEditorSceneDocument(document: GameObjectSceneDocument): PlatformSceneConversionResult {
+        val converted = PlatformSceneBridge.convert(document)
+        pendingEditorScene.set(converted)
+        return converted
+    }
+
+    private fun applyPendingEditorScene() {
+        val converted = pendingEditorScene.getAndSet(null) ?: return
+        importedEditorAssets.forEach { (nodeId, assetId) ->
+            scene.removeNode(nodeId)
+            scene.removeAsset(assetId)
+        }
+        importedEditorAssets.clear()
+        editorSceneGeneration++
+        converted.scene.visibleNodes().forEach { (sourceNode, sourceAsset) ->
+            val assetId = "editor-${editorSceneGeneration}-${sourceAsset.id}"
+            val nodeId = "editor-${editorSceneGeneration}-${sourceNode.id}"
+            scene.registerAsset(sourceAsset.copy(id = assetId))
+            scene.addNode(sourceNode.copy(id = nodeId, assetId = assetId))
+            importedEditorAssets[nodeId] = assetId
+        }
+    }
     private val cameraRig = CameraRig()
     @Volatile private var replayPlayback: ReplayPlaybackController? = null
     @Volatile private var spectatorRuntime: CompetitiveIntegrityReplayRuntime? = null
@@ -559,6 +592,7 @@ class RunnerRenderer(
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        applyPendingEditorScene()
         val frameStart = System.nanoTime()
         val interval = targetFrameIntervalNanos
         val remaining = if (lastFrameNanos == 0L || interval == 0L) 0L else interval - (frameStart - lastFrameNanos)

@@ -75,6 +75,11 @@ class EyeballMotionSystemTest {
         assertEquals(4, closed.primitives.count { it.name.startsWith("eyelid-") })
         assertTrue(report.eyelidPrimitiveCount > 0)
         assertTrue(report.minimumLidClearance >= 1.014f, "Lid penetrated the eyeball: ${report.minimumLidClearance}")
+        assertTrue(report.testedLidVertices > 0)
+        assertTrue(report.correctedLidVertices > 0)
+        assertTrue(report.contactConstraintSatisfied)
+        assertEquals(0, report.invalidEyeTriangles)
+        assertTrue(report.minimumSurfaceClearance >= 0.00079f)
         assertTrue(closed.primitives.filter { it.name.startsWith("eyelid-") }.all { primitive ->
             primitive.indices.all { it in primitive.vertices.indices }
         })
@@ -95,6 +100,27 @@ class EyeballMotionSystemTest {
             rightBefore.flatMap { it.vertices }.map { it.position },
             rightAfter.flatMap { it.vertices }.map { it.position }
         )
+    }
+
+    @Test
+    fun eyelidContactUsesRotatedEyeSurfaceDuringAsymmetricGazeAndBlink() {
+        val model = ProceduralCharacterGenerator.create()
+        val (posed, report) = EyeballMotionSystem.apply(
+            model,
+            EyeMotionControls(
+                yawLeftDegrees = 22f,
+                pitchLeftDegrees = -14f,
+                yawRightDegrees = -17f,
+                pitchRightDegrees = 11f,
+                blinkLeft = 0.72f,
+                blinkRight = 0.28f
+            )
+        )
+        assertTrue(posed.primitives.filter { it.name.startsWith("eyelid-") }.isNotEmpty())
+        assertTrue(report.testedLidVertices > 0)
+        assertTrue(report.contactConstraintSatisfied)
+        assertEquals(0, report.invalidEyeTriangles)
+        assertTrue(report.minimumSurfaceClearance >= 0.00079f)
     }
 
     @Test

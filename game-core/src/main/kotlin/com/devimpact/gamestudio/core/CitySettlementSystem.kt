@@ -140,7 +140,7 @@ class CitySettlementSystem(private val scene:GameObjectScene,private val housing
  }
 
  fun registerFacility(settlementId:String,id:String,districtId:String,name:String,service:CityServiceKind,sceneObjectId:String,capacity:Int,coverageRadius:Float):CityFacility {
-  val city=requireSettlement(settlementId);require(city.districts.any{it.id==districtId}){"District does not exist."}
+  val city=requireSettlement(settlementId);val district=city.districts.firstOrNull{it.id==districtId}?:error("District does not exist.")
   require(id.isNotBlank() && city.facilities.none{it.id==id})
   val building=scene.find(sceneObjectId)?:error("Facility building is missing from the scene.")
   require(building.active && building.parentId==city.rootObjectId) { "Facility must be an active child of the settlement root." }

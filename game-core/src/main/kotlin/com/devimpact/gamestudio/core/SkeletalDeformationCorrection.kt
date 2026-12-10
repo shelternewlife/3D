@@ -191,8 +191,8 @@ object SkeletalDeformationCorrection {
             for (i in face.indices) {
                 val a = face[i]
                 val b = face[(i + 1) % face.size]
-                result[a].add(b)
-                result[b].add(a)
+                mutableResult[a].add(b)
+                mutableResult[b].add(a)
             }
         }
         return Array<Set<Int>>(mutableResult.size) { mutableResult[it] }

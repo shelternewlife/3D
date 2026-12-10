@@ -147,7 +147,9 @@ internal fun AnimationTimelineDialog(
                             val index = selectedKeyframe
                             val previous = frames.getOrNull(index - 1)?.timeSeconds ?: -0.001f
                             val next = frames.getOrNull(index + 1)?.timeSeconds ?: Float.MAX_VALUE
-                            val newTime = if (index == 0) 0f else playhead.coerceIn(previous + 0.001f, next - 0.001f)
+                            val lowerBound = previous + 0.0001f
+                            val upperBound = next - 0.0001f
+                            val newTime = if (index == 0) 0f else if (upperBound >= lowerBound) playhead.coerceIn(lowerBound, upperBound) else frames[index].timeSeconds
                             val updated = frames.toMutableList().also { it[index] = it[index].copy(timeSeconds = newTime) }.sortedBy { it.timeSeconds }
                             updateAnimator(animator.copy(keyframes = updated))
                             selectedKeyframe = updated.indexOfFirst { it.timeSeconds == newTime }

@@ -359,10 +359,11 @@ class GameObjectSceneTest {
         val rig = FacialRigging.setControl(FacialRigging.generate(mesh), "smile_left", 0.6f)
         val blendShapes = FacialBlendShapes.setWeight(FacialBlendShapes.generate(mesh), "jaw_open", 0.45f)
 
-        scene.setCharacterFacialAuthoringData(character.id, rig, blendShapes)
+        scene.setCharacterFacialAuthoringData(character.id, rig, blendShapes, mesh)
         val restored = GameObjectScene(scene.document()).find(character.id)!!
 
         assertEquals(rig, restored.facialRig)
+        assertEquals(mesh, restored.facialBindMesh)
         assertEquals(blendShapes, restored.facialBlendShapes)
     }
 

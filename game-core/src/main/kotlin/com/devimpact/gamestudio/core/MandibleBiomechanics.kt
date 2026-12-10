@@ -176,7 +176,7 @@ object MandibleBiomechanics {
             val a=muscles.associate { it.id to it.activation }
             val closing=(a[MASS] ?: 0f)*0.42f+(a[TEMPORALIS] ?: 0f)*0.34f+(a[MEDIAL_PTERYGOID] ?: 0f)*0.24f
             val openingDrive=(a[DIGASTRIC] ?: 0f)*0.62f+(a[LATERAL_PTERYGOID] ?: 0f)*0.38f
-            ((openingDrive-closing+0.5f)*rig.maximumOpeningRadians).coerceIn(0f,rig.maximumOpeningRadians)
+            ((openingDrive-closing)*rig.maximumOpeningRadians).coerceIn(0f,rig.maximumOpeningRadians)
         } else controls.opening*rig.maximumOpeningRadians
         val protrusion=controls.protrusion*rig.maximumProtrusion
         val lateral=controls.lateralExcursion*rig.maximumLateralExcursion

@@ -126,13 +126,22 @@ fun CharacterCreatorDialog(
     }
 
     @Composable
-    fun Measure(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onValue: (Float) -> Unit) {
+    fun Measure(
+        label: String,
+        value: Float,
+        range: ClosedFloatingPointRange<Float>,
+        invalidateBuild: Boolean = true,
+        onValue: (Float) -> Unit
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(label)
                 Text("%.2f".format(value))
             }
-            Slider(value = value, onValueChange = { onValue(it); buildResult = null }, valueRange = range)
+            Slider(value = value, onValueChange = {
+                onValue(it)
+                if (invalidateBuild) buildResult = null
+            }, valueRange = range)
         }
     }
 
@@ -319,7 +328,8 @@ fun CharacterCreatorDialog(
                     Measure(
                         group.name.replace('_', ' '),
                         muscleActivations.getValue(group),
-                        0f..1f
+                        0f..1f,
+                        invalidateBuild = false
                     ) { value -> muscleActivations = muscleActivations + (group to value) }
                 }
                 OutlinedButton(

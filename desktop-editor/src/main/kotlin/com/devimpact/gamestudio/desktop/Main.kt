@@ -3926,12 +3926,6 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     require(target.type == GameObjectType.CHARACTER) { "Morph Targets can only be applied to a CHARACTER mesh." }
                     val deformed = scene.applyMorphTargets(targetId, weights)
                     updateGameObjectScene(scene.document())
-                    val explicit = MorphTargets.definitions.joinToString("\n") { targetDefinition ->
-                        targetDefinition.label.lowercase() + " " + (weights[targetDefinition.id] ?: 0f)
-                    }
-                    val updatedSource = source.trimEnd() + "\n\nMORPH TARGET OVERRIDES\n" + explicit
-                    setEditorText(updatedSource)
-                    spec = PromptParser.parse(updatedSource)
                     status = "Applied " + weights.count { it.value > 0f } + " Morph Targets to the selected character's actual mesh (" + deformed.vertices.size + " vertices). The base mesh and weights are stored in the scene."
                 }.onFailure {
                     status = "Morph Targets were not applied: " + (it.message ?: it.javaClass.simpleName)

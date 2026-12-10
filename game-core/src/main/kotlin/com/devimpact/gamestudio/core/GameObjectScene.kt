@@ -441,7 +441,8 @@ data class GameObjectSceneDocument(
     val miningIndustry:MiningIndustrySnapshot = MiningIndustrySnapshot(),
     val financeProperty:FinancePropertySnapshot = FinancePropertySnapshot(),
     val businessOperations:BusinessOperationsSnapshot = BusinessOperationsSnapshot(),
-    val utilityNetworks:UtilityNetworkSnapshot = UtilityNetworkSnapshot()
+    val utilityNetworks:UtilityNetworkSnapshot = UtilityNetworkSnapshot(),
+    val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -466,6 +467,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     var utilityNetworkSnapshot:UtilityNetworkSnapshot = initial.utilityNetworks
         private set
     private var utilityNetworkRuntime:UtilityNetworkSystem = UtilityNetworkSystem(initial.utilityNetworks)
+    private var transportInfrastructureRuntime:TransportInfrastructureSystem = TransportInfrastructureSystem(initial.transportInfrastructure)
+    fun transportInfrastructureSystem():TransportInfrastructureSystem = transportInfrastructureRuntime
+    fun bindTransportInfrastructure(runtime:TransportInfrastructureSystem=TransportInfrastructureSystem(transportInfrastructureRuntime.snapshot())) { transportInfrastructureRuntime=runtime }
     fun utilityNetworkSystem():UtilityNetworkSystem = utilityNetworkRuntime
     fun bindUtilityNetworks(runtime:UtilityNetworkSystem=UtilityNetworkSystem(utilityNetworkSnapshot)) {
         utilityNetworkRuntime=runtime
@@ -895,6 +899,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         repeat(steps) {
             utilityNetworkRuntime.advance(this,dt)
             utilityNetworkSnapshot=utilityNetworkRuntime.snapshot()
+            transportInfrastructureRuntime.advance(this,dt)
             societySimulationRuntime?.advance(dt)
             farmingSimulationRuntime?.let { farm ->
                 farm.advance(this,dt)
@@ -3476,7 +3481,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         miningIndustry = miningIndustryRuntime.snapshot(),
         financeProperty = financePropertyRuntime.snapshot(),
         businessOperations = businessOperationsRuntime.snapshot(),
-        utilityNetworks = utilityNetworkRuntime.snapshot()
+        utilityNetworks = utilityNetworkRuntime.snapshot(),
+        transportInfrastructure = transportInfrastructureRuntime.snapshot()
     )
 
     private fun validateGraph() {

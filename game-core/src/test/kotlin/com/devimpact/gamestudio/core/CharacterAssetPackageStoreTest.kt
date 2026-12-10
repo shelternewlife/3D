@@ -23,7 +23,18 @@ class CharacterAssetPackageStoreTest {
             val file = File(directory, "scout.gcharacter")
             val texture = byteArrayOf(1, 2, 3, 4, 5, 6)
             val source = definition()
-            CharacterAssetPackageStore.save(file, source, mapOf("textures/cloth.bin" to texture, "notes/readme.txt" to "asset".toByteArray()))
+            val sculpted = MeshSculpting.applyBrush(
+                MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 8),
+                center = Float3(0f, 0f, 0.5f), radius = 0.8f, strength = 0.12f,
+                brush = SculptBrush.INFLATE
+            )
+            val bindings = listOf(CharacterMaterialAssetBinding(CharacterMaterialSlot.BASE_COLOR, "textures/cloth.bin"))
+            CharacterAssetPackageStore.save(
+                file, source,
+                mapOf("textures/cloth.bin" to texture, "notes/readme.txt" to "asset".toByteArray()),
+                editableMesh = sculpted,
+                materialBindings = bindings
+            )
             val loaded = CharacterAssetPackageStore.load(file)
 
             assertEquals(source, loaded.manifest.definition)
@@ -32,6 +43,10 @@ class CharacterAssetPackageStoreTest {
             assertTrue(loaded.model.vertexCount > 0)
             assertTrue(loaded.model.triangleCount > 0)
             assertEquals(CharacterBuildService.GENERATOR_ID, loaded.manifest.generator)
+            assertEquals(sculpted, loaded.editableMesh)
+            assertEquals(sculpted.vertices, loaded.editableMesh?.vertices)
+            assertEquals(bindings.single(), loaded.manifest.materialBindings.single())
+            assertArrayEquals(texture, loaded.materialBindings.getValue(CharacterMaterialSlot.BASE_COLOR).second)
         } finally {
             directory.deleteRecursively()
         }
@@ -69,6 +84,23 @@ class CharacterAssetPackageStoreTest {
             }
             assertThrows(IllegalArgumentException::class.java) {
                 CharacterAssetPackageStore.load(rewritten)
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+
+    @Test fun saveRejectsMaterialBindingToMissingAsset() {
+        val directory = createTempDir(prefix = "gplatform-character-")
+        try {
+            assertThrows(IllegalArgumentException::class.java) {
+                CharacterAssetPackageStore.save(
+                    File(directory, "missing-material.gcharacter"), definition(),
+                    materialBindings = listOf(
+                        CharacterMaterialAssetBinding(CharacterMaterialSlot.NORMAL, "textures/not-in-package.png")
+                    )
+                )
             }
         } finally {
             directory.deleteRecursively()

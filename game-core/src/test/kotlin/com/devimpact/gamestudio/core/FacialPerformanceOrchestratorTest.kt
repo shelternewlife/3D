@@ -48,7 +48,9 @@ class FacialPerformanceOrchestratorTest {
 
     @Test fun rejectsUnknownMorphTargetsAtTheLayerBoundary() {
         try {
-            FacialMotionLayer("invalid", 0, mapOf("not_a_morph_target" to 0.5f))
+            FacialPerformanceOrchestrator.resolve(
+                listOf(FacialMotionLayer("invalid", 0, mapOf("not_a_morph_target" to 0.5f)))
+            )
             throw AssertionError("Expected an unknown target to be rejected.")
         } catch (_: IllegalArgumentException) {
             assertTrue(true)
@@ -66,4 +68,31 @@ class FacialPerformanceOrchestratorTest {
         assertEquals(FacialConflictPolicy.PRIORITY_OVERRIDE, result.conflicts.single().policy)
     }
 
+    @Test fun editableBlendShapeSmileAndFrownAreArbitrated() {
+        val result = FacialPerformanceOrchestrator.resolve(
+            listOf(
+                FacialMotionLayer("expression", 20, mapOf("smile" to 0.8f, "cheek_raise_left" to 0.3f)),
+                FacialMotionLayer("manual", 20, mapOf("frown" to 0.8f))
+            ),
+            FacialBlendShapes.expressionIds.toSet()
+        )
+        assertEquals(0.5f, result.weights.getValue("smile"), 0.0001f)
+        assertEquals(0.5f, result.weights.getValue("frown"), 0.0001f)
+        assertEquals(0.3f, result.weights.getValue("cheek_raise_left"), 0.0001f)
+        assertEquals(FacialConflictRegion.MOUTH, result.conflicts.single().region)
+    }
+
+    @Test fun editableBlendShapeBlinkDominatesEyeWidenPerSide() {
+        val result = FacialPerformanceOrchestrator.resolve(
+            listOf(
+                FacialMotionLayer("blink", 30, mapOf("blink_left" to 0.75f)),
+                FacialMotionLayer("surprise", 20, mapOf("eye_wide_left" to 0.8f, "eye_wide_right" to 0.6f))
+            ),
+            FacialBlendShapes.expressionIds.toSet()
+        )
+        assertEquals(0.2f, result.weights.getValue("eye_wide_left"), 0.0001f)
+        assertEquals(0.6f, result.weights.getValue("eye_wide_right"), 0.0001f)
+        assertEquals(1, result.conflicts.size)
+        assertEquals(FacialConflictPolicy.CLOSURE_DOMINATES, result.conflicts.single().policy)
+    }
 }

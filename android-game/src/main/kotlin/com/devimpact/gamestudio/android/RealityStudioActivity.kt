@@ -134,7 +134,7 @@ class RealityStudioActivity : Activity() {
 
     override fun onPause() {
         gl.onPause()
-        session?.pause()
+        runCatching { session?.pause() }
         super.onPause()
     }
 
@@ -156,7 +156,10 @@ class RealityStudioActivity : Activity() {
     private fun capturePhoto(){
         val bitmap=Bitmap.createBitmap(gl.width.coerceAtLeast(1),gl.height.coerceAtLeast(1),Bitmap.Config.ARGB_8888)
         android.view.PixelCopy.request(gl,bitmap,{result->
-            if(result!=android.view.PixelCopy.SUCCESS){bitmap.recycle();toast("Could not capture the AR camera frame.");return@request}
+            if(result!=android.view.PixelCopy.SUCCESS){
+                bitmap.recycle()
+                toast("Could not capture the AR camera frame.")
+            }else{
             var savedUri:android.net.Uri?=null
             try{
                 val values=ContentValues().apply{
@@ -178,6 +181,7 @@ class RealityStudioActivity : Activity() {
                 savedUri?.let{runCatching{contentResolver.delete(it,null,null)}}
                 toast(failure.message?:"Photo save failed.")
             }finally{bitmap.recycle()}
+            }
         },ui)
     }
 

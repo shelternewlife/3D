@@ -1,0 +1,246 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlin.math.*
+
+/**
+ * Core anatomical facial skeleton and CPU reference skinning.
+ *
+ * This is a real joint hierarchy with bind matrices and per-vertex influences.
+ * It deliberately does not claim volumetric tissue simulation or renderer/GPU integration.
+ */
+@Serializable
+data class FacialJointDefinition(
+    val id: String,
+    val name: String,
+    val parentIndex: Int,
+    val bindPosition: Float3,
+    val influenceRadius: Float,
+    val enabled: Boolean = true
+) {
+    init {
+        require(id.isNotBlank() && name.isNotBlank())
+        require(parentIndex >= -1)
+        require(listOf(bindPosition.x, bindPosition.y, bindPosition.z).all(Float::isFinite))
+        require(influenceRadius.isFinite() && influenceRadius > 0f)
+    }
+}
+
+@Serializable
+data class FacialJointPose(
+    val translation: Float3 = Float3(),
+    /** Quaternion in glTF order x,y,z,w. */
+    val rotation: List<Float> = listOf(0f, 0f, 0f, 1f),
+    val scale: Float3 = Float3(1f, 1f, 1f)
+) {
+    init {
+        require(rotation.size == 4 && rotation.all(Float::isFinite))
+        require(listOf(translation.x, translation.y, translation.z, scale.x, scale.y, scale.z).all(Float::isFinite))
+        require(scale.x > 0f && scale.y > 0f && scale.z > 0f)
+        require(rotation.sumOf { (it * it).toDouble() } > 1e-12)
+    }
+}
+
+@Serializable
+data class FacialJointInfluence(val jointIndex: Int, val weight: Float) {
+    init { require(jointIndex >= 0 && weight.isFinite() && weight >= 0f) }
+}
+
+@Serializable
+data class FacialSkinWeights(
+    val vertexCount: Int,
+    val influences: List<List<FacialJointInfluence>>,
+    val maximumInfluences: Int = 4
+) {
+    init {
+        require(vertexCount >= 4 && influences.size == vertexCount)
+        require(maximumInfluences in 1..8)
+        require(influences.all { row ->
+            row.size <= maximumInfluences &&
+                row.map { it.jointIndex }.distinct().size == row.size &&
+                row.all { it.weight.isFinite() && it.weight >= 0f } &&
+                (row.isEmpty() || abs(row.sumOf { it.weight.toDouble() } - 1.0) < 1e-4)
+        })
+    }
+}
+
+@Serializable
+data class AnatomicalFacialRig(
+    val joints: List<FacialJointDefinition>,
+    /** Column-major inverse bind matrices, one 4x4 matrix per joint. */
+    val inverseBindMatrices: List<List<Float>>,
+    val weights: FacialSkinWeights,
+    val schemaVersion: Int = 1
+) {
+    init {
+        require(schemaVersion == 1)
+        require(joints.isNotEmpty() && inverseBindMatrices.size == joints.size)
+        require(inverseBindMatrices.all { it.size == 16 && it.all(Float::isFinite) })
+        require(joints.indices.all { i -> joints[i].parentIndex == -1 || joints[i].parentIndex in joints.indices && joints[i].parentIndex != i })
+        require(weights.influences.flatten().all { it.jointIndex in joints.indices })
+        validateHierarchy(joints)
+    }
+
+    companion object {
+        private fun validateHierarchy(joints: List<FacialJointDefinition>) {
+            val state = IntArray(joints.size)
+            fun visit(index: Int) {
+                require(state[index] != 1) { "Facial skeleton hierarchy contains a cycle." }
+                if (state[index] == 2) return
+                state[index] = 1
+                val parent = joints[index].parentIndex
+                if (parent >= 0) visit(parent)
+                state[index] = 2
+            }
+            joints.indices.forEach(::visit)
+        }
+    }
+}
+
+object AnatomicalFacialRigging {
+    private data class JointSeed(val id: String, val name: String, val parent: String, val x: Float, val y: Float, val z: Float, val radius: Float)
+
+    /**
+     * Creates a facial joint hierarchy from the selected head mesh bounds and binds it
+     * to that exact vertex order. Landmark placement is a deterministic anatomical
+     * template; production characters can subsequently edit joint positions/weights.
+     */
+    fun generate(mesh: EditableMesh, maximumInfluences: Int = 4): AnatomicalFacialRig {
+        require(mesh.vertices.size >= 4)
+        require(maximumInfluences in 1..8)
+        val minX = mesh.vertices.minOf { it.x }; val maxX = mesh.vertices.maxOf { it.x }
+        val minY = mesh.vertices.minOf { it.y }; val maxY = mesh.vertices.maxOf { it.y }
+        val minZ = mesh.vertices.minOf { it.z }; val maxZ = mesh.vertices.maxOf { it.z }
+        val width = (maxX - minX).coerceAtLeast(1e-5f)
+        val height = (maxY - minY).coerceAtLeast(1e-5f)
+        val depth = (maxZ - minZ).coerceAtLeast(1e-5f)
+        val cx = (minX + maxX) * 0.5f
+        val cz = (minZ + maxZ) * 0.5f
+        val front = minZ + depth * 0.18f
+        fun p(nx: Float, ny: Float, nz: Float = 0f) = Float3(cx + nx * width, minY + ny * height, front + nz * depth)
+        val seeds = listOf(
+            JointSeed("head","Head","",-0f,0.94f,0f,0.30f),
+            JointSeed("jaw","Jaw","head",0f,0.79f,0.02f,0.20f),
+            JointSeed("chin","Chin","jaw",0f,0.72f,0.10f,0.11f),
+            JointSeed("left_eye","Left Eye","head",-0.16f,0.88f,0.12f,0.09f),
+            JointSeed("right_eye","Right Eye","head",0.16f,0.88f,0.12f,0.09f),
+            JointSeed("left_upper_lid","Left Upper Eyelid","left_eye",-0.16f,0.905f,0.13f,0.065f),
+            JointSeed("left_lower_lid","Left Lower Eyelid","left_eye",-0.16f,0.865f,0.13f,0.065f),
+            JointSeed("right_upper_lid","Right Upper Eyelid","right_eye",0.16f,0.905f,0.13f,0.065f),
+            JointSeed("right_lower_lid","Right Lower Eyelid","right_eye",0.16f,0.865f,0.13f,0.065f),
+            JointSeed("left_brow_inner","Left Inner Brow","head",-0.09f,0.93f,0.10f,0.075f),
+            JointSeed("left_brow_outer","Left Outer Brow","left_brow_inner",-0.23f,0.93f,0.08f,0.075f),
+            JointSeed("right_brow_inner","Right Inner Brow","head",0.09f,0.93f,0.10f,0.075f),
+            JointSeed("right_brow_outer","Right Outer Brow","right_brow_inner",0.23f,0.93f,0.08f,0.075f),
+            JointSeed("nose_root","Nose Root","head",0f,0.87f,0.15f,0.075f),
+            JointSeed("nose_tip","Nose Tip","nose_root",0f,0.82f,0.19f,0.065f),
+            JointSeed("left_nostril","Left Nostril","nose_tip",-0.045f,0.805f,0.16f,0.05f),
+            JointSeed("right_nostril","Right Nostril","nose_tip",0.045f,0.805f,0.16f,0.05f),
+            JointSeed("upper_lip_center","Upper Lip Center","head",0f,0.765f,0.15f,0.065f),
+            JointSeed("lower_lip_center","Lower Lip Center","head",0f,0.735f,0.15f,0.065f),
+            JointSeed("left_mouth_corner","Left Mouth Corner","upper_lip_center",-0.105f,0.75f,0.13f,0.07f),
+            JointSeed("right_mouth_corner","Right Mouth Corner","upper_lip_center",0.105f,0.75f,0.13f,0.07f),
+            JointSeed("left_cheek","Left Cheek","head",-0.19f,0.79f,0.06f,0.12f),
+            JointSeed("right_cheek","Right Cheek","head",0.19f,0.79f,0.06f,0.12f),
+            JointSeed("forehead","Forehead","head",0f,0.975f,0f,0.12f)
+        )
+        val indices = seeds.mapIndexed { index, seed ->
+            val parent = if (seed.parent.isBlank()) -1 else seeds.indexOfFirst { it.id == seed.parent }
+            require(seed.parent.isBlank() || parent >= 0)
+            FacialJointDefinition(seed.id, seed.name, parent, p(seed.x, seed.y, seed.z), seed.radius * height)
+        }
+        val bindWorld = evaluateWorldMatrices(indices, List(indices.size) { FacialJointPose() })
+        val inverseBind = bindWorld.map { GltfSkinning.inverse(it).toList() }
+        val weights = generateWeights(mesh, indices, maximumInfluences)
+        return AnatomicalFacialRig(indices, inverseBind, weights)
+    }
+
+    /** Computes deterministic, normalized anatomical influence weights using joint volumes. */
+    fun generateWeights(mesh: EditableMesh, joints: List<FacialJointDefinition>, maximumInfluences: Int = 4): FacialSkinWeights {
+        require(joints.isNotEmpty() && maximumInfluences in 1..8)
+        val rows = mesh.vertices.map { vertex ->
+            val candidates = joints.mapIndexedNotNull { index, joint ->
+                if (!joint.enabled) return@mapIndexedNotNull null
+                val dx = vertex.x - joint.bindPosition.x
+                val dy = vertex.y - joint.bindPosition.y
+                val dz = vertex.z - joint.bindPosition.z
+                val distance = sqrt(dx*dx + dy*dy + dz*dz)
+                if (distance >= joint.influenceRadius * 2.5f) null else {
+                    val t = (distance / joint.influenceRadius).coerceAtLeast(0f)
+                    val falloff = exp(-0.5f * t * t)
+                    index to falloff
+                }
+            }.sortedByDescending { it.second }.take(maximumInfluences)
+            if (candidates.isEmpty()) emptyList()
+            else {
+                val total = candidates.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1e-12f)
+                candidates.map { FacialJointInfluence(it.first, it.second / total) }
+            }
+        }
+        return FacialSkinWeights(mesh.vertices.size, rows, maximumInfluences)
+    }
+
+    /** Evaluates local joint poses into column-major world matrices in hierarchy order. */
+    fun evaluateWorldMatrices(joints: List<FacialJointDefinition>, poses: List<FacialJointPose>): List<FloatArray> {
+        require(joints.isNotEmpty() && poses.size == joints.size)
+        // Constructor validation rejects cycles and invalid parent indices.
+        AnatomicalFacialRig(joints, joints.map { GltfSkinning.identity().toList() },
+            FacialSkinWeights(4, List(4) { emptyList() }))
+        val world = MutableList(joints.size) { GltfSkinning.identity() }
+        val done = BooleanArray(joints.size)
+        fun visit(index: Int) {
+            if (done[index]) return
+            val joint = joints[index]
+            val local = compose(
+                Float3(joint.bindPosition.x + poses[index].translation.x, joint.bindPosition.y + poses[index].translation.y, joint.bindPosition.z + poses[index].translation.z),
+                poses[index].rotation,
+                poses[index].scale
+            )
+            val parent = joint.parentIndex
+            if (parent >= 0) {
+                visit(parent)
+                world[index] = GltfSkinning.multiply(world[parent], local)
+            } else world[index] = local
+            done[index] = true
+        }
+        joints.indices.forEach(::visit)
+        return world
+    }
+
+    /** Applies linear blend skinning to the actual EditableMesh positions. */
+    fun deform(mesh: EditableMesh, rig: AnatomicalFacialRig, poses: List<FacialJointPose>): EditableMesh {
+        require(mesh.vertices.size == rig.weights.vertexCount) { "Facial skin weights no longer match mesh topology." }
+        require(poses.size == rig.joints.size)
+        val world = evaluateWorldMatrices(rig.joints, poses)
+        val palette = world.indices.map { i ->
+            GltfSkinning.multiply(world[i], rig.inverseBindMatrices[i].toFloatArray())
+        }
+        val vertices = mesh.vertices.mapIndexed { vertexIndex, vertex ->
+            val influences = rig.weights.influences[vertexIndex]
+            if (influences.isEmpty()) vertex else {
+                val source = floatArrayOf(vertex.x, vertex.y, vertex.z, 1f)
+                var x = 0f; var y = 0f; var z = 0f; var total = 0f
+                influences.forEach { influence ->
+                    val m = palette[influence.jointIndex]
+                    val w = influence.weight
+                    x += (m[0]*source[0] + m[4]*source[1] + m[8]*source[2] + m[12]) * w
+                    y += (m[1]*source[0] + m[5]*source[1] + m[9]*source[2] + m[13]) * w
+                    z += (m[2]*source[0] + m[6]*source[1] + m[10]*source[2] + m[14]) * w
+                    total += w
+                }
+                if (total <= 1e-8f) vertex else Float3(x/total, y/total, z/total)
+            }
+        }
+        return mesh.copy(vertices = vertices)
+    }
+
+    private fun compose(t: Float3, qValues: List<Float>, s: Float3): FloatArray {
+        val x=qValues[0]; val y=qValues[1]; val z=qValues[2]; val w=qValues[3]
+        val out=GltfSkinning.identity()
+        out[0]=(1f-2f*(y*y+z*z))*s.x; out[1]=(2f*(x*y+z*w))*s.x; out[2]=(2f*(x*z-y*w))*s.x
+        out[4]=(2f*(x*y-z*w))*s.y; out[5]=(1f-2f*(x*x+z*z))*s.y; out[6]=(2f*(y*z+x*w))*s.y
+        out[8]=(2f*(x*z+y*w))*s.z; out[9]=(2f*(y*z-x*w))*s.z; out[10]=(1f-2f*(x*x+y*y))*s.z
+        out[12]=t.x; out[13]=t.y; out[14]=t.z
+        return out
+    }
+}

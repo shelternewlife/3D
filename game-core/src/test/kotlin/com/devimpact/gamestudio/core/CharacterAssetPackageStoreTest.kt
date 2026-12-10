@@ -113,6 +113,7 @@ class CharacterAssetPackageStoreTest {
             val loaded = CharacterAssetPackageStore.load(file)
 
             assertEquals(rig, loaded.manifest.definition.facialRig)
+            assertEquals(mesh, loaded.manifest.definition.facialBindMesh)
             assertEquals(shapes, loaded.manifest.definition.facialBlendShapes)
             assertEquals(source, loaded.manifest.definition)
         } finally {

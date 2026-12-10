@@ -1,0 +1,89 @@
+package com.devimpact.gamestudio.core
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.io.File
+import java.io.FileOutputStream
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+
+class CharacterAssetPackageStoreTest {
+    private fun definition() = CharacterDefinition(
+        id = "character-scout",
+        name = "Scout",
+        body = CharacterBodyDefinition(heightMeters = 1.82f, muscularity = 0.62f),
+        appearance = CharacterAppearanceDefinition(hairColor = "BROWN"),
+        morphWeights = mapOf("eye_blink" to 0.2f),
+        tags = setOf("military", "scout")
+    )
+
+    @Test fun packageRoundTripRestoresDefinitionAssetsAndRebuiltGeometry() {
+        val directory = createTempDir(prefix = "gplatform-character-")
+        try {
+            val file = File(directory, "scout.gcharacter")
+            val texture = byteArrayOf(1, 2, 3, 4, 5, 6)
+            val source = definition()
+            CharacterAssetPackageStore.save(file, source, mapOf("textures/cloth.bin" to texture, "notes/readme.txt" to "asset".toByteArray()))
+            val loaded = CharacterAssetPackageStore.load(file)
+
+            assertEquals(source, loaded.manifest.definition)
+            assertArrayEquals(texture, loaded.assets.getValue("textures/cloth.bin"))
+            assertEquals("asset", loaded.assets.getValue("notes/readme.txt").toString(Charsets.UTF_8))
+            assertTrue(loaded.model.vertexCount > 0)
+            assertTrue(loaded.model.triangleCount > 0)
+            assertEquals(CharacterBuildService.GENERATOR_ID, loaded.manifest.generator)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun saveRejectsUnsafeAssetPaths() {
+        val directory = createTempDir(prefix = "gplatform-character-")
+        try {
+            val file = File(directory, "unsafe.gcharacter")
+            assertThrows(IllegalArgumentException::class.java) {
+                CharacterAssetPackageStore.save(file, definition(), mapOf("../outside.bin" to byteArrayOf(1)))
+            }
+            assertFalse(file.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun loadRejectsModifiedAssetBytes() {
+        val directory = createTempDir(prefix = "gplatform-character-")
+        try {
+            val file = File(directory, "tampered.gcharacter")
+            CharacterAssetPackageStore.save(file, definition(), mapOf("textures/base.bin" to byteArrayOf(1, 2, 3)))
+            val rewritten = File(directory, "rewritten.zip")
+            ZipOutputStream(FileOutputStream(rewritten)).use { zip ->
+                java.util.zip.ZipInputStream(file.inputStream()).use { input ->
+                    while (true) {
+                        val entry = input.nextEntry ?: break
+                        val bytes = input.readBytes()
+                        zip.putNextEntry(ZipEntry(entry.name))
+                        zip.write(if (entry.name == "assets/textures/base.bin") byteArrayOf(9, 9, 9) else bytes)
+                        zip.closeEntry()
+                    }
+                }
+            }
+            assertThrows(IllegalArgumentException::class.java) {
+                CharacterAssetPackageStore.load(rewritten)
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test fun saveRejectsInvalidCharacterDefinition() {
+        val directory = createTempDir(prefix = "gplatform-character-")
+        try {
+            val invalid = definition().copy(body = CharacterBodyDefinition(heightMeters = 3.5f))
+            assertThrows(IllegalArgumentException::class.java) {
+                CharacterAssetPackageStore.save(File(directory, "invalid.gcharacter"), invalid)
+            }
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+}

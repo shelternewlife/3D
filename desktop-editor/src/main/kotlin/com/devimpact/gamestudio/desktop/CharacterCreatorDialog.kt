@@ -301,11 +301,11 @@ fun CharacterCreatorDialog(
                         }
                     ) { Text("Reset facial pose") }
                 }
-                fun FacialControl(label: String, id: String, value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f) {
+                @Composable fun FacialControl(label: String, id: String, value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f) {
                     Measure(label, value, range, invalidateBuild = false) { next ->
                         runCatching {
-                            val rig = facialRig ?: error("Generate the facial rig first.")
-                            val bind = facialBindMesh ?: error("Facial bind mesh is missing.")
+                            val rig = facialRig ?: kotlin.error("Generate the facial rig first.")
+                            val bind = facialBindMesh ?: kotlin.error("Facial bind mesh is missing.")
                             val updated = FacialRigging.setControl(rig, id, next)
                             editableMesh = FacialRigging.deform(bind, updated)
                             facialRig = updated

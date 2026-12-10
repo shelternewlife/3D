@@ -216,6 +216,47 @@ data class MaterialComponent(
 }
 
 @Serializable
+data class CharacterMaterialLayerComponent(
+    val materialName: String,
+    val indexStart: Int,
+    val indexCount: Int,
+    val color: Float3,
+    val alpha: Float = 1f,
+    val metallic: Float = 0f,
+    val roughness: Float = 1f,
+    val emissive: Float3 = Float3(),
+    val baseColorImage: ByteArray? = null,
+    val metallicRoughnessImage: ByteArray? = null,
+    val normalImage: ByteArray? = null,
+    val occlusionImage: ByteArray? = null,
+    val emissiveImage: ByteArray? = null,
+    val baseColorTexCoord: Int = 0,
+    val baseColorUvOffset: Pair<Float, Float> = 0f to 0f,
+    val baseColorUvScale: Pair<Float, Float> = 1f to 1f,
+    val baseColorUvRotation: Float = 0f
+) {
+    init {
+        require(materialName.isNotBlank() && indexStart >= 0 && indexCount > 0 && indexCount % 3 == 0)
+        require(listOf(color.x, color.y, color.z, emissive.x, emissive.y, emissive.z, alpha, metallic, roughness, baseColorUvRotation).all { it.isFinite() })
+        require(listOf(color.x, color.y, color.z, emissive.x, emissive.y, emissive.z, alpha, metallic, roughness).all { it in 0f..1f })
+        require(baseColorTexCoord in 0..7)
+        require(listOf(baseColorUvOffset.first, baseColorUvOffset.second, baseColorUvScale.first, baseColorUvScale.second).all { it.isFinite() })
+        require(listOf(baseColorImage, metallicRoughnessImage, normalImage, occlusionImage, emissiveImage).filterNotNull().all { it.size <= 64 * 1024 * 1024 })
+    }
+}
+
+@Serializable
+data class CharacterMaterialSetComponent(
+    val layers: List<CharacterMaterialLayerComponent>
+) {
+    init {
+        require(layers.isNotEmpty() && layers.size <= 256)
+        require(layers.map { it.materialName }.distinct().size == layers.size)
+        require(layers.zipWithNext().all { (a, b) -> a.indexStart + a.indexCount <= b.indexStart })
+    }
+}
+
+@Serializable
 data class ColliderComponent(val shape: ColliderShape = ColliderShape.BOX, val isTrigger: Boolean = false, val radius: Float = 0.5f, val height: Float = 1f, val enabled: Boolean = true, val showGizmo: Boolean = false) {
     init { require(radius.isFinite() && radius > 0f && height.isFinite() && height > 0f) }
 }
@@ -343,6 +384,8 @@ data class GameObject(
     /** Active reusable Morph Target weights applied to morphBaseMesh. */
     var morphWeights: Map<String, Float> = emptyMap(),
     var material: MaterialComponent? = null,
+    /** Per-primitive PBR materials and embedded texture bytes imported from a .gcharacter package. */
+    var characterMaterialSet: CharacterMaterialSetComponent? = null,
     var collider: ColliderComponent? = null,
     var rigidBody: RigidBodyComponent? = null,
     var audioSource: AudioSourceComponent? = null,

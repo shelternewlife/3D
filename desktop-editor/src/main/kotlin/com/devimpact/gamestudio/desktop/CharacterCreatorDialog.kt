@@ -62,6 +62,7 @@ fun CharacterCreatorDialog(
     var anatomicalControls by remember { mutableStateOf(CharacterMeshControl.values().associateWith { 0f }) }
     var anatomicalRig by remember { mutableStateOf<AutoRigComponent?>(null) }
     var topologyReport by remember { mutableStateOf<HumanTopologyReport?>(null) }
+    var preTopologyMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -204,6 +205,7 @@ fun CharacterCreatorDialog(
                         runCatching {
                             val sourceMesh = editableMesh ?: error("Attach an editable character mesh first.")
                             val result = HumanAnimationTopology.build(sourceMesh, AutoRigging.generate(sourceMesh))
+                            preTopologyMesh = sourceMesh
                             editableMesh = result.mesh
                             anatomicalRig = result.rig
                             topologyReport = result.report
@@ -215,10 +217,25 @@ fun CharacterCreatorDialog(
                 ) { Text("Build anatomical quad topology") }
                 topologyReport?.let { report ->
                     Text(
-                        "Topology: ${report.quadFaceCount} quads • ${report.anatomicalLoops.size} anatomical loops • ${report.boundaryEdgeCount} boundaries • ${report.nonManifoldEdgeCount} non-manifold edges • animation ready: ${report.animationReady}",
+                        "Topology: ${report.quadFaceCount} quads • ${report.anatomicalLoops.size} detected loops • ${report.boundaryEdgeCount} boundaries • ${report.nonManifoldEdgeCount} non-manifold edges • animation ready: ${report.animationReady}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Detected loops are cross-sectional support cuts; they are not eyelid, lip or nostril feature loops.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 }
+                OutlinedButton(
+                    enabled = preTopologyMesh != null,
+                    onClick = {
+                        editableMesh = preTopologyMesh
+                        preTopologyMesh = null
+                        anatomicalRig = null
+                        topologyReport = null
+                        error = null
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Restore mesh before topology rebuild") }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { anatomicalControls = anatomicalControls.mapValues { 0f } }) {
                         Text("Reset deformation")
@@ -228,6 +245,9 @@ fun CharacterCreatorDialog(
                         onClick = {
                             runCatching {
                                 editableMesh = CharacterMeshDeformation.apply(editableMesh!!, anatomicalControls)
+                                anatomicalRig = null
+                                topologyReport = null
+                                preTopologyMesh = null
                                 anatomicalControls = anatomicalControls.mapValues { 0f }
                                 error = null
                             }.onFailure { error = it.message ?: "Anatomical deformation failed." }

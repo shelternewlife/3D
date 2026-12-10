@@ -27,7 +27,32 @@ data class ParticleEffect3D(
     }
 }
 
-data class ContinuousParticleEmitter3D(
+
+/** Per-emitter authoring controls for lifetime, velocity spread, size, gravity and drag. */
+data class ParticleEmissionProfile3D(
+    val kind: ParticleEffectKind,
+    val direction: Vec3 = Vec3(0f, 1f, 0f),
+    val spread: Vec3 = Vec3(0.5f, 0.5f, 0.5f),
+    val speedMin: Float = 1f,
+    val speedMax: Float = 4f,
+    val lifetimeMin: Float = 0.5f,
+    val lifetimeMax: Float = 2f,
+    val sizeMin: Float = 0.04f,
+    val sizeMax: Float = 0.16f,
+    val color: Vec3 = Vec3(1f, 1f, 1f),
+    val gravity: Float = 9.81f,
+    val drag: Float = 0.1f
+) {
+    init {
+        require(listOf(direction.x,direction.y,direction.z,spread.x,spread.y,spread.z,color.x,color.y,color.z).all { it.isFinite() })
+        require(spread.x >= 0f && spread.y >= 0f && spread.z >= 0f)
+        require(speedMin.isFinite() && speedMax.isFinite() && speedMin >= 0f && speedMax >= speedMin && speedMax <= 500f)
+        require(lifetimeMin.isFinite() && lifetimeMax.isFinite() && lifetimeMin > 0f && lifetimeMax >= lifetimeMin && lifetimeMax <= 3600f)
+        require(sizeMin.isFinite() && sizeMax.isFinite() && sizeMin > 0f && sizeMax >= sizeMin && sizeMax <= 100f)
+        require(gravity.isFinite() && gravity in -100f..100f && drag.isFinite() && drag in 0f..100f)
+    }
+}
+\ndata class ContinuousParticleEmitter3D(
     val id: String,
     val kind: ParticleEffectKind,
     val position: Vec3,
@@ -62,6 +87,23 @@ class ParticleEffectSystem3D(
         require(listOf(origin.x, origin.y, origin.z).all { it.isFinite() })
         val amount = count.coerceIn(0, capacity - particles.size)
         repeat(amount) { particles += createParticle(kind, origin) }
+        return amount
+    }
+
+    /** Emits particles using editable velocity spread, speed, lifetime and size ranges. */
+    fun emitConfigured(profile: ParticleEmissionProfile3D, origin: Vec3, count: Int): Int {
+        require(listOf(origin.x,origin.y,origin.z).all { it.isFinite() })
+        val amount = count.coerceIn(0, capacity - particles.size)
+        val length = sqrt(profile.direction.x*profile.direction.x + profile.direction.y*profile.direction.y + profile.direction.z*profile.direction.z).coerceAtLeast(0.000001f)
+        val direction = Vec3(profile.direction.x/length, profile.direction.y/length, profile.direction.z/length)
+        repeat(amount) {
+            val vx = direction.x * randomRange(profile.speedMin, profile.speedMax) + randomSigned() * profile.spread.x
+            val vy = direction.y * randomRange(profile.speedMin, profile.speedMax) + randomSigned() * profile.spread.y
+            val vz = direction.z * randomRange(profile.speedMin, profile.speedMax) + randomSigned() * profile.spread.z
+            particles += ParticleEffect3D(profile.kind, origin, Vec3(vx,vy,vz), 0f,
+                randomRange(profile.lifetimeMin,profile.lifetimeMax), randomRange(profile.sizeMin,profile.sizeMax),
+                profile.color, randomUnit()*6.2831853f, profile.drag, profile.gravity)
+        }
         return amount
     }
 
@@ -148,5 +190,5 @@ class ParticleEffectSystem3D(
         randomState = randomState * 6364136223846793005L + 1442695040888963407L
         return ((randomState ushr 40) and 0xFFFFFF).toFloat() / 0xFFFFFF
     }
-    private fun randomSigned() = randomUnit() * 2f - 1f
+    private fun randomSigned() = randomUnit() * 2f - 1f\n    private fun randomRange(min: Float, max: Float) = min + (max-min)*randomUnit()
 }

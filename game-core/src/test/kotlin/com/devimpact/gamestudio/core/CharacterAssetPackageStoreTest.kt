@@ -61,6 +61,37 @@ class CharacterAssetPackageStoreTest {
         }
     }
 
+    @Test fun packageRoundTripRestoresAnatomicalMusclesAndSimulationSettings() {
+        val directory = createTempDir(prefix = "gplatform-muscle-package-")
+        try {
+            val file = File(directory, "muscles.gcharacter")
+            val anatomy = AnatomicalMuscleDefinition(
+                id = "biceps-left", name = "Biceps Brachii", region = "upper-arm",
+                origin = Float3(-0.08f, 0.35f, 0f), insertion = Float3(-0.08f, 0.05f, 0f),
+                fiberDirection = Float3(0f, -1f, 0f), physiologicalCrossSectionArea = 0.0008f,
+                optimalFiberLength = 0.28f, tendonSlackLength = 0.12f, tendonStiffness = 12000f,
+                tendonDamping = 15f, maximumIsometricForce = 350f, maximumContractionVelocity = 8f
+            )
+            val attachment = MuscleAttachment(
+                id = anatomy.id, origin = anatomy.origin, insertion = anatomy.insertion,
+                influenceRadius = 0.09f, activation = 0.25f
+            )
+            val settings = MuscleSimulationSettings(tissueStiffness = 0.42f, relaxationIterations = 5,
+                maximumVertexDisplacement = 0.18f)
+            CharacterAssetPackageStore.save(
+                file, definition(), muscleAnatomy = listOf(anatomy),
+                muscleAttachments = listOf(attachment), muscleSettings = settings
+            )
+            val loaded = CharacterAssetPackageStore.load(file)
+            assertEquals(2, loaded.manifest.formatVersion)
+            assertEquals(listOf(anatomy), loaded.manifest.muscleAnatomy)
+            assertEquals(listOf(attachment), loaded.manifest.muscleAttachments)
+            assertEquals(settings, loaded.manifest.muscleSettings)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun saveRejectsUnsafeAssetPaths() {
         val directory = createTempDir(prefix = "gplatform-character-")
         try {

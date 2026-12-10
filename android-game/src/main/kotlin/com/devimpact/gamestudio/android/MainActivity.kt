@@ -85,7 +85,8 @@ class MainActivity : Activity() {
             setEGLContextClientVersion(3)
             isFocusable = true
             isFocusableInTouchMode = true
-            runnerRenderer = RunnerRenderer(engine) { frame: EngineSnapshot ->
+            val deviceProfile = AndroidDevicePerformanceProfile.detect(this)
+        runnerRenderer = RunnerRenderer(engine) { frame: EngineSnapshot ->
                 runOnUiThread {
                     hud.text = if (frame.isGameOver) {
                         "GAME OVER  •  SCORE ${frame.score}  •  SWIPE TO RESTART"
@@ -95,6 +96,7 @@ class MainActivity : Activity() {
                 }
             }
             setRenderer(runnerRenderer)
+            setShadowMapResolution(deviceProfile.shadowMapResolution)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             requestFocus()
         }
@@ -102,7 +104,7 @@ class MainActivity : Activity() {
         hud = TextView(this).apply {
             text = "SCORE 0     COINS 0     SWIPE TO MOVE"
             setTextColor(Color.WHITE)
-            textSize = 15f
+            textSize = if (deviceProfile.screenWidthDp < 360) 13f else if (deviceProfile.screenWidthDp >= 600) 18f else 15f
             setPadding(22, 18, 22, 18)
             setBackgroundColor(0x77081120)
         }
@@ -113,7 +115,7 @@ class MainActivity : Activity() {
                 else -> "SWIPE LEFT / RIGHT TO MOVE     UP TO JUMP     DOWN TO SLIDE"
             }
             setTextColor(Color.WHITE)
-            textSize = 11f
+            textSize = if (deviceProfile.screenWidthDp < 360) 9f else if (deviceProfile.screenWidthDp >= 600) 13f else 11f
             gravity = Gravity.CENTER
             setPadding(12, 14, 12, 18)
             setBackgroundColor(0x77081120)
@@ -166,9 +168,11 @@ class MainActivity : Activity() {
         }
         val root = FrameLayout(this)
         root.addView(surface, FrameLayout.LayoutParams(-1, -1))
-        root.addView(topBar, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
-        root.addView(controls, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        val adaptiveWidth = if (deviceProfile.screenWidthDp >= 600) (560 * resources.displayMetrics.density).toInt() else -1
+        root.addView(topBar, FrameLayout.LayoutParams(adaptiveWidth, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        root.addView(controls, FrameLayout.LayoutParams(adaptiveWidth, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
         setContentView(root)
+        window.decorView.contentDescription = "Performance profile: ${deviceProfile.tier}; layout: ${deviceProfile.layout}"
         adMob = AdMobController(this)
         adMob.attachBanner(bannerSlot)
         adMob.attachNativeSlot(nativeAdSlot)

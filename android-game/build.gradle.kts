@@ -54,7 +54,7 @@ android {
         applicationId = providers.gradleProperty("devimpactApplicationId").orElse("com.devimpact.generated.game").get()
         minSdk = providers.gradleProperty("devimpactMinSdk").orElse("26").get().toInt()
         targetSdk = providers.gradleProperty("devimpactTargetSdk").orElse("35").get().toInt()
-        versionCode = 1
+        versionCode = providers.gradleProperty("devimpactVersionCode").orElse("1").get().toInt()
         versionName = providers.gradleProperty("devimpactVersion").orElse("1.0.0").get()
         manifestPlaceholders["devimpactScreenOrientation"] =
             providers.gradleProperty("devimpactScreenOrientation").orElse("portrait").get()

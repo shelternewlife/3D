@@ -103,6 +103,7 @@ internal fun readProjectSettings(project: File): Properties = Properties().apply
     defaultProjectSettingValues(project).forEach { (key, value) -> setProperty(key, value) }
     val file = File(project, ".devimpact/settings.properties")
     if (file.isFile) SecureProjectFiles(project).read(".devimpact/settings.properties").inputStream().use(::load)
+    ProjectSettingsMigrations.migrate(project, this)
 }
 
 private fun writeProjectSettings(project: File, values: Properties) {

@@ -73,7 +73,8 @@ object IosXcodeProjectGenerator {
             } else false
         }
         File(appDir, "Frameworks").mkdirs()
-        File(projectBundle, "project.pbxproj").writeText(pbx(name, bundleId, version, repo.canonicalPath), Charsets.UTF_8)
+        val buildNumber = (adMobSettings.getProperty("release.versionCode", "1").toIntOrNull() ?: 1).coerceAtLeast(1)
+        File(projectBundle, "project.pbxproj").writeText(pbx(name, bundleId, version, repo.canonicalPath, buildNumber), Charsets.UTF_8)
         val schemeDir = File(projectBundle, "xcshareddata/xcschemes").apply { mkdirs() }
         File(schemeDir, "$name.xcscheme").writeText(sharedScheme(name), Charsets.UTF_8)
         File(appDir, "README-iOS.md").writeText(readme(name, bundleId, orientation, hasManifest), Charsets.UTF_8)
@@ -441,7 +442,7 @@ $adsPlist
     }
     private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
 
-    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String): String {
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String, buildNumber: Int): String {
         val ids = (1..50).associateWith { "%024X".format(it) }
         fun id(n: Int) = ids.getValue(n)
         val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
@@ -498,7 +499,7 @@ ${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; product
 ${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
 ${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
 ${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
-${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = $buildNumber; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
 ${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
 ${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 ${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };

@@ -16,6 +16,7 @@ enum class BuildTarget { WINDOWS, ANDROID, LINUX, WEB }
 data class BuildConfiguration(
     val target: BuildTarget = BuildTarget.ANDROID,
     val version: String = "1.0.0",
+    val versionCode: Int = 1,
     val outputDirectory: String = "build/outputs",
     val applicationId: String = "com.devimpact.generated.game",
     val compileSdk: Int = 35,
@@ -71,6 +72,7 @@ object BuildManager {
         return BuildConfiguration(
             target = runCatching { BuildTarget.valueOf(legacy.getProperty("target", "ANDROID")) }.getOrDefault(BuildTarget.ANDROID),
             version = projectSettings.getProperty("project.version", legacy.getProperty("version", "0.1.0")),
+            versionCode = projectSettings.getProperty("release.versionCode", "1").toIntOrNull()?.coerceAtLeast(1) ?: 1,
             outputDirectory = projectSettings.getProperty("build.outputDirectory", legacy.getProperty("outputDirectory", "build/outputs")),
             applicationId = projectSettings.getProperty("build.applicationId", "com.devimpact.generated.game"),
             compileSdk = projectSettings.getProperty("build.compileSdk", "35").toIntOrNull() ?: 35,
@@ -92,6 +94,7 @@ object BuildManager {
     fun saveConfiguration(projectDirectory: File?, configuration: BuildConfiguration) {
         requireNotNull(projectDirectory) { "Save/open a game project before saving Build Configuration." }
         require(configuration.version.matches(Regex("[0-9]+(\\.[0-9A-Za-z-]+){1,3}"))) { "Build version must use a numeric version format such as 1.2.3." }
+        require(configuration.versionCode >= 1) { "Android/iOS build number must be at least 1." }
         if (configuration.target == BuildTarget.ANDROID) {
             require(configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\\\.[A-Za-z][A-Za-z0-9_]*)+"))) { "Android application ID is invalid." }
             require(configuration.compileSdk >= 26 && configuration.minSdk >= 21 && configuration.targetSdk >= configuration.minSdk && configuration.compileSdk >= configuration.targetSdk) {
@@ -121,6 +124,7 @@ object BuildManager {
         val settingsFile = File(projectDirectory, ".devimpact/settings.properties")
         val settings = readProjectSettings(projectDirectory)
         settings.setProperty("project.version", configuration.version)
+        settings.setProperty("release.versionCode", configuration.versionCode.toString())
         settings.setProperty("build.outputDirectory", configuration.outputDirectory)
         settings.setProperty("build.applicationId", configuration.applicationId)
         settings.setProperty("build.compileSdk", configuration.compileSdk.toString())
@@ -255,6 +259,14 @@ object BuildManager {
         if (action !in setOf("Clean Build", "Build Report") && !platformEnabled) {
             return report(projectDirectory, action, false, "${target.name} builds are disabled in Platform Settings. Enable this platform before building.")
         }
+        val compatibility = when (target) {
+            BuildTarget.ANDROID -> PlatformCompatibilityRuntime.assess(RuntimePlatform.ANDROID, configuration.minSdk, 0, 0, System.getProperty("os.name"))
+            BuildTarget.WINDOWS -> PlatformCompatibilityRuntime.assess(RuntimePlatform.WINDOWS, 0, Runtime.getRuntime().maxMemory().let { (it / (1024 * 1024)).toInt() }, Runtime.getRuntime().availableProcessors(), System.getProperty("os.name"))
+            BuildTarget.LINUX, BuildTarget.WEB -> null
+        }
+        if (compatibility != null && compatibility.blockers.isNotEmpty() && action !in setOf("Clean Build", "Build Report")) {
+            return report(projectDirectory, action, false, compatibility.blockers.joinToString(" ") { it.message })
+        }
         if (target == BuildTarget.LINUX && action !in setOf("Clean Build", "Build Report") && !System.getProperty("os.name").startsWith("Linux", true)) {
             return report(
                 projectDirectory,
@@ -264,6 +276,7 @@ object BuildManager {
             )
         }
         if (target == BuildTarget.ANDROID) {
+            if (configuration.versionCode < 1) return report(projectDirectory, action, false, "Android versionCode must be at least 1 and must increase for every Play Store update.")
             if (!configuration.applicationId.matches(Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+"))) {
                 return report(projectDirectory, action, false, "Android application ID is invalid.")
             }
@@ -354,6 +367,7 @@ object BuildManager {
                 listOf("cmd.exe", "/c", executable) else listOf(executable)) +
                 listOf(
                     "-PdevimpactVersion=" + configuration.version,
+                    "-PdevimpactVersionCode=" + configuration.versionCode,
                     "-PdevimpactApplicationId=" + configuration.applicationId,
                     "-PdevimpactCompileSdk=" + configuration.compileSdk,
                     "-PdevimpactMinSdk=" + configuration.minSdk,
@@ -390,6 +404,17 @@ object BuildManager {
                 "Export APK" -> exportAndroidArtifact(projectDirectory, configuration, "APK", androidVariant)
                 "Export AAB" -> exportAndroidArtifact(projectDirectory, configuration, "AAB", "release")
                 else -> null
+            }
+            if (action != "Clean Build" && artifacts.isNotEmpty() && projectDirectory != null) {
+                runCatching {
+                    ProjectReleaseManager.recordSuccessfulRelease(
+                        projectDirectory,
+                        target.name,
+                        configuration.version,
+                        configuration.versionCode,
+                        staged.ifEmpty { artifacts }
+                    )
+                }.onFailure { onOutput("Warning: build succeeded but release history could not be written: ${it.message}") }
             }
             if (action != "Clean Build" && artifacts.isEmpty()) {
                 report(projectDirectory, action, false, "Gradle tasks completed, but no expected distributable artifact was found.", log.toString())

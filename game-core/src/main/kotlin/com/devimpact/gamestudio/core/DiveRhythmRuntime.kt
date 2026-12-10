@@ -84,7 +84,7 @@ class DiveRhythmRuntime(seed:Long=991L){
   val d=state.dive;if(!d.active)return emptyList()
   val seen=d.creatures.filter{abs(it.depthMeters-d.depthMeters)<=max(18.0,d.visibilityMeters)&&it.distanceMeters<=d.visibilityMeters*2}
   val ids=seen.map{it.id}.toSet()
-  state=state.copy(dive=d.copy(creatures=d.creatures.map{if(it.id in ids)it.copy(discovered=true)else it},log=(d.log+"Sonar scan detected ${seen.size} marine species.").takeLast(40),revision=d.revision+1));seen
+  state=state.copy(dive=d.copy(creatures=d.creatures.map{if(it.id in ids)it.copy(discovered=true)else it},log=(d.log+"Sonar scan detected ${seen.size} marine species.").takeLast(40),revision=d.revision+1));seen.map{it.copy(discovered=true)}
  }
  fun collectMarineSample(id:String)=lock.withLock{
   val d=state.dive;val c=d.creatures.firstOrNull{it.id==id&&it.discovered&&it.distanceMeters<=d.visibilityMeters*2}?:return false

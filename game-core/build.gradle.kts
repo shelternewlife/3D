@@ -15,5 +15,7 @@ dependencies {
  implementation("com.badlogicgames.gdx:gdx:1.14.2")
  implementation("com.crashinvaders.basisu:basisu-wrapper:1.1.2")
  testImplementation("junit:junit:4.13.2")
+ testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+ testRuntimeOnly("org.junit.vintage:junit-vintage-engine:5.11.4")
 }
-tasks.test { useJUnit() }
+tasks.test { useJUnitPlatform() }

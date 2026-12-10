@@ -110,4 +110,68 @@ class AnatomicalFacialRiggingTest {
             FacialSkinWeights(4, List(4) { listOf(FacialJointInfluence(0, 0.25f)) })
         }
     }
+    @Test
+    fun hingeConstraintRemovesSwingAndClampsRotationToItsPrimaryAxis() {
+        val generated = AnatomicalFacialRigging.generate(skinMesh())
+        val jawIndex = generated.joints.indexOfFirst { it.id == "jaw" }
+        val hinge = FacialJointConstraint(
+            minRotationRadians = Float3(-0.2f, -1f, -1f),
+            maxRotationRadians = Float3(0.4f, 1f, 1f),
+            kind = FacialJointConstraintKind.HINGE,
+            primaryAxis = Float3(1f, 0f, 0f)
+        )
+        val rig = generated.copy(constraints = generated.constraints + ("jaw" to hinge))
+        val poses = List(rig.joints.size) { index ->
+            if (index == jawIndex) FacialJointPose(
+                rotation = listOf(0f, kotlin.math.sin(0.6f), 0f, kotlin.math.cos(0.6f))
+            ) else FacialJointPose()
+        }
+        val constrained = AnatomicalFacialRigging.constrainPoses(rig, poses)[jawIndex]
+        assertEquals(0f, constrained.rotation[1], 0.0001f)
+        assertEquals(0f, constrained.rotation[2], 0.0001f)
+
+        val excessive = poses.toMutableList()
+        excessive[jawIndex] = FacialJointPose(
+            rotation = listOf(kotlin.math.sin(0.8f), 0f, 0f, kotlin.math.cos(0.8f))
+        )
+        val clamped = AnatomicalFacialRigging.constrainPoses(rig, excessive)[jawIndex]
+        val angle = 2f * kotlin.math.atan2(clamped.rotation[0], clamped.rotation[3])
+        assertEquals(0.4f, angle, 0.0001f)
+    }
+
+    @Test
+    fun ballAndSocketConstraintClampsTotalAngularDisplacement() {
+        val generated = AnatomicalFacialRigging.generate(skinMesh())
+        val eyeIndex = generated.joints.indexOfFirst { it.id == "left_eye" }
+        val rig = generated.copy(constraints = generated.constraints + (
+            "left_eye" to FacialJointConstraint(
+                kind = FacialJointConstraintKind.BALL_AND_SOCKET,
+                coneAngleRadians = 0.3f
+            )
+        ))
+        val poses = List(rig.joints.size) { index ->
+            if (index == eyeIndex) FacialJointPose(
+                rotation = listOf(0f, kotlin.math.sin(0.7f), 0f, kotlin.math.cos(0.7f))
+            ) else FacialJointPose()
+        }
+        val constrained = AnatomicalFacialRigging.constrainPoses(rig, poses)[eyeIndex]
+        val angle = 2f * kotlin.math.acos(constrained.rotation[3].coerceIn(-1f, 1f))
+        assertEquals(0.3f, angle, 0.0001f)
+    }
+
+    @Test
+    fun duplicateJointIdentifiersAreRejected() {
+        val duplicate = listOf(
+            FacialJointDefinition("same", "Root", -1, Float3(), 1f),
+            FacialJointDefinition("same", "Child", 0, Float3(0f, 1f, 0f), 1f)
+        )
+        assertThrows(IllegalArgumentException::class.java) {
+            AnatomicalFacialRig(
+                duplicate,
+                listOf(GltfSkinning.identity().toList(), GltfSkinning.identity().toList()),
+                FacialSkinWeights(4, List(4) { emptyList() })
+            )
+        }
+    }
+
 }

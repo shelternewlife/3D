@@ -65,21 +65,56 @@ data class FacialSkinWeights(
 }
 
 @Serializable
+enum class FacialJointConstraintKind {
+    /** Independent local translation and Euler rotation envelopes. */
+    LIMITED_6DOF,
+    /** Rotation is restricted to twist around primaryAxis. */
+    HINGE,
+    /** Rotation is restricted to a cone around the neutral orientation. */
+    BALL_AND_SOCKET
+}
+
+@Serializable
 data class FacialJointConstraint(
     val minTranslation: Float3 = Float3(-0.05f, -0.05f, -0.05f),
     val maxTranslation: Float3 = Float3(0.05f, 0.05f, 0.05f),
     val minRotationRadians: Float3 = Float3(-0.35f, -0.35f, -0.35f),
     val maxRotationRadians: Float3 = Float3(0.35f, 0.35f, 0.35f),
     val stiffness: Float = 1f,
-    val enabled: Boolean = true
+    val enabled: Boolean = true,
+    val kind: FacialJointConstraintKind = FacialJointConstraintKind.LIMITED_6DOF,
+    val primaryAxis: Float3 = Float3(1f, 0f, 0f),
+    val coneAngleRadians: Float = PI.toFloat()
 ) {
     init {
         val values = listOf(minTranslation.x, minTranslation.y, minTranslation.z, maxTranslation.x, maxTranslation.y, maxTranslation.z,
-            minRotationRadians.x, minRotationRadians.y, minRotationRadians.z, maxRotationRadians.x, maxRotationRadians.y, maxRotationRadians.z, stiffness)
+            minRotationRadians.x, minRotationRadians.y, minRotationRadians.z, maxRotationRadians.x, maxRotationRadians.y, maxRotationRadians.z,
+            stiffness, primaryAxis.x, primaryAxis.y, primaryAxis.z, coneAngleRadians)
         require(values.all(Float::isFinite) && stiffness in 0f..1f)
         require(minTranslation.x <= maxTranslation.x && minTranslation.y <= maxTranslation.y && minTranslation.z <= maxTranslation.z)
         require(minRotationRadians.x <= maxRotationRadians.x && minRotationRadians.y <= maxRotationRadians.y && minRotationRadians.z <= maxRotationRadians.z)
+        require(primaryAxis.x * primaryAxis.x + primaryAxis.y * primaryAxis.y + primaryAxis.z * primaryAxis.z > 1e-12f)
+        require(coneAngleRadians in 0f..PI.toFloat())
     }
+}
+
+private fun validateFacialJointHierarchy(joints: List<FacialJointDefinition>) {
+    require(joints.isNotEmpty()) { "A facial skeleton must contain at least one joint." }
+    require(joints.map { it.id }.distinct().size == joints.size) { "Facial joint identifiers must be unique." }
+    require(joints.indices.all { index ->
+        val parent = joints[index].parentIndex
+        parent == -1 || parent in joints.indices && parent != index
+    }) { "Facial joint parent indices must reference another joint or -1." }
+    val state = IntArray(joints.size)
+    fun visit(index: Int) {
+        require(state[index] != 1) { "Facial skeleton hierarchy contains a cycle." }
+        if (state[index] == 2) return
+        state[index] = 1
+        val parent = joints[index].parentIndex
+        if (parent >= 0) visit(parent)
+        state[index] = 2
+    }
+    joints.indices.forEach(::visit)
 }
 
 @Serializable
@@ -93,27 +128,11 @@ data class AnatomicalFacialRig(
 ) {
     init {
         require(schemaVersion == 1)
-        require(joints.isNotEmpty() && inverseBindMatrices.size == joints.size)
+        require(inverseBindMatrices.size == joints.size)
         require(inverseBindMatrices.all { it.size == 16 && it.all(Float::isFinite) })
-        require(joints.indices.all { i -> joints[i].parentIndex == -1 || joints[i].parentIndex in joints.indices && joints[i].parentIndex != i })
+        validateFacialJointHierarchy(joints)
         require(weights.influences.flatten().all { it.jointIndex in joints.indices })
         require(constraints.keys.all { key -> joints.any { it.id == key } })
-        validateHierarchy(joints)
-    }
-
-    companion object {
-        private fun validateHierarchy(joints: List<FacialJointDefinition>) {
-            val state = IntArray(joints.size)
-            fun visit(index: Int) {
-                require(state[index] != 1) { "Facial skeleton hierarchy contains a cycle." }
-                if (state[index] == 2) return
-                state[index] = 1
-                val parent = joints[index].parentIndex
-                if (parent >= 0) visit(parent)
-                state[index] = 2
-            }
-            joints.indices.forEach(::visit)
-        }
     }
 }
 
@@ -185,7 +204,13 @@ object AnatomicalFacialRigging {
                     minTranslation = Float3(-width * 0.025f, -height * 0.04f, -depth * 0.025f),
                     maxTranslation = Float3(width * 0.025f, height * 0.015f, depth * 0.035f),
                     minRotationRadians = Float3(-0.15f, -0.20f, -0.18f),
-                    maxRotationRadians = Float3(0.62f, 0.20f, 0.18f), stiffness = 0.9f)
+                    maxRotationRadians = Float3(0.62f, 0.20f, 0.18f), stiffness = 0.9f,
+                    kind = FacialJointConstraintKind.HINGE, primaryAxis = Float3(1f, 0f, 0f))
+                joint.id.endsWith("_eye") -> FacialJointConstraint(
+                    minTranslation = Float3(-width * 0.01f, -height * 0.01f, -depth * 0.01f),
+                    maxTranslation = Float3(width * 0.01f, height * 0.01f, depth * 0.01f),
+                    kind = FacialJointConstraintKind.BALL_AND_SOCKET,
+                    coneAngleRadians = 0.85f)
                 joint.id.contains("lid") -> FacialJointConstraint(
                     minTranslation = Float3(-width * 0.015f, -height * 0.025f, -depth * 0.01f),
                     maxTranslation = Float3(width * 0.015f, height * 0.025f, depth * 0.01f),
@@ -237,9 +262,7 @@ object AnatomicalFacialRigging {
     /** Evaluates local joint poses into column-major world matrices in hierarchy order. */
     fun evaluateWorldMatrices(joints: List<FacialJointDefinition>, poses: List<FacialJointPose>): List<FloatArray> {
         require(joints.isNotEmpty() && poses.size == joints.size)
-        // Constructor validation rejects cycles and invalid parent indices.
-        AnatomicalFacialRig(joints, joints.map { GltfSkinning.identity().toList() },
-            FacialSkinWeights(4, List(4) { emptyList() }))
+        validateFacialJointHierarchy(joints)
         val world = MutableList(joints.size) { GltfSkinning.identity() }
         val done = BooleanArray(joints.size)
         fun visit(index: Int) {
@@ -323,14 +346,64 @@ object AnatomicalFacialRigging {
                 t.y.coerceIn(constraint.minTranslation.y, constraint.maxTranslation.y),
                 t.z.coerceIn(constraint.minTranslation.z, constraint.maxTranslation.z))
             val q = normalizeQuaternion(pose.rotation)
-            val angles = quaternionToEuler(q)
-            val resisted = Float3(angles.x * constraint.stiffness, angles.y * constraint.stiffness, angles.z * constraint.stiffness)
-            val limited = eulerToQuaternion(Float3(
-                resisted.x.coerceIn(constraint.minRotationRadians.x, constraint.maxRotationRadians.x),
-                resisted.y.coerceIn(constraint.minRotationRadians.y, constraint.maxRotationRadians.y),
-                resisted.z.coerceIn(constraint.minRotationRadians.z, constraint.maxRotationRadians.z)))
+            val limited = when (constraint.kind) {
+                FacialJointConstraintKind.HINGE -> constrainHinge(q, constraint)
+                FacialJointConstraintKind.BALL_AND_SOCKET -> constrainBallAndSocket(q, constraint.coneAngleRadians)
+                FacialJointConstraintKind.LIMITED_6DOF -> {
+                    val angles = quaternionToEuler(q)
+                    val resisted = Float3(angles.x * constraint.stiffness, angles.y * constraint.stiffness, angles.z * constraint.stiffness)
+                    eulerToQuaternion(Float3(
+                        resisted.x.coerceIn(constraint.minRotationRadians.x, constraint.maxRotationRadians.x),
+                        resisted.y.coerceIn(constraint.minRotationRadians.y, constraint.maxRotationRadians.y),
+                        resisted.z.coerceIn(constraint.minRotationRadians.z, constraint.maxRotationRadians.z)))
+                }
+            }
             pose.copy(translation = translation, rotation = limited.toList())
         }
+    }
+
+    private fun constrainHinge(qValues: FloatArray, constraint: FacialJointConstraint): FloatArray {
+        val axisLength = sqrt(
+            constraint.primaryAxis.x * constraint.primaryAxis.x +
+                constraint.primaryAxis.y * constraint.primaryAxis.y +
+                constraint.primaryAxis.z * constraint.primaryAxis.z
+        )
+        val ax = constraint.primaryAxis.x / axisLength
+        val ay = constraint.primaryAxis.y / axisLength
+        val az = constraint.primaryAxis.z / axisLength
+        val q = canonicalQuaternion(qValues)
+        val projected = q[0] * ax + q[1] * ay + q[2] * az
+        var twist = normalizeQuaternion(listOf(ax * projected, ay * projected, az * projected, q[3]))
+        twist = canonicalQuaternion(twist)
+        var angle = 2f * atan2(twist[0] * ax + twist[1] * ay + twist[2] * az, twist[3])
+        angle = atan2(sin(angle), cos(angle))
+        val minimum = constraint.minRotationRadians.x * ax +
+            constraint.minRotationRadians.y * ay + constraint.minRotationRadians.z * az
+        val maximum = constraint.maxRotationRadians.x * ax +
+            constraint.maxRotationRadians.y * ay + constraint.maxRotationRadians.z * az
+        val low = min(minimum, maximum)
+        val high = max(minimum, maximum)
+        angle = angle.coerceIn(low, high)
+        val half = angle * 0.5f
+        return normalizeQuaternion(listOf(ax * sin(half), ay * sin(half), az * sin(half), cos(half)))
+    }
+
+    private fun constrainBallAndSocket(qValues: FloatArray, coneAngleRadians: Float): FloatArray {
+        val q = canonicalQuaternion(qValues)
+        val angle = 2f * acos(q[3].coerceIn(-1f, 1f))
+        if (angle <= coneAngleRadians) return q
+        val axisLength = sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2])
+        if (axisLength <= 1e-8f || coneAngleRadians <= 0f) {
+            return floatArrayOf(0f, 0f, 0f, 1f)
+        }
+        val half = coneAngleRadians * 0.5f
+        val scale = sin(half) / axisLength
+        return floatArrayOf(q[0] * scale, q[1] * scale, q[2] * scale, cos(half))
+    }
+
+    private fun canonicalQuaternion(values: FloatArray): FloatArray {
+        val normalized = normalizeQuaternion(values.toList())
+        return if (normalized[3] < 0f) FloatArray(4) { -normalized[it] } else normalized
     }
 
     private fun normalizeQuaternion(values: List<Float>): FloatArray {

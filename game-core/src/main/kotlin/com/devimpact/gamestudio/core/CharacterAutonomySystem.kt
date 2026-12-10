@@ -220,19 +220,29 @@ class CharacterAutonomySystem(initial:CharacterAutonomySnapshot=CharacterAutonom
         housing:HousingSystem,employment:EmploymentSystem,day:WorkDay,hour:Float,
         memory:CharacterMemorySystem?):Triple<CharacterGoal,String?,String?> {
         val id=state.characterId
-        if(state.survival.thirst<38f) {
+        // Successful and failed outcomes shift the thresholds modestly without allowing
+        // learned preferences to suppress critical survival behavior.
+        val waterBias=(memory?.learnedUtility(id,CharacterGoal.SEEK_WATER)?:0f).coerceIn(-1f,1f)
+        val foodBias=(memory?.learnedUtility(id,CharacterGoal.SEEK_FOOD)?:0f).coerceIn(-1f,1f)
+        val sleepBias=(memory?.learnedUtility(id,CharacterGoal.SLEEP)?:0f).coerceIn(-1f,1f)
+        val restBias=(memory?.learnedUtility(id,CharacterGoal.REST)?:0f).coerceIn(-1f,1f)
+        val waterThreshold=(38f+waterBias*3f).coerceIn(35f,41f)
+        val foodThreshold=(42f+foodBias*3f).coerceIn(39f,45f)
+        val sleepThreshold=(68f-sleepBias*3f).coerceIn(65f,71f)
+        val fatigueThreshold=(82f-sleepBias*3f).coerceIn(79f,85f)
+        if(state.survival.thirst<waterThreshold) {
             val candidate=findConsumableShop(scene,food,id,ConsumableKind.DRINK)
             if(candidate!=null)return Triple(CharacterGoal.SEEK_WATER,candidate.first,candidate.second)
         }
-        if(state.survival.hunger<42f) {
+        if(state.survival.hunger<foodThreshold) {
             val candidate=findConsumableShop(scene,food,id,ConsumableKind.FOOD)
             if(candidate!=null)return Triple(CharacterGoal.SEEK_FOOD,candidate.first,candidate.second)
         }
-        if(state.survival.sleepiness>68f || state.survival.fatigue>82f) {
+        if(state.survival.sleepiness>sleepThreshold || state.survival.fatigue>fatigueThreshold) {
             val home=housing.homeOf(id)
             val bed=home?.furniture?.firstOrNull{it.kind==HomeFurnitureKind.BED}
             if(home!=null && bed!=null)return Triple(CharacterGoal.SLEEP,bed.sceneObjectId,null)
-            if(state.survival.fatigue>65f) {
+            if(state.survival.fatigue>(65f-restBias*2f).coerceIn(63f,67f)) {
                 val home=housing.homeOf(id)
                 val chair=home?.furniture?.firstOrNull{it.kind==HomeFurnitureKind.CHAIR}
                 if(chair!=null)return Triple(CharacterGoal.REST,chair.sceneObjectId,null)

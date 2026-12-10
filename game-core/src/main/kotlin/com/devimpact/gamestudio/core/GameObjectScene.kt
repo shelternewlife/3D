@@ -2310,6 +2310,18 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.editableMesh = bindMesh
     }
 
+    /** Restores all authored jaw controls and muscle activations when applying a Character Creator asset. */
+    fun setMandibleAuthoringState(id: String, state: MandibleAuthoringState): MandibleSimulationResult {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Mandible rigging requires a CHARACTER object." }
+        obj.mandibleRig = state.rig
+        obj.mandibleBindMesh = state.bindMesh
+        obj.mandibleControls = state.controls
+        obj.mandibleMuscleActivations = state.muscleActivations
+        obj.mandibleMuscleDriven = state.muscleDriven
+        return updateMandibleMotion(id)
+    }
+
     /** Evaluates jaw motion from the immutable bind mesh, avoiding cumulative vertex drift. */
     fun updateMandibleMotion(id: String): MandibleSimulationResult {
         val obj = entries[id] ?: error("GameObject does not exist.")

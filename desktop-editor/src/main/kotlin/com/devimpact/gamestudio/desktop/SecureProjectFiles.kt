@@ -11,7 +11,7 @@ internal class SecureProjectFiles(root: File) {
     private val rootPath = root.toPath().toRealPath()
 
     private fun resolve(relativePath: String): java.nio.file.Path {
-        require(relativePath.isNotBlank() && !relativePath.contains('\\') || relativePath.isNotBlank()) {
+        require(relativePath.isNotBlank() && !relativePath.contains('\\')) {
             "A project-relative path is required."
         }
         val relative = java.nio.file.Paths.get(relativePath)

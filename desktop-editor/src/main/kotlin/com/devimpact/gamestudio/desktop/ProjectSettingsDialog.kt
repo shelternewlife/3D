@@ -93,32 +93,14 @@ private fun defaultProjectSettingValues(project: File): Map<String, String> =
 internal fun readProjectSettings(project: File): Properties = Properties().apply {
     defaultProjectSettingValues(project).forEach { (key, value) -> setProperty(key, value) }
     val file = File(project, ".devimpact/settings.properties")
-    if (file.isFile) file.inputStream().use(::load)
+    if (file.isFile) SecureProjectFiles(project).read(".devimpact/settings.properties").inputStream().use(::load)
 }
 
 private fun writeProjectSettings(project: File, values: Properties) {
     require(project.isDirectory && project.canWrite()) { "The project folder is not writable." }
-    val file = File(project, ".devimpact/settings.properties")
-    val parent = file.parentFile
-    require(parent.exists() || parent.mkdirs()) { "Cannot create .devimpact settings folder." }
-    val temporary = File.createTempFile(".settings-", ".tmp", parent)
-    try {
-        temporary.outputStream().buffered().use { output ->
-            values.store(output, "GPlatform project configuration")
-            output.flush()
-        }
-        require(temporary.isFile && temporary.length() > 0L) { "The temporary settings file is empty." }
-        try {
-            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
-        } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
-            Files.move(temporary.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
-        require(file.isFile && file.length() > 0L) { "The project settings file was not saved." }
-    } catch (failure: Exception) {
-        throw IllegalStateException("Project settings were not committed: ${failure.message}", failure)
-    } finally {
-        if (temporary.exists()) temporary.delete()
-    }
+    val output = java.io.ByteArrayOutputStream()
+    values.store(output, "GPlatform project configuration")
+    SecureProjectFiles(project).write(".devimpact/settings.properties", output.toByteArray())
 }
 
 private fun applyProjectRuntimeSettings(project: File) {

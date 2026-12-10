@@ -320,6 +320,58 @@ fun CharacterCreatorDialog(
                         }
                     ) { Text("Bake into editable mesh") }
                 }
+                Text("Anatomical skeletal facial rig", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    skeletalFacialRig?.let { "Live skeletal rig: ${it.joints.size} joints, ${it.weights.vertexCount} bound vertices, ${it.constraints.size} joint constraint profiles." }
+                        ?: "Generate a joint hierarchy and normalized per-vertex skin weights on the current head mesh. Joint poses are constrained and evaluated from the immutable bind surface.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = editableMesh != null,
+                        onClick = {
+                            runCatching {
+                                val bind = editableMesh ?: error("Build or select the head mesh first.")
+                                val generated = AnatomicalFacialRigging.generate(bind)
+                                skeletalFacialRig = generated
+                                skeletalFacialBindMesh = bind
+                                skeletalFacialPoses = List(generated.joints.size) { FacialJointPose() }
+                                editableMesh = AnatomicalFacialRigging.deform(bind, generated, skeletalFacialPoses)
+                                error = null
+                            }.onFailure { error = "Anatomical skeletal rig generation failed: ${it.message}" }
+                        }
+                    ) { Text("Generate skeletal facial rig") }
+                    OutlinedButton(
+                        enabled = skeletalFacialRig != null && skeletalFacialBindMesh != null,
+                        onClick = {
+                            runCatching {
+                                val rig = skeletalFacialRig ?: error("Generate the skeletal facial rig first.")
+                                val bind = skeletalFacialBindMesh ?: error("Skeletal facial bind mesh is missing.")
+                                skeletalFacialPoses = List(rig.joints.size) { FacialJointPose() }
+                                editableMesh = AnatomicalFacialRigging.deform(bind, rig, skeletalFacialPoses)
+                                error = null
+                            }.onFailure { error = "Skeletal facial reset failed: ${it.message}" }
+                        }
+                    ) { Text("Reset skeletal pose") }
+                }
+                skeletalFacialRig?.let { rig ->
+                    val jawIndex = rig.joints.indexOfFirst { it.id == "jaw" }
+                    if (jawIndex >= 0) {
+                        val jawPose = skeletalFacialPoses.getOrNull(jawIndex) ?: FacialJointPose()
+                        val q = jawPose.rotation
+                        val jawAngle = kotlin.math.atan2(2f * (q[3] * q[0] + q[1] * q[2]), 1f - 2f * (q[0] * q[0] + q[1] * q[1]))
+                        Measure("Mandible joint rotation (radians)", jawAngle, -0.15f..0.62f, invalidateBuild = false) { angle ->
+                            runCatching {
+                                val bind = skeletalFacialBindMesh ?: error("Skeletal facial bind mesh is missing.")
+                                val poses = skeletalFacialPoses.toMutableList()
+                                poses[jawIndex] = jawPose.copy(rotation = listOf(kotlin.math.sin(angle * 0.5f), 0f, 0f, kotlin.math.cos(angle * 0.5f)))
+                                skeletalFacialPoses = poses
+                                editableMesh = AnatomicalFacialRigging.deform(bind, rig, poses)
+                                error = null
+                            }.onFailure { error = "Jaw joint evaluation failed: ${it.message}" }
+                        }
+                    }
+                }
                 Text("Articulated facial rig", style = MaterialTheme.typography.titleMedium)
                 Text(
                     facialRig?.let { "Bound facial rig: ${it.bindVertexCount} weighted vertices. Changes are evaluated from the original bind mesh to avoid cumulative drift." }

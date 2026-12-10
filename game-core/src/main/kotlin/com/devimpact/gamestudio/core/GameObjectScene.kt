@@ -275,14 +275,14 @@ data class ScriptComponent(
     val source: String = "# Per-frame commands: move x y z | rotate x y z | set-position x y z | set-rotation x y z | set-scale x y z | set-active true/false"
 )
 
-private data class ScriptInstruction(
+private data class SceneScriptInstruction(
     val command: String,
     val values: List<Float> = emptyList(),
     val booleanValue: Boolean? = null
 )
 
 /** Parses a deliberately small, safe scene-script language; no arbitrary JVM code is executed. */
-private fun compileSceneScript(source: String): List<ScriptInstruction> {
+private fun compileSceneScript(source: String): List<SceneScriptInstruction> {
     require(source.length <= 8192) { "Script is too long (maximum 8192 characters)." }
     val lines = source.lineSequence().toList()
     require(lines.size <= 128) { "A script may contain at most 128 lines." }
@@ -295,7 +295,7 @@ private fun compileSceneScript(source: String): List<ScriptInstruction> {
         if (command == "set-active") {
             if (parts.size != 2) fail("Use: set-active true|false")
             val value = parts[1].toBooleanStrictOrNull() ?: fail("set-active accepts only true or false.")
-            ScriptInstruction(command, booleanValue = value)
+            SceneScriptInstruction(command, booleanValue = value)
         } else {
             if (command !in setOf("move", "rotate", "set-position", "set-rotation", "set-scale")) {
                 fail("Unknown command '$command'.")
@@ -303,7 +303,7 @@ private fun compileSceneScript(source: String): List<ScriptInstruction> {
             if (parts.size != 4) fail("Use: $command x y z")
             val values = parts.drop(1).map { it.toFloatOrNull()?.takeIf { value -> value.isFinite() } ?: fail("Coordinates must be finite numbers.") }
             if (command == "set-scale" && values.any { it <= 0f }) fail("Scale values must be greater than zero.")
-            ScriptInstruction(command, values)
+            SceneScriptInstruction(command, values)
         }
     }
 }

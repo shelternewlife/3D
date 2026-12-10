@@ -36,7 +36,7 @@ fun CharacterCreatorDialog(
     initial: HumanBodyProportions,
     initialEditableMesh: EditableMesh? = null,
     onDismiss: () -> Unit,
-    onApply: (CharacterDefinition, CharacterBuildReport) -> Unit
+    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?) -> Unit
 ) {
     var name by remember { mutableStateOf("New Character") }
     var style by remember { mutableStateOf(CharacterStyle.REALISTIC) }
@@ -264,7 +264,7 @@ fun CharacterCreatorDialog(
                     onClick = {
                         val candidate = definition()
                         val result = buildResult as? CharacterBuildResult.Success ?: return@Button
-                        onApply(candidate, result.report)
+                        onApply(candidate, result.report, editableMesh)
                     }
                 ) { Text("Apply to 3D preview") }
                 }

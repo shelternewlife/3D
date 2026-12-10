@@ -32,7 +32,7 @@ class FacialPerformanceEngineTest {
         val weights = FacialPerformanceEngine.resolve(
             FacialPerformanceFrame(leftBlink = 1f, rightBrowRaise = 0.7f)
         )
-        assertEquals(0.9f, weights.getValue("eyelid_opening"), 0.0001f)
+        assertEquals(0.9f, weights.getValue("eye_blink"), 0.0001f)
         assertEquals(0.7f, weights.getValue("right_brow_height"), 0.0001f)
         assertTrue("left_brow_height" !in weights)
     }

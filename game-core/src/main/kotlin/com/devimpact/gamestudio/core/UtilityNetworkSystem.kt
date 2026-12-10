@@ -40,6 +40,7 @@ import kotlin.math.sqrt
     val cumulativeProduced:Float=0f,
     val pressureKpa:Float=300f,
     val voltageV:Float=230f,
+    val powerFactor:Float=0.95f,
     val currentA:Float=0f,
     val powerLossW:Float=0f,
     val networkLatencyMs:Float=0f,
@@ -47,8 +48,8 @@ import kotlin.math.sqrt
 ) {
     init {
         require(id.isNotBlank()&&sceneObjectId.isNotBlank())
-        require(listOf(stored,capacity,productionPerSecond,demandPerSecond,deliveredLastStep,suppliedLastStep,cumulativeDelivered,cumulativeProduced,pressureKpa,voltageV,currentA,powerLossW,networkLatencyMs,packetLossRate).all{it.isFinite()&&it>=0f})
-        require(stored<=capacity&&productionPerSecond>=0f&&demandPerSecond>=0f&&packetLossRate<=1f)
+        require(listOf(stored,capacity,productionPerSecond,demandPerSecond,deliveredLastStep,suppliedLastStep,cumulativeDelivered,cumulativeProduced,pressureKpa,voltageV,powerFactor,currentA,powerLossW,networkLatencyMs,packetLossRate).all{it.isFinite()&&it>=0f})
+        require(stored<=capacity&&productionPerSecond>=0f&&demandPerSecond>=0f&&packetLossRate<=1f&&powerFactor in 0.1f..1f)
         require(role==UtilityNodeRole.CONSUMER||demandPerSecond==0f)
         require(role==UtilityNodeRole.SOURCE||productionPerSecond==0f)
     }
@@ -177,7 +178,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
             obj.light=LightComponent(kind="POINT",intensity=0f,enabled=false)
         return UtilityNetworkNode(id,obj.id,network,role,position,initialStored,capacity,
             if(role==UtilityNodeRole.SOURCE)productionPerSecond else 0f,
-            if(role==UtilityNodeRole.CONSUMER)demandPerSecond else 0f,pressureKpa=pressureKpa,voltageV=voltageV).also{nodes[id]=it}
+            if(role==UtilityNodeRole.CONSUMER)demandPerSecond else 0f,pressureKpa=pressureKpa,voltageV=voltageV,powerFactor=powerFactor).also{nodes[id]=it}
     }
 
     fun connect(scene:GameObjectScene,id:String,fromNodeId:String,toNodeId:String,capacityPerSecond:Float,
@@ -324,7 +325,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                 val elevationRise=if(sourceNode==null)0f else (consumer.position.y-sourceNode.position.y).coerceAtLeast(0f)*9.81f
                 val pressure=(sourceNode?.pressureKpa?:0f)-elevationRise-pressureLoss
                 val current=if(kind==UtilityNetworkKind.ELECTRICITY&&consumer.voltageV>0f)
-                    consumer.demandPerSecond*1000f/(consumer.voltageV*0.95f) else 0f
+                    consumer.demandPerSecond*1000f/(consumer.voltageV*consumer.powerFactor) else 0f
                 val resistance=pathPipes.sumOf{it.resistanceOhms}
                 val voltage=((sourceNode?.voltageV?:consumer.voltageV)-current*resistance).coerceAtLeast(0f)
                 val powerLoss=current*current*resistance

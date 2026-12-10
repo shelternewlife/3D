@@ -180,4 +180,20 @@ class UtilityNetworkSystemTest {
         assertTrue(system.node(router.id)!!.powered)
     }
 
+    @Test fun renewableAndFuelPowerStationsRespondToOperatingConditions() {
+        val scene=GameObjectScene()
+        val system=UtilityNetworkSystem()
+        system.createPowerStation(scene,"solar-array",Float3(),10f,type=UtilityPowerPlantType.SOLAR)
+        system.createPowerStation(scene,"wind-farm",Float3(0f,0f,3f),10f,type=UtilityPowerPlantType.WIND)
+        system.createPowerStation(scene,"gas-turbine",Float3(0f,0f,6f),10f,type=UtilityPowerPlantType.NATURAL_GAS,fuelStored=0.1f)
+        system.setPowerStationConditions("solar-array",solarIrradiance=0.25f)
+        system.setPowerStationConditions("wind-farm",windSpeed=6f)
+        system.advance(scene,1f)
+        assertEquals(2.25f,system.powerStation("solar-array")!!.generatedTotal,0.001f)
+        assertEquals(4.5f,system.powerStation("wind-farm")!!.generatedTotal,0.001f)
+        assertEquals(0.1f,system.powerStation("gas-turbine")!!.fuelStored,0.001f)
+        system.advance(scene,1f)
+        assertEquals(0f,system.powerStation("gas-turbine")!!.fuelStored,0.001f)
+    }
+
 }

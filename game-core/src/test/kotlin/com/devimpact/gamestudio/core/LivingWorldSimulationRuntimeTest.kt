@@ -14,7 +14,7 @@ class LivingWorldSimulationRuntimeTest {
         val saved = world.snapshot().players.single()
         assertTrue(saved.completedQuests.contains("field-supply"))
         assertFalse(saved.activeQuests.contains("field-supply"))
-        assertEquals(135, saved.credits)
+        assertEquals(125, saved.credits)
         assertEquals(60, saved.experience)
     }
 

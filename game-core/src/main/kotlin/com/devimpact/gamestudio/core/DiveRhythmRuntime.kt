@@ -135,7 +135,9 @@ class DiveRhythmRuntime(seed:Long=991L){
   val midi=if(bestF>0) (69+12*ln(bestF/440)/ln(2.0)).roundToInt() else 0
   val names=arrayOf("C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B")
   val note=if(bestF>0)names[Math.floorMod(midi,12)]+(midi/12-1)else"—"
-  state=state.copy(rhythm=state.rhythm.copy(detectedFrequencyHz=bestF,detectedNote=note,detectedAmplitude=amplitude,revision=state.rhythm.revision+1))
+  val motionX=if(amplitude<0.01)0.0 else when { bestF in 55.0..180.0 -> -1.0; bestF in 181.0..320.0 -> 1.0; else -> 0.0 }
+  val motionY=if(amplitude<0.01)0.0 else if(bestF>=500.0)0.65 else if(bestF>0.0)0.35 else 0.0
+  state=state.copy(rhythm=state.rhythm.copy(detectedFrequencyHz=bestF,detectedNote=note,detectedAmplitude=amplitude,movementX=motionX,movementY=motionY,revision=state.rhythm.revision+1))
   bestF to note
  }
  fun playRhythmCard(id:String)=lock.withLock{

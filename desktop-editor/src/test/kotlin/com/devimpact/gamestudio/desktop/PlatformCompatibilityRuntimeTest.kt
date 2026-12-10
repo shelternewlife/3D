@@ -25,6 +25,20 @@ class PlatformCompatibilityRuntimeTest {
         assertTrue(host.blockers.any { it.code == "IOS_BUILD_HOST" })
     }
 
+    @Test fun successfulMobileReleaseNumbersAreTrackedPerPlatform() {
+        val project = Files.createTempDirectory("gplatform-releases").toFile()
+        try {
+            assertEquals(0, ProjectReleaseManager.lastReleasedVersionCode(project, "ANDROID"))
+            ProjectReleaseManager.recordSuccessfulRelease(project, "ANDROID_RELEASE", "1.0.0", 1, emptyList())
+            assertEquals(1, ProjectReleaseManager.lastReleasedVersionCode(project, "ANDROID"))
+            ProjectReleaseManager.recordSuccessfulRelease(project, "IOS_RELEASE", "1.0.0", 7, emptyList())
+            assertEquals(7, ProjectReleaseManager.lastReleasedVersionCode(project, "IOS"))
+            assertEquals(1, ProjectReleaseManager.lastReleasedVersionCode(project, "ANDROID"))
+        } finally {
+            project.deleteRecursively()
+        }
+    }
+
     @Test fun projectSettingsMigrationIsPersistedAndIdempotent() {
         val project = Files.createTempDirectory("gplatform-migration").toFile()
         try {

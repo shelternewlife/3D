@@ -108,9 +108,15 @@ object ProjectSettingsMigrations {
             schema++
         }
         if (changes.isNotEmpty()) {
+            val secureFiles = SecureProjectFiles(project)
+            val settingsPath = ".devimpact/settings.properties"
+            if (File(project, settingsPath).isFile) {
+                val backupPath = ".devimpact/migrations/settings-schema-$schema.properties"
+                if (!File(project, backupPath).exists()) secureFiles.write(backupPath, secureFiles.read(settingsPath))
+            }
             val output = java.io.ByteArrayOutputStream()
             settings.store(output, "GPlatform project settings; schema $CURRENT_SCHEMA")
-            SecureProjectFiles(project).write(".devimpact/settings.properties", output.toByteArray())
+            secureFiles.write(settingsPath, output.toByteArray())
         }
         return changes
     }

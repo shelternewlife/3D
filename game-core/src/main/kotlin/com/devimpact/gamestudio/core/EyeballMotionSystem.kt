@@ -3,12 +3,14 @@ package com.devimpact.gamestudio.core
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlinx.serialization.Serializable
 
 /**
  * Evaluates independent eyeball rotations and a localized eyelid-surface response on a
  * generated character GltfModel. The eyeballs are real triangle primitives; this is not
  * a facial-bone system or a physically simulated eyelid/contact solver.
  */
+@Serializable
 data class EyeMotionControls(
     val yawLeftDegrees: Float = 0f,
     val pitchLeftDegrees: Float = 0f,

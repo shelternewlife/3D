@@ -259,7 +259,7 @@ class CriminalWorldExpansionSystem(
     val communityId=driver?.let{society.memberOf(it)?.id}
     if(driver!=null&&communityId!=null){
      val lawId="customs-smuggling"
-     if(society.law(lawId)==null)society.defineLaw(CommunityLaw(lawId,"Undeclared contraband","Transport of controlled undeclared cargo.",CrimeSeverity.SERIOUS,500L,2,0f))
+     if(society.law(lawId)==null)society.defineLaw(CommunityLaw(lawId,"Undeclared contraband","Transport of controlled undeclared cargo.",CrimeSeverity.SERIOUS,500f,2,0f))
      val report=society.fileCrime(scene,"customs-report:"+id,communityId,lawId,driver,null,driver,0L,listOf(CrimeEvidence("customs-evidence:"+id,"Checkpoint scan found controlled cargo: "+contraband.entries.joinToString{it.key+" x"+it.value},0.95f,driver)))
      reportId=report.id;police.dispatchVehicleToReport(society,report.id);status=CriminalInspectionStatus.REPORT_FILED
     }

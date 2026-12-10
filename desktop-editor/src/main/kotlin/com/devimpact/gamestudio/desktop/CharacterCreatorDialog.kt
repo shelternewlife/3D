@@ -66,6 +66,8 @@ fun CharacterCreatorDialog(
     var muscleBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var muscleActivations by remember { mutableStateOf(CharacterMuscleGroup.values().associateWith { 0f }) }
     var muscleReport by remember { mutableStateOf<MuscleSimulationReport?>(null) }
+    var facialBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
+    var facialRig by remember { mutableStateOf<FacialRigComponent?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -265,6 +267,77 @@ fun CharacterCreatorDialog(
                             }.onFailure { error = it.message ?: "Anatomical deformation failed." }
                         }
                     ) { Text("Bake into editable mesh") }
+                }
+                Text("Articulated facial rig", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    facialRig?.let { "Bound facial rig: ${it.bindVertexCount} weighted vertices. Changes are evaluated from the original bind mesh to avoid cumulative drift." }
+                        ?: "Generate facial weights from the selected character mesh before editing the jaw, eyelids, lips or gaze.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = editableMesh != null,
+                        onClick = {
+                            runCatching {
+                                val source = editableMesh ?: error("Select a character mesh first.")
+                                facialRig = FacialRigging.generate(source)
+                                facialBindMesh = source
+                                anatomicalRig = null
+                                topologyReport = null
+                                error = null
+                            }.onFailure { error = "Facial rig generation failed: ${it.message}" }
+                        }
+                    ) { Text("Generate facial rig") }
+                    OutlinedButton(
+                        enabled = facialRig != null && facialBindMesh != null,
+                        onClick = {
+                            val bind = facialBindMesh
+                            val rig = facialRig
+                            if (bind != null && rig != null) {
+                                facialRig = FacialRigging.reset(rig)
+                                editableMesh = bind
+                                error = null
+                            }
+                        }
+                    ) { Text("Reset facial pose") }
+                }
+                fun FacialControl(label: String, id: String, value: Float, range: ClosedFloatingPointRange<Float> = 0f..1f) {
+                    Measure(label, value, range, invalidateBuild = false) { next ->
+                        runCatching {
+                            val rig = facialRig ?: error("Generate the facial rig first.")
+                            val bind = facialBindMesh ?: error("Facial bind mesh is missing.")
+                            val updated = FacialRigging.setControl(rig, id, next)
+                            editableMesh = FacialRigging.deform(bind, updated)
+                            facialRig = updated
+                            anatomicalRig = null
+                            topologyReport = null
+                            error = null
+                        }.onFailure { error = "Facial deformation failed: ${it.message}" }
+                    }
+                }
+                if (facialRig != null) {
+                    Text("Jaw articulation", style = MaterialTheme.typography.titleSmall)
+                    FacialControl("Jaw hinge opening", "jaw_open", facialRig!!.jawOpen)
+                    Text("Independent eyelid controls", style = MaterialTheme.typography.titleSmall)
+                    FacialControl("Left upper eyelid", "upper_lid_left", facialRig!!.upperLidLeft)
+                    FacialControl("Left lower eyelid", "lower_lid_left", facialRig!!.lowerLidLeft)
+                    FacialControl("Right upper eyelid", "upper_lid_right", facialRig!!.upperLidRight)
+                    FacialControl("Right lower eyelid", "lower_lid_right", facialRig!!.lowerLidRight)
+                    FacialControl("Left blink", "blink_left", facialRig!!.blinkLeft)
+                    FacialControl("Right blink", "blink_right", facialRig!!.blinkRight)
+                    Text("Lip articulation", style = MaterialTheme.typography.titleSmall)
+                    FacialControl("Upper lip raise", "upper_lip_raise", facialRig!!.upperLipRaise)
+                    FacialControl("Lower lip drop", "lower_lip_drop", facialRig!!.lowerLipDrop)
+                    FacialControl("Lip pucker", "lip_pucker", facialRig!!.lipPucker)
+                    FacialControl("Left smile", "smile_left", facialRig!!.smileLeft)
+                    FacialControl("Right smile", "smile_right", facialRig!!.smileRight)
+                    Text("Eye direction approximation", style = MaterialTheme.typography.titleSmall)
+                    FacialControl("Left eye horizontal gaze", "eye_look_x_left", (facialRig!!.eyeLookXLeft + 1f) * 0.5f)
+                    FacialControl("Left eye vertical gaze", "eye_look_y_left", (facialRig!!.eyeLookYLeft + 1f) * 0.5f)
+                    FacialControl("Right eye horizontal gaze", "eye_look_x_right", (facialRig!!.eyeLookXRight + 1f) * 0.5f)
+                    FacialControl("Right eye vertical gaze", "eye_look_y_right", (facialRig!!.eyeLookYRight + 1f) * 0.5f)
+                    FacialControl("Left brow raise", "brow_raise_left", facialRig!!.browRaiseLeft)
+                    FacialControl("Right brow raise", "brow_raise_right", facialRig!!.browRaiseRight)
                 }
                 Text("PBR texture assignment", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                 Choice("Texture slot", materialSlot, CharacterMaterialSlot.values()) { materialSlot = it }

@@ -295,7 +295,6 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showAnatomyProportionsDialog by remember { mutableStateOf(false) }
     var showMorphTargetsDialog by remember { mutableStateOf(false) }
-    var showSculptingDialog by remember { mutableStateOf(false) }
     var showCharacterCreatorDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
@@ -2863,12 +2862,6 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 ) {
                     Text("Facial Features / Body Morph Controls")
                 }
-                OutlinedButton(
-                    onClick = { showSculptingDialog = true },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Sculpt Selected Mesh")
-                }
                 Button(
                     onClick = {
                         runCatching {
@@ -3944,25 +3937,6 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     status = "Morph Targets were not applied: " + (it.message ?: it.javaClass.simpleName)
                 }
                 showMorphTargetsDialog = false
-            }
-        )
-    }
-
-    if (showSculptingDialog) {
-        SculptingDialog(
-            onDismiss = { showSculptingDialog = false },
-            onApply = { center, radius, strength, brush, dynamicTopology ->
-                runCatching {
-                    val targetId = selectedGameObjectId ?: error("Select a mesh object before sculpting.")
-                    val scene = GameObjectScene(gameObjectScene)
-                    val target = scene.find(targetId) ?: error("The selected scene object no longer exists.")
-                    val sculpted = scene.sculptMesh(targetId, center, radius, strength, brush, dynamicTopology)
-                    updateGameObjectScene(scene.document())
-                    status = "Sculpted selected mesh with " + brush + ": " + sculpted.vertices.size + " vertices, " + sculpted.triangleCount + " triangles. Geometry is stored in the live scene."
-                }.onFailure {
-                    status = "Sculpt stroke failed: " + (it.message ?: it.javaClass.simpleName)
-                }
-                showSculptingDialog = false
             }
         )
     }

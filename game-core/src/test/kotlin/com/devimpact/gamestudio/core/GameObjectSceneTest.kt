@@ -362,17 +362,22 @@ class GameObjectSceneTest {
         assertTrue(result.mesh.vertices.indices.any { mesh.vertices[it] != result.mesh.vertices[it] })
         scene.setMandibleMuscleActivation(character.id,"masseter",0.8f)
         scene.setMandibleMuscleDrivenMode(character.id,true)
-        val saved = scene.document()
-        val restoredObject = saved.objects.first { it.id == character.id }
-        assertNotNull(restoredObject.mandibleRig)
-        assertEquals(mesh.vertices.size,restoredObject.mandibleBindMesh!!.vertices.size)
-        assertEquals(0.8f,restoredObject.mandibleMuscleActivations["masseter"]!!,0.0001f)
-        assertTrue(restoredObject.mandibleMuscleDriven)
-        val restoredScene = GameObjectScene(saved)
-        val restored = restoredScene.updateMandibleMotion(character.id)
-        assertTrue(restored.usedMuscleDrivenMode)
-        assertEquals(rig.muscles.size,restored.muscleResults.size)
-        restoredScene.resetMandiblePose(character.id)
-        assertEquals(mesh.vertices,restoredScene.find(character.id)!!.editableMesh!!.vertices)
+        val directory = Files.createTempDirectory("mandible-scene-roundtrip").toFile()
+        try {
+            GameObjectSceneStore.save(directory,scene)
+            val restoredScene = GameObjectSceneStore.load(directory)
+            val restoredObject = restoredScene.find(character.id)!!
+            assertNotNull(restoredObject.mandibleRig)
+            assertEquals(mesh.vertices.size,restoredObject.mandibleBindMesh!!.vertices.size)
+            assertEquals(0.8f,restoredObject.mandibleMuscleActivations["masseter"]!!,0.0001f)
+            assertTrue(restoredObject.mandibleMuscleDriven)
+            val restored = restoredScene.updateMandibleMotion(character.id)
+            assertTrue(restored.usedMuscleDrivenMode)
+            assertEquals(rig.muscles.size,restored.muscleResults.size)
+            restoredScene.resetMandiblePose(character.id)
+            assertEquals(mesh.vertices,restoredScene.find(character.id)!!.editableMesh!!.vertices)
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 }

@@ -38,6 +38,9 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
  private val reports=initial.reports.associateBy{it.reportId}.toMutableMap()
  private val moderation=initial.moderation.toMutableList()
  private val blocks=initial.blocks.associateBy{it.blockerId to it.blockedId}.toMutableMap()
+ private val banned=initial.bannedPlayerIds.toMutableSet()
+ private val suspended=initial.suspendedUntilMillis.toMutableMap()
+ private val warnings=initial.warningCounts.toMutableMap()
  private var nextId=initial.nextId
  private fun id(prefix:String)="$prefix-${nextId++}"
  @Synchronized fun snapshot()=CommunitySnapshot(communities.values.toList(),posts.values.toList(),comments.values.toList(),reports.values.toList(),moderation.toList(),blocks.values.toList(),banned.toSet(),suspended.toMap(),warnings.toMap(),nextId)
@@ -81,6 +84,8 @@ class CommunityModerationRuntime(initial:CommunitySnapshot=CommunitySnapshot()) 
   val b=CommunityBlock(blockerId,blockedId,now);blocks[blockerId to blockedId]=b;return b
  }
  @Synchronized fun unblock(blockerId:String,blockedId:String)=blocks.remove(blockerId to blockedId)!=null
+ @Synchronized fun isPlayerBanned(playerId:String)=playerId in banned
+ @Synchronized fun isPlayerSuspended(playerId:String,nowMillis:Long)=((suspended[playerId]?:0L)>nowMillis)
  @Synchronized fun isBlockedEitherWay(a:String,b:String)=a to b in blocks||b to a in blocks
  @Synchronized fun canInteract(senderId:String,recipientId:String)=senderId!=recipientId&&!isBlockedEitherWay(senderId,recipientId)
  @Synchronized fun report(reporterId:String,targetType:CommunityReportTarget,targetId:String,reason:CommunityReportReason,details:String,now:Long):CommunityReport {

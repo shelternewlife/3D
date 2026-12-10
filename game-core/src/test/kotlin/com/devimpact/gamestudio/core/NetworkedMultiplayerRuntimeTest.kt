@@ -22,6 +22,7 @@ class NetworkedMultiplayerRuntimeTest {
   assertEquals(1L,runtime.entity("avatar-1")!!.revision)
   val (_,server2)=InMemoryMultiplayerTransport.pair()
   runtime.attach("p2",server2,2L)
+  assertEquals(1,replica.receive(client))
   runtime.publishWorldEntity("avatar-1","p1",Float3(9f,0f,2f))
   assertEquals(1,replica.receive(client))
   assertEquals(Float3(9f,0f,2f),replica.snapshot()!!.worldEntities.first{it.entityId=="avatar-1"}.position)

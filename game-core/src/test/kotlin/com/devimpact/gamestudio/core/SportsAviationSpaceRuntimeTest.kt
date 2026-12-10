@@ -159,6 +159,8 @@ class SportsAviationSpaceRuntimeTest {
         val runtime = DiveRhythmRuntime(seed = 7)
         var dive = runtime.startDive()
         dive = runtime.setDiveTargetDepth(60.0)
+        assertEquals(60.0, dive.targetDepthMeters, 0.001)
+        repeat(4) { dive = runtime.advanceDive(50.0, 1.2) }
         assertEquals(7.0, dive.ambientPressureBar, 0.001)
         val beforeGas = dive.cylinderPressureBar
         dive = runtime.advanceDive(30.0, 1.2)
@@ -174,6 +176,8 @@ class SportsAviationSpaceRuntimeTest {
         val runtime = DiveRhythmRuntime(seed = 9)
         runtime.startDive()
         runtime.setDiveTargetDepth(20.0)
+        runtime.advanceDive(60.0)
+        runtime.advanceDive(10.0)
         val seen = runtime.scanMarineLife()
         assertTrue(seen.isNotEmpty())
         assertTrue(seen.all { it.discovered })
@@ -211,6 +215,9 @@ class SportsAviationSpaceRuntimeTest {
         assertTrue(battle.player.score > 0)
         assertTrue(battle.opponent.score > 0)
         assertEquals("sync", battle.playedCards.last())
+        val nextTurn = runtime.playRhythmCard("guard")
+        assertEquals(2, nextTurn.turn)
+        assertTrue(nextTurn.player.shield > 0)
     }
 
     @Test fun divingAndRhythmStateSurviveSaveRestore() {

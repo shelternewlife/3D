@@ -50,6 +50,24 @@ class CharacterMeshDeformationTest {
     }
 
     @Test
+    fun sceneApiPersistsAnatomicalDeformationOnCharacterObjects() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER)
+        val base = MeshSculpting.createFromPrimitive(GameObjectType.CHARACTER, 10)
+        scene.setEditableMesh(character.id, base)
+
+        val deformed = scene.deformCharacterMesh(
+            character.id,
+            mapOf(CharacterMeshControl.CHEST_WIDTH to .7f, CharacterMeshControl.JAW_WIDTH to .4f)
+        )
+
+        assertNotEquals(base.vertices, deformed.vertices)
+        assertEquals(deformed, scene.find(character.id)?.editableMesh)
+        assertEquals(deformed, GameObjectScene(scene.document()).find(character.id)?.editableMesh)
+        assertEquals(base.indices, deformed.indices)
+    }
+
+    @Test
     fun deformationCanBeAppliedSequentiallyToAnEditableSculpt() {
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 12)
         val jaw = CharacterMeshDeformation.apply(mesh, CharacterMeshControl.JAW_WIDTH, .65f)

@@ -36,7 +36,7 @@ fun CharacterCreatorDialog(
     initial: HumanBodyProportions,
     initialEditableMesh: EditableMesh? = null,
     onDismiss: () -> Unit,
-    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?, MandibleAuthoringState?, GltfModel) -> Unit
+    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?, MandibleAuthoringState?, GltfModel, GltfModel) -> Unit
 ) {
     var name by remember { mutableStateOf("New Character") }
     var style by remember { mutableStateOf(CharacterStyle.REALISTIC) }
@@ -834,7 +834,8 @@ fun CharacterCreatorDialog(
                                     mandibleControls, mandibleMuscleActivations, mandibleMuscleDriven
                                 )
                             },
-                            result.asset
+                            result.asset,
+                            CharacterAssetPackageStore.resolveMaterialBindings(result.asset, textureAssets, materialBindings)
                         )
                     }
                 ) { Text("Apply to 3D preview") }

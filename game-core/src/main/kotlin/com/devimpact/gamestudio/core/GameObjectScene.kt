@@ -351,6 +351,8 @@ data class GameObject(
     var subdivisionModifier: SubdivisionModifierComponent? = null,
     var autoRig: AutoRigComponent? = null,
     var facialRig: FacialRigComponent? = null,
+    /** Immutable facial bind surface retained alongside the rig for deterministic reevaluation. */
+    var facialBindMesh: EditableMesh? = null,
     /** Anatomical joint hierarchy and bind weights for skeletal facial deformation. */
     var anatomicalFacialRig: AnatomicalFacialRig? = null,
     /** Immutable source surface used to reevaluate the anatomical facial pose without cumulative drift. */

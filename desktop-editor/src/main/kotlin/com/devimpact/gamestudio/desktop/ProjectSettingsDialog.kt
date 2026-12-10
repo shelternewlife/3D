@@ -73,6 +73,15 @@ private val projectSettingGroups = linkedMapOf(
         ProjectSettingField("audio.enabled", "Enable audio", "true", "true or false; controls desktop preview playback"),
         ProjectSettingField("audio.master", "Master volume", "1.0", "0.0 = mute, 1.0 = full volume")
     ),
+    "Camera Settings" to listOf(
+        ProjectSettingField("camera.orbitSensitivity", "Orbit sensitivity", "0.45", "Applied to Alt + left-drag in the 3D editor viewport"),
+        ProjectSettingField("camera.zoomSensitivity", "Zoom sensitivity", "1.12", "Applied to mouse-wheel camera zoom"),
+        ProjectSettingField("camera.invertY", "Invert camera vertical orbit", "false", "true or false"),
+        ProjectSettingField("camera.startDistance", "Initial camera distance", "12.0", "Applied when a preview canvas is created; range 1.5 to 500")
+    ),
+    "Performance Settings" to listOf(
+        ProjectSettingField("performance.lowPowerMode", "Low-power mode", "false", "Caps preview at 30 FPS and selects low render quality while enabled")
+    ),
     "Quality Settings" to listOf(
         ProjectSettingField("quality.preset", "Render quality preset", "high", "low, medium, high, ultra; controls desktop OpenGL shading, fog, dithering and perspective-correction hints")
     ),
@@ -132,9 +141,26 @@ private fun applyProjectRuntimeSettings(project: File) {
             masterVolume = decimal("audio.master", 1f).coerceIn(0f, 1f)
         )
     )
+    val lowPower = settings.getProperty("performance.lowPowerMode", "false").toBoolean()
+    val configuredFrameLimit = integer("graphics.frameLimit", 60).coerceIn(1, 1000)
+    GraphicsSettingsRuntime.apply(
+        DesktopGraphicsSettings(
+            frameLimit = if (lowPower) minOf(configuredFrameLimit, 30) else configuredFrameLimit,
+            softwareVsync = settings.getProperty("graphics.vsync", "true").toBoolean(),
+            msaaSamples = integer("graphics.msaaSamples", 4).takeIf { it in setOf(0, 2, 4, 8) } ?: 4
+        )
+    )
     QualitySettingsRuntime.apply(
         DesktopQualitySettings(
-            preset = settings.getProperty("quality.preset", "high").takeIf { it in setOf("low", "medium", "high", "ultra") } ?: "high"
+            preset = if (lowPower) "low" else settings.getProperty("quality.preset", "high").takeIf { it in setOf("low", "medium", "high", "ultra") } ?: "high"
+        )
+    )
+    CameraSettingsRuntime.apply(
+        DesktopCameraSettings(
+            orbitSensitivity = decimal("camera.orbitSensitivity", 0.45f).coerceIn(0.05f, 3f),
+            zoomSensitivity = decimal("camera.zoomSensitivity", 1.12f).coerceIn(1.01f, 2f),
+            invertY = settings.getProperty("camera.invertY", "false").toBoolean(),
+            startDistance = decimal("camera.startDistance", 12f).coerceIn(1.5f, 500f)
         )
     )
     DesktopPrivacyAccessibilitySettings.apply(settings)
@@ -182,6 +208,9 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     decimal("physics.gravityZ", -1000.0, 1000.0)
     decimal("physics.fixedDelta", 0.001, 0.1)
     decimal("audio.master", 0.0, 1.0)
+    decimal("camera.orbitSensitivity", 0.05, 3.0)
+    decimal("camera.zoomSensitivity", 1.01, 2.0)
+    decimal("camera.startDistance", 1.5, 500.0)
     int("physics.solverIterations", 1, 128)
     int("graphics.frameLimit", 1, 1000)
     int("graphics.msaaSamples", 0, 8)
@@ -196,7 +225,7 @@ private fun validateProjectConfiguration(project: File, prompt: String, values: 
     if (values.getProperty("quality.preset", "high") !in setOf("low", "medium", "high", "ultra")) errors += "Quality preset must be low, medium, high, or ultra."
     if (values.getProperty("platform.orientation", "portrait") !in setOf("portrait", "landscape")) errors += "Platform orientation must be portrait or landscape."
     if (listOf("platform.android", "platform.windows", "platform.linux", "platform.web").none { values.getProperty(it, if (it == "platform.web") "true" else "false").toBoolean() }) errors += "Enable at least one supported build platform."
-    listOf("input.invertY", "graphics.vsync", "audio.enabled", "platform.android", "platform.windows", "platform.linux", "platform.web", "accessibility.reduceMotion", "privacy.analytics", "privacy.crashReports", "privacy.diagnostics", "privacy.personalization", "privacy.targetedAds").forEach {
+    listOf("input.invertY", "graphics.vsync", "audio.enabled", "camera.invertY", "performance.lowPowerMode", "platform.android", "platform.windows", "platform.linux", "platform.web", "accessibility.reduceMotion", "privacy.analytics", "privacy.crashReports", "privacy.diagnostics", "privacy.personalization", "privacy.targetedAds").forEach {
         if (values.getProperty(it, "false") !in setOf("true", "false")) errors += "$it must be true or false."
     }
     if (!project.isDirectory || !project.canWrite()) errors += "Project directory is missing or not writable."
@@ -417,6 +446,33 @@ internal fun ProjectSettingsDialog(
                             }
                             Text("The preset changes OpenGL render state in the desktop preview: smooth/flat shading, fog distance, color dithering and perspective-correction hint. It is applied to the next rendered frame after saving.", style = MaterialTheme.typography.bodySmall)
                             Text("Texture-resolution scaling and real-time shadow quality are not exposed because the current fixed-function renderer does not implement those quality pipelines.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Camera Settings") {
+                            val orbit = (values["camera.orbitSensitivity"] ?: "0.45").toFloatOrNull()?.coerceIn(0.05f, 3f) ?: 0.45f
+                            Text("Orbit sensitivity: " + "%.2f".format(orbit))
+                            Slider(value = orbit, onValueChange = { values["camera.orbitSensitivity"] = it.toString(); validation = null }, valueRange = 0.05f..3f)
+                            val zoom = (values["camera.zoomSensitivity"] ?: "1.12").toFloatOrNull()?.coerceIn(1.01f, 2f) ?: 1.12f
+                            Text("Zoom sensitivity: " + "%.2f".format(zoom))
+                            Slider(value = zoom, onValueChange = { values["camera.zoomSensitivity"] = it.toString(); validation = null }, valueRange = 1.01f..2f)
+                            val distance = (values["camera.startDistance"] ?: "12.0").toFloatOrNull()?.coerceIn(1.5f, 500f) ?: 12f
+                            Text("Initial camera distance: " + "%.1f".format(distance))
+                            Slider(value = distance, onValueChange = { values["camera.startDistance"] = it.toString(); validation = null }, valueRange = 1.5f..100f)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Invert vertical orbit")
+                                    Text("Reverses vertical mouse drag direction for editor camera orbit.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(checked = (values["camera.invertY"] ?: "false").toBoolean(), onCheckedChange = { values["camera.invertY"] = it.toString(); validation = null })
+                            }
+                            Text("Camera changes are applied to newly created preview canvases. Existing canvases keep their current orbit until reopened.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Performance Settings") {
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Low-power mode")
+                                    Text("Caps the desktop preview to 30 FPS and selects the Low render-quality preset. It does not change the operating system power plan.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                Switch(checked = (values["performance.lowPowerMode"] ?: "false").toBoolean(), onCheckedChange = { values["performance.lowPowerMode"] = it.toString(); validation = null })
+                            }
+                            Text("Fine-grained frame pacing and MSAA remain available under Graphics; render quality is under Quality.", style = MaterialTheme.typography.bodySmall)
                         } else if (section == "Audio Settings") {
                             val enabled = (values["audio.enabled"] ?: "true").toBoolean()
                             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

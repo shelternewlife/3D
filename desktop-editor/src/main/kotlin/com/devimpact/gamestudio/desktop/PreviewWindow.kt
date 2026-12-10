@@ -315,6 +315,26 @@ object AudioSettingsRuntime {
     fun apply(settings: DesktopAudioSettings) { current = settings }
 }
 
+/** Camera controls shared by desktop editor preview canvases. */
+data class DesktopCameraSettings(
+    val orbitSensitivity: Float = 0.45f,
+    val zoomSensitivity: Float = 1.12f,
+    val invertY: Boolean = false,
+    val startDistance: Float = 12f
+) {
+    init {
+        require(orbitSensitivity.isFinite() && orbitSensitivity in 0.05f..3f)
+        require(zoomSensitivity.isFinite() && zoomSensitivity in 1.01f..2f)
+        require(startDistance.isFinite() && startDistance in 1.5f..500f)
+    }
+}
+
+object CameraSettingsRuntime {
+    @Volatile var current: DesktopCameraSettings = DesktopCameraSettings()
+        private set
+    fun apply(settings: DesktopCameraSettings) { current = settings }
+}
+
 /** Desktop preview driven by the same Engine3D simulation used by the Android renderer. */
 @Composable
 fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, characterCommand: Triple<String, String, Long>?, audioCommand: Triple<String, String, Long>?, viewportCommand: Triple<String, String?, Long>?, runCommand: Triple<String, String?, Long>?, onRuntimeMetrics: (RuntimeMetrics) -> Unit = {}, showDebugOverlay: Boolean = false, sceneOnly: Boolean = false, editorCameraControls: Boolean = false, selectedObjectId: String? = null, onSceneChange: (GameObjectSceneDocument) -> Unit = {}, onSelectObject: (String?) -> Unit = {}, touchControls: Set<String> = emptySet(), enableMultiTouchInput: Boolean = false) {
@@ -1299,7 +1319,7 @@ private class EmbeddedGameCanvas(
     private var editorTarget = Vec3(0f, 0f, 0f)
     private var editorYaw = 0f
     private var editorPitch = 24f
-    private var editorDistance = 12f
+    private var editorDistance = CameraSettingsRuntime.current.startDistance
     private var dragButton = 0
     private var lastMouseX = 0
     private var lastMouseY = 0
@@ -1384,8 +1404,10 @@ private class EmbeddedGameCanvas(
                     when {
                         dragButton == MouseEvent.BUTTON1 && !event.isAltDown && !event.isShiftDown -> handleEditorDrag(event)
                         dragButton == MouseEvent.BUTTON1 && event.isAltDown -> {
-                            editorYaw = (editorYaw + dx * 0.45f) % 360f
-                            editorPitch = (editorPitch + dy * 0.45f).coerceIn(-80f, 80f)
+                            val cameraSettings = CameraSettingsRuntime.current
+                            val verticalDirection = if (cameraSettings.invertY) -1f else 1f
+                            editorYaw = (editorYaw + dx * cameraSettings.orbitSensitivity) % 360f
+                            editorPitch = (editorPitch + dy * cameraSettings.orbitSensitivity * verticalDirection).coerceIn(-80f, 80f)
                             framedCamera = null
                         }
                         dragButton == MouseEvent.BUTTON2 || dragButton == MouseEvent.BUTTON3 ||
@@ -1405,7 +1427,7 @@ private class EmbeddedGameCanvas(
                 }
             })
             addMouseWheelListener { event: MouseWheelEvent ->
-                editorDistance = (editorDistance * 1.12f.pow(event.preciseWheelRotation.toFloat())).coerceIn(1.5f, 500f)
+                editorDistance = (editorDistance * CameraSettingsRuntime.current.zoomSensitivity.pow(event.preciseWheelRotation.toFloat())).coerceIn(1.5f, 500f)
                 framedCamera = null
             }
         } else {

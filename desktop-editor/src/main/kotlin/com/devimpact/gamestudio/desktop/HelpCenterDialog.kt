@@ -31,6 +31,12 @@ internal fun HelpCenterDialog(topic: String, onDismiss: () -> Unit, onStatus: (S
     var selectedDocumentationSection by remember(topic) { mutableStateOf("Overview") }
     var gettingStartedStep by remember(topic) { mutableIntStateOf(0) }
     var tutorialIndex by remember(topic) { mutableIntStateOf(0) }
+    val tutorialProgress = remember(topic) {
+        java.util.prefs.Preferences.userRoot().node("com/devimpact/gamestudio/tutorial-progress")
+    }
+    var completedTutorials by remember(topic) {
+        mutableStateOf(tutorialProgress.get("completed", "").split(',').filter { it.isNotBlank() }.toSet())
+    }
     var bugTitle by remember(topic) { mutableStateOf("") }
     var bugSteps by remember(topic) { mutableStateOf("") }
     var bugExpected by remember(topic) { mutableStateOf("") }
@@ -223,16 +229,28 @@ Core source: $HELP_REPOSITORY/tree/main/game-core/src/main/kotlin
                             TutorialLesson("06 - Review build targets", "Open the build manager and inspect supported targets.", "Review the target and configuration. This opens the manager but does not claim a platform build has completed. CI packaging remains a separate manual workflow.", "OPEN_BUILD_MANAGER" to "Open Build Manager")
                         )
                         val lesson = lessons[tutorialIndex.coerceIn(0, lessons.lastIndex)]
-                        Text("Hands-on tutorials run real editor commands. Choose a lesson, read its goal and instructions, then launch its linked editor operation.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val lessonId = lesson.title.substringBefore(" - ")
+                        val doneCount = lessons.count { it.title.substringBefore(" - ") in completedTutorials }
+                        Text("Hands-on tutorials run real editor commands. Complete each task in the editor, then record it below. Progress is saved locally on this computer.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         lessons.forEachIndexed { index, item ->
                             TextButton(onClick = { tutorialIndex = index }, modifier = Modifier.fillMaxWidth()) { Text(item.title, modifier = Modifier.fillMaxWidth()) }
                         }
-                        LinearProgressIndicator(progress = (tutorialIndex + 1).toFloat() / lessons.size.toFloat(), modifier = Modifier.fillMaxWidth())
+                        LinearProgressIndicator(progress = doneCount.toFloat() / lessons.size.toFloat(), modifier = Modifier.fillMaxWidth())
+                        Text("COMPLETED LESSONS: " + doneCount + " / " + lessons.size, style = MaterialTheme.typography.labelLarge)
                         Text("LESSON " + (tutorialIndex + 1) + " OF " + lessons.size, style = MaterialTheme.typography.labelLarge)
                         Text(lesson.title, style = MaterialTheme.typography.titleMedium)
                         Text("Goal: " + lesson.goal, style = MaterialTheme.typography.bodyMedium)
                         Text(lesson.instructions, style = MaterialTheme.typography.bodyMedium)
                         Button(onClick = { onAction(lesson.action.first) }, modifier = Modifier.fillMaxWidth()) { Text(lesson.action.second) }
+                        OutlinedButton(
+                            onClick = {
+                                completedTutorials = if (lessonId in completedTutorials) completedTutorials - lessonId else completedTutorials + lessonId
+                                tutorialProgress.put("completed", completedTutorials.sorted().joinToString(","))
+                                runCatching { tutorialProgress.flush() }
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text(if (lessonId in completedTutorials) "Mark as not completed" else "I completed this practical task") }
+                        Text("Core rules: save before major changes; keep imported glTF external resources together; validate parsed specifications; test gameplay in Play mode; review build logs before treating an export as successful.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             TextButton(enabled = tutorialIndex > 0, onClick = { tutorialIndex = (tutorialIndex - 1).coerceAtLeast(0) }) { Text("Previous lesson") }
                             TextButton(enabled = tutorialIndex < lessons.lastIndex, onClick = { tutorialIndex = (tutorialIndex + 1).coerceAtMost(lessons.lastIndex) }) { Text("Next lesson") }

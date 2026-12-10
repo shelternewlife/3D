@@ -62,6 +62,10 @@ object CharacterAssetPackageStore {
     ): File {
         val validation = CharacterBuildService.validate(definition)
         require(validation.isValid) { validation.errors.joinToString("; ") }
+        val buildCheck = CharacterBuildService.build(definition)
+        require(buildCheck is CharacterBuildResult.Success) {
+            (buildCheck as? CharacterBuildResult.Failure)?.errors?.joinToString("; ") ?: "Character mesh generation failed."
+        }
         require(assets.size <= MAX_ASSET_COUNT) { "A character package may contain at most $MAX_ASSET_COUNT assets." }
         var totalBytes = 0L
         val normalizedAssets = assets.toSortedMap().map { (rawPath, bytes) ->

@@ -2,11 +2,7 @@ package com.devimpact.gamestudio.core
 
 /**
  * Central, deterministic arbitration for the morph-target portion of facial performance.
- *
- * Every layer is evaluated against the same bind model by MorphTargets.apply. This
- * orchestrator does not claim to solve geometry-level collisions or to replace the
- * separate eye, lip, jaw and facial-rig solvers; it resolves only conflicts represented
- * by the existing shared MorphTargets library.
+ * Geometry-level eye/lip contact and mandible kinematics remain separate solvers.
  */
 data class FacialMotionLayer(
     val sourceId: String,
@@ -23,9 +19,8 @@ data class FacialMotionLayer(
 enum class FacialConflictRegion { MOUTH, EYES }
 
 enum class FacialConflictPolicy {
-    /** Keeps both actions while constraining their combined normalized influence. */
+    PRIORITY_OVERRIDE,
     NORMALIZED_BLEND,
-    /** Eye closure wins over eye opening; gaze is not represented by this morph pair. */
     CLOSURE_DOMINATES
 }
 
@@ -38,7 +33,9 @@ data class FacialConflictRecord(
     val firstBefore: Float,
     val secondBefore: Float,
     val firstAfter: Float,
-    val secondAfter: Float
+    val secondAfter: Float,
+    val firstPriority: Int,
+    val secondPriority: Int
 )
 
 data class FacialPerformanceResolution(
@@ -51,27 +48,33 @@ object FacialPerformanceOrchestrator {
     private data class Rule(
         val first: String,
         val second: String,
-        val region: FacialConflictRegion,
-        val policy: FacialConflictPolicy
+        val region: FacialConflictRegion
     )
 
     private val rules = listOf(
-        Rule("mouth_corner_angle", "mouth_corner_drop", FacialConflictRegion.MOUTH, FacialConflictPolicy.NORMALIZED_BLEND),
-        Rule("eye_blink", "eyelid_opening", FacialConflictRegion.EYES, FacialConflictPolicy.CLOSURE_DOMINATES)
+        Rule("mouth_corner_angle", "mouth_corner_drop", FacialConflictRegion.MOUTH),
+        Rule("eye_blink", "eyelid_opening", FacialConflictRegion.EYES)
     )
 
     /**
-     * Merges source layers in stable order, then arbitrates the supported opposing
-     * target pairs. Unknown target IDs and non-finite/out-of-range weights are rejected.
+     * Merges source layers in canonical order and arbitrates opposing targets.
+     * Priority is meaningful for mouth-corner opposition; eye closure is a hard
+     * semantic constraint and therefore remains dominant regardless of source.
      */
     fun resolve(layers: List<FacialMotionLayer>): FacialPerformanceResolution {
         val active = layers.filter { it.enabled }.sortedWith(
-            compareBy<FacialMotionLayer> { it.sourceId }.thenBy { it.priority }
+            compareBy<FacialMotionLayer> { it.sourceId }
+                .thenBy { it.priority }
+                .thenBy { it.weights.toSortedMap().entries.joinToString(";") { entry -> "${entry.key}=${entry.value}" } }
         )
         val merged = linkedMapOf<String, Float>()
+        val priorities = linkedMapOf<String, Int>()
         active.forEach { layer ->
             layer.weights.toSortedMap().forEach { (id, value) ->
-                if (value > 0f) merged[id] = ((merged[id] ?: 0f) + value).coerceAtMost(1f)
+                if (value > 0f) {
+                    merged[id] = ((merged[id] ?: 0f) + value).coerceAtMost(1f)
+                    priorities[id] = maxOf(priorities[id] ?: Int.MIN_VALUE, layer.priority)
+                }
             }
         }
 
@@ -81,25 +84,44 @@ object FacialPerformanceOrchestrator {
             val second = merged[rule.second] ?: 0f
             if (first <= 0f || second <= 0f) return@forEach
 
-            val adjusted = when (rule.policy) {
-                FacialConflictPolicy.NORMALIZED_BLEND -> {
-                    val total = first + second
-                    if (total <= 1f) first to second else (first / total) to (second / total)
+            val firstPriority = priorities[rule.first] ?: Int.MIN_VALUE
+            val secondPriority = priorities[rule.second] ?: Int.MIN_VALUE
+            val policy: FacialConflictPolicy
+            val adjusted: Pair<Float, Float>
+            when (rule.region) {
+                FacialConflictRegion.MOUTH -> {
+                    if (firstPriority != secondPriority) {
+                        policy = FacialConflictPolicy.PRIORITY_OVERRIDE
+                        adjusted = if (firstPriority > secondPriority) {
+                            first to minOf(second, 1f - first)
+                        } else {
+                            minOf(first, 1f - second) to second
+                        }
+                    } else {
+                        policy = FacialConflictPolicy.NORMALIZED_BLEND
+                        val total = first + second
+                        adjusted = if (total <= 1f) first to second else (first / total) to (second / total)
+                    }
                 }
-                FacialConflictPolicy.CLOSURE_DOMINATES -> first to (second * (1f - first))
+                FacialConflictRegion.EYES -> {
+                    policy = FacialConflictPolicy.CLOSURE_DOMINATES
+                    adjusted = first to (second * (1f - first))
+                }
             }
-            merged[rule.first] = adjusted.first
-            merged[rule.second] = adjusted.second
+            merged[rule.first] = adjusted.first.coerceIn(0f, 1f)
+            merged[rule.second] = adjusted.second.coerceIn(0f, 1f)
             conflicts += FacialConflictRecord(
                 firstTarget = rule.first,
                 secondTarget = rule.second,
                 region = rule.region,
-                policy = rule.policy,
+                policy = policy,
                 severity = minOf(first, second),
                 firstBefore = first,
                 secondBefore = second,
                 firstAfter = adjusted.first,
-                secondAfter = adjusted.second
+                secondAfter = adjusted.second,
+                firstPriority = firstPriority,
+                secondPriority = secondPriority
             )
         }
 

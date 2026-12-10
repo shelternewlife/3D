@@ -20,8 +20,8 @@ allprojects {
 // a complete lock state for the configurations used by this multi-module build.
 tasks.register("resolveAndLockAll") {
     doFirst {
-        allprojects {
-            configurations
+        project.rootProject.allprojects.forEach { targetProject ->
+            targetProject.configurations
                 .filter { it.isCanBeResolved }
                 .forEach { it.resolve() }
         }

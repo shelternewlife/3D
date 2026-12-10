@@ -70,6 +70,15 @@ class WorldSimulationDirector(private val economy:EconomyMarketSystem,private va
     private val consumers=linkedMapOf<String,ConsumerState>()
     private val routines=linkedMapOf<String,ResidentRoutine>()
     private val lastRoutineActivity=mutableMapOf<String,String>()
+    private val socialCooldowns=mutableMapOf<String,Float>()
+
+    fun advance(deltaSeconds:Float) {
+        require(deltaSeconds.isFinite()&&deltaSeconds in 0f..3600f)
+        socialCooldowns.entries.toList().forEach { (key,value) ->
+            val next=(value-deltaSeconds).coerceAtLeast(0f)
+            if(next==0f)socialCooldowns.remove(key) else socialCooldowns[key]=next
+        }
+    }
 
     fun registerProductionPlan(plan:ProductionPlan) {
         require(economy.good(plan.goodId)!=null&&economy.market(plan.marketId)!=null&&plan.id !in productionPlans)
@@ -123,7 +132,7 @@ class WorldSimulationDirector(private val economy:EconomyMarketSystem,private va
                 if(stock.quantity<=0)return@mapNotNull null
                 val price=economy.quote(p.marketId,goodId)
                 val funds=(economy.wallet(p.characterId).balanceMinor-p.reserveBalanceMinor).coerceAtLeast(0L)
-                val quantity=minOf(p.maxUnitsPerGood,stock.quantity,(funds/price).toInt())
+                val quantity=minOf(p.maxUnitsPerGood,stock.quantity,(funds/price).coerceAtMost(p.maxUnitsPerGood.toLong()).toInt())
                 if(quantity<=0)null else Triple(goodId,preference/(price.toDouble()/economy.good(goodId)!!.basePriceMinor).coerceAtLeast(0.01),quantity)
             }.sortedByDescending{it.second}
             val chosen=candidates.firstOrNull()
@@ -166,13 +175,15 @@ class WorldSimulationDirector(private val economy:EconomyMarketSystem,private va
             if(targetId!=null){
                 val a=scene.find(routine.characterId)?.transform?.position
                 val b=scene.find(targetId)?.transform?.position
-                if(a!=null&&b!=null&&distanceSquared(a,b)<=9f){
+                val socialKey=if(routine.characterId<targetId) "${routine.characterId}|$targetId" else "$targetId|${routine.characterId}"
+                if(a!=null&&b!=null&&distanceSquared(a,b)<=9f&&(socialCooldowns[socialKey]?:0f)<=0f){
                     val interaction=when(activity.interactionType){
                         "HELP"->SocialInteraction.help();"GIFT"->SocialInteraction.gift()
                         "RECONCILIATION"->SocialInteraction.reconcile();"INSULT"->SocialInteraction.insult()
                         else->SocialInteraction.conversation()
                     }
                     val bond=relationships.interact(scene,routine.characterId,targetId,interaction).bond
+                    socialCooldowns[socialKey]=60f
                     event=when{bond.isFriend->"FRIENDLY_INTERACTION";bond.isEnemy->"HOSTILE_RELATIONSHIP";else->"SOCIAL_BOND_UPDATED"}
                 }
             }

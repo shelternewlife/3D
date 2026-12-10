@@ -154,4 +154,81 @@ class SportsAviationSpaceRuntimeTest {
             assertEquals(runtime.snapshot(), restored.snapshot())
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun divingModelsPressureGasConsumptionLifeSupportAndControlledAscent() {
+        val runtime = DiveRhythmRuntime(seed = 7)
+        var dive = runtime.startDive()
+        dive = runtime.setDiveTargetDepth(60.0)
+        assertEquals(7.0, dive.ambientPressureBar, 0.001)
+        val beforeGas = dive.cylinderPressureBar
+        dive = runtime.advanceDive(30.0, 1.2)
+        assertTrue(dive.cylinderPressureBar < beforeGas)
+        assertTrue(dive.nitrogenLoad > 0.0)
+        assertTrue(dive.decompressionDebtSeconds > 0.0)
+        val beforeAscent = dive.depthMeters
+        dive = runtime.ascendDive(60.0)
+        assertTrue(dive.depthMeters < beforeAscent)
+    }
+
+    @Test fun sonarDiscoversMarineCreaturesAndDeepSurveyStoresSamples() {
+        val runtime = DiveRhythmRuntime(seed = 9)
+        runtime.startDive()
+        runtime.setDiveTargetDepth(20.0)
+        val seen = runtime.scanMarineLife()
+        assertTrue(seen.isNotEmpty())
+        assertTrue(seen.all { it.discovered })
+        assertTrue(runtime.exploreDeepZone("reef-edge"))
+        assertTrue(runtime.collectMarineSample(seen.first().id))
+        assertTrue(runtime.snapshot().dive.samples.isNotEmpty())
+    }
+
+    @Test fun rhythmTimingScoresHitsAndCreatesMovementSync() {
+        val runtime = DiveRhythmRuntime()
+        val stage = runtime.startRhythmStage(2, 100000L)
+        val first = stage.notes.first()
+        assertEquals(RhythmJudgement.PERFECT, runtime.hitRhythm(first.atMillis))
+        val updated = runtime.snapshot().rhythm
+        assertEquals(1, updated.perfect)
+        assertEquals(1, updated.combo)
+        assertTrue(updated.score >= 100L)
+        assertTrue(updated.movementY > 0.0)
+    }
+
+    @Test fun microphonePcmAnalysisDetectsDominantMusicalNote() {
+        val runtime = DiveRhythmRuntime()
+        val samples = ShortArray(4096) { (kotlin.math.sin(2.0 * Math.PI * 440.0 * it / 22050.0) * 12000).toInt().toShort() }
+        val result = runtime.analyzeAudio(samples, 22050)
+        assertEquals("A4", result.second)
+        assertEquals(440.0, result.first, 8.0)
+        assertTrue(runtime.snapshot().rhythm.detectedAmplitude > 0.0)
+    }
+
+    @Test fun rhythmCardBattleRunsAiTurnsAndCalculatesWinner() {
+        val runtime = DiveRhythmRuntime()
+        runtime.startRhythmStage(1, 50000L)
+        val battle = runtime.playRhythmCard("sync")
+        assertEquals(1, battle.turn)
+        assertTrue(battle.player.score > 0)
+        assertTrue(battle.opponent.score > 0)
+        assertEquals("sync", battle.playedCards.last())
+    }
+
+    @Test fun divingAndRhythmStateSurviveSaveRestore() {
+        val root = Files.createTempDirectory("dive-rhythm").toFile()
+        try {
+            val file = File(root, "state.json")
+            val runtime = DiveRhythmRuntime(seed = 13)
+            runtime.startDive()
+            runtime.setDiveTargetDepth(45.0)
+            runtime.advanceDive(12.0)
+            runtime.startRhythmStage(3, 90000L)
+            val note = runtime.snapshot().rhythm.notes.first()
+            runtime.hitRhythm(note.atMillis)
+            runtime.playRhythmCard("sync")
+            runtime.save(file)
+            val restored = DiveRhythmRuntime()
+            restored.restore(file)
+            assertEquals(runtime.snapshot(), restored.snapshot())
+        } finally { root.deleteRecursively() }
+    }
 }

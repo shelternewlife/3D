@@ -16,6 +16,22 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      - name: Configure Git SHA-256 object format before checkout
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global init.defaultObjectFormat sha256
+          probe="$RUNNER_TEMP/git-sha256-format-probe"
+          rm -rf "$probe"
+          git init --quiet "$probe"
+          format="$(git -C "$probe" rev-parse --show-object-format)"
+          rm -rf "$probe"
+          if [[ "$format" != "sha256" ]]; then
+            echo "Expected Git SHA-256 object format, got: $format" >&2
+            exit 1
+          fi
+          echo "Git default object format verified: $format"
+
       - name: Checkout main
         uses: actions/checkout@v4
         with:

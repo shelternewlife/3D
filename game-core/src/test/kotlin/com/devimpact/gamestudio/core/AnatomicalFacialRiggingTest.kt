@@ -56,6 +56,24 @@ class AnatomicalFacialRiggingTest {
     }
 
     @Test
+    fun facsActionUnitsDriveSkeletalJointsAndProduceMeshDeformation() {
+        val mesh = skinMesh()
+        val rig = AnatomicalFacialRigging.generate(mesh)
+        val neutral = List(rig.joints.size) { FacialJointPose() }
+        val posed = AnatomicalFacialRigging.applyActionUnits(
+            rig,
+            neutral,
+            listOf(FacialActionUnitWeight("AU12", 0.8f), FacialActionUnitWeight("AU26", 0.7f))
+        )
+        val jawIndex = rig.joints.indexOfFirst { it.id == "jaw" }
+        val leftCorner = rig.joints.indexOfFirst { it.id == "left_mouth_corner" }
+        assertNotEquals(neutral[jawIndex], posed[jawIndex])
+        assertNotEquals(neutral[leftCorner], posed[leftCorner])
+        val deformed = AnatomicalFacialRigging.deform(mesh, rig, posed)
+        assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != deformed.vertices[it] })
+    }
+
+    @Test
     fun anatomicalJointConstraintsClampJawRotationAndTranslation() {
         val rig = AnatomicalFacialRigging.generate(skinMesh())
         val jawIndex = rig.joints.indexOfFirst { it.id == "jaw" }

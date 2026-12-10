@@ -2689,6 +2689,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     if (projectDirectory == null) status = "Open or create a project before editing terrain, materials or audio."
                     else showTerrainAudioWorkshop = true
                 }
+                "Gameplay Authoring Studio" -> {
+                    if (projectDirectory == null) status = "Open a project before authoring gameplay UI, audio events, particles or AI graphs."
+                    else showGameplayAuthoring = true
+                }
                 "Weapon Workshop" -> {
                     if (projectDirectory == null) status = "Open or create a game project before editing weapon definitions."
                     else showWeaponEditorDialog = true

@@ -68,8 +68,13 @@ internal class GltfDesktopRenderer {
             }
             pbrPipeline.endShadowPass()
         }
-        model.nodes.forEachIndexed { nodeIndex, node ->
-            val meshIndex = node.meshIndex ?: return@forEachIndexed
+        val drawOrder = model.nodes.indices.filter { model.nodes[it].meshIndex != null }.sortedWith(
+            compareBy<Int> { index -> model.primitives.filter { it.meshIndex == model.nodes[index].meshIndex }.any { it.material.alpha < 0.999f } }
+                .thenByDescending { index -> pose.worldMatrices[index].getOrElse(14) { 0f } }
+        )
+        drawOrder.forEach { nodeIndex ->
+            val node = model.nodes[nodeIndex]
+            val meshIndex = node.meshIndex ?: return@forEach
             val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
             matrix.put(pose.worldMatrices[nodeIndex]).flip()
             glPushMatrix()
@@ -196,6 +201,12 @@ internal class GltfDesktopRenderer {
     private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList(), morphWeights: FloatArray = FloatArray(0)) {
         val vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
         val material = primitive.material
+        val translucent = material.alpha < 0.999f
+        if (translucent) {
+            glEnable(GL_BLEND)
+            glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
+            glDepthMask(false)
+        }
         if (pbrPipeline.isAvailable) {
             fun texture(image: ByteArray?, binding: GltfTextureBinding): Int {
                 if (image == null) return 0
@@ -232,6 +243,10 @@ internal class GltfDesktopRenderer {
             }
             glEnd()
             pbrPipeline.endMaterial()
+            if (translucent) {
+                glDepthMask(true)
+                glDisable(GL_BLEND)
+            }
             return
         }
         val texture = material.baseColorImage?.let { image ->
@@ -271,6 +286,10 @@ internal class GltfDesktopRenderer {
         glEnd()
         glBindTexture(GL_TEXTURE_2D, 0)
         glDisable(GL_TEXTURE_2D)
+        if (translucent) {
+            glDepthMask(true)
+            glDisable(GL_BLEND)
+        }
     }
 
     private fun glWrap(value: Int): Int = when (value) {

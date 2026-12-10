@@ -74,7 +74,7 @@ class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmen
   require(actor.active&&actor.character!=null&&actor.type==GameObjectType.CHARACTER)
   val old=loadouts[characterId]?:InfantryEquipmentLoadout(characterId,actor.infantryEquipment?.items.orEmpty(),emptyList())
   val replaced=old.items.firstOrNull{it.slot==item.slot}
-  old.visualObjectIds.filter{id->scene.find(id)?.name?.contains(replaced?.kind?.name?.lowercase().orEmpty())==true}.forEach{scene.remove(it)}
+  old.visualObjectIds.filter{id->scene.find(id)?.name?.contains(replaced?.kind?.name?.lowercase().orEmpty())==true}.forEach{scene.remove(it.id)}
   if(replaced!=null) scene.all().filter{it.parentId==characterId&&it.name.contains("gear-"+replaced.kind.name.lowercase())}.forEach{scene.remove(it)}
   val retained=old.items.filterNot{it.slot==item.slot}
   val visual=installVisual(scene,actor,item.kind)

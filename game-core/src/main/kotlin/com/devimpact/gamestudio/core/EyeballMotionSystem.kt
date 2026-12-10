@@ -340,13 +340,18 @@ object EyeballMotionSystem {
             val w = vc * denominator
             return a + ab * v + ac * w
         }
-        fun eyeSurface(eye: EyePose): Pair<Vec3, List<Triple<Vec3, Vec3, Vec3>>> {
+        fun eyeSurface(eye: EyePose): Triple<Vec3, List<Triple<Vec3, Vec3, Vec3>>, Vec3> {
             val sclera = rotated.first { it.name == ("eye-white-" + eye.side) }
             val points = sclera.vertices.map { it.position }
             val center = Vec3(
                 (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f,
                 (points.minOf { it.y } + points.maxOf { it.y }) * 0.5f,
                 (points.minOf { it.z } + points.maxOf { it.z }) * 0.5f
+            )
+            val radii = Vec3(
+                ((points.maxOf { it.x } - points.minOf { it.x }) * 0.5f).coerceAtLeast(1e-6f),
+                ((points.maxOf { it.y } - points.minOf { it.y }) * 0.5f).coerceAtLeast(1e-6f),
+                ((points.maxOf { it.z } - points.minOf { it.z }) * 0.5f).coerceAtLeast(1e-6f)
             )
             val triangles = mutableListOf<Triple<Vec3, Vec3, Vec3>>()
             sclera.indices.toList().chunked(3).forEach { tri ->
@@ -362,12 +367,13 @@ object EyeballMotionSystem {
                 }
             }
             require(triangles.isNotEmpty()) { "Eye '" + eye.side + "' has no valid surface triangles for contact." }
-            return center to triangles
+            return Triple(center, triangles, radii)
         }
 
         eyes.forEach { eye ->
             val surface = eyeSurface(eye)
             val center = surface.first
+            val eyeRadii = surface.third
             listOf("upper", "lower").forEach { lid ->
                 val index = rotated.indexOfFirst { it.name == "eyelid-" + lid + "-" + eye.side }
                 require(index >= 0) { "Missing " + lid + " eyelid geometry for " + eye.side + " eye." }
@@ -402,9 +408,9 @@ object EyeballMotionSystem {
                     }
                     val finalDistance = dot(candidate - nearestPoint, nearestNormal)
                     minimumSurfaceClearance = minOf(minimumSurfaceClearance, finalDistance)
-                    val nx = (candidate.x - center.x) / 0.030f
-                    val ny = (candidate.y - center.y) / 0.022f
-                    val nz = (candidate.z - center.z) / 0.012f
+                    val nx = (candidate.x - center.x) / eyeRadii.x
+                    val ny = (candidate.y - center.y) / eyeRadii.y
+                    val nz = (candidate.z - center.z) / eyeRadii.z
                     minimumLidClearance = minOf(minimumLidClearance, sqrt(nx * nx + ny * ny + nz * nz))
                     if (candidate != original) movedLidGeometry++
                     vertex.copy(position = candidate)

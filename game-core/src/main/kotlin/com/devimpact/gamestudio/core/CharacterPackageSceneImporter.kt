@@ -29,43 +29,10 @@ object CharacterPackageSceneImporter {
         val generatedMesh = editableMeshFromModel(loaded.model)
         val materialTopologyMatches = editable.vertices.size == generatedMesh.vertices.size &&
             editable.indices == generatedMesh.indices
-        val materialLayers = mutableListOf<CharacterMaterialLayerComponent>()
-        var indexStart = 0
-        loaded.model.primitives.forEach { primitive ->
-            val source = primitive.material
-            val color = Float3(
-                source.baseColor.x.coerceIn(0f, 1f),
-                source.baseColor.y.coerceIn(0f, 1f),
-                source.baseColor.z.coerceIn(0f, 1f)
-            )
-            materialLayers += CharacterMaterialLayerComponent(
-                materialName = source.name,
-                indexStart = indexStart,
-                indexCount = primitive.indices.size,
-                color = color,
-                alpha = source.alpha.coerceIn(0f, 1f),
-                metallic = source.metallic.coerceIn(0f, 1f),
-                roughness = source.roughness.coerceIn(0f, 1f),
-                emissive = Float3(
-                    source.emissive.x.coerceIn(0f, 1f),
-                    source.emissive.y.coerceIn(0f, 1f),
-                    source.emissive.z.coerceIn(0f, 1f)
-                ),
-                baseColorImage = source.baseColorImage?.copyOf(),
-                metallicRoughnessImage = source.metallicRoughnessImage?.copyOf(),
-                normalImage = source.normalImage?.copyOf(),
-                occlusionImage = source.occlusionImage?.copyOf(),
-                emissiveImage = source.emissiveImage?.copyOf(),
-                baseColorTexCoord = source.baseColorTextureBinding.texCoord,
-                baseColorUvOffset = source.baseColorTextureBinding.offset,
-                baseColorUvScale = source.baseColorTextureBinding.scale,
-                baseColorUvRotation = source.baseColorTextureBinding.rotation
-            )
-            indexStart += primitive.indices.size
-        }
-        if (materialTopologyMatches && materialLayers.isNotEmpty()) {
-            character.characterMaterialSet = CharacterMaterialSetComponent(materialLayers)
-            val first = materialLayers.first()
+        val materialSet = materialSetForModel(loaded.model)
+        if (materialTopologyMatches && materialSet != null) {
+            character.characterMaterialSet = materialSet
+            val first = materialSet.layers.first()
             character.material = MaterialComponent(first.color, first.metallic, first.roughness, first.emissive)
             character.mesh = character.mesh?.copy(color = first.color)
         }
@@ -73,6 +40,69 @@ object CharacterPackageSceneImporter {
             document = scene.document(),
             objectId = character.id,
             usedStoredEditableMesh = storedMesh != null
+        )
+    }
+
+    fun materialSetForPrimitive(
+        primitive: GltfPrimitive,
+        indexCountOverride: Int? = null
+    ): CharacterMaterialSetComponent {
+        val source = primitive.material
+        val color = Float3(
+            source.baseColor.x.coerceIn(0f, 1f),
+            source.baseColor.y.coerceIn(0f, 1f),
+            source.baseColor.z.coerceIn(0f, 1f)
+        )
+        return CharacterMaterialSetComponent(
+            listOf(
+                CharacterMaterialLayerComponent(
+                    materialName = source.name,
+                    indexStart = 0,
+                    indexCount = indexCountOverride ?: primitive.indices.size,
+                    color = color,
+                    alpha = source.alpha.coerceIn(0f, 1f),
+                    metallic = source.metallic.coerceIn(0f, 1f),
+                    roughness = source.roughness.coerceIn(0f, 1f),
+                    emissive = Float3(
+                        source.emissive.x.coerceIn(0f, 1f),
+                        source.emissive.y.coerceIn(0f, 1f),
+                        source.emissive.z.coerceIn(0f, 1f)
+                    ),
+                    baseColorImage = source.baseColorImage?.copyOf(),
+                    metallicRoughnessImage = source.metallicRoughnessImage?.copyOf(),
+                    normalImage = source.normalImage?.copyOf(),
+                    occlusionImage = source.occlusionImage?.copyOf(),
+                    emissiveImage = source.emissiveImage?.copyOf(),
+                    baseColorTexCoord = source.baseColorTextureBinding.texCoord,
+                    baseColorUvOffset = source.baseColorTextureBinding.offset,
+                    baseColorUvScale = source.baseColorTextureBinding.scale,
+                    baseColorUvRotation = source.baseColorTextureBinding.rotation
+                )
+            )
+        )
+    }
+
+    fun materialSetForModel(model: GltfModel): CharacterMaterialSetComponent? {
+        if (model.primitives.isEmpty()) return null
+        val layers = mutableListOf<CharacterMaterialLayerComponent>()
+        var indexStart = 0
+        model.primitives.forEach { primitive ->
+            val layer = materialSetForPrimitive(primitive).layers.single()
+            layers += layer.copy(indexStart = indexStart)
+            indexStart += primitive.indices.size
+        }
+        return CharacterMaterialSetComponent(layers)
+    }
+
+    fun editableMeshFromPrimitive(primitive: GltfPrimitive): EditableMesh {
+        val uvChannels = (0..7).associateWith { channel ->
+            primitive.vertices.map { it.uvSet(channel) }
+        }.filterValues { values -> values.any { it != (0f to 0f) } }
+        return EditableMesh(
+            vertices = primitive.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
+            indices = primitive.indices.toList(),
+            quadFaces = primitive.quadFaces,
+            uvSets = uvChannels
         )
     }
 

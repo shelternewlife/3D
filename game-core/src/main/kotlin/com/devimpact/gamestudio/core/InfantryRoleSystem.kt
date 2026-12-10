@@ -64,7 +64,7 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
         val detected=linkedMapOf<String,List<TargetCandidate>>()
 
         // Restore the baseline first so modifiers never compound across frames.
-        baseMoveSpeeds.forEach{(id,speed)->scene.find(id)?.character?.moveSpeed=speed}
+        baseMoveSpeeds.forEach{(id,speed)->scene.find(id)?.let{obj->obj.character?.let{obj.character=it.copy(moveSpeed=speed)}}}
         baseWeaponDefinitions.forEach{(id,definition)->
             val weapon=battle.weapons[id]
             if(weapon!=null)battle=battle.copy(weapons=battle.weapons+(id to weapon.copy(definition=definition)))
@@ -76,7 +76,7 @@ class InfantryRoleSystem(initial:InfantryRoleSnapshot=InfantryRoleSnapshot()) {
             members.forEach{(_,obj)->
                 val character=obj.character?:return@forEach
                 baseMoveSpeeds.putIfAbsent(obj.id,character.moveSpeed)
-                character.moveSpeed=(baseMoveSpeeds[obj.id]?:character.moveSpeed)*leaderCommandMultiplier
+                obj.character=character.copy(moveSpeed=(baseMoveSpeeds[obj.id]?:character.moveSpeed)*leaderCommandMultiplier)
             }
             events.add("LEADER_COMMAND_AURA:"+leader.first.characterId)
         }

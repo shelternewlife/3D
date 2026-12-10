@@ -328,6 +328,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showTerrainAudioWorkshop by remember { mutableStateOf(false) }
+    var showGameplayAuthoring by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
@@ -3411,7 +3412,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
         } else showProjectBrowser = false
     }
 
-    if (showTerrainAudioWorkshop) {
+    if (showGameplayAuthoring) {\n        projectDirectory?.let { currentProject ->\n            GameplayAuthoringDialog(\n                projectDirectory = currentProject,\n                onStatus = { status = it },\n                onDismiss = { showGameplayAuthoring = false }\n            )\n        } ?: run { showGameplayAuthoring = false }\n    }\n\n    if (showTerrainAudioWorkshop) {
         val currentProject = projectDirectory
         if (currentProject != null) {
             TerrainAudioWorkshopDialog(

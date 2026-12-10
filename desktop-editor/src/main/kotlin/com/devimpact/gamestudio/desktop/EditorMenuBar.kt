@@ -36,7 +36,7 @@ private val editorMenus = listOf(
     EditorMenu("Tools", listOf(
         "Military Command Center", "Military Field Equipment", "Field Operations & Surveillance", "Tool Manager", "Android Development Tools", "SDK Manager", "NDK Manager", "CMake Manager",
         "Asset Pipeline", "3D Model Inspector", "Mesh Tools", "UV Editor", "Material Editor", "Shader Editor",
-        "Texture Tools", "Animation Tools", "Rigging Tools", "Weapon Workshop", "Terrain & Audio Workshop", "Skeletal Skinning Inspector", "Physics Debugger",
+        "Texture Tools", "Animation Tools", "Rigging Tools", "Weapon Workshop", "Terrain & Audio Workshop", "Gameplay Authoring Studio", "Skeletal Skinning Inspector", "Physics Debugger",
         "Collision Visualizer", "Scene Profiler", "Memory Profiler", "GPU Profiler", "CPU Profiler",
         "Render Diagnostics", "GLTF/GLB Inspector", "KTX2/BasisU Inspector", "Texture Compression",
         "Model Optimization", "Batch Asset Converter", "Project Validator", "Dependency Analyzer",

@@ -40,7 +40,7 @@ class PlatformSceneBridgeTest {
         assertEquals(Vec3(5f, 4f, 0f), rendered.first.transform.position)
     }
 
-    @Test fun unsupportedEditableMeshIsReportedInsteadOfPretendingToRender() {
+    @Test fun editableMeshVerticesAndIndicesAreTransferredToThePlatformScene() {
         val character = GameObject(
             id = "sculpted-character",
             name = "Sculpted Character",
@@ -57,9 +57,11 @@ class PlatformSceneBridgeTest {
             )
         )
         val result = PlatformSceneBridge.convert(GameObjectSceneDocument(objects = listOf(character)))
-        assertEquals(0, result.renderedObjectCount)
-        assertEquals(listOf("sculpted-character"), result.skippedObjectIds)
-        assertTrue(result.warnings.any { it.contains("EditableMesh") })
+        val asset = result.scene.visibleNodes().single().second
+        assertEquals(1, result.renderedObjectCount)
+        assertTrue(result.skippedObjectIds.isEmpty())
+        assertEquals(4, asset.customVertices.size)
+        assertEquals(listOf(0, 1, 2, 0, 2, 3), asset.customIndices)
     }
 
     @Test fun sceneDocumentCodecRoundTripsTheSharedFormat() {

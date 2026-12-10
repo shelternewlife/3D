@@ -1216,10 +1216,57 @@ class MainActivity : Activity() {
                     temporaryPackage.outputStream().use { output -> input.copyTo(output) }
                 } ?: error("Could not read the selected character package.")
                 val loaded = com.devimpact.gamestudio.core.CharacterAssetPackageStore.load(temporaryPackage)
+                val editable = loaded.editableMesh ?: run {
+                    val vertices = mutableListOf<com.devimpact.gamestudio.core.Float3>()
+                    val indices = mutableListOf<Int>()
+                    loaded.model.primitives.forEach { primitive ->
+                        val offset = vertices.size
+                        primitive.vertices.forEach { vertex ->
+                            vertices += com.devimpact.gamestudio.core.Float3(
+                                vertex.position.x.toFloat(), vertex.position.y.toFloat(), vertex.position.z.toFloat()
+                            )
+                        }
+                        primitive.indices.forEach { index -> indices += offset + index }
+                    }
+                    com.devimpact.gamestudio.core.EditableMesh(vertices, indices)
+                }
+                val scene = com.devimpact.gamestudio.core.GameObjectScene(
+                    activeImportedSceneDocument ?: GameObjectSceneDocument()
+                )
+                val character = scene.create(
+                    com.devimpact.gamestudio.core.GameObjectType.CHARACTER,
+                    loaded.manifest.definition.name
+                )
+                scene.setEditableMesh(character.id, editable)
+                val sourceMaterial = loaded.model.primitives.firstOrNull()?.material
+                if (sourceMaterial != null) {
+                    val color = com.devimpact.gamestudio.core.Float3(
+                        sourceMaterial.baseColor.x.toFloat().coerceIn(0f, 1f),
+                        sourceMaterial.baseColor.y.toFloat().coerceIn(0f, 1f),
+                        sourceMaterial.baseColor.z.toFloat().coerceIn(0f, 1f)
+                    )
+                    character.material = com.devimpact.gamestudio.core.MaterialComponent(
+                        color = color,
+                        metallic = sourceMaterial.metallic,
+                        roughness = sourceMaterial.roughness
+                    )
+                    character.mesh = character.mesh?.copy(color = color)
+                }
+                val document = scene.document()
+                val conversion = runnerRenderer.setEditorSceneDocument(document)
+                check(conversion.renderedObjectCount > 0) { "The imported character did not produce any renderable scene nodes." }
+                activeImportedSceneDocument = document
+                platformSceneFile.parentFile?.mkdirs()
+                val sceneTemp = java.io.File(platformSceneFile.parentFile, platformSceneFile.name + ".tmp")
+                sceneTemp.writeText(GameObjectSceneStore.encodeDocument(document), Charsets.UTF_8)
+                if (!sceneTemp.renameTo(platformSceneFile)) {
+                    sceneTemp.copyTo(platformSceneFile, overwrite = true)
+                    sceneTemp.delete()
+                }
                 activeCharacterPackageFile.parentFile?.mkdirs()
                 temporaryPackage.copyTo(activeCharacterPackageFile, overwrite = true)
-                hud.text = "CHARACTER PACKAGE LOADED • ${loaded.manifest.definition.name} • ${loaded.model.vertexCount} VERTICES"
-                android.widget.Toast.makeText(this, "Character package verified and loaded.", android.widget.Toast.LENGTH_LONG).show()
+                hud.text = "CHARACTER IN SCENE • ${loaded.manifest.definition.name} • ${editable.vertices.size} VERTICES"
+                android.widget.Toast.makeText(this, "Character imported into the live 3D scene.", android.widget.Toast.LENGTH_LONG).show()
             } catch (failure: Exception) {
                 android.widget.Toast.makeText(this, failure.message ?: "Character package import failed.", android.widget.Toast.LENGTH_LONG).show()
             } finally {

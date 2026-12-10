@@ -3919,7 +3919,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 )
                                 scene.setAnatomicalFacialAuthoringData(
                                     target.id, definition.anatomicalFacialRig,
-                                    definition.anatomicalFacialBindMesh, definition.anatomicalFacialPose
+                                    definition.anatomicalFacialBindMesh, definition.anatomicalFacialPose,
+                                    definition.anatomicalFacialActionUnits
                                 )
                                 scene.subtree(target.id)
                                     .filter {

@@ -65,11 +65,30 @@ data class FacialSkinWeights(
 }
 
 @Serializable
+data class FacialJointConstraint(
+    val minTranslation: Float3 = Float3(-0.05f, -0.05f, -0.05f),
+    val maxTranslation: Float3 = Float3(0.05f, 0.05f, 0.05f),
+    val minRotationRadians: Float3 = Float3(-0.35f, -0.35f, -0.35f),
+    val maxRotationRadians: Float3 = Float3(0.35f, 0.35f, 0.35f),
+    val stiffness: Float = 1f,
+    val enabled: Boolean = true
+) {
+    init {
+        val values = listOf(minTranslation.x, minTranslation.y, minTranslation.z, maxTranslation.x, maxTranslation.y, maxTranslation.z,
+            minRotationRadians.x, minRotationRadians.y, minRotationRadians.z, maxRotationRadians.x, maxRotationRadians.y, maxRotationRadians.z, stiffness)
+        require(values.all(Float::isFinite) && stiffness in 0f..1f)
+        require(minTranslation.x <= maxTranslation.x && minTranslation.y <= maxTranslation.y && minTranslation.z <= maxTranslation.z)
+        require(minRotationRadians.x <= maxRotationRadians.x && minRotationRadians.y <= maxRotationRadians.y && minRotationRadians.z <= maxRotationRadians.z)
+    }
+}
+
+@Serializable
 data class AnatomicalFacialRig(
     val joints: List<FacialJointDefinition>,
     /** Column-major inverse bind matrices, one 4x4 matrix per joint. */
     val inverseBindMatrices: List<List<Float>>,
     val weights: FacialSkinWeights,
+    val constraints: Map<String, FacialJointConstraint> = emptyMap(),
     val schemaVersion: Int = 1
 ) {
     init {
@@ -78,6 +97,7 @@ data class AnatomicalFacialRig(
         require(inverseBindMatrices.all { it.size == 16 && it.all(Float::isFinite) })
         require(joints.indices.all { i -> joints[i].parentIndex == -1 || joints[i].parentIndex in joints.indices && joints[i].parentIndex != i })
         require(weights.influences.flatten().all { it.jointIndex in joints.indices })
+        require(constraints.keys.all { key -> joints.any { it.id == key } })
         validateHierarchy(joints)
     }
 
@@ -152,7 +172,31 @@ object AnatomicalFacialRigging {
         val bindWorld = evaluateWorldMatrices(indices, List(indices.size) { FacialJointPose() })
         val inverseBind = bindWorld.map { GltfSkinning.inverse(it).toList() }
         val weights = generateWeights(mesh, indices, maximumInfluences)
-        return AnatomicalFacialRig(indices, inverseBind, weights)
+        val constraints = indices.associate { joint ->
+            joint.id to when {
+                joint.id == "jaw" -> FacialJointConstraint(
+                    minTranslation = Float3(-width * 0.025f, -height * 0.04f, -depth * 0.025f),
+                    maxTranslation = Float3(width * 0.025f, height * 0.015f, depth * 0.035f),
+                    minRotationRadians = Float3(-0.15f, -0.20f, -0.18f),
+                    maxRotationRadians = Float3(0.62f, 0.20f, 0.18f), stiffness = 0.9f)
+                joint.id.contains("lid") -> FacialJointConstraint(
+                    minTranslation = Float3(-width * 0.015f, -height * 0.025f, -depth * 0.01f),
+                    maxTranslation = Float3(width * 0.015f, height * 0.025f, depth * 0.01f),
+                    minRotationRadians = Float3(-0.18f, -0.18f, -0.18f),
+                    maxRotationRadians = Float3(0.18f, 0.18f, 0.18f), stiffness = 0.95f)
+                joint.id.contains("brow") -> FacialJointConstraint(
+                    minTranslation = Float3(-width * 0.02f, -height * 0.025f, -depth * 0.015f),
+                    maxTranslation = Float3(width * 0.02f, height * 0.035f, depth * 0.015f),
+                    minRotationRadians = Float3(-0.20f, -0.20f, -0.25f),
+                    maxRotationRadians = Float3(0.20f, 0.20f, 0.25f), stiffness = 0.8f)
+                else -> FacialJointConstraint(
+                    minTranslation = Float3(-width * 0.035f, -height * 0.035f, -depth * 0.035f),
+                    maxTranslation = Float3(width * 0.035f, height * 0.035f, depth * 0.035f),
+                    minRotationRadians = Float3(-0.30f, -0.30f, -0.30f),
+                    maxRotationRadians = Float3(0.30f, 0.30f, 0.30f), stiffness = 0.75f)
+            }
+        }
+        return AnatomicalFacialRig(indices, inverseBind, weights, constraints)
     }
 
     /** Computes deterministic, normalized anatomical influence weights using joint volumes. */
@@ -171,7 +215,10 @@ object AnatomicalFacialRigging {
                     index to falloff
                 }
             }.sortedByDescending { it.second }.take(maximumInfluences)
-            if (candidates.isEmpty()) emptyList()
+            if (candidates.isEmpty()) {
+                val root = joints.indexOfFirst { it.id == "head" }.takeIf { it >= 0 } ?: 0
+                listOf(FacialJointInfluence(root, 1f))
+            }
             else {
                 val total = candidates.sumOf { it.second.toDouble() }.toFloat().coerceAtLeast(1e-12f)
                 candidates.map { FacialJointInfluence(it.first, it.second / total) }
@@ -212,11 +259,54 @@ object AnatomicalFacialRigging {
         return world
     }
 
+    /** Applies anatomical translation and Euler rotation envelopes before hierarchy evaluation. */
+    fun constrainPoses(rig: AnatomicalFacialRig, poses: List<FacialJointPose>): List<FacialJointPose> {
+        require(poses.size == rig.joints.size)
+        return poses.mapIndexed { index, pose ->
+            val constraint = rig.constraints[rig.joints[index].id]?.takeIf { it.enabled } ?: return@mapIndexed pose
+            val t = pose.translation
+            val translation = Float3(t.x.coerceIn(constraint.minTranslation.x, constraint.maxTranslation.x),
+                t.y.coerceIn(constraint.minTranslation.y, constraint.maxTranslation.y),
+                t.z.coerceIn(constraint.minTranslation.z, constraint.maxTranslation.z))
+            val q = normalizeQuaternion(pose.rotation)
+            val angles = quaternionToEuler(q)
+            val limited = eulerToQuaternion(Float3(
+                angles.x.coerceIn(constraint.minRotationRadians.x, constraint.maxRotationRadians.x),
+                angles.y.coerceIn(constraint.minRotationRadians.y, constraint.maxRotationRadians.y),
+                angles.z.coerceIn(constraint.minRotationRadians.z, constraint.maxRotationRadians.z)))
+            val blend = constraint.stiffness
+            val blended = normalizeQuaternion(List(4) { axis -> q[axis] * (1f - blend) + limited[axis] * blend })
+            pose.copy(translation = translation, rotation = blended.toList())
+        }
+    }
+
+    private fun normalizeQuaternion(values: List<Float>): FloatArray {
+        val length = sqrt(values.sumOf { (it * it).toDouble() }).toFloat().coerceAtLeast(1e-8f)
+        return FloatArray(4) { values[it] / length }
+    }
+
+    private fun quaternionToEuler(q: FloatArray): Float3 {
+        val x=q[0]; val y=q[1]; val z=q[2]; val w=q[3]
+        val sinr=2f*(w*x+y*z); val cosr=1f-2f*(x*x+y*y)
+        val sinp=(2f*(w*y-z*x)).coerceIn(-1f,1f)
+        val siny=2f*(w*z+x*y); val cosy=1f-2f*(y*y+z*z)
+        return Float3(atan2(sinr,cosr), asin(sinp), atan2(siny,cosy))
+    }
+
+    private fun eulerToQuaternion(e: Float3): FloatArray {
+        val cx=cos(e.x*0.5f); val sx=sin(e.x*0.5f)
+        val cy=cos(e.y*0.5f); val sy=sin(e.y*0.5f)
+        val cz=cos(e.z*0.5f); val sz=sin(e.z*0.5f)
+        return normalizeQuaternion(listOf(sx*cy*cz-cx*sy*sz, cx*sy*cz+sx*cy*sz,
+            cx*cy*sz-sx*sy*cz, cx*cy*cz+sx*sy*sz))
+    }
+
     /** Applies linear blend skinning to the actual EditableMesh positions. */
     fun deform(mesh: EditableMesh, rig: AnatomicalFacialRig, poses: List<FacialJointPose>): EditableMesh {
         require(mesh.vertices.size == rig.weights.vertexCount) { "Facial skin weights no longer match mesh topology." }
         require(poses.size == rig.joints.size)
-        val world = evaluateWorldMatrices(rig.joints, poses)
+        val constrainedPoses = constrainPoses(rig, poses)
+        val world = evaluateWorldMatrices(rig.joints, constrainedPoses)
         val palette = world.indices.map { i ->
             GltfSkinning.multiply(world[i], rig.inverseBindMatrices[i].toFloatArray())
         }

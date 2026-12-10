@@ -41,6 +41,10 @@ import com.devimpact.gamestudio.core.FacilityKind
 import com.devimpact.gamestudio.core.EmployeeState
 import com.devimpact.gamestudio.core.EmployeeRole
 import com.devimpact.gamestudio.core.SurvivalRiskKind
+import com.devimpact.gamestudio.core.SportsAviationSpaceRuntime
+import com.devimpact.gamestudio.core.SportKind
+import com.devimpact.gamestudio.core.FlightWeather
+import com.devimpact.gamestudio.core.Vec3
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -62,6 +66,8 @@ class MainActivity : Activity() {
     private lateinit var livingWorldSaveFile: java.io.File
     private lateinit var survivalRuntime: SurvivalManagementPuzzleRuntime
     private lateinit var survivalSaveFile: java.io.File
+    private lateinit var simulationSuite: SportsAviationSpaceRuntime
+    private lateinit var simulationSuiteSaveFile: java.io.File
     private var lastWorldTickNanos = 0L
     private var lastWorldSaveNanos = 0L
     private var horrorTone: ToneGenerator? = null
@@ -87,6 +93,9 @@ class MainActivity : Activity() {
         survivalSaveFile = java.io.File(filesDir, "game-data/survival-management/state.json")
         survivalRuntime = SurvivalManagementPuzzleRuntime()
         if (survivalSaveFile.isFile) runCatching { survivalRuntime.restore(survivalSaveFile) }
+        simulationSuiteSaveFile = java.io.File(filesDir, "game-data/sports-aviation-space/state.json")
+        simulationSuite = SportsAviationSpaceRuntime(seed = BuildConfig.VERSION_CODE.toLong() + 991L)
+        if (simulationSuiteSaveFile.isFile) runCatching { simulationSuite.restore(simulationSuiteSaveFile) }
         if (livingWorld.snapshot().players.none { it.id == "local-player" }) {
             livingWorld.createCharacter("local-player", "Explorer", CharacterClass.SCOUT)
             livingWorld.acceptQuest("local-player", "first-patrol")
@@ -165,6 +174,7 @@ class MainActivity : Activity() {
                         lastWorldSaveNanos = now
                         persistLivingWorld()
                         persistSurvivalManagement()
+                        persistSimulationSuite()
                     }
                     runOnUiThread {
                         val worldHud = "  •  LV ${player?.level ?: 1}  •  CREDITS ${player?.credits ?: 0}"
@@ -213,6 +223,9 @@ class MainActivity : Activity() {
             text = "SURVIVAL • INSTITUTIONS • PUZZLES"
             setOnClickListener { showSurvivalManagementMenu() }
         }
+        val sportsButton = Button(this).apply { text = "SPORTS • MATCH SIMULATOR"; setOnClickListener { showSportsMenu() } }
+        val aviationButton = Button(this).apply { text = "AIRCRAFT • FLIGHT SIMULATOR"; setOnClickListener { showAviationMenu() } }
+        val spaceButton = Button(this).apply { text = "SPACE • ORBITAL EXPLORATION"; setOnClickListener { showSpaceMenu() } }
         val importButton = Button(this).apply {
             text = "IMPORT GLB"
             setOnClickListener {
@@ -287,6 +300,12 @@ class MainActivity : Activity() {
             }, LinearLayout.LayoutParams(-1, -2))
             addView(worldButton, LinearLayout.LayoutParams(-1, -2))
             addView(survivalButton, LinearLayout.LayoutParams(-1, -2))
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.HORIZONTAL
+                addView(sportsButton, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(aviationButton, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(spaceButton, LinearLayout.LayoutParams(0, -2, 1f))
+            }, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
             addView(restoreButton, LinearLayout.LayoutParams(-1, -2))
@@ -310,6 +329,140 @@ class MainActivity : Activity() {
         adMob.start()
     }
 
+
+
+    private fun showSportsMenu() {
+        val choices = arrayOf("Start football match", "Start basketball match", "Start tennis match", "Start racing event", "Open latest match")
+        AlertDialog.Builder(this).setTitle("Sports and competition").setItems(choices) { _, index ->
+            if (index in 0..3) {
+                val sport = arrayOf(SportKind.FOOTBALL, SportKind.BASKETBALL, SportKind.TENNIS, SportKind.RACING)[index]
+                val match = simulationSuite.startMatch(sport)
+                persistSimulationSuite()
+                showSportMatch(match.id)
+            } else {
+                val match = simulationSuite.snapshot().sports.matches.lastOrNull()
+                if (match == null) android.widget.Toast.makeText(this, "No match exists yet.", android.widget.Toast.LENGTH_SHORT).show()
+                else showSportMatch(match.id)
+            }
+        }.show()
+    }
+
+    private fun showSportMatch(matchId: String) {
+        val match = simulationSuite.snapshot().sports.matches.firstOrNull { it.id == matchId } ?: return
+        val home = match.home
+        val away = match.away
+        val score = if (match.sport == SportKind.RACING) "Laps " + home.name + ": " + home.laps + "/" + match.lapTarget + " • " + away.name + ": " + away.laps + "/" + match.lapTarget else home.name + " " + home.score + " — " + away.score + " " + away.name
+        val latest = match.events.lastOrNull()?.detail ?: "No events recorded"
+        val tennisPoints = if (match.sport == SportKind.TENNIS) "\nPoint score: " + match.pointScoreHome + " — " + match.pointScoreAway else ""
+        val actions = when (match.sport) {
+            SportKind.FOOTBALL -> arrayOf("Move", "Pass", "Shoot", "Tackle")
+            SportKind.BASKETBALL -> if (match.freeThrowTeamId == match.possessionTeamId) arrayOf("Free throw", "Move", "Pass", "Shoot", "Foul") else arrayOf("Move", "Pass", "Shoot", "Foul")
+            SportKind.TENNIS -> arrayOf("Serve", "Return")
+            SportKind.RACING -> arrayOf("Accelerate / complete lap", "Brake")
+        }
+        AlertDialog.Builder(this).setTitle(match.sport.name + " • " + match.status.name + " • Period " + match.period + " • " + (match.clockSeconds / 60.0).toInt() + " min")
+            .setMessage(score + tennisPoints + "\nReferee: " + match.refereeName + "\nLast event: " + latest)
+            .setPositiveButton("PLAY") { _, _ ->
+                AlertDialog.Builder(this).setTitle("Choose action").setItems(actions) { _, actionIndex ->
+                    val action = when (match.sport) {
+                        SportKind.FOOTBALL -> arrayOf("move", "pass", "shoot", "tackle")[actionIndex]
+                        SportKind.BASKETBALL -> if (match.freeThrowTeamId == match.possessionTeamId) arrayOf("free-throw", "move", "pass", "shoot", "foul")[actionIndex] else arrayOf("move", "pass", "shoot", "foul")[actionIndex]
+                        SportKind.TENNIS -> arrayOf("serve", "return")[actionIndex]
+                        SportKind.RACING -> arrayOf("accelerate", "brake")[actionIndex]
+                    }
+                    val allowedTeam = when (match.sport) {
+                        SportKind.FOOTBALL -> when (action) { "move" -> ""; "tackle" -> if (match.possessionTeamId == match.home.id) match.away.id else match.home.id; else -> match.possessionTeamId }
+                        SportKind.BASKETBALL -> when (action) { "move" -> ""; "foul" -> if (match.possessionTeamId == match.home.id) match.away.id else match.home.id; "free-throw" -> match.freeThrowTeamId ?: match.possessionTeamId; else -> match.possessionTeamId }
+                        SportKind.TENNIS -> if (action == "serve") match.serverTeamId ?: match.home.id else if (match.serverTeamId == match.home.id) match.away.id else match.home.id
+                        SportKind.RACING -> ""
+                    }
+                    val teams = if (allowedTeam.isNotEmpty()) listOf(if (allowedTeam == home.id) home else away) else listOf(home, away)
+                    AlertDialog.Builder(this).setTitle("Select team").setItems(teams.map { it.name }.toTypedArray()) { _, teamIndex ->
+                        val selectedTeam = teams[teamIndex]
+                        AlertDialog.Builder(this).setTitle("Select player / driver").setItems(selectedTeam.players.map { it.name }.toTypedArray()) { _, playerIndex ->
+                            val result = simulationSuite.performSportAction(match.id, selectedTeam.id, selectedTeam.players[playerIndex].id, action, 48.0, 0.0)
+                            persistSimulationSuite()
+                            if (result == null) android.widget.Toast.makeText(this, "Action rejected by match rules.", android.widget.Toast.LENGTH_SHORT).show()
+                            else showSportMatch(match.id)
+                        }.show()
+                    }.show()
+                }.show()
+            }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showAviationMenu() {
+        val av = simulationSuite.snapshot().aviation
+        val aircraft = av.aircraft
+        val options = arrayOf("Flight status and navigation", "Set takeoff power (100%)", "Pitch up", "Pitch down", "Roll left", "Roll right", "Yaw left", "Yaw right", "Simulate 5 seconds", "Autopilot: navigate to next waypoint", "Set clear weather", "Set storm weather", "Reset aircraft")
+        val message = "Altitude " + "%.1f".format(aircraft.position.y) + " m • Speed " + "%.1f".format(aircraft.velocity.length()) +
+            " m/s • Fuel " + "%.1f".format(aircraft.fuelKg) + " kg\nHeading " + "%.1f".format(aircraft.headingDegrees) +
+            "° • Lift " + "%.2f".format(aircraft.liftCoefficient) + "\nWind " + av.weather.wind.length().toInt() +
+            " m/s • Visibility " + av.weather.visibilityKm + " km • " + (if (aircraft.crashed) "CRASHED" else if (aircraft.airborne) "AIRBORNE" else "GROUND / TAXI")
+        AlertDialog.Builder(this).setTitle("Aircraft flight controls").setMessage(message).setItems(options) { _, index ->
+            when (index) {
+                0 -> android.widget.Toast.makeText(this, "Next waypoint: " + (av.route.getOrNull(aircraft.waypointIndex)?.name ?: "Route complete") + " • Distance " + aircraft.distanceFlownMeters.toInt() + " m\n" + av.log.takeLast(2).joinToString("\n"), android.widget.Toast.LENGTH_LONG).show()
+                1 -> { simulationSuite.setThrottle(1.0); simulationSuite.controlAircraft(0.35, 0.0, 0.0, 1.0) }
+                2 -> simulationSuite.controlAircraft(0.25, 0.0, 0.0, 1.0)
+                3 -> simulationSuite.controlAircraft(-0.25, 0.0, 0.0, 1.0)
+                4 -> simulationSuite.controlAircraft(0.0, -0.35, 0.0, 1.0)
+                5 -> simulationSuite.controlAircraft(0.0, 0.35, 0.0, 1.0)
+                6 -> simulationSuite.controlAircraft(0.0, 0.0, -0.35, 1.0)
+                7 -> simulationSuite.controlAircraft(0.0, 0.0, 0.35, 1.0)
+                8 -> repeat(5) { simulationSuite.advanceFlight(1.0) }
+                9 -> repeat(5) { simulationSuite.navigateToNextWaypoint(1.0) }
+                10 -> simulationSuite.setWeather(FlightWeather())
+                11 -> simulationSuite.setWeather(FlightWeather(wind = Vec3(12.0, 0.0, -8.0), airDensity = 1.18, turbulence = 0.75, visibilityKm = 0.6, precipitation = 0.8))
+                12 -> simulationSuite.resetAircraft()
+            }
+            persistSimulationSuite()
+            if (index != 0) showAviationMenu()
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showSpaceMenu() {
+        val space = simulationSuite.snapshot().space
+        val craft = space.spacecraft
+        val bodySummary = space.bodies.filter { it.kind == "PLANET" || it.kind == "MOON" }.joinToString { it.name + if (it.explored) " ✓" else "" }
+        val options = arrayOf("Explore docked body", "Launch: radial engine burn", "Advance orbital physics 60 seconds", "List planets and stars", "List galaxies", "Burn toward a celestial body", "Attempt docking with a body")
+        val message = "Craft: " + craft.name + " • Fuel " + "%.1f".format(craft.fuelKg) + " kg\nSpeed " +
+            "%.1f".format(craft.velocity.length()) + " m/s • Mission distance " + (craft.missionDistanceMeters / 1000.0).toInt() +
+            " km\nDocked: " + (craft.dockedBodyId ?: "deep space") + "\nBodies: " + bodySummary
+        AlertDialog.Builder(this).setTitle("Space exploration").setMessage(message).setItems(options) { _, index ->
+            when (index) {
+                0 -> {
+                    val ok = simulationSuite.exploreCurrentBody()
+                    android.widget.Toast.makeText(this, if (ok) "Surface / orbital survey recorded." else "The spacecraft must be docked to a celestial body.", android.widget.Toast.LENGTH_LONG).show()
+                }
+                1 -> { simulationSuite.applySpacecraftThrust(Vec3(1.0, 0.0, 0.0), 5.0); repeat(60) { simulationSuite.advanceSpace(1.0) } }
+                2 -> repeat(60) { simulationSuite.advanceSpace(1.0) }
+                3 -> {
+                    val stars = space.bodies.filter { it.kind == "STAR" }.joinToString { it.name }
+                    val planets = space.bodies.filter { it.kind == "PLANET" || it.kind == "MOON" }.joinToString { it.name }
+                    android.widget.Toast.makeText(this, "Stars: " + stars + "\nPlanets and moons: " + planets, android.widget.Toast.LENGTH_LONG).show()
+                }
+                4 -> android.widget.Toast.makeText(this, space.galaxies.joinToString("\n") { it.name + " • " + it.morphology + " • " + it.starCount + " stars" }, android.widget.Toast.LENGTH_LONG).show()
+                5, 6 -> {
+                    val targets = space.bodies.filter { it.kind == "PLANET" || it.kind == "MOON" }
+                    AlertDialog.Builder(this).setTitle(if (index == 5) "Choose burn target" else "Choose docking target")
+                        .setItems(targets.map { it.name }.toTypedArray()) { _, targetIndex ->
+                            val target = targets[targetIndex]
+                            val ok = if (index == 5) {
+                                val direction = target.position - simulationSuite.snapshot().space.spacecraft.position
+                                simulationSuite.applySpacecraftThrust(direction, 10.0)
+                                repeat(60) { simulationSuite.advanceSpace(1.0) }
+                                true
+                            } else simulationSuite.dockSpacecraft(target.id)
+                            android.widget.Toast.makeText(this, if (ok) "Orbital action submitted for " + target.name else "Docking conditions not met: position and relative velocity must be within limits.", android.widget.Toast.LENGTH_LONG).show()
+                            persistSimulationSuite()
+                            showSpaceMenu()
+                        }.show()
+                    return@setItems
+                }
+            }
+            persistSimulationSuite()
+            if (index in 0..2) showSpaceMenu()
+        }.setNegativeButton("Close", null).show()
+    }
 
     private fun showLivingWorldMenu() {
         val actions = arrayOf(
@@ -552,6 +705,11 @@ class MainActivity : Activity() {
                 }
             }
         }.show()
+    }
+
+    private fun persistSimulationSuite() {
+        if (!::simulationSuite.isInitialized) return
+        worldSaveExecutor.execute { runCatching { simulationSuite.save(simulationSuiteSaveFile) }.onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "simulation-suite-save", it.message ?: "Could not persist simulation suite.") } }
     }
 
     private fun persistSurvivalManagement() {
@@ -828,6 +986,7 @@ class MainActivity : Activity() {
         persistProgress()
         persistLivingWorld()
         persistSurvivalManagement()
+        persistSimulationSuite()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.setForeground(false)
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
@@ -850,6 +1009,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         persistLivingWorld()
         persistSurvivalManagement()
+        persistSimulationSuite()
         horrorTone?.release()
         horrorTone = null
         worldSaveExecutor.shutdown()

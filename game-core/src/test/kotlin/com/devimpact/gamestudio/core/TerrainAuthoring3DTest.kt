@@ -9,6 +9,18 @@ class TerrainAuthoring3DTest {
     private fun plane(): EditableMesh = MeshSculpting.createFromPrimitive(GameObjectType.PLANE, 8)
 
     @Test
+    fun heightfieldMatchesTerrainFootprintAndResolution() {
+        val mesh = TerrainAuthoring3D.createHeightField(40f, 24f, 8)
+        assertEquals(81, mesh.vertices.size)
+        assertEquals(8 * 8 * 6, mesh.indices.size)
+        assertEquals(64, mesh.quadFaces.size)
+        assertEquals(-20f, mesh.vertices.first().x)
+        assertEquals(-12f, mesh.vertices.first().z)
+        assertEquals(20f, mesh.vertices.last().x)
+        assertEquals(12f, mesh.vertices.last().z)
+        assertTrue(mesh.vertices.all { it.y == 0f })
+    }
+    @Test
     fun raiseAndLowerOnlyModifyVerticesInsideBrushFootprint() {
         val source = plane()
         val center = source.vertices[source.vertices.size / 2]

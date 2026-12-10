@@ -318,6 +318,8 @@ fun CharacterCreatorDialog(
                             val rigPose = FacialRigging.deform(bind, updated)
                             editableMesh = facialExpressions?.let { FacialBlendShapes.deform(rigPose, it) } ?: rigPose
                             facialRig = updated
+                            mandibleRig = null
+                            mandibleBindMesh = null
                             anatomicalRig = null
                             topologyReport = null
                             error = null
@@ -337,6 +339,8 @@ fun CharacterCreatorDialog(
                                     val rigPose = FacialRigging.deform(bind, facialRig!!)
                                     editableMesh = FacialBlendShapes.deform(rigPose, updated)
                                     facialExpressions = updated
+                                    mandibleRig = null
+                                    mandibleBindMesh = null
                                     error = null
                                 }.onFailure { error = "Expression application failed: ${it.message}" }
                             }) { Text(expression.replaceFirstChar { it.uppercase() }) }

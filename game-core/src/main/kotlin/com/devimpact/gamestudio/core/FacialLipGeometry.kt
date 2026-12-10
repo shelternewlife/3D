@@ -73,7 +73,6 @@ object FacialLipGeometry {
             val t = i.toFloat() / SEGMENTS * 2f - 1f
             val arch = shape(t)
             val x = centerX + t * halfWidth
-            // A restrained central notch and two peaks form a readable Cupid's bow.
             val cupid = 1f - 0.20f * kotlin.math.exp(-((t / 0.16f) * (t / 0.16f))) +
                 0.08f * kotlin.math.exp(-(((kotlin.math.abs(t) - 0.30f) / 0.13f).let { it * it }))
             val upperOuterY = centerY + gap * 0.5f + upperHeight * arch * cupid
@@ -86,37 +85,46 @@ object FacialLipGeometry {
                 val lowerY = lowerOuterY + (lowerInnerY - lowerOuterY) * f
                 val bulge = height * 0.16f * sin(f * PI).toFloat() * arch
                 val z = frontZ - bulge
-                upper[row][i] = if (row == 2 && i == 0) leftCorner
-                    else if (row == 2 && i == SEGMENTS) rightCorner
-                    else addVertex(x, upperY, z, i.toFloat() / SEGMENTS, 1f - f * 0.5f)
-                lower[row][i] = if (row == 2 && i == 0) leftCorner
-                    else if (row == 2 && i == SEGMENTS) rightCorner
-                    else addVertex(x, lowerY, z, i.toFloat() / SEGMENTS, f * 0.5f)
+                val atCorner = i == 0 || i == SEGMENTS
+                upper[row][i] = if (atCorner) {
+                    if (i == 0) leftCorner else rightCorner
+                } else addVertex(x, upperY, z, i.toFloat() / SEGMENTS, 1f - f * 0.5f)
+                lower[row][i] = if (atCorner) {
+                    if (i == 0) leftCorner else rightCorner
+                } else addVertex(x, lowerY, z, i.toFloat() / SEGMENTS, f * 0.5f)
             }
         }
 
-        fun addQuad(a: Int, b: Int, c: Int, d: Int, upperLip: Boolean) {
-            quads += listOf(a, b, c, d)
-            if (upperLip) {
-                indices += listOf(a, b, c, b, d, c)
-            } else {
-                indices += listOf(a, c, b, b, c, d)
+        fun addTriangle(a: Int, b: Int, c: Int) {
+            indices += listOf(a, b, c)
+        }
+        fun addBand(grid: Array<IntArray>, row: Int, upperLip: Boolean) {
+            for (i in 0 until SEGMENTS) {
+                if (i == 0) {
+                    val corner = grid[row][0]
+                    if (upperLip) addTriangle(corner, grid[row][1], grid[row + 1][1])
+                    else addTriangle(corner, grid[row + 1][1], grid[row][1])
+                } else if (i == SEGMENTS - 1) {
+                    val corner = grid[row][SEGMENTS]
+                    if (upperLip) addTriangle(grid[row][i], corner, grid[row + 1][i])
+                    else addTriangle(grid[row][i], grid[row + 1][i], corner)
+                } else {
+                    val a = grid[row][i]
+                    val b = grid[row][i + 1]
+                    val c = grid[row + 1][i]
+                    val d = grid[row + 1][i + 1]
+                    quads += listOf(a, b, c, d)
+                    if (upperLip) indices += listOf(a, b, c, b, d, c)
+                    else indices += listOf(a, c, b, b, c, d)
+                }
             }
         }
-        for (i in 0 until SEGMENTS) {
-            for (row in 0..1) {
-                addQuad(upper[row][i], upper[row][i + 1], upper[row + 1][i],
-                    upper[row + 1][i + 1], upperLip = true)
-                addQuad(lower[row][i], lower[row][i + 1], lower[row + 1][i],
-                    lower[row + 1][i + 1], upperLip = false)
-            }
+        for (row in 0..1) {
+            addBand(upper, row, upperLip = true)
+            addBand(lower, row, upperLip = false)
         }
-        // Close both mouth corners with real triangles joining the upper and lower surfaces.
-        indices += listOf(upper[0][0], lower[0][0], leftCorner)
-        indices += listOf(upper[0][SEGMENTS], rightCorner, lower[0][SEGMENTS])
-
         val innerLoop = upper[2].toList() + lower[2].drop(1).dropLast(1).asReversed()
-        val outerLoop = upper[0].toList() + lower[0].toList().asReversed()
+        val outerLoop = upper[0].toList() + lower[0].drop(1).dropLast(1).asReversed()
         val featureLoops = linkedMapOf(
             "oral-opening-boundary" to innerLoop,
             "outer-lip-boundary" to outerLoop,

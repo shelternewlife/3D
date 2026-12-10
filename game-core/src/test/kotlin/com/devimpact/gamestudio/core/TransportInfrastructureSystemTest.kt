@@ -30,6 +30,10 @@ class TransportInfrastructureSystemTest {
   val vehicle=VehicleSystem.create(scene,VehicleKind.BUS,position=Float3())
   val route=system.createTransitRoute("bus-1",TransitMode.BUS,listOf("a","b"),listOf(vehicle.rootId))
   assertEquals(listOf("a","b"),route.stopIds)
+  system.dispatchTransitVehicle(scene,route.id,vehicle.rootId)
+  val taxi=VehicleSystem.create(scene,VehicleKind.TAXI,position=Float3())
+  val taxiRoute=system.createTransitRoute("taxi-1",TransitMode.TAXI,listOf("a","b"),listOf(taxi.rootId))
+  system.dispatchTransitVehicle(scene,taxiRoute.id,taxi.rootId)
   assertTrue(runCatching{system.createTransitRoute("bad",TransitMode.BUS,listOf("missing","b"),listOf(vehicle.rootId))}.isFailure)
  }
  @Test fun airportRunwayFlightAndGroundServicesProgress() {
@@ -37,8 +41,8 @@ class TransportInfrastructureSystemTest {
   system.buildAirport(scene,"x","X",Float3());system.buildAirport(scene,"y","Y",Float3(0f,0f,10000f))
   system.buildRunway(scene,"xr","x",Float3(),Float3(0f,0f,1800f))
   system.buildRunway(scene,"yr","y",Float3(0f,0f,10000f),Float3(0f,0f,11800f))
-  val aircraft=scene.create(GameObjectType.CUBE,"Civil aircraft")
-  system.scheduleFlight(scene,"f",aircraft.id,"x","y","xr","yr",120)
+  val aircraft=VehicleSystem.create(scene,VehicleKind.AIRPLANE,name="Civil aircraft")
+  system.scheduleFlight(scene,"f",aircraft.rootId,"x","y","xr","yr",120)
   AirportServiceKind.values().forEach{system.requestAirportService("f",it,0.25f)}
   repeat(2){system.advance(scene,0.25f)}
   system.clearFlightForDeparture("f")

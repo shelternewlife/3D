@@ -20,6 +20,10 @@ import com.devimpact.gamestudio.core.EndlessRunnerEngine
 import com.devimpact.gamestudio.core.EngineSnapshot
 import com.devimpact.gamestudio.core.RuntimeHealthRuntime
 import com.devimpact.gamestudio.core.RuntimeLogLevel
+import com.devimpact.gamestudio.core.GameDataStore
+import com.devimpact.gamestudio.core.GameSaveCompatibilityRuntime
+import com.devimpact.gamestudio.core.RunnerProgressCodec
+import com.devimpact.gamestudio.core.RunnerProgressData
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -36,12 +40,20 @@ class MainActivity : Activity() {
     private var lastGamepadHorizontal = 0
     private var lastGamepadVertical = 0
     private lateinit var runtimeHealth: RuntimeHealthRuntime
+    private lateinit var gameDataStore: GameDataStore
+    private val saveCompatibility = GameSaveCompatibilityRuntime(1)
+    private var bestScore = 0
+    private var highestCoins = 0
+    private val backupRequestCode = 7314
+    private val restoreRequestCode = 7315
     private lateinit var adMob: AdMobController
     private lateinit var bannerSlot: FrameLayout
     private lateinit var nativeAdSlot: FrameLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        gameDataStore = GameDataStore(java.io.File(filesDir, "game-data"))
+        loadSavedProgress()
         runtimeHealth = RuntimeHealthRuntime(java.io.File(filesDir, "diagnostics"))
         runtimeHealth.installUncaughtExceptionHandler()
         runtimeHealth.startMemoryWatchdog(heapBudgetBytes = Runtime.getRuntime().maxMemory()) { used, budget ->
@@ -95,17 +107,22 @@ class MainActivity : Activity() {
             isFocusable = true
             isFocusableInTouchMode = true
             val deviceProfile = AndroidDevicePerformanceProfile.detect(this)
-        runnerRenderer = RunnerRenderer(engine) { frame: EngineSnapshot ->
-                runOnUiThread {
-                    hud.text = if (frame.isGameOver) {
-                        "GAME OVER  •  SCORE ${frame.score}  •  SWIPE TO RESTART"
-                    } else {
-                        "SCORE ${frame.score}     COINS ${frame.coins}     SPEED ${"%.1f".format(frame.speed)}"
+            runnerRenderer = RunnerRenderer(
+                engine,
+                onFrame = { frame: EngineSnapshot ->
+                    updateSavedProgress(frame)
+                    runOnUiThread {
+                        hud.text = if (frame.isGameOver) {
+                            "GAME OVER  •  SCORE ${frame.score}  •  BEST ${bestScore}  •  SWIPE TO RESTART"
+                        } else {
+                            "SCORE ${frame.score}  •  BEST ${bestScore}  •  COINS ${frame.coins}  •  BANKED ${highestCoins}  •  SPEED ${"%.1f".format(frame.speed)}"
+                        }
                     }
+                },
+                onFrameTiming = { timestampNanos, frameTimeNanos ->
+                    if (frameTimeNanos > 0L) runtimeHealth.recordFrame(timestampNanos, frameTimeNanos)
                 }
-            }, onFrameTiming = { timestampNanos, frameTimeNanos ->
-                if (frameTimeNanos > 0L) runtimeHealth.recordFrame(timestampNanos, frameTimeNanos)
-            })
+            )
             setRenderer(runnerRenderer)
             setShadowMapResolution(deviceProfile.shadowMapResolution)
             setTargetFrameRate(deviceProfile.targetFrameRate)
@@ -143,6 +160,28 @@ class MainActivity : Activity() {
                 startActivityForResult(intent, importRequestCode)
             }
         }
+        val backupButton = Button(this).apply {
+            text = "BACK UP GAME DATA"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_TITLE, "GPlatform-game-data-backup.zip")
+                }
+                startActivityForResult(intent, backupRequestCode)
+            }
+        }
+        val restoreButton = Button(this).apply {
+            text = "RESTORE GAME DATA"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/zip"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/octet-stream", "*/*"))
+                }
+                startActivityForResult(intent, restoreRequestCode)
+            }
+        }
         val importFolderButton = Button(this).apply {
             text = "IMPORT GLTF FOLDER"
             setOnClickListener {
@@ -172,6 +211,8 @@ class MainActivity : Activity() {
                 addView(importButton, LinearLayout.LayoutParams(-2, -2))
             }, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
+            addView(backupButton, LinearLayout.LayoutParams(-1, -2))
+            addView(restoreButton, LinearLayout.LayoutParams(-1, -2))
             addView(privacyButton, LinearLayout.LayoutParams(-1, -2))
             addView(rewardedButton, LinearLayout.LayoutParams(-1, -2))
             addView(rewardedInterstitialButton, LinearLayout.LayoutParams(-1, -2))
@@ -257,6 +298,37 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == backupRequestCode) {
+            try {
+                persistProgress()
+                val archive = java.io.File(cacheDir, "game-data-${System.currentTimeMillis()}.zip")
+                val result = gameDataStore.createBackup(archive)
+                contentResolver.openOutputStream(uri)?.use { output -> archive.inputStream().use { it.copyTo(output) } }
+                    ?: error("Could not open the selected backup destination.")
+                archive.delete()
+                android.widget.Toast.makeText(this, "Backup verified: ${result.fileCount} files, ${result.totalBytes} bytes.", android.widget.Toast.LENGTH_LONG).show()
+                runtimeHealth.log(RuntimeLogLevel.INFO, "backup", "Game data backup created with ${result.fileCount} files.")
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Game data backup failed.", android.widget.Toast.LENGTH_LONG).show()
+                if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "backup", failure.message ?: "Backup failed.")
+            }
+            return
+        }
+        if (requestCode == restoreRequestCode) {
+            val archive = java.io.File(cacheDir, "restore-${System.currentTimeMillis()}.zip")
+            try {
+                contentResolver.openInputStream(uri)?.use { input -> archive.outputStream().use { input.copyTo(it) } }
+                    ?: error("Could not read the selected backup.")
+                val result = gameDataStore.restoreBackup(archive)
+                loadSavedProgress()
+                android.widget.Toast.makeText(this, "Restored ${result.restoredFiles} files (${result.restoredBytes} bytes).", android.widget.Toast.LENGTH_LONG).show()
+                if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "backup", "Restored ${result.restoredFiles} game data files.")
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Game data restore failed.", android.widget.Toast.LENGTH_LONG).show()
+                if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "restore", failure.message ?: "Restore failed.")
+            } finally { archive.delete() }
+            return
+        }
         if (requestCode == importFolderRequestCode) {
             try {
                 contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -373,9 +445,45 @@ class MainActivity : Activity() {
         return null
     }
 
+    private fun loadSavedProgress() {
+        runCatching {
+            val result = gameDataStore.readSave("runner", saveCompatibility)
+            val progress = RunnerProgressCodec.decode(result.envelope.payload)
+            bestScore = progress.bestScore
+            highestCoins = progress.highestCoins
+            if (result.migrationSteps.isNotEmpty()) {
+                gameDataStore.writeSave("runner", saveCompatibility.encode(RunnerProgressCodec.encode(progress), "1.0.0", System.currentTimeMillis()))
+                if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "save-migration", "Migrated save from schema ${result.migratedFromSchema}: ${result.migrationSteps.joinToString()}")
+            }
+        }.onFailure { failure ->
+            if (!failure.message.orEmpty().contains("does not exist")) {
+                if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.WARNING, "save-load", failure.message ?: "Could not load saved progress.")
+            }
+        }
+    }
+
+    private fun updateSavedProgress(frame: EngineSnapshot) {
+        val nextBest = maxOf(bestScore, frame.score)
+        val nextCoins = maxOf(highestCoins, frame.coins)
+        if (nextBest != bestScore || nextCoins != highestCoins) {
+            bestScore = nextBest
+            highestCoins = nextCoins
+            persistProgress()
+        }
+    }
+
+    private fun persistProgress() {
+        if (!::gameDataStore.isInitialized) return
+        runCatching {
+            val progress = RunnerProgressData(bestScore, highestCoins, System.currentTimeMillis())
+            gameDataStore.writeSave("runner", saveCompatibility.encode(RunnerProgressCodec.encode(progress), "1.0.0", progress.updatedAtMillis))
+        }.onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "save-write", it.message ?: "Could not persist progress.") }
+    }
+
     private fun hudOrNull(): TextView? = if (::hud.isInitialized) hud else null
 
     override fun onPause() {
+        persistProgress()
         if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
         if (::adMob.isInitialized) adMob.onPause()
         super.onPause()

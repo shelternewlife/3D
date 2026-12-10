@@ -245,3 +245,13 @@ class GameDataStore(private val root: File, private val keepAutomaticBackups: In
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes)
         .joinToString("") { "%02x".format(it) }
 }
+
+@Serializable
+data class RunnerProgressData(val bestScore: Int = 0, val highestCoins: Int = 0, val updatedAtMillis: Long = 0L) {
+    init { require(bestScore >= 0 && highestCoins >= 0 && updatedAtMillis >= 0L) }
+}
+object RunnerProgressCodec {
+    private val json = Json { ignoreUnknownKeys = true }
+    fun encode(progress: RunnerProgressData): String = json.encodeToString(progress)
+    fun decode(payload: String): RunnerProgressData = json.decodeFromString(payload)
+}

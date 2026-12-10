@@ -350,6 +350,11 @@ data class GameObject(
     var subdivisionModifier: SubdivisionModifierComponent? = null,
     var autoRig: AutoRigComponent? = null,
     var facialRig: FacialRigComponent? = null,
+    /** Anatomical joint hierarchy and bind weights for skeletal facial deformation. */
+    var anatomicalFacialRig: AnatomicalFacialRig? = null,
+    /** Immutable source surface used to reevaluate the anatomical facial pose without cumulative drift. */
+    var anatomicalFacialBindMesh: EditableMesh? = null,
+    var anatomicalFacialPose: List<FacialJointPose> = emptyList(),
     var facialBlendShapes: FacialBlendShapeComponent? = null,
     var rigAnimation: RigAnimationComponent? = null,
     var animationStateMachine: AnimationStateMachineComponent? = null,
@@ -1981,6 +1986,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
                 obj.facialBlendShapes = null
             }
             obj.facialRig = null
+            obj.anatomicalFacialRig = null
+            obj.anatomicalFacialBindMesh = null
+            obj.anatomicalFacialPose = emptyList()
             obj.rigAnimation = null
             obj.animationStateMachine = null
         }
@@ -2208,6 +2216,50 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(obj.mesh!!.primitive)
         obj.editableMesh = mesh
         return FacialRigging.generate(mesh).also { obj.facialRig = it }
+    }
+
+    /** Builds and stores a true joint-based facial skeleton and bind weights on a character. */
+    fun generateAnatomicalFacialRig(id: String): AnatomicalFacialRig {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Anatomical facial rigging requires a CHARACTER object." }
+        val mesh = obj.editableMesh ?: error("The character must have an editable head mesh before anatomical rigging.")
+        val rig = AnatomicalFacialRigging.generate(mesh)
+        obj.anatomicalFacialBindMesh = mesh
+        obj.anatomicalFacialRig = rig
+        obj.anatomicalFacialPose = List(rig.joints.size) { FacialJointPose() }
+        return rig
+    }
+
+    /** Updates one real joint pose and reevaluates the character surface from its immutable bind mesh. */
+    fun setAnatomicalFacialJointPose(id: String, jointId: String, pose: FacialJointPose): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.anatomicalFacialRig ?: error("Generate an anatomical facial rig first.")
+        val bindMesh = obj.anatomicalFacialBindMesh ?: error("Anatomical facial bind mesh is missing.")
+        val jointIndex = rig.joints.indexOfFirst { it.id == jointId }
+        require(jointIndex >= 0) { "Unknown facial joint: $jointId" }
+        val poses = obj.anatomicalFacialPose.toMutableList().also { values ->
+            if (values.size != rig.joints.size) {
+                values.clear()
+                repeat(rig.joints.size) { values.add(FacialJointPose()) }
+            }
+            values[jointIndex] = pose
+        }
+        val deformed = AnatomicalFacialRigging.deform(bindMesh, rig, poses)
+        obj.anatomicalFacialPose = poses
+        obj.editableMesh = deformed
+        return deformed
+    }
+
+    /** Restores the exact bind surface and neutral joint transforms. */
+    fun resetAnatomicalFacialPose(id: String): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val rig = obj.anatomicalFacialRig ?: error("Generate an anatomical facial rig first.")
+        val bindMesh = obj.anatomicalFacialBindMesh ?: error("Anatomical facial bind mesh is missing.")
+        val neutral = List(rig.joints.size) { FacialJointPose() }
+        val restored = AnatomicalFacialRigging.deform(bindMesh, rig, neutral)
+        obj.anatomicalFacialPose = neutral
+        obj.editableMesh = restored
+        return restored
     }
 
     fun setFacialControl(id: String, control: String, value: Float): FacialRigComponent {

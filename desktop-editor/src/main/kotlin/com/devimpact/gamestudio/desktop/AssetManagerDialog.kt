@@ -222,7 +222,16 @@ internal object ProjectAssetPipeline {
         val updated = Json { prettyPrint = true; explicitNulls = false }.encodeToString(JsonObject(rootObject))
         val temporary = File(source.parentFile, source.name + ".editing")
         temporary.writeText(updated)
-        check(temporary.renameTo(source)) { temporary.delete(); "Could not atomically replace the glTF material file." }
+        try {
+            java.nio.file.Files.move(temporary.toPath(), source.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+        } catch (atomicFailure: Exception) {
+            try {
+                java.nio.file.Files.move(temporary.toPath(), source.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            } catch (replaceFailure: Exception) {
+                temporary.delete()
+                throw IllegalStateException("Could not replace the glTF material file.", replaceFailure)
+            }
+        }
         return source
     }
     fun createMaterial(project: File, name: String, material: MaterialComponent): File {

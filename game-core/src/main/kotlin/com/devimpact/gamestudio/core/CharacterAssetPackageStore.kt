@@ -61,8 +61,8 @@ data class LoadedCharacterPackage(
     /** Exact saved sculpted topology, UVs, polygon boundaries and crease weights, if supplied. */
     val editableMesh: EditableMesh? = manifest.editableMesh,
     /** Validated slot-to-asset assignments restored from the manifest. */
-    val materialBindings: Map<CharacterMaterialSlot, Pair<String, ByteArray>> =
-        manifest.materialBindings.associate { it.slot to (it.assetPath to assets.getValue(it.assetPath)) }
+    val materialBindings: Map<Pair<String, CharacterMaterialSlot>, Pair<String, ByteArray>> =
+        manifest.materialBindings.associate { (it.materialName to it.slot) to (it.assetPath to assets.getValue(it.assetPath)) }
 )
 
 /**

@@ -12,7 +12,7 @@ import kotlin.math.*
 @Serializable enum class MunicipalTaskStatus { OPEN, ASSIGNED, IN_PROGRESS, COMPLETED, FAILED }
 @Serializable enum class EmergencyKind { FIRE, FLOOD, MARINE_RESCUE, STRUCTURAL_RESCUE, MEDICAL, HAZMAT, EVACUATION }
 @Serializable enum class EmergencyUnitKind { FIRE_ENGINE, CIVIL_DEFENCE, RESCUE_BOAT, AMBULANCE, ENGINEERING_TEAM }
-@Serializable enum class EmergencyStatus { REPORTED, DISPATCHED, ON_SCENE, CONTAINED, RESOLVED, EVACUATING }
+@Serializable enum class MunicipalEmergencyStatus { REPORTED, DISPATCHED, ON_SCENE, CONTAINED, RESOLVED, EVACUATING }
 @Serializable enum class EmergencyUnitStatus { AVAILABLE, RESPONDING, WORKING, RETURNING }
 
 @Serializable data class PortBerth(val id:String,val portId:String,val position:Float3,val lengthMeters:Float,val depthMeters:Float,val occupiedBy:String?=null,val operational:Boolean=true) {
@@ -42,7 +42,7 @@ import kotlin.math.*
 @Serializable data class PublicParkRecord(val id:String,val name:String,val position:Float3,val areaSquareMeters:Float,val cleanliness:Float=1f,val vegetationHealth:Float=1f,val visitorCount:Int=0) {
  init { require(id.isNotBlank()&&name.isNotBlank()&&areaSquareMeters>0f&&cleanliness in 0f..1f&&vegetationHealth in 0f..1f&&visitorCount>=0) }
 }
-@Serializable data class EmergencyIncident(val id:String,val kind:EmergencyKind,val position:Float3,val severity:Float,val radiusMeters:Float,val status:EmergencyStatus=EmergencyStatus.REPORTED,val elapsedSeconds:Float=0f,val peopleAtRisk:Int=0,val peopleEvacuated:Int=0,val progress:Float=0f,val assignedUnitIds:List<String> = emptyList()) {
+@Serializable data class EmergencyIncident(val id:String,val kind:EmergencyKind,val position:Float3,val severity:Float,val radiusMeters:Float,val status:MunicipalEmergencyStatus=MunicipalEmergencyStatus.REPORTED,val elapsedSeconds:Float=0f,val peopleAtRisk:Int=0,val peopleEvacuated:Int=0,val progress:Float=0f,val assignedUnitIds:List<String> = emptyList()) {
  init { require(id.isNotBlank()&&severity in 0f..1f&&radiusMeters>0f&&elapsedSeconds>=0f&&peopleAtRisk>=0&&peopleEvacuated in 0..peopleAtRisk&&progress in 0f..1f) }
 }
 @Serializable data class EmergencyResponseUnit(val id:String,val objectId:String,val kind:EmergencyUnitKind,val position:Float3,val speedMetersPerSecond:Float=8f,val capability:Float=0.7f,val status:EmergencyUnitStatus=EmergencyUnitStatus.AVAILABLE,val incidentId:String?=null,val homePosition:Float3=position) {
@@ -186,21 +186,21 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
  }
  fun dispatchUnit(scene:GameObjectScene,incidentId:String,unitId:String) {
   val incident=incidents[incidentId]?:error("Incident not found.");val unit=units[unitId]?:error("Response unit not found.")
-  require(unit.status==EmergencyUnitStatus.AVAILABLE && incident.status !in setOf(EmergencyStatus.RESOLVED,EmergencyStatus.CONTAINED))
+  require(unit.status==EmergencyUnitStatus.AVAILABLE && incident.status !in setOf(MunicipalEmergencyStatus.RESOLVED,MunicipalEmergencyStatus.CONTAINED))
   val target=scene.find(unit.objectId)?:error("Response vehicle missing.")
   units[unitId]=unit.copy(status=EmergencyUnitStatus.RESPONDING,incidentId=incidentId)
-  incidents[incidentId]=incident.copy(status=EmergencyStatus.DISPATCHED,assignedUnitIds=(incident.assignedUnitIds+unitId).distinct())
+  incidents[incidentId]=incident.copy(status=MunicipalEmergencyStatus.DISPATCHED,assignedUnitIds=(incident.assignedUnitIds+unitId).distinct())
  }
  fun recordEvacuation(incidentId:String,people:Int) {
   require(people>=0)
   val incident=incidents[incidentId]?:error("Incident not found.")
-  require(incident.status==EmergencyStatus.EVACUATING)
+  require(incident.status==MunicipalEmergencyStatus.EVACUATING)
   val evacuated=(incident.peopleEvacuated+people).coerceAtMost(incident.peopleAtRisk)
-  incidents[incidentId]=incident.copy(peopleEvacuated=evacuated,status=if(evacuated>=incident.peopleAtRisk)EmergencyStatus.RESOLVED else EmergencyStatus.EVACUATING)
+  incidents[incidentId]=incident.copy(peopleEvacuated=evacuated,status=if(evacuated>=incident.peopleAtRisk)MunicipalEmergencyStatus.RESOLVED else MunicipalEmergencyStatus.EVACUATING)
  }
  fun beginEvacuation(incidentId:String) {
-  val i=incidents[incidentId]?:error("Incident not found.");require(i.peopleAtRisk>0 && i.status !in setOf(EmergencyStatus.RESOLVED,EmergencyStatus.CONTAINED))
-  incidents[incidentId]=i.copy(status=EmergencyStatus.EVACUATING)
+  val i=incidents[incidentId]?:error("Incident not found.");require(i.peopleAtRisk>0 && i.status !in setOf(MunicipalEmergencyStatus.RESOLVED,MunicipalEmergencyStatus.CONTAINED))
+  incidents[incidentId]=i.copy(status=MunicipalEmergencyStatus.EVACUATING)
  }
  fun advance(scene:GameObjectScene,dt:Float) {
   require(dt.isFinite()&&dt in 0f..0.25f)
@@ -248,14 +248,14 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
     val dx=incident.position.x-u.position.x;val dy=incident.position.y-u.position.y;val dz=incident.position.z-u.position.z;val dist=sqrt(dx*dx+dy*dy+dz*dz);val step=u.speedMetersPerSecond*dt
     val pos=if(dist<=step||dist<.01f)incident.position else Float3(u.position.x+dx/dist*step,u.position.y+dy/dist*step,u.position.z+dz/dist*step)
     obj?.let{it.transform=it.transform.copy(position=pos)}
-    if(pos==incident.position){units[u.id]=u.copy(position=pos,status=EmergencyUnitStatus.WORKING);incidents[incident.id]=incident.copy(status=if(incident.status==EmergencyStatus.EVACUATING)EmergencyStatus.EVACUATING else EmergencyStatus.ON_SCENE)}
+    if(pos==incident.position){units[u.id]=u.copy(position=pos,status=EmergencyUnitStatus.WORKING);incidents[incident.id]=incident.copy(status=if(incident.status==MunicipalEmergencyStatus.EVACUATING)MunicipalEmergencyStatus.EVACUATING else MunicipalEmergencyStatus.ON_SCENE)}
     else units[u.id]=u.copy(position=pos)
    } else if(u.status==EmergencyUnitStatus.WORKING) {
     val progress=(incident.progress+dt*(.004f+u.capability*.012f)*(if(incident.kind==EmergencyKind.FIRE||incident.kind==EmergencyKind.HAZMAT)1f else .8f)).coerceAtMost(1f)
-    val evac=if(incident.status==EmergencyStatus.EVACUATING)min(incident.peopleAtRisk-incident.peopleEvacuated,ceil(dt*u.capability*1.5f).toInt()) else 0
+    val evac=if(incident.status==MunicipalEmergencyStatus.EVACUATING)min(incident.peopleAtRisk-incident.peopleEvacuated,ceil(dt*u.capability*1.5f).toInt()) else 0
     val evacuated=incident.peopleEvacuated+evac
-    val resolved=progress>=1f || (incident.status==EmergencyStatus.EVACUATING&&evacuated>=incident.peopleAtRisk)
-    incidents[incident.id]=incident.copy(progress=progress,peopleEvacuated=evacuated,status=if(resolved)EmergencyStatus.RESOLVED else if(incident.status==EmergencyStatus.EVACUATING)EmergencyStatus.EVACUATING else EmergencyStatus.ON_SCENE)
+    val resolved=progress>=1f || (incident.status==MunicipalEmergencyStatus.EVACUATING&&evacuated>=incident.peopleAtRisk)
+    incidents[incident.id]=incident.copy(progress=progress,peopleEvacuated=evacuated,status=if(resolved)MunicipalEmergencyStatus.RESOLVED else if(incident.status==MunicipalEmergencyStatus.EVACUATING)MunicipalEmergencyStatus.EVACUATING else MunicipalEmergencyStatus.ON_SCENE)
     if(resolved)units[u.id]=u.copy(status=EmergencyUnitStatus.RETURNING)
    }
   }

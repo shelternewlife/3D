@@ -1524,13 +1524,32 @@ class RunnerRenderer(
         GLES30.glUniform3f(materialLocation, mesh.metallic, mesh.roughness, 0f)
         val cpuFallback = palette.size > 48
         val gpuSkinning = palette.isNotEmpty() && !cpuFallback
+        val activeMorphCount = minOf(morphWeights.size, mesh.morphTargets.size, 16)
+        val gpuMorphing = !cpuFallback && activeMorphCount > 0 &&
+            morphWeights.take(activeMorphCount).any { it != 0f } &&
+            mesh.morphPositionTexture != 0 && mesh.morphNormalTexture != 0
         GLES30.glUniform1i(skinningLocation, if (gpuSkinning) 1 else 0)
         if (gpuSkinning) {
             val packed = FloatArray(palette.size * 16)
             palette.forEachIndexed { index, matrix -> System.arraycopy(matrix, 0, packed, index * 16, 16) }
             GLES30.glUniformMatrix4fv(jointMatricesLocation, palette.size, false, packed, 0)
         }
-        val needsCpuDeformation = cpuFallback || morphWeights.any { it != 0f }
+        val morphCountLocation = GLES30.glGetUniformLocation(program, "uMorphTargetCount")
+        val morphWeightsLocation = GLES30.glGetUniformLocation(program, "uMorphWeights")
+        val morphVertexCountLocation = GLES30.glGetUniformLocation(program, "uMorphVertexCount")
+        GLES30.glUniform1i(morphCountLocation, if (gpuMorphing) activeMorphCount else 0)
+        if (gpuMorphing) {
+            GLES30.glUniform1fv(morphWeightsLocation, 16, FloatArray(16) { morphWeights.getOrElse(it) { 0f } }, 0)
+            GLES30.glUniform1f(morphVertexCountLocation, mesh.sourceVertices.size.toFloat())
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE7)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mesh.morphPositionTexture)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMorphPositionTexture"), 7)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE8)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, mesh.morphNormalTexture)
+            GLES30.glUniform1i(GLES30.glGetUniformLocation(program, "uMorphNormalTexture"), 8)
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+        }
+        val needsCpuDeformation = cpuFallback || (morphWeights.any { it != 0f } && !gpuMorphing)
         val upload = if (needsCpuDeformation) {
             val deformed = GltfSkinning.deformOnCpu(mesh.sourceVertices, mesh.morphTargets, morphWeights,
                 if (cpuFallback) palette else emptyList())
@@ -1588,6 +1607,10 @@ class RunnerRenderer(
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
         for (unit in 0..4) {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        }
+        for (unit in 7..8) {
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0 + unit)
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
         }

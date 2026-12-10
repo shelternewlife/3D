@@ -11,6 +11,8 @@ import androidx.compose.ui.window.Dialog
 import com.devimpact.gamestudio.core.*
 import java.io.ByteArrayInputStream
 import java.io.File
+import java.awt.image.BufferedImage
+import javax.imageio.ImageIO
 import javax.sound.sampled.AudioFileFormat
 import javax.sound.sampled.AudioFormat
 import javax.sound.sampled.AudioInputStream
@@ -83,6 +85,10 @@ internal fun TerrainAudioWorkshopDialog(
     var materialColor by remember(selected?.id) { mutableStateOf("#777777") }
     var metallic by remember(selected?.id) { mutableStateOf((selected?.material?.metallic ?: 0f).toString()) }
     var roughness by remember(selected?.id) { mutableStateOf((selected?.material?.roughness ?: 0.7f).toString()) }
+    var textureFiles by remember { mutableStateOf(emptyList<File>()) }
+    var selectedTexture by remember { mutableStateOf<File?>(null) }
+    var textureTint by remember { mutableStateOf("#FFFFFF") }
+    var textureBrightness by remember { mutableStateOf("1") }
     var gltfFiles by remember { mutableStateOf(emptyList<File>()) }
     var selectedGltf by remember { mutableStateOf<File?>(null) }
     var gltfMaterialIndex by remember { mutableStateOf("0") }
@@ -104,6 +110,8 @@ internal fun TerrainAudioWorkshopDialog(
         audioFiles = root.walkTopDown().filter { it.isFile && it.extension.equals("wav", true) }.sortedBy { it.name.lowercase() }.toList()
         if (selectedAudio == null || audioFiles.none { it.canonicalFile == selectedAudio?.canonicalFile }) selectedAudio = audioFiles.firstOrNull()
         gltfFiles = root.walkTopDown().filter { it.isFile && it.extension.equals("gltf", true) }.sortedBy { it.name.lowercase() }.toList()
+        textureFiles = root.walkTopDown().filter { it.isFile && it.extension.lowercase() in setOf("png", "jpg", "jpeg", "bmp", "gif") }.sortedBy { it.name.lowercase() }.toList()
+        if (selectedTexture == null || textureFiles.none { it.canonicalFile == selectedTexture?.canonicalFile }) selectedTexture = textureFiles.firstOrNull()
         if (selectedGltf == null || gltfFiles.none { it.canonicalFile == selectedGltf?.canonicalFile }) selectedGltf = gltfFiles.firstOrNull()
     }
     LaunchedEffect(projectDirectory) { refreshAudio() }
@@ -165,6 +173,34 @@ internal fun TerrainAudioWorkshopDialog(
         val file = ProjectAssetPipeline.createMaterial(projectDirectory, obj.name + "-Surface", material)
         onSceneChange(scene.copy(objects = scene.objects.map { if (it.id == obj.id) it.copy(material = material) else it }))
         result = "Saved and applied ${file.relativeTo(projectDirectory).invariantSeparatorsPath}. Metallic controls reflective response; roughness controls reflection spread."
+        onStatus(result)
+    }
+
+    fun recolorTexture() {
+        val source = selectedTexture ?: error("Import or select an image texture first.")
+        val hex = textureTint.trim().removePrefix("#")
+        require(hex.matches(Regex("[0-9a-fA-F]{6}"))) { "Tint must use #RRGGBB." }
+        val tint = intArrayOf(hex.substring(0,2).toInt(16), hex.substring(2,4).toInt(16), hex.substring(4,6).toInt(16))
+        val brightness = textureBrightness.toFloatOrNull()?.takeIf { it.isFinite() && it in 0f..2f } ?: error("Brightness must be between 0 and 2.")
+        val original = ImageIO.read(source) ?: error("No installed image decoder can read this texture.")
+        val edited = BufferedImage(original.width, original.height, BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until original.height) for (x in 0 until original.width) {
+            val pixel = original.getRGB(x, y)
+            val alpha = (pixel ushr 24) and 0xff
+            val channels = intArrayOf((pixel ushr 16) and 0xff, (pixel ushr 8) and 0xff, pixel and 0xff)
+            val r = (channels[0] * tint[0] / 255f * brightness).toInt().coerceIn(0,255)
+            val g = (channels[1] * tint[1] / 255f * brightness).toInt().coerceIn(0,255)
+            val b = (channels[2] * tint[2] / 255f * brightness).toInt().coerceIn(0,255)
+            edited.setRGB(x, y, (alpha shl 24) or (r shl 16) or (g shl 8) or b)
+        }
+        val outputDir = File(ProjectAssetPipeline.root(projectDirectory), "textures/edited").apply { mkdirs() }
+        var output = File(outputDir, source.nameWithoutExtension + "-edited.png")
+        var suffix = 2
+        while (output.exists()) output = File(outputDir, source.nameWithoutExtension + "-edited-${suffix++}.png")
+        check(ImageIO.write(edited, "png", output)) { "PNG encoder is unavailable." }
+        refreshAudio()
+        selectedTexture = output
+        result = "Recolored texture exported to ${output.relativeTo(projectDirectory).invariantSeparatorsPath}. Source image and per-pixel alpha were preserved."
         onStatus(result)
     }
 
@@ -254,6 +290,20 @@ internal fun TerrainAudioWorkshopDialog(
                 }
                 Text("Transparency/opacity editing is not yet wired to the editor's primitive MaterialComponent. Imported glTF materials retain their own alphaMode and alpha factor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
+                HorizontalDivider()
+                Text("Texture editing • pixel-level tint and brightness; source preserved", style = MaterialTheme.typography.titleMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    var textureMenuOpen by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { textureMenuOpen = true }) { Text(selectedTexture?.name ?: "Select image texture") }
+                        DropdownMenu(expanded = textureMenuOpen, onDismissRequest = { textureMenuOpen = false }) {
+                            textureFiles.forEach { file -> DropdownMenuItem(text = { Text(file.relativeTo(projectDirectory).invariantSeparatorsPath) }, onClick = { selectedTexture = file; textureMenuOpen = false }) }
+                        }
+                    }
+                    OutlinedTextField(textureTint, { textureTint = it }, label = { Text("Tint #RRGGBB") }, modifier = Modifier.weight(1f), singleLine = true)
+                    OutlinedTextField(textureBrightness, { textureBrightness = it }, label = { Text("Brightness (0–2)") }, modifier = Modifier.weight(1f), singleLine = true)
+                    Button(enabled = selectedTexture != null, onClick = { runCatching { recolorTexture() }.onFailure { result = it.message ?: "Texture edit failed." } }) { Text("Recolor & Export PNG") }
+                }
                 HorizontalDivider()
                 Text("Imported glTF material editor • source JSON factors consumed by the PBR renderer", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

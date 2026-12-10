@@ -196,8 +196,13 @@ class LivingWorldSimulationRuntime(
         val target = players[targetPlayerId] ?: return false
         if ((medic.inventory["medkit"] ?: 0) <= 0 || target.health >= 100) return false
         val healing = if (medic.characterClass == CharacterClass.MEDIC) 60 else 40
-        players[medicId] = medic.copy(inventory = medic.inventory + ("medkit" to ((medic.inventory["medkit"] ?: 0) - 1)))
-        players[targetPlayerId] = target.copy(health = min(100, target.health + healing))
+        val consumedInventory = medic.inventory + ("medkit" to ((medic.inventory["medkit"] ?: 0) - 1))
+        if (medicId == targetPlayerId) {
+            players[medicId] = medic.copy(inventory = consumedInventory, health = min(100, medic.health + healing))
+        } else {
+            players[medicId] = medic.copy(inventory = consumedInventory)
+            players[targetPlayerId] = target.copy(health = min(100, target.health + healing))
+        }
         changed()
         true
     }

@@ -28,39 +28,39 @@ import kotlinx.serialization.json.Json
 )
 @Serializable data class SportsState(val matches: List<SportMatch> = emptyList(), val revision: Long = 0)
 
-@Serializable data class Vec3(val x: Double, val y: Double, val z: Double) {
-    operator fun plus(v: Vec3) = Vec3(x + v.x, y + v.y, z + v.z)
-    operator fun minus(v: Vec3) = Vec3(x - v.x, y - v.y, z - v.z)
-    operator fun times(s: Double) = Vec3(x * s, y * s, z * s)
-    fun dot(v: Vec3) = x * v.x + y * v.y + z * v.z
+@Serializable data class AviationVec3(val x: Double, val y: Double, val z: Double) {
+    operator fun plus(v: AviationVec3) = AviationVec3(x + v.x, y + v.y, z + v.z)
+    operator fun minus(v: AviationVec3) = AviationVec3(x - v.x, y - v.y, z - v.z)
+    operator fun times(s: Double) = AviationVec3(x * s, y * s, z * s)
+    fun dot(v: AviationVec3) = x * v.x + y * v.y + z * v.z
     fun length() = sqrt(dot(this))
-    fun normalized() = if (length() < 1e-9) Vec3(0.0, 0.0, 0.0) else this * (1.0 / length())
-    fun distance(v: Vec3) = (this - v).length()
+    fun normalized() = if (length() < 1e-9) AviationVec3(0.0, 0.0, 0.0) else this * (1.0 / length())
+    fun distance(v: AviationVec3) = (this - v).length()
 }
-@Serializable data class FlightWeather(val wind: Vec3 = Vec3(0.0, 0.0, 0.0), val airDensity: Double = 1.225, val turbulence: Double = 0.0, val visibilityKm: Double = 10.0, val precipitation: Double = 0.0)
+@Serializable data class FlightWeather(val wind: AviationVec3 = AviationVec3(0.0, 0.0, 0.0), val airDensity: Double = 1.225, val turbulence: Double = 0.0, val visibilityKm: Double = 10.0, val precipitation: Double = 0.0)
 @Serializable data class AircraftState(
-    val id: String = "trainer-01", val position: Vec3 = Vec3(0.0, 0.0, 0.0), val velocity: Vec3 = Vec3(0.0, 0.0, 0.0),
+    val id: String = "trainer-01", val position: AviationVec3 = AviationVec3(0.0, 0.0, 0.0), val velocity: AviationVec3 = AviationVec3(0.0, 0.0, 0.0),
     val headingDegrees: Double = 0.0, val pitchDegrees: Double = 0.0, val rollDegrees: Double = 0.0,
     val throttle: Double = 0.0, val fuelKg: Double = 180.0, val massKg: Double = 900.0,
     val wingAreaM2: Double = 16.2, val liftCoefficient: Double = 0.0, val airborne: Boolean = false,
     val crashed: Boolean = false, val landed: Boolean = true, val waypointIndex: Int = 0, val distanceFlownMeters: Double = 0.0
 )
-@Serializable data class FlightWaypoint(val name: String, val position: Vec3)
-@Serializable data class AviationState(val aircraft: AircraftState = AircraftState(), val weather: FlightWeather = FlightWeather(), val route: List<FlightWaypoint> = listOf(FlightWaypoint("North field", Vec3(0.0, 0.0, 0.0)), FlightWaypoint("Coastal beacon", Vec3(5000.0, 700.0, 8000.0)), FlightWaypoint("Mountain airport", Vec3(10000.0, 0.0, 16000.0))), val log: List<String> = emptyList(), val elapsedSeconds: Double = 0.0)
+@Serializable data class FlightWaypoint(val name: String, val position: AviationVec3)
+@Serializable data class AviationState(val aircraft: AircraftState = AircraftState(), val weather: FlightWeather = FlightWeather(), val route: List<FlightWaypoint> = listOf(FlightWaypoint("North field", AviationVec3(0.0, 0.0, 0.0)), FlightWaypoint("Coastal beacon", AviationVec3(5000.0, 700.0, 8000.0)), FlightWaypoint("Mountain airport", AviationVec3(10000.0, 0.0, 16000.0))), val log: List<String> = emptyList(), val elapsedSeconds: Double = 0.0)
 
 @Serializable data class CelestialBody(
     val id: String, val name: String, val massKg: Double, val radiusMeters: Double,
-    val position: Vec3, val velocity: Vec3, val parentId: String? = null,
+    val position: AviationVec3, val velocity: AviationVec3, val parentId: String? = null,
     val kind: String, val explored: Boolean = false, val atmosphere: Boolean = false
 )
 @Serializable data class SpacecraftState(
-    val id: String = "pioneer", val name: String = "Pioneer", val position: Vec3 = Vec3(0.0, 0.0, 0.0),
-    val velocity: Vec3 = Vec3(0.0, 0.0, 0.0), val massKg: Double = 12000.0,
+    val id: String = "pioneer", val name: String = "Pioneer", val position: AviationVec3 = AviationVec3(0.0, 0.0, 0.0),
+    val velocity: AviationVec3 = AviationVec3(0.0, 0.0, 0.0), val massKg: Double = 12000.0,
     val fuelKg: Double = 2500.0, val thrustNewtons: Double = 180000.0,
     val dockedBodyId: String? = "earth", val exploredBodies: Set<String> = emptySet(),
     val missionDistanceMeters: Double = 0.0
 )
-@Serializable data class GalaxyState(val id: String, val name: String, val center: Vec3, val radiusLightYears: Double, val starCount: Long, val morphology: String)
+@Serializable data class GalaxyState(val id: String, val name: String, val center: AviationVec3, val radiusLightYears: Double, val starCount: Long, val morphology: String)
 @Serializable data class SpaceState(val galaxyNames: List<String>, val bodies: List<CelestialBody>, val spacecraft: SpacecraftState = SpacecraftState(), val elapsedSeconds: Double = 0.0, val revision: Long = 0, val galaxies: List<GalaxyState> = emptyList())
 @Serializable data class SimulationSuiteState(val sports: SportsState = SportsState(), val aviation: AviationState = AviationState(), val space: SpaceState = SpaceState(emptyList(), emptyList()))
 
@@ -271,7 +271,7 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
         if (a.crashed || a.fuelKg <= 0.0) return a
         val heading = Math.toRadians(a.headingDegrees); val pitch = Math.toRadians(a.pitchDegrees)
         val speed = a.velocity.length()
-        val forward = Vec3(sin(heading)*cos(pitch), sin(pitch), cos(heading)*cos(pitch))
+        val forward = AviationVec3(sin(heading)*cos(pitch), sin(pitch), cos(heading)*cos(pitch))
         val relativeSpeed = (a.velocity - av.weather.wind).length()
         val airDensityAtAltitude = av.weather.airDensity * exp(-max(0.0, a.position.y) / 8500.0)
         val q = 0.5 * airDensityAtAltitude * relativeSpeed * relativeSpeed
@@ -283,7 +283,7 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
         val liftVertical = lift*cos(Math.toRadians(a.rollDegrees))
         val turbulenceForce = sin(av.elapsedSeconds * 7.1) * av.weather.turbulence * 1.8
         val weatherDrag = 1.0 + av.weather.precipitation * 0.22
-        val acceleration = forward*((thrust-drag*weatherDrag)/a.massKg) + Vec3(0.0,(liftVertical-gravity)/a.massKg + turbulenceForce,0.0) + av.weather.wind*0.0003
+        val acceleration = forward*((thrust-drag*weatherDrag)/a.massKg) + AviationVec3(0.0,(liftVertical-gravity)/a.massKg + turbulenceForce,0.0) + av.weather.wind*0.0003
         val turnRate = if (relativeSpeed > 1.0) Math.toDegrees(9.80665 * tan(Math.toRadians(a.rollDegrees)) / relativeSpeed) else 0.0
         val velocityRaw = a.velocity + acceleration*deltaSeconds
         val velocity = if (!a.airborne && a.position.y <= 0.0) velocityRaw.copy(y = max(0.0, velocityRaw.y)) else velocityRaw
@@ -293,7 +293,7 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
         val crashed = position.y < 0.0 && airborne && relativeSpeed > 22.0
         val landed = a.airborne && position.y <= 0.0 && relativeSpeed <= 22.0
         val fuel = (a.fuelKg-a.throttle*0.35*deltaSeconds).coerceAtLeast(0.0)
-        val updated = a.copy(position=position.copy(y=max(0.0,position.y)),velocity=if (landed) Vec3(0.0,0.0,0.0) else velocity, headingDegrees=(a.headingDegrees + turnRate*deltaSeconds + 360.0) % 360.0,
+        val updated = a.copy(position=position.copy(y=max(0.0,position.y)),velocity=if (landed) AviationVec3(0.0,0.0,0.0) else velocity, headingDegrees=(a.headingDegrees + turnRate*deltaSeconds + 360.0) % 360.0,
             airborne=airborne&&!landed,landed=landed,crashed=crashed,fuelKg=fuel,
             liftCoefficient=(0.25+a.pitchDegrees/35.0).coerceIn(-0.2,1.6),distanceFlownMeters=a.distanceFlownMeters+speed*deltaSeconds)
         val reached = av.route.getOrNull(a.waypointIndex)?.position?.distance(updated.position)?.let { it < 500.0 } == true
@@ -307,33 +307,33 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
     private fun createSpaceState(): SpaceState {
         val sunMass=1.98847e30; val earthOrbit=149597870700.0
         val bodies=mutableListOf<CelestialBody>()
-        bodies += CelestialBody("sun","Sol",sunMass,696340000.0,Vec3(0.0,0.0,0.0),Vec3(0.0,0.0,0.0),kind="STAR")
+        bodies += CelestialBody("sun","Sol",sunMass,696340000.0,AviationVec3(0.0,0.0,0.0),AviationVec3(0.0,0.0,0.0),kind="STAR")
         val earthSpeed=sqrt(6.67430e-11*sunMass/earthOrbit)
-        bodies += CelestialBody("earth","Earth",5.9722e24,6371000.0,Vec3(earthOrbit,0.0,0.0),Vec3(0.0,0.0,earthSpeed),"sun","PLANET",atmosphere=true)
-        bodies += CelestialBody("moon","Moon",7.342e22,1737400.0,Vec3(earthOrbit+384400000.0,0.0,0.0),Vec3(0.0,0.0,earthSpeed+1022.0),"earth","MOON")
+        bodies += CelestialBody("earth","Earth",5.9722e24,6371000.0,AviationVec3(earthOrbit,0.0,0.0),AviationVec3(0.0,0.0,earthSpeed),"sun","PLANET",atmosphere=true)
+        bodies += CelestialBody("moon","Moon",7.342e22,1737400.0,AviationVec3(earthOrbit+384400000.0,0.0,0.0),AviationVec3(0.0,0.0,earthSpeed+1022.0),"earth","MOON")
         val planets=listOf(Triple("mercury","Mercury",5.5e10),Triple("venus","Venus",1.08e11),Triple("mars","Mars",2.28e11),Triple("jupiter","Jupiter",7.78e11),Triple("saturn","Saturn",1.43e12),Triple("uranus","Uranus",2.87e12),Triple("neptune","Neptune",4.5e12))
         planets.forEachIndexed { i,p ->
             val mass=when(p.first){"jupiter"->1.898e27;"saturn"->5.683e26;"neptune"->1.024e26;else->4.8e24+i*1e23}
             val radius=when(p.first){"jupiter"->69911000.0;"saturn"->58232000.0;"neptune"->24622000.0;else->3.0e6+i*2.0e5}
-            bodies += CelestialBody(p.first,p.second,mass,radius,Vec3(p.third,0.0,0.0),Vec3(0.0,0.0,sqrt(6.67430e-11*sunMass/p.third)),"sun","PLANET",atmosphere=true)
+            bodies += CelestialBody(p.first,p.second,mass,radius,AviationVec3(p.third,0.0,0.0),AviationVec3(0.0,0.0,sqrt(6.67430e-11*sunMass/p.third)),"sun","PLANET",atmosphere=true)
         }
         val nearbyStars = listOf(
-            CelestialBody("proxima-centauri","Proxima Centauri",2.446e29,107000.0,Vec3(4.0e16,0.0,0.0),Vec3(0.0,0.0,0.0),kind="STAR"),
-            CelestialBody("sirius","Sirius",4.0e30,1.19e9,Vec3(8.1e16,1.0e15,0.0),Vec3(0.0,0.0,0.0),kind="STAR"),
-            CelestialBody("vega","Vega",4.1e30,2.36e9,Vec3(-2.4e17,0.0,0.0),Vec3(0.0,0.0,0.0),kind="STAR")
+            CelestialBody("proxima-centauri","Proxima Centauri",2.446e29,107000.0,AviationVec3(4.0e16,0.0,0.0),AviationVec3(0.0,0.0,0.0),kind="STAR"),
+            CelestialBody("sirius","Sirius",4.0e30,1.19e9,AviationVec3(8.1e16,1.0e15,0.0),AviationVec3(0.0,0.0,0.0),kind="STAR"),
+            CelestialBody("vega","Vega",4.1e30,2.36e9,AviationVec3(-2.4e17,0.0,0.0),AviationVec3(0.0,0.0,0.0),kind="STAR")
         )
         bodies += nearbyStars
         val galaxies = listOf(
-            GalaxyState("milky-way","Milky Way",Vec3(0.0,0.0,0.0),52000.0,100_000_000_000L,"Barred spiral"),
-            GalaxyState("andromeda","Andromeda",Vec3(2.4e22,0.0,0.0),110000.0,1_000_000_000_000L,"Spiral"),
-            GalaxyState("triangulum","Triangulum",Vec3(2.7e22,1.0e21,0.0),30000.0,40_000_000_000L,"Spiral"),
-            GalaxyState("whirlpool","Whirlpool",Vec3(2.0e23,2.0e22,0.0),38000.0,100_000_000_000L,"Grand-design spiral"),
-            GalaxyState("sombrero","Sombrero",Vec3(-5.0e23,1.0e23,0.0),25000.0,800_000_000_000L,"Lenticular")
+            GalaxyState("milky-way","Milky Way",AviationVec3(0.0,0.0,0.0),52000.0,100_000_000_000L,"Barred spiral"),
+            GalaxyState("andromeda","Andromeda",AviationVec3(2.4e22,0.0,0.0),110000.0,1_000_000_000_000L,"Spiral"),
+            GalaxyState("triangulum","Triangulum",AviationVec3(2.7e22,1.0e21,0.0),30000.0,40_000_000_000L,"Spiral"),
+            GalaxyState("whirlpool","Whirlpool",AviationVec3(2.0e23,2.0e22,0.0),38000.0,100_000_000_000L,"Grand-design spiral"),
+            GalaxyState("sombrero","Sombrero",AviationVec3(-5.0e23,1.0e23,0.0),25000.0,800_000_000_000L,"Lenticular")
         )
-        val craft = SpacecraftState(position=Vec3(earthOrbit+6372000.0,0.0,0.0),velocity=Vec3(0.0,0.0,earthSpeed+7700.0),dockedBodyId="earth")
+        val craft = SpacecraftState(position=AviationVec3(earthOrbit+6372000.0,0.0,0.0),velocity=AviationVec3(0.0,0.0,earthSpeed+7700.0),dockedBodyId="earth")
         return SpaceState(galaxies.map { it.name },bodies,craft,galaxies=galaxies)
     }
-    fun applySpacecraftThrust(direction: Vec3, deltaSeconds: Double): SpacecraftState = lock.withLock {
+    fun applySpacecraftThrust(direction: AviationVec3, deltaSeconds: Double): SpacecraftState = lock.withLock {
         require(deltaSeconds in 0.01..3600.0)
         val craft=state.space.spacecraft
         if(craft.fuelKg<=0.0) return craft
@@ -368,7 +368,7 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
                 craft.copy(position = newParent.position + offset, velocity = newParent.velocity)
             } else craft
         } else {
-            val gravity = movedBodies.fold(Vec3(0.0, 0.0, 0.0)) { total, body ->
+            val gravity = movedBodies.fold(AviationVec3(0.0, 0.0, 0.0)) { total, body ->
                 val delta = body.position - craft.position
                 val distance = delta.length().coerceAtLeast(body.radiusMeters + 1000.0)
                 total + delta.normalized() * (mu * body.massKg / (distance * distance))
@@ -383,14 +383,14 @@ class SportsAviationSpaceRuntime(seed: Long = 731L) {
     fun dockSpacecraft(bodyId: String): Boolean = lock.withLock {
         val body=state.space.bodies.firstOrNull{it.id==bodyId}?:return false; val craft=state.space.spacecraft
         if(craft.position.distance(body.position)>body.radiusMeters*3.0 || craft.velocity.distance(body.velocity)>2500.0) return false
-        state=state.copy(space=state.space.copy(spacecraft=craft.copy(dockedBodyId=bodyId,position=body.position+Vec3(0.0,body.radiusMeters+1000.0,0.0),velocity=body.velocity),revision=state.space.revision+1)); true
+        state=state.copy(space=state.space.copy(spacecraft=craft.copy(dockedBodyId=bodyId,position=body.position+AviationVec3(0.0,body.radiusMeters+1000.0,0.0),velocity=body.velocity),revision=state.space.revision+1)); true
     }
     fun exploreCurrentBody(): Boolean = lock.withLock {
         val craft=state.space.spacecraft; val id=craft.dockedBodyId?:return false
         if(state.space.bodies.none{it.id==id}) return false
         state=state.copy(space=state.space.copy(bodies=state.space.bodies.map{if(it.id==id)it.copy(explored=true)else it},spacecraft=craft.copy(exploredBodies=craft.exploredBodies+id),revision=state.space.revision+1)); true
     }
-    fun setSpacecraftPosition(position: Vec3,velocity: Vec3=Vec3(0.0,0.0,0.0))=lock.withLock {
+    fun setSpacecraftPosition(position: AviationVec3,velocity: AviationVec3=AviationVec3(0.0,0.0,0.0))=lock.withLock {
         require(listOf(position.x, position.y, position.z, velocity.x, velocity.y, velocity.z).all { it.isFinite() })
         state=state.copy(space=state.space.copy(spacecraft=state.space.spacecraft.copy(position=position,velocity=velocity,dockedBodyId=null),revision=state.space.revision+1))
     }

@@ -2608,6 +2608,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                     )
                                     DevImpactProjectStore.recordRecentProject(projectRoot)
                                 }
+                                GameplayPluginManagerRegistry.closeProject(current)
                                 projectDirectory = null
                                 activeSceneFile = null
                                 savedSpecifications.clear()

@@ -78,6 +78,7 @@ fun CharacterCreatorDialog(
     var skeletalFacialRig by remember { mutableStateOf<AnatomicalFacialRig?>(null) }
     var skeletalFacialBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var skeletalFacialPoses by remember { mutableStateOf<List<FacialJointPose>>(emptyList()) }
+    var skeletalFacialActionUnits by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
     var mandibleRig by remember { mutableStateOf<MandibleRig?>(null) }
     var mandibleBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var mandibleControls by remember { mutableStateOf(MandibleControls()) }
@@ -126,8 +127,24 @@ fun CharacterCreatorDialog(
         facialBlendShapes = facialExpressions,
         anatomicalFacialRig = skeletalFacialRig,
         anatomicalFacialBindMesh = skeletalFacialBindMesh,
-        anatomicalFacialPose = skeletalFacialPoses
+        anatomicalFacialPose = skeletalFacialPoses,
+        anatomicalFacialActionUnits = skeletalFacialActionUnits
     )
+
+    fun updateSkeletalActionUnit(id: String, value: Float) {
+        runCatching {
+            val rig = skeletalFacialRig ?: kotlin.error("Generate the skeletal facial rig first.")
+            val bind = skeletalFacialBindMesh ?: kotlin.error("Skeletal facial bind mesh is missing.")
+            val next = skeletalFacialActionUnits + (id to value)
+            val weights = next.filter { it.value > 0f }.map { FacialActionUnitWeight(it.key, it.value) }
+            val neutral = List(rig.joints.size) { FacialJointPose() }
+            val poses = AnatomicalFacialRigging.applyActionUnits(rig, neutral, weights)
+            skeletalFacialActionUnits = next
+            skeletalFacialPoses = poses
+            editableMesh = AnatomicalFacialRigging.deform(bind, rig, poses)
+            error = null
+        }.onFailure { error = "FACS skeletal evaluation failed: ${it.message}" }
+    }
 
     fun updateSkeletalJointTranslation(jointId: String, axis: Int, value: Float) {
         runCatching {
@@ -396,6 +413,29 @@ fun CharacterCreatorDialog(
                             Measure(label, value, range, invalidateBuild = false) { next ->
                                 updateSkeletalJointTranslation(jointId, 1, next)
                             }
+                        }
+                    }
+                    Text("FACS Action Units — skeletal drivers", style = MaterialTheme.typography.titleSmall)
+                    listOf(
+                        "AU1" to "Inner brow raiser",
+                        "AU2" to "Outer brow raiser",
+                        "AU4" to "Brow lowerer",
+                        "AU5" to "Upper lid raiser",
+                        "AU6" to "Cheek raiser",
+                        "AU7" to "Lid tightener",
+                        "AU9" to "Nose wrinkler",
+                        "AU10" to "Upper lip raiser",
+                        "AU12" to "Lip corner puller",
+                        "AU15" to "Lip corner depressor",
+                        "AU17" to "Chin raiser",
+                        "AU20" to "Lip stretcher",
+                        "AU23" to "Lip tightener",
+                        "AU25" to "Lips part",
+                        "AU26" to "Jaw drop",
+                        "AU27" to "Mouth stretch"
+                    ).forEach { (id, label) ->
+                        Measure("$id — $label", skeletalFacialActionUnits[id] ?: 0f, 0f..1f, invalidateBuild = false) { value ->
+                            updateSkeletalActionUnit(id, value)
                         }
                     }
                     if (jawIndex >= 0) {
@@ -793,6 +833,7 @@ fun CharacterCreatorDialog(
                     skeletalFacialRig = d.anatomicalFacialRig
                     skeletalFacialBindMesh = d.anatomicalFacialBindMesh
                     skeletalFacialPoses = d.anatomicalFacialPose
+                    skeletalFacialActionUnits = d.anatomicalFacialActionUnits
                     name = d.name
                     style = enumValueOf(d.appearance.style)
                     clothing = enumValueOf(d.appearance.clothing)
@@ -921,6 +962,7 @@ fun CharacterCreatorDialog(
                         skeletalFacialRig = null
                         skeletalFacialBindMesh = null
                         skeletalFacialPoses = emptyList()
+                        skeletalFacialActionUnits = emptyMap()
                         mandibleRig = null
                         mandibleBindMesh = null
                         mandibleControls = MandibleControls()

@@ -36,7 +36,7 @@ class PlatformSceneBridgeTest {
         assertEquals(1, result.renderedObjectCount)
         assertEquals(MeshPrimitive.CUBE, rendered.second.primitive)
         assertEquals(Vec3(0.1f, 0.2f, 0.9f), rendered.second.material.baseColor)
-        assertEquals(0.7f, rendered.second.material.metallic)
+        assertEquals(0.7f, rendered.second.material.metallic, 0.0001f)
         assertEquals(Vec3(5f, 4f, 0f), rendered.first.transform.position)
     }
 

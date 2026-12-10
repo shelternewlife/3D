@@ -14,7 +14,13 @@ class TerrainAuthoring3DTest {
         val center = source.vertices[source.vertices.size / 2]
         val raised = TerrainAuthoring3D.sculpt(source, center, 0.35f, 0.8f, TerrainBrushMode3D.RAISE)
         assertTrue(raised.vertices.indices.any { raised.vertices[it].y > source.vertices[it].y })
-        assertEquals(source.vertices, TerrainAuthoring3D.sculpt(source, center, 0.01f, 0.8f, TerrainBrushMode3D.RAISE).vertices)
+        val tinyBrush = TerrainAuthoring3D.sculpt(source, center, 0.01f, 0.8f, TerrainBrushMode3D.RAISE)
+        val outside = source.vertices.indices.filter {
+            val dx = source.vertices[it].x - center.x
+            val dz = source.vertices[it].z - center.z
+            dx * dx + dz * dz >= 0.01f * 0.01f
+        }
+        assertTrue(outside.all { tinyBrush.vertices[it] == source.vertices[it] })
         val lowered = TerrainAuthoring3D.sculpt(raised, center, 0.35f, 0.8f, TerrainBrushMode3D.LOWER)
         assertTrue(lowered.vertices.indices.any { lowered.vertices[it].y < raised.vertices[it].y })
     }

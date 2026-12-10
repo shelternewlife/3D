@@ -15,3 +15,15 @@ allprojects {
         lockAllConfigurations()
     }
 }
+
+// Resolve every resolvable project configuration so --write-locks can persist
+// a complete lock state for the configurations used by this multi-module build.
+tasks.register("resolveAndLockAll") {
+    doFirst {
+        allprojects {
+            configurations
+                .filter { it.isCanBeResolved }
+                .forEach { it.resolve() }
+        }
+    }
+}

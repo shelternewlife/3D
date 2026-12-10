@@ -13,6 +13,17 @@ data class CharacterPackageSceneImportResult(
  * A saved EditableMesh is authoritative and is used byte-for-byte at the geometry-data
  * level. Older/procedural-only packages are converted from their generated glTF primitives.
  */
+private fun GltfTextureBinding.toSceneBinding() = CharacterTextureBindingComponent(
+    texCoord = texCoord,
+    offset = offset,
+    scale = scale,
+    rotation = rotation,
+    wrapS = wrapS,
+    wrapT = wrapT,
+    minFilter = minFilter,
+    magFilter = magFilter
+)
+
 object CharacterPackageSceneImporter {
     fun append(
         loaded: LoadedCharacterPackage,
@@ -73,10 +84,15 @@ object CharacterPackageSceneImporter {
                     normalImage = source.normalImage?.copyOf(),
                     occlusionImage = source.occlusionImage?.copyOf(),
                     emissiveImage = source.emissiveImage?.copyOf(),
-                    baseColorTexCoord = source.baseColorTextureBinding.texCoord,
-                    baseColorUvOffset = source.baseColorTextureBinding.offset,
-                    baseColorUvScale = source.baseColorTextureBinding.scale,
-                    baseColorUvRotation = source.baseColorTextureBinding.rotation
+                    normalScale = source.normalScale,
+                    occlusionStrength = source.occlusionStrength,
+                    emissiveFactor = Float3(source.emissiveFactor.x, source.emissiveFactor.y, source.emissiveFactor.z),
+                    doubleSided = source.doubleSided,
+                    baseColorTextureBinding = source.baseColorTextureBinding.toSceneBinding(),
+                    metallicRoughnessTextureBinding = source.metallicRoughnessTextureBinding.toSceneBinding(),
+                    normalTextureBinding = source.normalTextureBinding.toSceneBinding(),
+                    occlusionTextureBinding = source.occlusionTextureBinding.toSceneBinding(),
+                    emissiveTextureBinding = source.emissiveTextureBinding.toSceneBinding()
                 )
             )
         )

@@ -6,11 +6,11 @@ import org.junit.Test
 class QuestProgressionSystemTest {
     @Test fun mainAndSideQuestsAdvanceFromRealEventsAndGrantRewards() {
         val system = QuestProgressionSystem(listOf(
-            QuestDefinition("main_1", "First steps", QuestKind.MAIN,
-                listOf(QuestObjective("craft", "ITEM_CRAFTED", 2, "bandage")), 100,
+            ProgressionQuestDefinition("main_1", "First steps", QuestKind.MAIN,
+                listOf(ProgressionQuestObjective("craft", "ITEM_CRAFTED", 2, "bandage")), 100,
                 mapOf("crafting" to 150)),
-            QuestDefinition("side_1", "Explore", QuestKind.SIDE,
-                listOf(QuestObjective("discover", "AREA_DISCOVERED", 1, "old_ruins")), 25)
+            ProgressionQuestDefinition("side_1", "Explore", QuestKind.SIDE,
+                listOf(ProgressionQuestObjective("discover", "AREA_DISCOVERED", 1, "old_ruins")), 25)
         ))
         system.acceptQuest("main_1")
         system.acceptQuest("side_1")
@@ -25,8 +25,8 @@ class QuestProgressionSystemTest {
     }
 
     @Test fun unrelatedEventsAndWrongTargetsDoNotAdvanceQuest() {
-        val system = QuestProgressionSystem(listOf(QuestDefinition("hunt", "Hunt", QuestKind.SIDE,
-            listOf(QuestObjective("wolf", "ENEMY_DEFEATED", 3, "wolf")), 10)))
+        val system = QuestProgressionSystem(listOf(ProgressionQuestDefinition("hunt", "Hunt", QuestKind.SIDE,
+            listOf(ProgressionQuestObjective("wolf", "ENEMY_DEFEATED", 3, "wolf")), 10)))
         system.acceptQuest("hunt")
         system.recordEvent(QuestProgressionEvent("ENEMY_DEFEATED", "boar", 3))
         assertEquals(0, system.quest("hunt")!!.progress.single().currentCount)
@@ -56,8 +56,8 @@ class QuestProgressionSystemTest {
     }
 
     @Test fun questCompletionIsNotRewardedTwice() {
-        val system = QuestProgressionSystem(listOf(QuestDefinition("deliver", "Deliver", QuestKind.MAIN,
-            listOf(QuestObjective("delivery", "CARGO_DELIVERED", 1)), 40)))
+        val system = QuestProgressionSystem(listOf(ProgressionQuestDefinition("deliver", "Deliver", QuestKind.MAIN,
+            listOf(ProgressionQuestObjective("delivery", "CARGO_DELIVERED", 1)), 40)))
         system.acceptQuest("deliver")
         system.recordEvent(QuestProgressionEvent("CARGO_DELIVERED"))
         system.recordEvent(QuestProgressionEvent("CARGO_DELIVERED"))

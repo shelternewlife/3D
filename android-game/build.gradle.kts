@@ -74,6 +74,7 @@ val basisuAndroidNatives by configurations.creating
 dependencies {
     implementation(project(":game-core"))
     implementation("com.google.android.gms:play-services-ads:25.5.0")
+    implementation("com.google.ar:core:1.48.0")
     implementation("com.google.android.ump:user-messaging-platform:4.0.0")
     basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-arm64-v8a")
     basisuAndroidNatives("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-armeabi-v7a")

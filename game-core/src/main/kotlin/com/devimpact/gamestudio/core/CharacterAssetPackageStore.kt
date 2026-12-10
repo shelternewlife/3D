@@ -45,7 +45,8 @@ data class CharacterAssetManifest(
     val editableMesh: EditableMesh? = null,
     /** Explicit mapping from embedded package files to real PBR material texture slots. */
     val materialBindings: List<CharacterMaterialAssetBinding> = emptyList(),
-    val eyeMotion: EyeMotionControls = EyeMotionControls()
+    val eyeMotion: EyeMotionControls = EyeMotionControls(),
+    val lipGeometryControls: LipGeometryControls = LipGeometryControls()
 ) {
     companion object {
         const val FORMAT_ID = "gplatform.character-package"
@@ -85,7 +86,8 @@ object CharacterAssetPackageStore {
         assets: Map<String, ByteArray> = emptyMap(),
         editableMesh: EditableMesh? = null,
         materialBindings: List<CharacterMaterialAssetBinding> = emptyList(),
-        eyeMotion: EyeMotionControls = EyeMotionControls()
+        eyeMotion: EyeMotionControls = EyeMotionControls(),
+        lipGeometryControls: LipGeometryControls = LipGeometryControls()
     ): File {
         val validation = CharacterBuildService.validate(definition)
         require(validation.isValid) { validation.errors.joinToString("; ") }
@@ -126,7 +128,8 @@ object CharacterAssetPackageStore {
             },
             editableMesh = editableMesh,
             materialBindings = normalizedBindings,
-            eyeMotion = eyeMotion
+            eyeMotion = eyeMotion,
+            lipGeometryControls = lipGeometryControls
         )
         val canonical = target.canonicalFile
         canonical.parentFile?.mkdirs()

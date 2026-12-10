@@ -75,7 +75,7 @@ class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmen
   val old=loadouts[characterId]?:InfantryEquipmentLoadout(characterId,actor.infantryEquipment?.items.orEmpty(),emptyList())
   val replaced=old.items.firstOrNull{it.slot==item.slot}
   old.visualObjectIds.filter{id->scene.find(id)?.name?.contains(replaced?.kind?.name?.lowercase().orEmpty())==true}.forEach{scene.remove(it)}
-  if(replaced!=null) scene.all().filter{it.parentId==characterId&&it.name.contains("gear-"+replaced.kind.name.lowercase())}.forEach{scene.remove(it)}
+  if(replaced!=null) scene.all().filter{it.parentId==characterId&&it.name.contains("gear-"+replaced.kind.name.lowercase())}.forEach{scene.remove(it.id)}
   val retained=old.items.filterNot{it.slot==item.slot}
   val visual=installVisual(scene,actor,item.kind)
   val next=old.copy(items=retained+item,visualObjectIds=old.visualObjectIds.filter{scene.find(it)!=null}+visual)
@@ -84,7 +84,7 @@ class InfantryEquipmentSystem(initial:InfantryEquipmentSnapshot=InfantryEquipmen
  fun unequip(scene:GameObjectScene,characterId:String,kind:InfantryEquipmentKind):InfantryEquipmentLoadout {
   val old=loadouts[characterId]?:error("No equipment loadout.")
   old.visualObjectIds.filter{scene.find(it)?.name?.contains(kind.name.lowercase())==true}.forEach{scene.remove(it)}
-  scene.all().filter{it.parentId==characterId&&it.name.contains("gear-"+kind.name.lowercase())}.forEach{scene.remove(it)}
+  scene.all().filter{it.parentId==characterId&&it.name.contains("gear-"+kind.name.lowercase())}.forEach{scene.remove(it.id)}
   return persist(scene.find(characterId)?:error("Character missing."),old.copy(items=old.items.filterNot{it.kind==kind},visualObjectIds=old.visualObjectIds.filter{scene.find(it)!=null&&scene.find(it)?.name?.contains(kind.name.lowercase())!=true}))
  }
  /** Consume durability from a concrete equipped item; reaching zero disables its effects. */

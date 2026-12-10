@@ -3812,4 +3812,15 @@ object GameObjectSceneStore {
         require(source.isFile) { "Scene file does not exist." }
         return json.decodeFromString(source.readText(Charsets.UTF_8))
     }
+
+    /** Decode the exact same versioned scene format used by desktop project files. */
+    fun decodeDocument(jsonText: String): GameObjectSceneDocument {
+        require(jsonText.isNotBlank()) { "Scene document is empty." }
+        require(jsonText.length <= 64 * 1024 * 1024) { "Scene document exceeds the 64 MiB import limit." }
+        return json.decodeFromString(jsonText)
+    }
+
+    /** Encode a scene for transfer to Android, Desktop or another GPlatform installation. */
+    fun encodeDocument(document: GameObjectSceneDocument): String =
+        json.encodeToString(document)
 }

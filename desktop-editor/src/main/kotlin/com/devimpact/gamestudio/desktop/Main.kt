@@ -327,6 +327,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var assetManagerStartCreateAudio by remember { mutableStateOf(false) }
     var showAssetBrowser by remember { mutableStateOf(false) }
     var showAnimationTimeline by remember { mutableStateOf(false) }
+    var showTerrainAudioWorkshop by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
@@ -2683,6 +2684,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 "Military Command Center" -> showMilitaryCommandDialog = true
                 "Military Field Equipment" -> showMilitaryFieldEquipmentDialog = true
                 "Field Operations & Surveillance" -> showFieldOperationsDialog = true
+                "Terrain & Audio Workshop" -> {
+                    if (projectDirectory == null) status = "Open or create a project before editing terrain, materials or audio."
+                    else showTerrainAudioWorkshop = true
+                }
                 "Weapon Workshop" -> {
                     if (projectDirectory == null) status = "Open or create a game project before editing weapon definitions."
                     else showWeaponEditorDialog = true
@@ -3404,6 +3409,21 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 onStatus = { status = it }
             )
         } else showProjectBrowser = false
+    }
+
+    if (showTerrainAudioWorkshop) {
+        val currentProject = projectDirectory
+        if (currentProject != null) {
+            TerrainAudioWorkshopDialog(
+                projectDirectory = currentProject,
+                scene = gameObjectScene,
+                selectedObjectId = selectedGameObjectId,
+                onSelectObject = { selectedGameObjectId = it },
+                onSceneChange = { updateGameObjectScene(it) },
+                onStatus = { status = it },
+                onDismiss = { showTerrainAudioWorkshop = false }
+            )
+        } else showTerrainAudioWorkshop = false
     }
 
     if (showAnimationTimeline) {

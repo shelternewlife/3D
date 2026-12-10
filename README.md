@@ -24,6 +24,10 @@ The workflow is manual-only and runs JVM tests, Windows desktop packaging, and A
 
 This is a substantial engine foundation, not a finished AAA or commercial 3D engine. Desktop base-color image mapping and Android GPU image-based PBR maps (base color, metallic-roughness, tangent-space normal, occlusion and emissive), CPU/GPU skinning, inverse-bind matrices, hierarchical joint transforms, four-influence JOINTS_0/WEIGHTS_0, LINEAR/STEP/CUBICSPLINE animation sampling and two-clip cross-fading are implemented in source. Android now exposes both self-contained GLB import and SAF folder-based .gltf import with external resource resolution. Remaining glTF limitations include sparse accessors, non-triangle primitive modes, JOINTS_1/WEIGHTS_1 influences beyond the first four, morph targets, and using KTX2 arrays/cubemap containers directly as glTF material textures (glTF material texture slots are 2D; arrays and six-file cubemap assembly are exposed as explicit GPU resources on Android/Desktop). Desktop preview currently applies UV transforms and sampler state to the base-color texture; full five-map PBR shading and per-slot UV bindings are implemented in the Android renderer. These changes still require the repository's manual Gradle workflow and device/runtime validation.
 
+## Gradle setup
+
+The repository provides a manual **GPlatform - Bootstrap Gradle Wrapper and Dependency Locks** workflow. Run it from the Actions tab on the `main` branch to generate and commit the Gradle 8.11.1 Wrapper and dependency lockfiles. The workflow uses JDK 17 and resolves every resolvable project configuration before writing locks. Once it completes successfully, use `./gradlew` (macOS/Linux) or `gradlew.bat` (Windows) for local builds. The workflow is manual-only and pushes only the generated wrapper and lockfiles to `main`.
+
 ## Development
 
 Open this repository in Android Studio or IntelliJ IDEA with JDK 17. Useful tasks:

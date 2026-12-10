@@ -462,8 +462,13 @@ class MainActivity : Activity() {
                     }
                     11 -> showPuzzleSelector()
                     12 -> {
+                        val before = survivalRuntime.snapshot().survivalHealth[playerId] ?: 100
                         val health = survivalRuntime.applyRiskExposure(playerId, WorldPosition(5.0, 0.0, 5.0))
-                        android.widget.Toast.makeText(this, "Survival health after nearby hazard: " + health + "/100. Enter a shelter to reduce exposure.", android.widget.Toast.LENGTH_LONG).show()
+                        val damage = before - health
+                        if (damage > 0) livingWorld.damagePlayer(playerId, damage)
+                        android.widget.Toast.makeText(this, "Survival health " + health + "/100 • character health " +
+                            (livingWorld.snapshot().players.first { it.id == playerId }.health) + "/100. Enter a shelter to reduce exposure.", android.widget.Toast.LENGTH_LONG).show()
+                        persistLivingWorld()
                     }
                 }
                 persistSurvivalManagement()

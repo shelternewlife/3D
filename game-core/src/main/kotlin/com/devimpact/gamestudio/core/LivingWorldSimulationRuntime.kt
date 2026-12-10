@@ -207,6 +207,15 @@ class LivingWorldSimulationRuntime(
         true
     }
 
+    fun damagePlayer(playerId: String, amount: Int): Boolean = lock.withLock {
+        require(amount in 1..100)
+        val player = players[playerId] ?: return false
+        if (player.health <= 0) return false
+        players[playerId] = player.copy(health = max(0, player.health - amount))
+        changed()
+        true
+    }
+
     fun movePlayer(playerId: String, destination: WorldPosition): Boolean = lock.withLock {
         val p = players[playerId] ?: return false
         players[playerId] = p.copy(position = destination, stamina = max(0, p.stamina - 1)); changed(); true

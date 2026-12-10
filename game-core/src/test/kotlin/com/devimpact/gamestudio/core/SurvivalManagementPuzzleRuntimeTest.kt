@@ -51,6 +51,17 @@ class SurvivalManagementPuzzleRuntimeTest {
         assertEquals(99, sheltered.applyRiskExposure("p1", WorldPosition()))
     }
 
+    @Test fun hazardExposureCanBeAppliedToTheActualPlayerHealth() {
+        val world = LivingWorldSimulationRuntime()
+        world.createCharacter("p1", "Ari", CharacterClass.SCOUT)
+        val survival = SurvivalManagementPuzzleRuntime()
+        survival.triggerRisk("fire", SurvivalRiskKind.FIRE, 60, WorldPosition(), 20.0)
+        val before = survival.snapshot().survivalHealth["p1"] ?: 100
+        val after = survival.applyRiskExposure("p1", WorldPosition())
+        assertTrue(world.damagePlayer("p1", before - after))
+        assertEquals(94, world.snapshot().players.single().health)
+    }
+
     @Test fun emergencyDeadlineCanFailWithoutResponse() {
         val runtime = SurvivalManagementPuzzleRuntime()
         runtime.triggerRisk("toxic-1", SurvivalRiskKind.TOXIC_FOG, 100)

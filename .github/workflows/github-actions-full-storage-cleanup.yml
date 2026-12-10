@@ -1,0 +1,154 @@
+name: GitHub Actions - Full Storage Cleanup
+
+# This workflow deletes GitHub Actions data only:
+# - workflow run records (all workflows, all dates; current run is protected)
+# - workflow artifacts (all dates)
+# - workflow caches (all dates)
+#
+# It does NOT checkout the repository, modify branches, or perform repo housekeeping.
+# It does not read/write/delete application or repository files.
+# Workflow YAML files remain.
+# Manual dispatch only, so cleanup happens only when explicitly started.
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Preview deletions without deleting anything"
+        required: true
+        type: choice
+        options:
+          - "true"
+          - "false"
+        default: "false"
+
+permissions:
+  actions: write
+
+concurrency:
+  group: github-actions-full-storage-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Delete all GitHub Actions caches
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPO="${GITHUB_REPOSITORY}"
+          echo "Listing every Actions cache before deleting anything..."
+          if ! CACHE_ROWS="$(gh api --paginate "/repos/${REPO}/actions/caches?per_page=100" --jq '.actions_caches[] | [.id, .size_in_bytes, .key] | @tsv')"; then
+            echo "::error::Could not list Actions caches; stopping to avoid an incomplete cleanup."
+            exit 1
+          fi
+          FOUND=0
+          DELETED=0
+          FAILED=0
+          while IFS=$'\t' read -r CACHE_ID CACHE_SIZE CACHE_KEY; do
+            [[ -z "${CACHE_ID:-}" ]] && continue
+            FOUND=$((FOUND + 1))
+            if [[ "${DRY_RUN}" == "true" ]]; then
+              echo "DRY RUN: cache id=${CACHE_ID} size=${CACHE_SIZE} key=${CACHE_KEY}"
+            elif gh api --method DELETE "/repos/${REPO}/actions/caches/${CACHE_ID}" >/dev/null; then
+              DELETED=$((DELETED + 1))
+              echo "Deleted cache id=${CACHE_ID} size=${CACHE_SIZE}"
+            else
+              FAILED=$((FAILED + 1))
+              echo "::warning::Could not delete cache id=${CACHE_ID}"
+            fi
+          done <<< "${CACHE_ROWS}"
+          echo "Caches found=${FOUND} deleted=${DELETED} failed=${FAILED}"
+          if [[ "${DRY_RUN}" != "true" && "${FAILED}" -gt 0 ]]; then
+            echo "::warning::Some caches could not be deleted."
+          fi
+
+      - name: Delete all GitHub Actions artifacts
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPO="${GITHUB_REPOSITORY}"
+          echo "Listing every Actions artifact before deleting anything..."
+          if ! ARTIFACT_ROWS="$(gh api --paginate "/repos/${REPO}/actions/artifacts?per_page=100" --jq '.artifacts[] | [.id, .size_in_bytes, .name] | @tsv')"; then
+            echo "::error::Could not list Actions artifacts; stopping this step."
+            exit 1
+          fi
+          FOUND=0
+          DELETED=0
+          FAILED=0
+          while IFS=$'\t' read -r ARTIFACT_ID ARTIFACT_SIZE ARTIFACT_NAME; do
+            [[ -z "${ARTIFACT_ID:-}" ]] && continue
+            FOUND=$((FOUND + 1))
+            if [[ "${DRY_RUN}" == "true" ]]; then
+              echo "DRY RUN: artifact id=${ARTIFACT_ID} size=${ARTIFACT_SIZE} name=${ARTIFACT_NAME}"
+            elif gh api --method DELETE "/repos/${REPO}/actions/artifacts/${ARTIFACT_ID}" >/dev/null; then
+              DELETED=$((DELETED + 1))
+              echo "Deleted artifact id=${ARTIFACT_ID} size=${ARTIFACT_SIZE}"
+            else
+              FAILED=$((FAILED + 1))
+              echo "::warning::Could not delete artifact id=${ARTIFACT_ID}"
+            fi
+          done <<< "${ARTIFACT_ROWS}"
+          echo "Artifacts found=${FOUND} deleted=${DELETED} failed=${FAILED}"
+          if [[ "${DRY_RUN}" != "true" && "${FAILED}" -gt 0 ]]; then
+            echo "::warning::Some artifacts could not be deleted."
+          fi
+
+      - name: Delete all workflow run histories
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          CURRENT_RUN_ID: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -uo pipefail
+          REPO="${GITHUB_REPOSITORY}"
+          echo "Listing every workflow run before deleting anything..."
+          if ! RUN_IDS="$(gh api --paginate "/repos/${REPO}/actions/runs?per_page=100" --jq '.workflow_runs[].id')"; then
+            echo "::error::Could not list workflow runs; stopping this step."
+            exit 1
+          fi
+          FOUND=0
+          DELETED=0
+          PROTECTED=0
+          FAILED=0
+          while IFS= read -r RUN_ID; do
+            [[ -z "${RUN_ID:-}" ]] && continue
+            FOUND=$((FOUND + 1))
+            if [[ "${RUN_ID}" == "${CURRENT_RUN_ID}" ]]; then
+              PROTECTED=$((PROTECTED + 1))
+              echo "Protected currently executing cleanup run id=${RUN_ID}"
+              continue
+            fi
+            if [[ "${DRY_RUN}" == "true" ]]; then
+              echo "DRY RUN: workflow run id=${RUN_ID}"
+            elif gh api --method DELETE "/repos/${REPO}/actions/runs/${RUN_ID}" >/dev/null; then
+              DELETED=$((DELETED + 1))
+              echo "Deleted workflow run id=${RUN_ID}"
+            else
+              FAILED=$((FAILED + 1))
+              echo "::warning::Could not delete workflow run id=${RUN_ID} (GitHub may reject an in-progress run)."
+            fi
+          done <<< "${RUN_IDS}"
+          echo "Workflow runs found=${FOUND} deleted=${DELETED} protected_current_run=${PROTECTED} failed=${FAILED}"
+          if [[ "${DRY_RUN}" != "true" && "${FAILED}" -gt 0 ]]; then
+            echo "::warning::Some workflow runs could not be deleted; inspect the log."
+          fi
+
+      - name: Final report and scope guard
+        if: always()
+        shell: bash
+        run: |
+          echo "GitHub Actions data cleanup finished."
+          echo "Scope: Actions run records, Actions artifacts, and Actions caches only."
+          echo "No repository checkout or filesystem cleanup was performed."
+          echo "No application files, Kotlin, XML, YAML, source, branches, commits, releases, packages, secrets, or variables were targeted."
+          echo "The current cleanup run cannot delete its own active record."

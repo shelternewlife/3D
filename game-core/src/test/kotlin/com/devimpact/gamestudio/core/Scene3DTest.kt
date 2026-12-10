@@ -24,6 +24,19 @@ class Scene3DTest {
         } catch (_: IllegalArgumentException) { }
     }
 
+    @Test fun materialOpacityAndRenderOrderAreValidatedAndStored() {
+        val transparent = Material3D("glass", Vec3(0.7f, 0.8f, 0.9f), opacity = 0.35f)
+        assertEquals(0.35f, transparent.opacity, 0.0001f)
+        try {
+            Material3D("invalid", Vec3(1f, 1f, 1f), opacity = 1.5f)
+            fail("Material accepted opacity outside 0..1")
+        } catch (_: IllegalArgumentException) { }
+        val scene = Scene3D()
+        scene.registerAsset(MeshAsset("glass", MeshPrimitive.CUBE, transparent))
+        scene.addNode(SceneNode("glass-node", "glass", renderOrder = 20))
+        assertEquals(20, scene.visibleNodes().single().first.renderOrder)
+    }
+
     @Test fun animationInterpolatesAndLoopsDeterministically() {
         val clip = AnimationClip(
             "run",

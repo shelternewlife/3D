@@ -40,6 +40,24 @@ import kotlin.math.sin
 /** OpenGL ES 3 renderer driven by the shared, JVM-tested game simulation. */
 class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFrame: (EngineSnapshot) -> Unit = {}) : GLSurfaceView.Renderer {
     private var program = 0
+    private var shadowProgram = 0
+    private var shadowFramebuffer = 0
+    private var shadowDepthTexture = 0
+    private var shadowResolution = 1024
+    @Volatile private var requestedShadowResolution = 1024
+    private var shadowModelLocation = -1
+    private var shadowLightVpLocation = -1
+    private var lightViewProjection = FloatArray(16)
+    private var shadowSamplerLocation = -1
+    private var shadowEnabledLocation = -1
+    private var shadowTexelLocation = -1
+    private var shadowSoftnessLocation = -1
+    private var lightVpLocation = -1
+    private var environmentSamplerLocation = -1
+    private var environmentEnabledLocation = -1
+    private var environmentIntensityLocation = -1
+    @Volatile private var environmentCubemapTexture = 0
+    @Volatile private var environmentReflectionIntensity = 0.65f
     private val skyAtmosphere = GlesSkyAtmosphere()
     private val environmentRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings())
     private var sunDirectionLocation = -1
@@ -66,6 +84,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     @Volatile private var secondaryAnimation = -1
     @Volatile private var animationBlendWeight = 0f
     private var aspectRatio = 1f
+    private var surfaceWidth = 1
+    private var surfaceHeight = 1
     private var lastCoinCount = 0
     private var frameCounter = 0
     private val particles = ParticleEmitter3D(96, 0.72f, 0x3D5EED)
@@ -75,6 +95,19 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     @Volatile private var spectatorRuntime: CompetitiveIntegrityReplayRuntime? = null
     @Volatile private var spectatorId: String? = null
     @Volatile private var spectatorPlayerPositions: Map<String, ReplayPosition> = emptyMap()
+
+    /** Configure a real depth-texture shadow map. Valid sizes are 512, 1024 and 2048. */
+    fun setShadowMapResolution(size: Int) {
+        require(size == 512 || size == 1024 || size == 2048)
+        requestedShadowResolution = size
+    }
+
+    /** Supply an OpenGL cubemap (for example from uploadKtx2Cubemap) for PBR environment reflections. */
+    fun setEnvironmentCubemap(textureId: Int, intensity: Float = 0.65f) {
+        require(textureId >= 0 && intensity.isFinite() && intensity in 0f..4f)
+        environmentCubemapTexture = textureId
+        environmentReflectionIntensity = intensity
+    }
 
     /** Attach/detach a recorded replay. Playback is advanced and rendered on the GL thread. */
     fun setReplayPlayback(controller: ReplayPlaybackController?) {
@@ -153,6 +186,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             out vec2 vUv7;
             uniform mat4 uMvp;
             uniform mat4 uModel;
+            uniform mat4 uLightVP;
+            out vec4 vShadowCoord;
             uniform mat4 uJointMatrices[48];
             uniform int uSkinning;
             out vec3 vNormal;
@@ -169,6 +204,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec4 localPosition = skin * vec4(aPosition, 1.0);
                 vec4 world = uModel * localPosition;
                 vWorldPosition = world.xyz;
+                vShadowCoord = uLightVP * world;
                 vUv0 = aUv; vUv1 = aUv1; vUv2 = aUv2; vUv3 = aUv3;
                 vUv4 = aUv4; vUv5 = aUv5; vUv6 = aUv6; vUv7 = aUv7;
                 vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * aNormal);
@@ -180,6 +216,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             precision highp float;
             in vec3 vNormal;
             in vec3 vWorldPosition;
+            in vec4 vShadowCoord;
             in vec2 vUv0; in vec2 vUv1; in vec2 vUv2; in vec2 vUv3;
             in vec2 vUv4; in vec2 vUv5; in vec2 vUv6; in vec2 vUv7;
             uniform sampler2D uBaseColorTexture;
@@ -203,6 +240,13 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             uniform vec3 uMoonDirection;
             uniform float uAmbientIntensity;
             uniform float uMoonIntensity;
+            uniform sampler2D uShadowMap;
+            uniform int uShadowsEnabled;
+            uniform float uShadowTexelSize;
+            uniform float uShadowSoftness;
+            uniform samplerCube uEnvironmentMap;
+            uniform int uHasEnvironmentMap;
+            uniform float uEnvironmentIntensity;
             out vec4 fragColor;
             uniform int uTextureUvSet[5];
             uniform mat3 uTextureTransform[5];
@@ -217,6 +261,23 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             }
             vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
             vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+            float calculateShadow(vec3 normal, vec3 lightDirection) {
+                if (uShadowsEnabled == 0 || vShadowCoord.w <= 0.0) return 1.0;
+                vec3 projected = vShadowCoord.xyz / vShadowCoord.w;
+                projected = projected * 0.5 + 0.5;
+                if (projected.z > 1.0 || projected.x < 0.0 || projected.x > 1.0 || projected.y < 0.0 || projected.y > 1.0) return 1.0;
+                float bias = max(0.00035 * (1.0 - dot(normal, lightDirection)), 0.00008);
+                float visibility = 0.0;
+                float radius = max(uShadowSoftness, 1.0);
+                for (int x = -2; x <= 2; ++x) {
+                    for (int y = -2; y <= 2; ++y) {
+                        vec2 offset = vec2(float(x), float(y)) * uShadowTexelSize * radius * 0.5;
+                        float storedDepth = texture(uShadowMap, projected.xy + offset).r;
+                        visibility += projected.z - bias <= storedDepth ? 1.0 : 0.0;
+                    }
+                }
+                return visibility / 25.0;
+            }
             void main() {
                 vec4 baseSample = uHasBaseColorTexture == 1 ? texture(uBaseColorTexture, textureUv(0)) : vec4(1.0);
                 vec3 base = srgbToLinear(baseSample.rgb) * uColor.rgb;
@@ -265,13 +326,20 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 vec3 fresnel = f0 + (1.0 - f0) * pow(1.0 - vdoth, 5.0);
                 vec3 specular = distribution * geometry * fresnel / max(4.0 * ndotv * max(ndotl, 0.001), 0.001);
                 vec3 diffuse = (1.0 - fresnel) * (1.0 - metallic) * base / 3.14159265;
-                vec3 direct = (diffuse + specular) * ndotl * uSunIntensity;
+                float shadowVisibility = calculateShadow(n, lightDir);
+                vec3 direct = (diffuse + specular) * ndotl * uSunIntensity * shadowVisibility;
                 vec3 ambient = base * (uAmbientIntensity * occlusion);
                 vec3 moonLight = base * max(dot(n, normalize(uMoonDirection)), 0.0) * uMoonIntensity * 0.42;
                 vec3 emissiveSample = uHasEmissiveTexture == 1
                     ? srgbToLinear(texture(uEmissiveTexture, textureUv(4)).rgb) : vec3(1.0);
                 vec3 emissive = uEmissiveFactor * emissiveSample;
                 vec3 color = direct + ambient + moonLight + emissive;
+                if (uHasEnvironmentMap == 1) {
+                    vec3 reflectedDirection = reflect(-viewDir, n);
+                    vec3 environmentRadiance = srgbToLinear(texture(uEnvironmentMap, reflectedDirection).rgb);
+                    vec3 reflectionFresnel = f0 + (1.0 - f0) * pow(1.0 - ndotv, 5.0);
+                    color += environmentRadiance * reflectionFresnel * uEnvironmentIntensity * (0.22 + metallic * 0.78);
+                }
                 fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a);
             }
         """.trimIndent())
@@ -296,6 +364,15 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         moonDirectionLocation = GLES30.glGetUniformLocation(program, "uMoonDirection")
         ambientIntensityLocation = GLES30.glGetUniformLocation(program, "uAmbientIntensity")
         moonIntensityLocation = GLES30.glGetUniformLocation(program, "uMoonIntensity")
+        lightVpLocation = GLES30.glGetUniformLocation(program, "uLightVP")
+        shadowSamplerLocation = GLES30.glGetUniformLocation(program, "uShadowMap")
+        shadowEnabledLocation = GLES30.glGetUniformLocation(program, "uShadowsEnabled")
+        shadowTexelLocation = GLES30.glGetUniformLocation(program, "uShadowTexelSize")
+        shadowSoftnessLocation = GLES30.glGetUniformLocation(program, "uShadowSoftness")
+        environmentSamplerLocation = GLES30.glGetUniformLocation(program, "uEnvironmentMap")
+        environmentEnabledLocation = GLES30.glGetUniformLocation(program, "uHasEnvironmentMap")
+        environmentIntensityLocation = GLES30.glGetUniformLocation(program, "uEnvironmentIntensity")
+        createShadowTarget(shadowResolution)
 
         val cube = floatArrayOf(
             -1f,-1f,1f, 1f,-1f,1f, 1f,1f,1f, -1f,-1f,1f, 1f,1f,1f, -1f,1f,1f,
@@ -411,6 +488,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     override fun onSurfaceChanged(gl: GL10?, width: Int, height: Int) {
         GLES30.glViewport(0, 0, width, height)
         aspectRatio = width.toFloat() / height.coerceAtLeast(1)
+        surfaceWidth = width
+        surfaceHeight = height
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -450,8 +529,23 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
 
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val skyLighting = environmentRuntime.advance(dt)
+        if (requestedShadowResolution != shadowResolution) createShadowTarget(requestedShadowResolution)
+        renderShadowMap(frame, replayFrame, skyLighting.sunDirection)
         skyAtmosphere.draw(skyLighting, camera, aspectRatio, elapsedSeconds)
         GLES30.glUseProgram(program)
+        if (lightVpLocation >= 0) GLES30.glUniformMatrix4fv(lightVpLocation, 1, false, lightViewProjection, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE5)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowDepthTexture)
+        if (shadowSamplerLocation >= 0) GLES30.glUniform1i(shadowSamplerLocation, 5)
+        if (shadowEnabledLocation >= 0) GLES30.glUniform1i(shadowEnabledLocation, if (shadowFramebuffer != 0) 1 else 0)
+        if (shadowTexelLocation >= 0) GLES30.glUniform1f(shadowTexelLocation, 1f / shadowResolution.toFloat())
+        if (shadowSoftnessLocation >= 0) GLES30.glUniform1f(shadowSoftnessLocation, 1.35f)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE6)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_CUBE_MAP, environmentCubemapTexture)
+        if (environmentSamplerLocation >= 0) GLES30.glUniform1i(environmentSamplerLocation, 6)
+        if (environmentEnabledLocation >= 0) GLES30.glUniform1i(environmentEnabledLocation, if (environmentCubemapTexture != 0) 1 else 0)
+        if (environmentIntensityLocation >= 0) GLES30.glUniform1f(environmentIntensityLocation, environmentReflectionIntensity)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         if (sunDirectionLocation >= 0) GLES30.glUniform3f(sunDirectionLocation,
             skyLighting.sunDirection.x, skyLighting.sunDirection.y, skyLighting.sunDirection.z)
         if (sunIntensityLocation >= 0) GLES30.glUniform1f(sunIntensityLocation, skyLighting.sunIntensity)
@@ -490,14 +584,18 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
         GLES30.glDisableVertexAttribArray(2)
 
-        scene.visibleNodes().forEach { (node, asset) ->
-            val p = node.transform.position
-            val s = node.transform.scale
-            val material = asset.material
-            drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
-                metallic = material.metallic, roughness = material.roughness,
-                emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z))
-        }
+        val visibleSceneNodes = scene.visibleNodes()
+        visibleSceneNodes.filter { it.second.material.opacity >= 0.999f }
+            .sortedWith(compareBy<Pair<SceneNode, MeshAsset>> { it.first.renderOrder }
+                .thenBy { distanceSquared(it.first.transform.position, camera.position) })
+            .forEach { (node, asset) ->
+                val p = node.transform.position
+                val s = node.transform.scale
+                val material = asset.material
+                drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
+                    metallic = material.metallic, roughness = material.roughness,
+                    emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z), alpha = material.opacity)
+            }
 
         // Reconstruct every recorded participant as a live 3D scene actor at the sampled replay pose.
         replayFrame?.positions?.forEach { (playerId, position) ->
@@ -540,6 +638,22 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             }
         }
 
+        val transparentNodes = visibleSceneNodes.filter { it.second.material.opacity < 0.999f }
+            .sortedByDescending { distanceSquared(it.first.transform.position, camera.position) }
+        if (transparentNodes.isNotEmpty()) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            transparentNodes.forEach { (node, asset) ->
+                val p = node.transform.position
+                val s = node.transform.scale
+                val material = asset.material
+                drawBox(p.x, p.y, p.z, s.x, s.y, s.z, material.baseColor.x, material.baseColor.y, material.baseColor.z,
+                    metallic = material.metallic, roughness = material.roughness,
+                    emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z), alpha = material.opacity)
+            }
+            GLES30.glDepthMask(true)
+        }
         particles.update(dt).forEach { particle ->
             val alpha = (1f - particle.ageSeconds / particle.lifetimeSeconds).coerceIn(0f, 1f)
             drawBox(particle.position.x, particle.position.y, particle.position.z, 0.035f, 0.035f, 0.035f, 1f, 0.68f, 0.16f, emissive = 0.4f * alpha, roughness = 0.4f)
@@ -551,6 +665,166 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glDisableVertexAttribArray(0)
     }
 
+
+    private fun distanceSquared(a: Vec3, b: Vec3): Float {
+        val x = a.x - b.x
+        val y = a.y - b.y
+        val z = a.z - b.z
+        return x * x + y * y + z * z
+    }
+
+    private fun createShadowTarget(size: Int) {
+        shadowResolution = size
+        if (shadowFramebuffer != 0) GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFramebuffer), 0)
+        if (shadowDepthTexture != 0) GLES30.glDeleteTextures(1, intArrayOf(shadowDepthTexture), 0)
+        shadowFramebuffer = 0
+        shadowDepthTexture = 0
+        val texture = IntArray(1)
+        GLES30.glGenTextures(1, texture, 0)
+        shadowDepthTexture = texture[0]
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowDepthTexture)
+        GLES30.glTexImage2D(GLES30.GL_TEXTURE_2D, 0, GLES30.GL_DEPTH_COMPONENT24, size, size, 0,
+            GLES30.GL_DEPTH_COMPONENT, GLES30.GL_UNSIGNED_INT, null)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        val framebuffer = IntArray(1)
+        GLES30.glGenFramebuffers(1, framebuffer, 0)
+        shadowFramebuffer = framebuffer[0]
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFramebuffer)
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_DEPTH_ATTACHMENT, GLES30.GL_TEXTURE_2D, shadowDepthTexture, 0)
+        GLES30.glDrawBuffers(1, intArrayOf(GLES30.GL_NONE), 0)
+        GLES30.glReadBuffer(GLES30.GL_NONE)
+        val status = GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        if (status != GLES30.GL_FRAMEBUFFER_COMPLETE) {
+            android.util.Log.w("GPlatformShadow", "Depth framebuffer unavailable: 0x" + Integer.toHexString(status))
+            GLES30.glDeleteFramebuffers(1, intArrayOf(shadowFramebuffer), 0)
+            GLES30.glDeleteTextures(1, intArrayOf(shadowDepthTexture), 0)
+            shadowFramebuffer = 0
+            shadowDepthTexture = 0
+            return
+        }
+        if (shadowProgram == 0) {
+            val vertex = compile(GLES30.GL_VERTEX_SHADER, """
+                #version 300 es
+                layout(location=0) in vec3 aPosition;
+                uniform mat4 uLightVP;
+                uniform mat4 uModel;
+                void main() { gl_Position = uLightVP * uModel * vec4(aPosition, 1.0); }
+            """.trimIndent())
+            val fragment = compile(GLES30.GL_FRAGMENT_SHADER, """
+                #version 300 es
+                precision highp float;
+                void main() { }
+            """.trimIndent())
+            shadowProgram = GLES30.glCreateProgram()
+            GLES30.glAttachShader(shadowProgram, vertex)
+            GLES30.glAttachShader(shadowProgram, fragment)
+            GLES30.glLinkProgram(shadowProgram)
+            val linked = IntArray(1)
+            GLES30.glGetProgramiv(shadowProgram, GLES30.GL_LINK_STATUS, linked, 0)
+            check(linked[0] == GLES30.GL_TRUE) { "Shadow shader link failed: " + GLES30.glGetProgramInfoLog(shadowProgram) }
+            GLES30.glDeleteShader(vertex)
+            GLES30.glDeleteShader(fragment)
+            shadowModelLocation = GLES30.glGetUniformLocation(shadowProgram, "uModel")
+            shadowLightVpLocation = GLES30.glGetUniformLocation(shadowProgram, "uLightVP")
+        }
+    }
+
+    private fun renderShadowMap(frame: EngineSnapshot, replayFrame: com.devimpact.gamestudio.core.ReplayFrame?, sunDirection: Vec3) {
+        if (shadowFramebuffer == 0 || shadowProgram == 0) return
+        val center = Vec3(0f, 0f, -38f)
+        val directionLength = kotlin.math.sqrt(sunDirection.x * sunDirection.x + sunDirection.y * sunDirection.y + sunDirection.z * sunDirection.z).coerceAtLeast(0.001f)
+        val dx = sunDirection.x / directionLength
+        val dy = sunDirection.y / directionLength
+        val dz = sunDirection.z / directionLength
+        val eye = Vec3(center.x - dx * 90f, center.y - dy * 90f, center.z - dz * 90f)
+        val lightView = FloatArray(16)
+        val lightProjection = FloatArray(16)
+        Matrix.setLookAtM(lightView, 0, eye.x, eye.y, eye.z, center.x, center.y, center.z, 0f, 1f, 0f)
+        Matrix.orthoM(lightProjection, 0, -34f, 34f, -34f, 34f, 1f, 190f)
+        Matrix.multiplyMM(lightViewProjection, 0, lightProjection, 0, lightView, 0)
+
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFramebuffer)
+        GLES30.glViewport(0, 0, shadowResolution, shadowResolution)
+        GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
+        GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+        GLES30.glDisable(GLES30.GL_BLEND)
+        GLES30.glEnable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glPolygonOffset(2f, 4f)
+        GLES30.glUseProgram(shadowProgram)
+        GLES30.glUniformMatrix4fv(shadowLightVpLocation, 1, false, lightViewProjection, 0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glEnableVertexAttribArray(0)
+        vertices.position(0)
+        GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, vertices)
+
+        fun castBox(x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float, rotationY: Float = 0f, rotationZ: Float = 0f) {
+            Matrix.setIdentityM(model, 0)
+            Matrix.translateM(model, 0, x, y, z)
+            if (rotationY != 0f) Matrix.rotateM(model, 0, rotationY, 0f, 1f, 0f)
+            if (rotationZ != 0f) Matrix.rotateM(model, 0, rotationZ, 0f, 0f, 1f)
+            Matrix.scaleM(model, 0, sx, sy, sz)
+            GLES30.glUniformMatrix4fv(shadowModelLocation, 1, false, model, 0)
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 36)
+        }
+
+        scene.visibleNodes().filter { it.second.material.opacity >= 0.999f }.forEach { (node, _) ->
+            val p = node.transform.position
+            val s = node.transform.scale
+            castBox(p.x, p.y, p.z, s.x, s.y, s.z)
+        }
+        val replayPositions = replayFrame?.positions
+        replayPositions?.values?.forEach { p ->
+            castBox(p.x.toFloat(), p.y.toFloat() + 0.78f, p.z.toFloat(), 0.30f, 0.55f, 0.24f)
+            castBox(p.x.toFloat(), p.y.toFloat() + 1.43f, p.z.toFloat(), 0.22f, 0.22f, 0.22f)
+        }
+        if (replayPositions == null) {
+            val player = frame.player
+            if (player.isSliding) castBox(player.position.x, 0.28f, 0f, 0.68f, 0.25f, 0.34f)
+            else {
+                castBox(player.position.x, player.position.y + 0.82f, 0f, 0.34f, 0.58f, 0.27f)
+                castBox(player.position.x, player.position.y + 1.48f, -0.02f, 0.25f, 0.22f, 0.24f)
+            }
+        }
+        frame.entities.forEach { entity ->
+            val x = (entity.lane - (engine.settings.laneCount - 1) / 2f) * engine.settings.laneWidth
+            when (entity.type) {
+                WorldEntityType.BARRIER, WorldEntityType.TRAIN -> castBox(x, entity.height * 0.5f, entity.z,
+                    entity.width * 0.5f, entity.height * 0.5f, entity.depth * 0.5f)
+                WorldEntityType.TUNNEL -> {
+                    castBox(x, entity.height, entity.z, entity.width * 0.5f, 0.12f, entity.depth * 0.5f)
+                    castBox(x - entity.width * 0.48f, entity.height * 0.5f, entity.z, 0.1f, entity.height * 0.5f, entity.depth * 0.5f)
+                    castBox(x + entity.width * 0.48f, entity.height * 0.5f, entity.z, 0.1f, entity.height * 0.5f, entity.depth * 0.5f)
+                }
+                WorldEntityType.COIN -> castBox(x, 0.85f, entity.z, 0.18f, 0.28f, 0.08f, rotationY = (elapsedSeconds * 120f) % 360f)
+            }
+        }
+        activeGltf?.let { modelData ->
+            val pose = GltfSkinning.evaluate(modelData, elapsedSeconds, primaryAnimation, secondaryAnimation, animationBlendWeight)
+            modelData.nodes.forEachIndexed { nodeIndex, node ->
+                val meshIndex = node.meshIndex ?: return@forEachIndexed
+                gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { mesh ->
+                    GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
+                    GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 120, 0)
+                    GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer)
+                    GLES30.glUniformMatrix4fv(shadowModelLocation, 1, false, pose.worldMatrices[nodeIndex], 0)
+                    GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
+                }
+            }
+        }
+        GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+        GLES30.glDisableVertexAttribArray(0)
+        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
+        GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        GLES30.glEnable(GLES30.GL_BLEND)
+        GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+    }
 
     private fun syncImportedModel() {
         val next = pendingGltf.getAndSet(null) ?: return
@@ -749,7 +1023,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         x: Float, y: Float, z: Float, sx: Float, sy: Float, sz: Float,
         r: Float, g: Float, b: Float,
         metallic: Float = 0.18f, roughness: Float = 0.58f, emissive: Float = 0f,
-        rotationZ: Float = 0f, rotationY: Float = 0f
+        rotationZ: Float = 0f, rotationY: Float = 0f, alpha: Float = 1f
     ) {
         Matrix.setIdentityM(model, 0)
         Matrix.translateM(model, 0, x, y, z)
@@ -759,7 +1033,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         Matrix.multiplyMM(mvp, 0, viewProjection, 0, model, 0)
         GLES30.glUniformMatrix4fv(mvpLocation, 1, false, mvp, 0)
         GLES30.glUniformMatrix4fv(modelLocation, 1, false, model, 0)
-        GLES30.glUniform4f(colorLocation, r, g, b, 1f)
+        GLES30.glUniform4f(colorLocation, r, g, b, alpha.coerceIn(0f, 1f))
         GLES30.glUniform3f(materialLocation, metallic, roughness, emissive)
         GLES30.glUniform3f(GLES30.glGetUniformLocation(program, "uEmissiveFactor"), emissive, emissive, emissive)
         for (name in arrayOf("uHasBaseColorTexture", "uHasMetallicRoughnessTexture", "uHasNormalTexture", "uHasOcclusionTexture", "uHasEmissiveTexture")) {

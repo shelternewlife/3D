@@ -170,6 +170,45 @@ class AutoRiggingTest {
         assertTrue("Right hand target must be processed",rightEnd != rightStart)
     }
 
+
+    @Test fun weightPaintingAddsRemovesAndKeepsWeightsNormalized() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 12)
+        val rig = AutoRigging.generate(mesh)
+        val bone = rig.bones.indexOfFirst { it.name == "Head" }
+        val center = mesh.vertices.first()
+        val painted = AutoRigging.paintWeights(rig, mesh, bone, center, 10f, 1f, AutoRigging.WeightPaintMode.ADD)
+        assertTrue(painted.vertexWeights.all { it.size <= 4 && kotlin.math.abs(it.sumOf { w -> w.weight.toDouble() }-1.0) < 0.002 })
+        assertTrue(painted.vertexWeights.any { weights -> (weights.firstOrNull { it.boneIndex == bone }?.weight ?: 0f) >
+            (rig.vertexWeights[painted.vertexWeights.indexOf(weights)].firstOrNull { it.boneIndex == bone }?.weight ?: 0f) })
+        val removed = AutoRigging.paintWeights(painted, mesh, bone, center, 10f, 1f, AutoRigging.WeightPaintMode.REMOVE)
+        assertTrue(removed.vertexWeights.all { kotlin.math.abs(it.sumOf { w -> w.weight.toDouble() }-1.0) < 0.002 })
+    }
+
+    @Test fun smoothingWeightsUsesMeshAdjacencyAndLockedBonesStayUnchanged() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        val rig = AutoRigging.generate(mesh)
+        val locked = rig.bones.indexOfFirst { it.name == "Root" }
+        val target = rig.bones.indexOfFirst { it.name == "Head" }
+        val center = mesh.vertices.first()
+        val smoothed = AutoRigging.paintWeights(rig, mesh, target, center, 10f, 0.8f, AutoRigging.WeightPaintMode.SMOOTH, setOf(locked))
+        rig.vertexWeights.indices.forEach { index ->
+            val before = rig.vertexWeights[index].firstOrNull { it.boneIndex == locked }?.weight ?: 0f
+            val after = smoothed.vertexWeights[index].firstOrNull { it.boneIndex == locked }?.weight ?: 0f
+            assertEquals(before, after, 0.0001f)
+            assertTrue(smoothed.vertexWeights[index].size <= 4)
+        }
+    }
+
+    @Test fun rigBonesCanBeRenamedAndTheirEndpointsEdited() {
+        val rig = AutoRigging.generate(MeshSculpting.createFromPrimitive(GameObjectType.CUBE))
+        val head = rig.bones.indexOfFirst { it.name == "Head" }
+        val renamed = AutoRigging.renameBone(rig, head, "Head_Main")
+        assertEquals("Head_Main", renamed.bones[head].name)
+        val edited = AutoRigging.setBoneEndpoints(renamed, head, Float3(0f,0.8f,0f), Float3(0f,1.1f,0f))
+        assertEquals(0.8f, edited.bones[head].head.y, 0.0001f)
+        assertEquals(1.1f, edited.bones[head].tail.y, 0.0001f)
+    }
+
     @Test fun topologyChangesRequireNewSkinWeights() {
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
         val rig = AutoRigging.generate(mesh)

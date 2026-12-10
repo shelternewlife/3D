@@ -446,6 +446,7 @@ data class GameObjectSceneDocument(
     val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot(),
     val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot(),
     val pollutionFireDisaster:PollutionFireDisasterSnapshot = PollutionFireDisasterSnapshot()
+    val multiplayerNetwork:MultiplayerNetworkSnapshot? = null
 ) {
     init { require(formatVersion == 1) }
 }
@@ -477,6 +478,9 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun portFieldOperationsSystem():PortFieldOperationsSystem = portFieldOperationsRuntime
     private var pollutionFireRuntime:PollutionFireDisasterSystem = PollutionFireDisasterSystem(initial.pollutionFireDisaster)
     fun pollutionFireDisasterSystem():PollutionFireDisasterSystem = pollutionFireRuntime
+    private var multiplayerNetworkRuntime:NetworkedMultiplayerRuntime? = initial.multiplayerNetwork?.let{NetworkedMultiplayerRuntime(it.sessionId,initial=it)}
+    fun multiplayerNetworkRuntime():NetworkedMultiplayerRuntime? = multiplayerNetworkRuntime
+    fun bindMultiplayerNetwork(runtime:NetworkedMultiplayerRuntime?) { multiplayerNetworkRuntime=runtime }
     fun transportInfrastructureSystem():TransportInfrastructureSystem = transportInfrastructureRuntime
     fun bindTransportInfrastructure(runtime:TransportInfrastructureSystem=TransportInfrastructureSystem(transportInfrastructureRuntime.snapshot())) { transportInfrastructureRuntime=runtime }
     fun utilityNetworkSystem():UtilityNetworkSystem = utilityNetworkRuntime
@@ -3498,6 +3502,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot(),
         portFieldOperations = portFieldOperationsRuntime.snapshot(),
         pollutionFireDisaster = pollutionFireRuntime.snapshot()
+        ,multiplayerNetwork = multiplayerNetworkRuntime?.snapshot()
     )
 
     private fun validateGraph() {

@@ -27,6 +27,21 @@ class MilitaryAssetLibraryTest {
         assertTrue(model.primitives.isNotEmpty()); assertTrue(model.vertexCount>100); assertTrue(model.triangleCount>100)
         assertTrue(MilitaryAssetLibrary.validate("soldier_rifleman",model).valid)
     }
+    @Test fun equipmentLoadoutResolvesToConcreteModels() {
+        val loadout = InfantryEquipmentLoadout(
+            "soldier-1",
+            listOf(
+                InfantryEquipmentItem(InfantryEquipmentKind.HELMET),
+                InfantryEquipmentItem(InfantryEquipmentKind.BODY_ARMOR),
+                InfantryEquipmentItem(InfantryEquipmentKind.RADIO)
+            ),
+            emptyList()
+        )
+        val models = MilitaryAssetLibrary.buildLoadoutModels(loadout)
+        assertEquals(3, models.size)
+        assertTrue(models.values.all { it.primitives.isNotEmpty() && it.triangleCount > 0 })
+    }
+
     @Test fun unknownAssetFailsRatherThanReturningPlaceholder() {
         try { MilitaryAssetLibrary.buildModel("missing_asset"); fail("Unknown ids must fail explicitly.") }
         catch(_:IllegalStateException) { }

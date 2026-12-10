@@ -205,6 +205,8 @@ class SportsAviationSpaceRuntimeTest {
         assertEquals("A4", result.second)
         assertEquals(440.0, result.first, 8.0)
         assertTrue(runtime.snapshot().rhythm.detectedAmplitude > 0.0)
+        assertEquals(1.0, runtime.snapshot().rhythm.movementX, 0.001)
+        assertTrue(runtime.snapshot().rhythm.movementY > 0.0)
     }
 
     @Test fun rhythmCardBattleRunsAiTurnsAndCalculatesWinner() {

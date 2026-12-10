@@ -236,6 +236,7 @@ object FacialLipGeometry {
         var penetrations = 0
         var correctedContactSamples = 0
         var minimumGap = Float.POSITIVE_INFINITY
+        var contactConstraintSatisfied = true
         val upperInner = vertices.indices.filter { vertices[it].uv.second > 0.5f && vertices[it].uv.second < 0.501f }
         val lowerInner = vertices.indices.filter { vertices[it].uv.second < 0.5f && vertices[it].uv.second > 0.499f }
         upperInner.forEach { upperIndex ->
@@ -259,9 +260,10 @@ object FacialLipGeometry {
             }
             val correctedGap = vertices[upperIndex].position.y - vertices[lowerIndex].position.y
             minimumGap = minOf(minimumGap, correctedGap)
+            if (correctedGap < requiredGap - 1e-6f) contactConstraintSatisfied = false
         }
-        val contactConstraintSatisfied = testedContactSamples > 0 &&
-            minimumGap >= -1e-6f && correctedContactSamples >= penetrations
+        contactConstraintSatisfied = contactConstraintSatisfied && testedContactSamples > 0 &&
+            correctedContactSamples >= penetrations
         val normalSums = MutableList(vertices.size) { Vec3() }
         bind.indices.toList().chunked(3).filter { it.size == 3 && it.all { index -> index in vertices.indices } }.forEach { tri ->
             val a = vertices[tri[0]].position

@@ -365,7 +365,7 @@ internal class GltfDesktopRenderer {
     private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList(), morphWeights: FloatArray = FloatArray(0)) {
         // GPU morph blending and optional GPU skinning are used when vertex texture fetch is available.
         // Unsupported GPUs, oversized palettes, or malformed target buffers retain the CPU reference path.
-        val activeMorphWeights = morphWeights.copyOf(minOf(morphWeights.size, primitive.morphTargets.size))
+        val activeMorphWeights = FloatArray(minOf(16, primitive.morphTargets.size)) { morphWeights.getOrElse(it) { 0f } }
         val gpuMorphTexturesForPrimitive = if (
             activeMorphWeights.any { it != 0f } &&
             primitive.morphTargets.isNotEmpty() && primitive.morphTargets.size <= 16 &&

@@ -31,7 +31,8 @@ import javax.imageio.ImageIO
 
 /** Uploads imported glTF geometry and embedded/external images to the desktop OpenGL context. */
 internal class GltfDesktopRenderer {
-    private val textureIds = mutableMapOf<Int, Int>()
+    private val textureCache = DesktopTextureCache(deleteTexture = ::glDeleteTextures)
+    private val meshBuffers = DesktopGlBufferPool()
     private val materialTextures = mutableMapOf<String, Int>()
     private val externalTextureIds = mutableSetOf<Int>()
     private val pbrPipeline = GlslPbrPipeline()
@@ -39,6 +40,22 @@ internal class GltfDesktopRenderer {
     fun setSkyLighting(snapshot: com.devimpact.gamestudio.core.EnvironmentLightingSnapshot) {
         pbrPipeline.setSkyLighting(snapshot)
     }
+
+    /** Uploads/reuses a named dynamic GPU buffer. The caller owns the key until releaseMeshBuffer(). */
+    fun uploadMeshBuffer(key: String, target: Int, data: ByteBuffer, usage: Int = org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW): Int =
+        meshBuffers.upload(key, target, data, usage)
+
+    fun releaseMeshBuffer(key: String): Boolean = meshBuffers.release(key)
+
+    /** Texture bytes are a conservative estimate; OpenGL does not expose portable exact VRAM accounting. */
+    fun graphicsMemorySnapshot(): GraphicsMemorySnapshot {
+        val textures = textureCache.snapshot()
+        return GraphicsMemorySnapshot(textures.first, textures.second, 256L * 1024L * 1024L,
+            meshBuffers.count(), meshBuffers.allocatedBytes())
+    }
+
+    private fun estimatedTextureBytes(bytes: ByteArray): Long =
+        (bytes.size.toLong() * 4L).coerceAtLeast(1L)
 
     /** Loads a linear Radiance HDR environment for image-based lighting. Must be called on the GL thread. */
     fun loadEnvironmentHdr(file: java.io.File) { require(pbrPipeline.initialize()) { "GLSL PBR is unavailable on this GPU." }; pbrPipeline.loadEnvironmentHdr(file) }
@@ -89,8 +106,8 @@ internal class GltfDesktopRenderer {
 
     fun dispose() {
         pbrPipeline.dispose()
-        textureIds.values.forEach(::glDeleteTextures)
-        textureIds.clear()
+        textureCache.clear()
+        meshBuffers.dispose()
         externalTextureIds.forEach(::glDeleteTextures)
         externalTextureIds.clear()
         materialTextures.clear()
@@ -210,8 +227,9 @@ internal class GltfDesktopRenderer {
         if (pbrPipeline.isAvailable) {
             fun texture(image: ByteArray?, binding: GltfTextureBinding): Int {
                 if (image == null) return 0
-                val key = 31 * System.identityHashCode(image) + binding.hashCode()
-                return textureIds[key] ?: uploadTexture(image, binding).also { textureIds[key] = it }
+                return textureCache.getOrUpload(image, binding.toString(), estimatedTextureBytes(image)) {
+                    uploadTexture(image, binding)
+                }
             }
             val base = texture(material.baseColorImage, material.baseColorTextureBinding)
             val metallicRoughness = texture(material.metallicRoughnessImage, material.metallicRoughnessTextureBinding)
@@ -250,8 +268,9 @@ internal class GltfDesktopRenderer {
             return
         }
         val texture = material.baseColorImage?.let { image ->
-            val key = 31 * System.identityHashCode(image) + material.baseColorTextureBinding.hashCode()
-            textureIds[key] ?: uploadTexture(image, material.baseColorTextureBinding).also { textureIds[key] = it }
+            textureCache.getOrUpload(image, material.baseColorTextureBinding.toString(), estimatedTextureBytes(image)) {
+                uploadTexture(image, material.baseColorTextureBinding)
+            }
         }
         if (texture != null) {
             glEnable(GL_TEXTURE_2D)

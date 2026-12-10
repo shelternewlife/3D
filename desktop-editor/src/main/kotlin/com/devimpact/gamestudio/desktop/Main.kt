@@ -3830,7 +3830,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 it.id == selectedGameObjectId && it.type == GameObjectType.CHARACTER
             }?.editableMesh,
             onDismiss = { showCharacterCreatorDialog = false },
-            onApply = { definition, report, editableMesh, anatomicalRig, mandibleState, eyeModel ->
+            onApply = { definition, report, editableMesh, anatomicalRig, mandibleState, eyeModel, materialModel ->
                 val body = definition.body
                 val appearance = definition.appearance
                 val directives = buildList {
@@ -3897,6 +3897,20 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 } ?: scene.create(GameObjectType.CHARACTER, definition.name)
                                 target.name = definition.name
                                 scene.setEditableMesh(target.id, editableMesh)
+                                val skinPrimitive = materialModel.primitives.firstOrNull { it.name == "skin" }
+                                if (skinPrimitive != null) {
+                                    scene.find(target.id)!!.characterMaterialSet =
+                                        CharacterPackageSceneImporter.materialSetForPrimitive(
+                                            skinPrimitive, editableMesh.indices.size
+                                        )
+                                    val skinMaterial = skinPrimitive.material
+                                    scene.find(target.id)!!.material = MaterialComponent(
+                                        color = Float3(skinMaterial.baseColor.x, skinMaterial.baseColor.y, skinMaterial.baseColor.z),
+                                        metallic = skinMaterial.metallic.coerceIn(0f, 1f),
+                                        roughness = skinMaterial.roughness.coerceIn(0f, 1f),
+                                        emissive = Float3(skinMaterial.emissive.x, skinMaterial.emissive.y, skinMaterial.emissive.z)
+                                    )
+                                }
                                 // Apply the exact facial authoring data from CharacterDefinition
                                 // after mesh assignment, which may invalidate rigs on topology changes.
                                 scene.setCharacterFacialAuthoringData(
@@ -3916,6 +3930,34 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 require(eyePrimitives.count { it.name.startsWith("eyelid-") } == 4) {
                                     "Character eyelid geometry is incomplete: expected upper and lower lid surfaces for both eyes."
                                 }
+                                materialModel.primitives
+                                    .filter { primitive ->
+                                        primitive.name != "skin" &&
+                                            !primitive.name.startsWith("eye-white-") &&
+                                            !primitive.name.startsWith("iris-") &&
+                                            !primitive.name.startsWith("pupil-") &&
+                                            !primitive.name.startsWith("eyelid-")
+                                    }
+                                    .forEach { primitive ->
+                                        val submesh = scene.create(
+                                            GameObjectType.CUBE,
+                                            "__gplatform_material_${primitive.name}",
+                                            target.id
+                                        )
+                                        scene.setEditableMesh(
+                                            submesh.id,
+                                            CharacterPackageSceneImporter.editableMeshFromPrimitive(primitive)
+                                        )
+                                        submesh.characterMaterialSet =
+                                            CharacterPackageSceneImporter.materialSetForPrimitive(primitive)
+                                        val sourceMaterial = primitive.material
+                                        submesh.material = MaterialComponent(
+                                            color = Float3(sourceMaterial.baseColor.x, sourceMaterial.baseColor.y, sourceMaterial.baseColor.z),
+                                            metallic = sourceMaterial.metallic.coerceIn(0f, 1f),
+                                            roughness = sourceMaterial.roughness.coerceIn(0f, 1f),
+                                            emissive = Float3(sourceMaterial.emissive.x, sourceMaterial.emissive.y, sourceMaterial.emissive.z)
+                                        )
+                                    }
                                 eyePrimitives.forEach { primitive ->
                                     val eyeGeometry = EditableMesh(
                                         vertices = primitive.vertices.map { vertex ->
@@ -3931,6 +3973,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                         target.id
                                     )
                                     scene.setEditableMesh(eyeObject.id, eyeGeometry)
+                                    eyeObject.characterMaterialSet =
+                                        CharacterPackageSceneImporter.materialSetForPrimitive(primitive)
                                     val color = primitive.material.baseColor
                                     eyeObject.material = MaterialComponent(
                                         color = Float3(color.x, color.y, color.z),

@@ -356,8 +356,8 @@ internal class GltfDesktopRenderer {
     }
 
     private fun drawPrimitive(primitive: GltfPrimitive, skinPalette: List<FloatArray> = emptyList(), morphWeights: FloatArray = FloatArray(0)) {
-        // GPU blending is used for unskinned glTF primitives when vertex texture fetch is available.
-        // Skinned meshes and unsupported GPUs retain the established CPU reference path.
+        // GPU morph blending and optional GPU skinning are used when vertex texture fetch is available.
+        // Unsupported GPUs, oversized palettes, or malformed target buffers retain the CPU reference path.
         val activeMorphWeights = morphWeights.copyOf(minOf(morphWeights.size, primitive.morphTargets.size))
         val gpuMorphTexturesForPrimitive = if (
             activeMorphWeights.any { it != 0f } &&

@@ -58,9 +58,10 @@ class DiveRhythmRuntime(seed:Long=991L){
  fun advanceDive(seconds:Double,exertion:Double=1.0)=lock.withLock{
   require(seconds.isFinite()&&seconds in 0.01..60.0&&exertion.isFinite()&&exertion in 0.0..3.0)
   val d=state.dive;require(d.active || d.depthMeters>0.0)
-  val rate=if(d.targetDepthMeters>=d.depthMeters)0.30 else 0.15
+  val commandedTarget=if(d.cylinderPressureBar<=0.0&&d.targetDepthMeters>=d.depthMeters)0.0 else d.targetDepthMeters
+  val rate=if(commandedTarget>=d.depthMeters)0.30 else 0.15
   val step=rate*seconds
-  val nextDepth=when { d.targetDepthMeters>d.depthMeters -> min(d.targetDepthMeters,d.depthMeters+step); d.targetDepthMeters<d.depthMeters -> max(d.targetDepthMeters,d.depthMeters-step); else -> d.depthMeters }
+  val nextDepth=when { commandedTarget>d.depthMeters -> min(commandedTarget,d.depthMeters+step); commandedTarget<d.depthMeters -> max(commandedTarget,d.depthMeters-step); else -> d.depthMeters }
   val averagePressure=1+(d.depthMeters+nextDepth)/20
   val gasUsed=20*exertion*averagePressure*seconds/(d.cylinderCapacityLiters*60)
   val gas=(d.cylinderPressureBar-gasUsed).coerceAtLeast(0.0)
@@ -94,9 +95,13 @@ class DiveRhythmRuntime(seed:Long=991L){
  fun ascendDive(seconds:Double)=lock.withLock{
   require(seconds.isFinite()&&seconds in 0.01..60.0);val d=state.dive;require(d.active||d.depthMeters>0.0)
   val rate=9.0/60;val depth=(d.depthMeters-rate*seconds).coerceAtLeast(0.0)
+  val averagePressure=1+(d.depthMeters+depth)/20
+  val gas=(d.cylinderPressureBar-20*averagePressure*seconds/(d.cylinderCapacityLiters*60)).coerceAtLeast(0.0)
+  val health=(d.health-(if(gas<=0.0)seconds*1.8 else 0.0)).coerceAtLeast(0.0)
   val debt=(d.decompressionDebtSeconds-seconds*(if(d.depthMeters<=6)1.5 else 0.25)).coerceAtLeast(0.0)
-  val n=d.copy(depthMeters=depth,nitrogenLoad=(d.nitrogenLoad-seconds*0.03).coerceAtLeast(0.0),decompressionDebtSeconds=debt,
-   targetDepthMeters=0.0,surfaced=depth<=0,active=depth>0&&d.cylinderPressureBar>0.0&&d.health>0.0,revision=d.revision+1,log=(d.log+if(depth<=0)"Surfaced; dive completed." else "Controlled ascent to ${depth.toInt()} m.").takeLast(40))
+  val n=d.copy(depthMeters=depth,cylinderPressureBar=gas,oxygenPercent=if(gas<=0.0)0.0 else 21.0,health=health,
+   nitrogenLoad=(d.nitrogenLoad-seconds*0.03).coerceAtLeast(0.0),decompressionDebtSeconds=debt,
+   targetDepthMeters=0.0,surfaced=depth<=0,active=depth>0&&gas>0.0&&health>0.0,revision=d.revision+1,log=(d.log+if(depth<=0)"Surfaced; dive completed." else "Controlled ascent to ${depth.toInt()} m.").takeLast(40))
   state=state.copy(dive=n);n
  }
 

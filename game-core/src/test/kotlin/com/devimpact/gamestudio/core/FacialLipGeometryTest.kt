@@ -57,6 +57,41 @@ class FacialLipGeometryTest {
     }
 
     @Test
+    fun bindBasedLipControlsMoveIndependentRegionsWithoutChangingTopology() {
+        val bind = ProceduralCharacterGenerator.create().primitives.single { it.name == "lips" }
+        val (upperMoved, upperReport) = FacialLipGeometry.deform(
+            bind, LipGeometryControls(upperRaise = 0.8f, cupidBow = 0.4f)
+        )
+        val (lowerMoved, lowerReport) = FacialLipGeometry.deform(
+            bind, LipGeometryControls(lowerRaise = 0.8f, lowerThickness = 0.5f)
+        )
+
+        assertTrue(upperReport.topologyPreserved && upperReport.validation.isValid)
+        assertTrue(lowerReport.topologyPreserved && lowerReport.validation.isValid)
+        assertTrue(upperReport.affectedVertexCount > 0)
+        assertTrue(lowerReport.affectedVertexCount > 0)
+        assertNotEquals(
+            upperMoved.vertices.map { it.position },
+            lowerMoved.vertices.map { it.position }
+        )
+        assertEquals(bind.indices.toList(), upperMoved.indices.toList())
+        assertEquals(bind.quadFeatureLoops, upperMoved.quadFeatureLoops)
+        assertEquals(bind.quadFaces, lowerMoved.quadFaces)
+    }
+
+    @Test
+    fun lipControlEvaluationAlwaysStartsFromBindGeometry() {
+        val bind = ProceduralCharacterGenerator.create().primitives.single { it.name == "lips" }
+        val controls = LipGeometryControls(pucker = 0.75f, protrusion = 0.5f, stretch = 0.25f)
+        val first = FacialLipGeometry.deform(bind, controls).first
+        val second = FacialLipGeometry.deform(bind, controls).first
+        val reset = FacialLipGeometry.deform(bind, LipGeometryControls()).first
+
+        assertEquals(first.vertices.map { it.position }, second.vertices.map { it.position })
+        assertEquals(bind.vertices.map { it.position }, reset.vertices.map { it.position })
+    }
+
+    @Test
     fun lipRebuildIsDeterministicAndDoesNotRetainOldSphereVertices() {
         val source = ProceduralCharacterGenerator.create().primitives.single { it.name == "lips" }
         val (first, firstReport) = FacialLipGeometry.rebuild(source)

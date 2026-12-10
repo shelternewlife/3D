@@ -442,7 +442,8 @@ data class GameObjectSceneDocument(
     val financeProperty:FinancePropertySnapshot = FinancePropertySnapshot(),
     val businessOperations:BusinessOperationsSnapshot = BusinessOperationsSnapshot(),
     val utilityNetworks:UtilityNetworkSnapshot = UtilityNetworkSnapshot(),
-    val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot()
+    val transportInfrastructure:TransportInfrastructureSnapshot = TransportInfrastructureSnapshot(),
+    val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -468,6 +469,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         private set
     private var utilityNetworkRuntime:UtilityNetworkSystem = UtilityNetworkSystem(initial.utilityNetworks)
     private var transportInfrastructureRuntime:TransportInfrastructureSystem = TransportInfrastructureSystem(initial.transportInfrastructure)
+    private var portMunicipalEmergencyRuntime:PortMunicipalEmergencySystem = PortMunicipalEmergencySystem(initial.portMunicipalEmergency)
+    fun portMunicipalEmergencySystem():PortMunicipalEmergencySystem = portMunicipalEmergencyRuntime
     fun transportInfrastructureSystem():TransportInfrastructureSystem = transportInfrastructureRuntime
     fun bindTransportInfrastructure(runtime:TransportInfrastructureSystem=TransportInfrastructureSystem(transportInfrastructureRuntime.snapshot())) { transportInfrastructureRuntime=runtime }
     fun utilityNetworkSystem():UtilityNetworkSystem = utilityNetworkRuntime
@@ -900,6 +903,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             utilityNetworkRuntime.advance(this,dt)
             utilityNetworkSnapshot=utilityNetworkRuntime.snapshot()
             transportInfrastructureRuntime.advance(this,dt)
+            portMunicipalEmergencyRuntime.advance(this,dt)
             societySimulationRuntime?.advance(dt)
             farmingSimulationRuntime?.let { farm ->
                 farm.advance(this,dt)
@@ -3482,7 +3486,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         financeProperty = financePropertyRuntime.snapshot(),
         businessOperations = businessOperationsRuntime.snapshot(),
         utilityNetworks = utilityNetworkRuntime.snapshot(),
-        transportInfrastructure = transportInfrastructureRuntime.snapshot()
+        transportInfrastructure = transportInfrastructureRuntime.snapshot(),
+        portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot()
     )
 
     private fun validateGraph() {

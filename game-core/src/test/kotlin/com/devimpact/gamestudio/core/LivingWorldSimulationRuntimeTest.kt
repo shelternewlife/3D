@@ -48,7 +48,7 @@ class LivingWorldSimulationRuntimeTest {
     @Test fun vehicleMovesAndConsumesFuel() {
         val world = LivingWorldSimulationRuntime()
         world.createCharacter("p1", "Ari", CharacterClass.ENGINEER)
-        world.addVehicle(VehicleState("car-1", VehicleKind.CAR, "p1", WorldPosition(), speed = 1.0))
+        world.addVehicle(VehicleState("car-1", LivingWorldVehicleKind.CAR, "p1", WorldPosition(), speed = 1.0))
         assertTrue(world.setVehicleDestination("p1", "car-1", WorldPosition(50.0, 0.0, 0.0)))
         world.advance(0.25)
         val car = world.snapshot().vehicles.single()

@@ -81,7 +81,8 @@ object EyeballMotionSystem {
                 children = emptyList()
             )
         }
-        return model.copy(primitives = split, nodes = nodes, sceneRoots = nodes.indices.toList())
+        val indexed = split.mapIndexed { index, primitive -> primitive.copy(meshIndex = index) }
+        return model.copy(primitives = indexed, nodes = nodes, sceneRoots = nodes.indices.toList())
     }
 
     fun apply(model: GltfModel, controls: EyeMotionControls): Pair<GltfModel, EyeMotionReport> {
@@ -174,7 +175,25 @@ object EyeballMotionSystem {
             if (next.position != vertex.position) movedLids++
             next
         }
-        rotated[skinIndex] = skin.copy(vertices = lidVertices)
+        val normalSums = MutableList(lidVertices.size) { Vec3() }
+        skin.indices.toList().chunked(3).filter { it.size == 3 }.forEach { triangle ->
+            val a = lidVertices[triangle[0]].position
+            val b = lidVertices[triangle[1]].position
+            val c = lidVertices[triangle[2]].position
+            val ab = Vec3(b.x - a.x, b.y - a.y, b.z - a.z)
+            val ac = Vec3(c.x - a.x, c.y - a.y, c.z - a.z)
+            val normal = Vec3(ab.y * ac.z - ab.z * ac.y, ab.z * ac.x - ab.x * ac.z, ab.x * ac.y - ab.y * ac.x)
+            triangle.forEach { index ->
+                val oldNormal = normalSums[index]
+                normalSums[index] = Vec3(oldNormal.x + normal.x, oldNormal.y + normal.y, oldNormal.z + normal.z)
+            }
+        }
+        val normalizedLids = lidVertices.mapIndexed { index, vertex ->
+            val normal = normalSums[index]
+            val length = kotlin.math.sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z)
+            if (length > 0.000001f) vertex.copy(normal = Vec3(normal.x / length, normal.y / length, normal.z / length)) else vertex
+        }
+        rotated[skinIndex] = skin.copy(vertices = normalizedLids)
 
         val report = EyeMotionReport(
             leftEyePrimitiveCount = 3,

@@ -54,7 +54,7 @@ class PortMunicipalEmergencySystemTest {
   system.dispatchUnit(scene,"fire-1","civil")
   system.beginEvacuation("fire-1")
   repeat(100){system.advance(scene,.25f)}
-  assertEquals(EmergencyStatus.RESOLVED,system.incident("fire-1")!!.status)
+  assertEquals(MunicipalEmergencyStatus.RESOLVED,system.incident("fire-1")!!.status)
   assertEquals(4,system.incident("fire-1")!!.peopleEvacuated)
   repeat(10){system.advance(scene,.25f)}
   assertEquals(EmergencyUnitStatus.AVAILABLE,system.snapshot().responseUnits.first{it.id=="fire"}.status)

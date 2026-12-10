@@ -1,5 +1,6 @@
 package com.devimpact.gamestudio.core
 
+import kotlinx.serialization.Serializable
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.max
@@ -11,6 +12,7 @@ import kotlin.math.sqrt
  * Persistent anatomical and contractile parameters for one musculotendon unit.
  * Positions and lengths use the character's local metre-like unit convention.
  */
+@Serializable
 data class AnatomicalMuscleDefinition(
     val id: String,
     val name: String,
@@ -57,6 +59,7 @@ data class AnatomicalMuscleDefinition(
     }
 }
 
+@Serializable
 data class MuscleActivationState(
     val activation: Float = 0f,
     val excitation: Float = 0f

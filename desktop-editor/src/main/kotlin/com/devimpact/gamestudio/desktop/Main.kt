@@ -295,6 +295,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showAnatomyProportionsDialog by remember { mutableStateOf(false) }
     var showMorphTargetsDialog by remember { mutableStateOf(false) }
+    var showCharacterCreatorDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
     var projectDirectory by remember { mutableStateOf<File?>(null) }
@@ -2846,6 +2847,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     minLines = 10,
                     maxLines = 24
                 )
+                Button(onClick = { showCharacterCreatorDialog = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Open Character Creator")
+                }
                 OutlinedButton(
                     onClick = { showAnatomyProportionsDialog = true },
                     modifier = Modifier.fillMaxWidth()
@@ -3815,6 +3819,73 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 onStatus = { status = it }
             )
         } else projectSettingsSection = null
+    }
+
+
+    if (showCharacterCreatorDialog) {
+        CharacterCreatorDialog(
+            initial = runCatching { PromptParser.parse(source).bodyProportions }
+                .getOrElse { spec?.bodyProportions ?: HumanBodyProportions() },
+            onDismiss = { showCharacterCreatorDialog = false },
+            onApply = { definition, report ->
+                val body = definition.body
+                val appearance = definition.appearance
+                val directives = buildList {
+                    add("height ${body.heightMeters} m")
+                    add("shoulder width ${body.shoulderWidth}")
+                    add("chest width ${body.chestWidth}")
+                    add("waist width ${body.waistWidth}")
+                    add("hip width ${body.hipWidth}")
+                    add("muscularity ${body.muscularity}")
+                    add("body fat ${body.bodyFat}")
+                    add(if (appearance.style == "CARTOON") "cartoon character" else "realistic character")
+                    add(when (appearance.clothing) {
+                        "RED" -> "red clothing"
+                        "BLACK" -> "black clothing"
+                        "WHITE" -> "white clothing"
+                        "GREEN" -> "green clothing"
+                        else -> "blue clothing"
+                    })
+                    add(when (appearance.skinTone) {
+                        "LIGHT" -> "light skin"
+                        "DARK" -> "dark skin"
+                        else -> "medium skin tone"
+                    })
+                    add(when (appearance.hairStyle) {
+                        "PONYTAIL" -> "ponytail"
+                        "CURLY" -> "curly hair"
+                        "LONG" -> "long hair"
+                        "BUZZ" -> "buzz cut"
+                        else -> "short hair"
+                    })
+                    add(when (appearance.hairColor) {
+                        "BLONDE" -> "blonde hair"
+                        "BROWN" -> "brown hair"
+                        "RED" -> "red hair"
+                        "SILVER" -> "silver hair"
+                        else -> "black hair"
+                    })
+                    add(when (appearance.outfitStyle) {
+                        "SUIT" -> "business suit"
+                        "HOODIE" -> "hoodie"
+                        "JACKET" -> "jacket"
+                        "SPORT" -> "sportswear"
+                        else -> "casual outfit"
+                    })
+                }
+                val marker = "\n\nCHARACTER CREATOR OVERRIDES\n"
+                val cleanSource = source.substringBefore(marker)
+                val updatedSource = cleanSource.trimEnd() + marker + directives.joinToString("\n")
+                setEditorText(updatedSource)
+                runCatching { PromptParser.parse(updatedSource) }
+                    .onSuccess { parsed ->
+                        spec = parsed
+                        status = "Built '${definition.name}': ${report.vertexCount} vertices, ${report.triangleCount} triangles. Character settings applied; live 3D preview is rebuilding."
+                    }
+                    .onFailure { status = "Character was built, but the editor preview could not be updated: ${it.message}" }
+                showCharacterCreatorDialog = false
+            }
+        )
     }
 
     if (showMorphTargetsDialog) {

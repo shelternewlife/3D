@@ -4120,8 +4120,12 @@ private class EmbeddedGameCanvas(
                         drawEditableMesh(clothMesh)
                     } else if (!drawSubdivisionPreview(obj, runtimeDocument.objects)) {
                         val source = obj.editableMesh
-                        if (source != null) drawEditableMesh(deformObjectMesh(obj, source, runtimeDocument.objects))
-                        else drawPrimitive(filter?.primitive ?: m.primitive)
+                        if (source != null) {
+                            val deformed = deformObjectMesh(obj, source, runtimeDocument.objects)
+                            if (!drawCharacterMaterialSet(obj.characterMaterialSet, deformed, elapsed)) {
+                                drawEditableMesh(deformed)
+                            }
+                        } else drawPrimitive(filter?.primitive ?: m.primitive)
                     } }
                 }
                 GameObjectType.TERRAIN -> { val m=obj.mesh!!; val material=obj.material; if(obj.meshFilter?.visible != false) { setMaterial(Material3D(obj.name,Vec3(material?.color?.x ?: m.color.x,material?.color?.y ?: m.color.y,material?.color?.z ?: m.color.z),metallic=material?.metallic ?: 0f,roughness=material?.roughness ?: .95f,emissive=material?.emissive?.let { Vec3(it.x,it.y,it.z) } ?: Vec3())); val source=obj.editableMesh; if(source != null) drawEditableMesh(deformObjectMesh(obj, source)) else drawTerrain(obj.terrain!!) } }

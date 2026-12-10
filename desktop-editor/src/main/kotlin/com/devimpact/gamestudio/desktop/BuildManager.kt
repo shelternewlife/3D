@@ -349,6 +349,11 @@ object BuildManager {
         val androidVariant = if (action == "Export APK" || action == "Export AAB") "release" else configuration.variant
         val requiresReleaseSigning = target == BuildTarget.ANDROID && androidVariant == "release"
         if (requiresReleaseSigning) {
+            val project = projectDirectory ?: return report(null, action, false, "Open a game project before creating a release.")
+            val lastReleased = ProjectReleaseManager.lastReleasedVersionCode(project, "ANDROID")
+            if (configuration.versionCode <= lastReleased) {
+                return report(project, action, false, "Android versionCode ${configuration.versionCode} must be greater than the last successful release number $lastReleased. Increase it before publishing an update.")
+            }
             val credentials = signingCredentials ?: return report(projectDirectory,action,false,"Release signing is required. Configure a .jks keystore and both passwords.")
             try { verifyAndroidKeystore(credentials) } catch (e: Exception) {
                 return report(projectDirectory,action,false,"Release signing validation failed: ${e.message}")
@@ -418,10 +423,11 @@ object BuildManager {
                 runCatching {
                     ProjectReleaseManager.recordSuccessfulRelease(
                         projectDirectory,
-                        target.name,
+                        if (target == BuildTarget.ANDROID && requiresReleaseSigning) "ANDROID_RELEASE" else target.name,
                         configuration.version,
                         configuration.versionCode,
-                        staged.ifEmpty { artifacts }
+                        staged.ifEmpty { artifacts },
+                        isRelease = target == BuildTarget.ANDROID && requiresReleaseSigning || target == BuildTarget.WINDOWS
                     )
                 }.onFailure { onOutput("Warning: build succeeded but release history could not be written: ${it.message}") }
             }

@@ -187,6 +187,15 @@ internal fun BuildManagerDialog(
                 return
             }
         }
+        if (kind == IosBuildKind.ARCHIVE || kind == IosBuildKind.IPA) {
+            val lastReleased = ProjectReleaseManager.lastReleasedVersionCode(selectedProject, "IOS")
+            if (configuration.versionCode <= lastReleased) {
+                iosBuildStatus = "iOS CURRENT_PROJECT_VERSION ${configuration.versionCode} must be greater than the last successful iOS release number $lastReleased."
+                return
+            }
+        }
+        runCatching { ProjectVersionControl(selectedProject).createSnapshot("Before iOS ${kind.name} ${configuration.version} build") }
+            .onFailure { iosBuildLog += "Warning: could not create pre-build snapshot: ${it.message}\n" }
         iosBuildBusy = true
         running = true
         iosBuildOutput = null
@@ -204,7 +213,16 @@ internal fun BuildManagerDialog(
                 running = false
                 if (kind != IosBuildKind.SIMULATOR) appleSigningPassword = ""
                 result.fold(
-                    { built -> iosBuildOutput = built.output; iosBuildStatus = built.message },
+                    { built ->
+                        iosBuildOutput = built.output
+                        iosBuildStatus = built.message
+                        if (kind == IosBuildKind.ARCHIVE || kind == IosBuildKind.IPA) {
+                            runCatching {
+                                ProjectVersionControl(selectedProject).createSnapshot("After successful iOS ${kind.name} ${configuration.version} build")
+                                ProjectReleaseManager.recordSuccessfulRelease(selectedProject, "IOS_RELEASE", configuration.version, configuration.versionCode, listOf(built.output), true)
+                            }.onFailure { iosBuildStatus += "\\nRelease history warning: ${it.message}" }
+                        }
+                    },
                     { error -> iosBuildStatus = "FAILED: " + (error.message ?: error.javaClass.simpleName) }
                 )
             }

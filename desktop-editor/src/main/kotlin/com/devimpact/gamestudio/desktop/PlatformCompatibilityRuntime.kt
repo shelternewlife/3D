@@ -127,12 +127,23 @@ data class ReleaseRecord(
 
 /** Monotonic Android build numbers plus an immutable local release manifest. */
 object ProjectReleaseManager {
+    fun lastReleasedVersionCode(project: File, platformPrefix: String): Int {
+        val manifest = File(project, ".devimpact/releases/releases.properties")
+        if (!manifest.isFile) return 0
+        val properties = Properties().apply { manifest.inputStream().use(::load) }
+        val count = properties.getProperty("count", "0").toIntOrNull() ?: 0
+        return (1..count).filter { index ->
+            properties.getProperty("$index.platform", "").startsWith(platformPrefix) &&
+                properties.getProperty("$index.release", "false").toBoolean()
+        }.maxOfOrNull { properties.getProperty("$it.versionCode", "0").toIntOrNull() ?: 0 } ?: 0
+    }
+
     fun nextVersionCode(project: File): Int {
         val settings = readProjectSettings(project)
         return (settings.getProperty("release.versionCode", "1").toIntOrNull() ?: 1).coerceAtLeast(1)
     }
 
-    fun recordSuccessfulRelease(project: File, platform: String, version: String, versionCode: Int, artifacts: List<File>) {
+    fun recordSuccessfulRelease(project: File, platform: String, version: String, versionCode: Int, artifacts: List<File>, isRelease: Boolean = true) {
         require(versionCode >= 1)
         val directory = File(project, ".devimpact/releases")
         require(directory.exists() || directory.mkdirs()) { "Could not create release history." }
@@ -152,6 +163,7 @@ object ProjectReleaseManager {
         properties.setProperty("$index.platform", platform)
         properties.setProperty("$index.version", version)
         properties.setProperty("$index.versionCode", versionCode.toString())
+        properties.setProperty("$index.release", isRelease.toString())
         properties.setProperty("$index.artifact", artifact?.name.orEmpty())
         properties.setProperty("$index.sha256", hash)
         properties.setProperty("$index.createdAt", Instant.now().toString())

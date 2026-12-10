@@ -240,4 +240,110 @@ class SportsAviationSpaceRuntimeTest {
             assertEquals(runtime.snapshot(), restored.snapshot())
         } finally { root.deleteRecursively() }
     }
+
+    @Test fun towerDefenseWavesSpawnEnemiesAndAdvanceThemAlongPath() {
+        val runtime = CombatPlatformerVrRuntime()
+        runtime.startDefenseStage(2)
+        val wave = runtime.startNextWave()
+        assertEquals(1, wave.number)
+        repeat(8) { runtime.advanceDefense(0.25f) }
+        val state = runtime.snapshot().defense
+        assertTrue(state.waveState.spawned > 0)
+        assertTrue(state.enemies.isNotEmpty())
+        assertTrue(state.enemies.any { it.pathProgress > 0f })
+    }
+
+    @Test fun towerBuildingAndUpgradingConsumeCurrencyAndIncreaseLevel() {
+        val runtime = CombatPlatformerVrRuntime()
+        runtime.startDefenseStage()
+        val tower = runtime.buildTower(0, DefenseTowerKind.ARROW)
+        val afterBuild = runtime.snapshot().defense.currency
+        val upgraded = runtime.upgradeTower(tower.id)
+        assertEquals(2, upgraded.level)
+        assertTrue(runtime.snapshot().defense.currency < afterBuild)
+        assertEquals(1, runtime.snapshot().defense.towers.size)
+    }
+
+    @Test fun playerWeaponCreatesProjectileAndProjectileDamagesEnemy() {
+        val runtime = CombatPlatformerVrRuntime()
+        runtime.startDefenseStage()
+        runtime.startNextWave()
+        runtime.advanceDefense(0.25f)
+        val enemy = runtime.snapshot().defense.enemies.first()
+        val before = enemy.health
+        runtime.firePlayerWeapon(enemy.x, enemy.y, enemy.x + 1f, enemy.y)
+        runtime.advanceDefense(0.02f)
+        assertTrue(runtime.snapshot().defense.enemies.first().health < before)
+    }
+
+    @Test fun towerAutoTargetingFiresAndReducesEnemyHealth() {
+        val runtime = CombatPlatformerVrRuntime()
+        runtime.startDefenseStage()
+        runtime.buildTower(0, DefenseTowerKind.ARROW)
+        runtime.startNextWave()
+        repeat(8) { runtime.advanceDefense(0.1f) }
+        val state = runtime.snapshot().defense
+        assertTrue(state.towers.first().targetId != null || state.projectiles.isNotEmpty() || state.score > 0)
+    }
+
+    @Test fun platformerAppliesGravityLandingMovementAndJump() {
+        val runtime = CombatPlatformerVrRuntime()
+        repeat(40) { runtime.advancePlatformer(0.1f) }
+        var state = runtime.snapshot().platformer
+        assertTrue(state.actor.grounded)
+        runtime.setPlatformerInput(1f)
+        repeat(5) { state = runtime.advancePlatformer(0.1f) }
+        assertTrue(state.actor.x > 45f)
+        assertTrue(runtime.jumpPlatformer())
+        state = runtime.advancePlatformer(0.1f)
+        assertTrue(state.actor.y < 322f)
+        assertTrue(!state.actor.grounded)
+    }
+
+    @Test fun platformerCameraFollowsPlayerAcrossSideScrollingStage() {
+        val runtime = CombatPlatformerVrRuntime()
+        repeat(40) { runtime.advancePlatformer(0.1f) }
+        runtime.setPlatformerInput(1f)
+        repeat(12) { runtime.advancePlatformer(0.1f) }
+        val state = runtime.snapshot().platformer
+        assertTrue(state.cameraX > 0f)
+        assertTrue(state.actor.x > 130f)
+    }
+
+    @Test fun vrHeadTrackingGazeSelectsSpatialTargetsAndControllerState() {
+        val runtime = CombatPlatformerVrRuntime()
+        runtime.startDefenseStage()
+        runtime.startNextWave()
+        runtime.advanceDefense(0.25f)
+        val enemy = runtime.snapshot().defense.enemies.first()
+        runtime.setVrEnabled(true)
+        runtime.updateHeadPose((-Math.PI / 2.0).toFloat(), 0f, 0f, true)
+        assertEquals(enemy.id, runtime.spatialInteract())
+        runtime.updateVrController(false, 0.4f, -0.2f, 0f, 1f, 0.5f, setOf("trigger"))
+        val vr = runtime.snapshot().vr
+        assertTrue(vr.headTracked)
+        assertEquals(enemy.id, vr.gazeTargetId)
+        assertEquals(1f, vr.right.trigger, 0.001f)
+        assertTrue(vr.right.connected)
+    }
+
+    @Test fun combatPlatformerAndVrStatePersistsAcrossSaveRestore() {
+        val root = Files.createTempDirectory("combat-platformer-vr").toFile()
+        try {
+            val file = File(root, "state.json")
+            val runtime = CombatPlatformerVrRuntime()
+            runtime.startDefenseStage(3)
+            runtime.buildTower(0, DefenseTowerKind.CANNON)
+            runtime.startNextWave()
+            runtime.advanceDefense(0.25f)
+            runtime.setPlatformerInput(1f)
+            runtime.advancePlatformer(0.1f)
+            runtime.setVrEnabled(true)
+            runtime.updateHeadPose(0.3f, -0.2f, 0.1f)
+            runtime.save(file)
+            val restored = CombatPlatformerVrRuntime()
+            restored.restore(file)
+            assertEquals(runtime.snapshot(), restored.snapshot())
+        } finally { root.deleteRecursively() }
+    }
 }

@@ -25,7 +25,12 @@ data class MuscleAttachment(
         require(maximumShortening.isFinite() && maximumShortening in 0f..0.5f)
         require(bulgeRatio.isFinite() && bulgeRatio in 0f..1f)
         require(listOf(origin.x, origin.y, origin.z, insertion.x, insertion.y, insertion.z).all { it.isFinite() })
-        require(distance(origin, insertion) > 1e-5f) { "Muscle origin and insertion must be distinct." }
+        val dx = insertion.x - origin.x
+        val dy = insertion.y - origin.y
+        val dz = insertion.z - origin.z
+        require(sqrt(dx * dx + dy * dy + dz * dz) > 1e-5f) {
+            "Muscle origin and insertion must be distinct."
+        }
     }
 }
 
@@ -114,7 +119,7 @@ object MuscleSimulationEngine {
                 adjacency[b].add(a)
             }
         }
-        bindMesh.indices.asList().chunked(3).filter { it.size == 3 }.forEach { face ->
+        bindMesh.indices.toList().chunked(3).filter { it.size == 3 }.forEach { face ->
             connect(face[0], face[1]); connect(face[1], face[2]); connect(face[2], face[0])
         }
         bindMesh.quadFaces.forEach { face ->

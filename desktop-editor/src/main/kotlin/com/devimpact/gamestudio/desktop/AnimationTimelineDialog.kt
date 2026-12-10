@@ -143,6 +143,16 @@ internal fun AnimationTimelineDialog(
                             selectedKeyframe = updated.indexOf(frame)
                         }) { Text("Add / Capture Keyframe") }
                         OutlinedButton(onClick = { applyPose(playhead) }) { Text("Apply Pose at Playhead") }
+                        OutlinedButton(enabled = selectedKeyframe in frames.indices, onClick = {
+                            val index = selectedKeyframe
+                            val previous = frames.getOrNull(index - 1)?.timeSeconds ?: -0.001f
+                            val next = frames.getOrNull(index + 1)?.timeSeconds ?: Float.MAX_VALUE
+                            val newTime = if (index == 0) 0f else playhead.coerceIn(previous + 0.001f, next - 0.001f)
+                            val updated = frames.toMutableList().also { it[index] = it[index].copy(timeSeconds = newTime) }.sortedBy { it.timeSeconds }
+                            updateAnimator(animator.copy(keyframes = updated))
+                            selectedKeyframe = updated.indexOfFirst { it.timeSeconds == newTime }
+                            playhead = newTime
+                        }) { Text("Set Key Time") }
                         OutlinedButton(onClick = { playhead = 0f; selectedKeyframe = 0 }) { Text("Go to Start") }
                         OutlinedButton(onClick = {
                             duration = maxTime + 1f

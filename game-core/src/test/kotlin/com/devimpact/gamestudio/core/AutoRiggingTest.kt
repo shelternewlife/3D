@@ -211,6 +211,25 @@ class AutoRiggingTest {
         assertEquals(1.1f, edited.bones[head].tail.y, 0.0001f)
     }
 
+
+    @Test fun scenePersistsWeightPaintingAndBoneEdits() {
+        val scene = GameObjectScene()
+        val obj = scene.create(GameObjectType.CUBE)
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 8)
+        scene.setEditableMesh(obj.id, mesh)
+        val rig = scene.generateAutoRig(obj.id)
+        val head = rig.bones.indexOfFirst { it.name == "Head" }
+        val painted = scene.paintAutoRigWeights(
+            obj.id, head, mesh.vertices.first(), 10f, 1f, AutoRigging.WeightPaintMode.ADD
+        )
+        assertEquals(painted, scene.find(obj.id)?.autoRig)
+        val renamed = scene.renameAutoRigBone(obj.id, head, "Head_Control")
+        assertEquals("Head_Control", renamed.bones[head].name)
+        val posed = scene.setAutoRigBoneRotation(obj.id, head, Float3(10f, 0f, 0f))
+        assertEquals(10f, posed.bones[head].rotationDegrees.x, 0.0001f)
+        assertEquals(posed, scene.find(obj.id)?.autoRig)
+    }
+
     @Test fun topologyChangesRequireNewSkinWeights() {
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE)
         val rig = AutoRigging.generate(mesh)

@@ -1,11 +1,10 @@
 name: GitHub Actions - Full Storage Cleanup
 
 # This workflow deletes GitHub Actions data only:
-# - workflow run records (all workflows, all dates; current run is protected)
 # - workflow artifacts (all dates)
 # - workflow caches (all dates)
 #
-# It does NOT checkout the repository, modify branches, or perform repo housekeeping.
+# It never deletes workflow run records or logs. It does NOT checkout the repository, modify branches, or perform repo housekeeping.
 # It does not read/write/delete application or repository files.
 # Workflow YAML files remain.
 # Manual dispatch only, so cleanup happens only when explicitly started.
@@ -102,53 +101,12 @@ jobs:
             echo "::warning::Some artifacts could not be deleted."
           fi
 
-      - name: Delete all workflow run histories
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          DRY_RUN: ${{ inputs.dry_run }}
-          CURRENT_RUN_ID: ${{ github.run_id }}
-        shell: bash
-        run: |
-          set -uo pipefail
-          REPO="${GITHUB_REPOSITORY}"
-          echo "Listing every workflow run before deleting anything..."
-          if ! RUN_IDS="$(gh api --paginate "/repos/${REPO}/actions/runs?per_page=100" --jq '.workflow_runs[].id')"; then
-            echo "::error::Could not list workflow runs; stopping this step."
-            exit 1
-          fi
-          FOUND=0
-          DELETED=0
-          PROTECTED=0
-          FAILED=0
-          while IFS= read -r RUN_ID; do
-            [[ -z "${RUN_ID:-}" ]] && continue
-            FOUND=$((FOUND + 1))
-            if [[ "${RUN_ID}" == "${CURRENT_RUN_ID}" ]]; then
-              PROTECTED=$((PROTECTED + 1))
-              echo "Protected currently executing cleanup run id=${RUN_ID}"
-              continue
-            fi
-            if [[ "${DRY_RUN}" == "true" ]]; then
-              echo "DRY RUN: workflow run id=${RUN_ID}"
-            elif gh api --method DELETE "/repos/${REPO}/actions/runs/${RUN_ID}" >/dev/null; then
-              DELETED=$((DELETED + 1))
-              echo "Deleted workflow run id=${RUN_ID}"
-            else
-              FAILED=$((FAILED + 1))
-              echo "::warning::Could not delete workflow run id=${RUN_ID} (GitHub may reject an in-progress run)."
-            fi
-          done <<< "${RUN_IDS}"
-          echo "Workflow runs found=${FOUND} deleted=${DELETED} protected_current_run=${PROTECTED} failed=${FAILED}"
-          if [[ "${DRY_RUN}" != "true" && "${FAILED}" -gt 0 ]]; then
-            echo "::warning::Some workflow runs could not be deleted; inspect the log."
-          fi
-
       - name: Final report and scope guard
         if: always()
         shell: bash
         run: |
           echo "GitHub Actions data cleanup finished."
-          echo "Scope: Actions run records, Actions artifacts, and Actions caches only."
+          echo "Scope: Actions artifacts and Actions caches only. Workflow run records and logs are preserved."
           echo "No repository checkout or filesystem cleanup was performed."
           echo "No application files, Kotlin, XML, YAML, source, branches, commits, releases, packages, secrets, or variables were targeted."
           echo "The current cleanup run cannot delete its own active record."

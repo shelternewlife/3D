@@ -126,11 +126,12 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
   require(id !in operations);val v=vessels[vesselId]?:error("Vessel not found.");val c=containers[containerId]?:error("Container not found.")
   require(v.portId==c.portId&&v.berthId!=null&&berths[v.berthId]?.occupiedBy==vesselId){"Vessel must be moored at the container port."}
   require(c.status==if(kind==CargoOperationKind.LOAD)ContainerStatus.YARD else ContainerStatus.LOADED)
+  if(kind==CargoOperationKind.UNLOAD)require(c.vesselId==vesselId){"Container is not aboard this vessel."}
   if(kind==CargoOperationKind.LOAD)require(v.cargoContainerIds.size<10000 && v.cargoContainerIds.sumOf{containers[it]?.massKg?.toDouble()?:0.0}+c.massKg<=v.cargoCapacityKg)
   return CargoOperation(id,kind,vesselId,containerId,durationSeconds,durationSeconds).also{operations[id]=it}
  }
  fun setVesselDestination(scene:GameObjectScene,vesselId:String,destination:Float3) {
-  val v=vessels[vesselId]?:error("Vessel not found.");require(v.berthId==null && v.status!=VesselStatus.DISABLED)
+  val v=vessels[vesselId]?:error("Vessel not found.");require(v.status!=VesselStatus.DISABLED)
   vessels[vesselId]=v.copy(destination=destination,status=VesselStatus.DEPARTING)
  }
  fun addWaste(scene:GameObjectScene,id:String,position:Float3,massKg:Float,capacityKg:Float=1000f,recyclableFraction:Float=.25f):WasteCollectionPoint {
@@ -184,8 +185,8 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
    if(v.berthId==null || berths[v.berthId]?.occupiedBy!=v.id){operations[o.id]=o.copy(status=CargoOperationStatus.BLOCKED);return@forEach}
    val left=(o.remainingSeconds-dt).coerceAtLeast(0f)
    if(left<=0f) {
-    if(o.kind==CargoOperationKind.LOAD){containers[c.id]=c.copy(status=ContainerStatus.LOADED,vesselId=v.id);vessels[v.id]=v.copy(cargoContainerIds=v.cargoContainerIds+c.id)}
-    else {containers[c.id]=c.copy(status=ContainerStatus.DELIVERED,vesselId=null);vessels[v.id]=v.copy(cargoContainerIds=v.cargoContainerIds-c.id)}
+    if(o.kind==CargoOperationKind.LOAD){containers[c.id]=c.copy(status=ContainerStatus.LOADED,vesselId=v.id,position=v.position);vessels[v.id]=v.copy(cargoContainerIds=v.cargoContainerIds+c.id);c.sceneObjectId?.let{scene.find(it)?.let{obj->obj.transform=obj.transform.copy(position=Float3(v.position.x,v.position.y+3f,v.position.z))}}}
+    else {containers[c.id]=c.copy(status=ContainerStatus.DELIVERED,vesselId=null,position=ports.getValue(c.portId).position);vessels[v.id]=v.copy(cargoContainerIds=v.cargoContainerIds-c.id);c.sceneObjectId?.let{scene.find(it)?.let{obj->obj.transform=obj.transform.copy(position=ports.getValue(c.portId).position)}}}
     operations[o.id]=o.copy(remainingSeconds=0f,status=CargoOperationStatus.COMPLETED)
    } else operations[o.id]=o.copy(remainingSeconds=left,status=CargoOperationStatus.ACTIVE)
   }
@@ -203,7 +204,7 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
    if(t.status !in setOf(MunicipalTaskStatus.COMPLETED,MunicipalTaskStatus.FAILED) && t.assignedUnitId==null) return@forEach
    if(t.status==MunicipalTaskStatus.ASSIGNED || t.status==MunicipalTaskStatus.IN_PROGRESS) {
     val left=(t.remainingWorkSeconds-dt).coerceAtLeast(0f)
-    if(left<=0f){completeMunicipalTask(t);tasks[t.id]=t.copy(remainingWorkSeconds=0f,status=MunicipalTaskStatus.COMPLETED)}
+    if(left<=0f){completeMunicipalTask(t,scene);tasks[t.id]=t.copy(remainingWorkSeconds=0f,status=MunicipalTaskStatus.COMPLETED)}
     else tasks[t.id]=t.copy(remainingWorkSeconds=left,status=MunicipalTaskStatus.IN_PROGRESS)
    }
   }
@@ -230,12 +231,12 @@ class PortMunicipalEmergencySystem(initial:PortMunicipalEmergencySnapshot=PortMu
   val t=tasks[taskId]?:error("Task not found.");require(t.status==MunicipalTaskStatus.OPEN)
   tasks[taskId]=t.copy(assignedUnitId=unitId,status=MunicipalTaskStatus.ASSIGNED)
  }
- private fun completeMunicipalTask(t:MunicipalWorkTask) {
+ private fun completeMunicipalTask(t:MunicipalWorkTask,scene:GameObjectScene) {
   when(t.kind) {
    MunicipalTaskKind.WASTE_COLLECTION,MunicipalTaskKind.STREET_SWEEPING -> waste[t.targetId]?.let{waste[t.targetId]=it.copy(wasteKg=if(t.kind==MunicipalTaskKind.WASTE_COLLECTION)0f else (it.wasteKg*.25f))}
    MunicipalTaskKind.PARK_MAINTENANCE -> parks[t.targetId]?.let{parks[t.targetId]=it.copy(cleanliness=1f,vegetationHealth=(it.vegetationHealth+.2f).coerceAtMost(1f))}
    MunicipalTaskKind.FACILITY_INSPECTION -> facilities[t.targetId]?.let{facilities[t.targetId]=it.copy(condition=(it.condition-.05f).coerceAtLeast(0f),inspectionDueSeconds=86400f)}
-   MunicipalTaskKind.ROAD_REPAIR -> Unit
+   MunicipalTaskKind.ROAD_REPAIR -> scene.transportInfrastructureSystem().repairRoad(t.targetId,1f)
   }
  }
  fun serviceWasteTruck(taskId:String,truckObjectId:String,scene:GameObjectScene) {

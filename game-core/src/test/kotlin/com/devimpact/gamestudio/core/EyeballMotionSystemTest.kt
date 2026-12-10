@@ -62,6 +62,42 @@ class EyeballMotionSystemTest {
     }
 
     @Test
+    fun generatedUpperAndLowerLidsRemainOutsideTheEyeballDuringFullBlink() {
+        val model = ProceduralCharacterGenerator.create()
+        val lids = model.primitives.filter { it.name.startsWith("eyelid-") }
+        assertEquals(4, lids.size)
+        lids.forEach { assertTrue(it.indices.isNotEmpty() && it.vertices.size >= 40) }
+
+        val (closed, report) = EyeballMotionSystem.apply(
+            model,
+            EyeMotionControls(blinkLeft = 1f, blinkRight = 1f)
+        )
+        assertEquals(4, closed.primitives.count { it.name.startsWith("eyelid-") })
+        assertTrue(report.eyelidPrimitiveCount > 0)
+        assertTrue(report.minimumLidClearance >= 1.014f, "Lid penetrated the eyeball: ${report.minimumLidClearance}")
+        assertTrue(closed.primitives.filter { it.name.startsWith("eyelid-") }.all { primitive ->
+            primitive.indices.all { it in primitive.vertices.indices }
+        })
+    }
+
+    @Test
+    fun independentLidGeometryRespondsToOneSidedBlink() {
+        val model = ProceduralCharacterGenerator.create()
+        val leftBefore = model.primitives.filter { it.name.endsWith("-left") && it.name.startsWith("eyelid-") }
+        val rightBefore = model.primitives.filter { it.name.endsWith("-right") && it.name.startsWith("eyelid-") }
+        val (moved, _) = EyeballMotionSystem.apply(model, EyeMotionControls(blinkLeft = 1f))
+        val leftAfter = moved.primitives.filter { it.name.endsWith("-left") && it.name.startsWith("eyelid-") }
+        val rightAfter = moved.primitives.filter { it.name.endsWith("-right") && it.name.startsWith("eyelid-") }
+        assertTrue(leftBefore.zip(leftAfter).any { (a, b) ->
+            a.vertices.map { it.position } != b.vertices.map { it.position }
+        })
+        assertEquals(
+            rightBefore.flatMap { it.vertices }.map { it.position },
+            rightAfter.flatMap { it.vertices }.map { it.position }
+        )
+    }
+
+    @Test
     fun invalidEyeMotionControlsAreRejected() {
         kotlin.test.assertFailsWith<IllegalArgumentException> {
             EyeMotionControls(yawLeftDegrees = Float.NaN)

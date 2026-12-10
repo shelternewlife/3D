@@ -36,7 +36,7 @@ fun CharacterCreatorDialog(
     initial: HumanBodyProportions,
     initialEditableMesh: EditableMesh? = null,
     onDismiss: () -> Unit,
-    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?) -> Unit
+    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?, MandibleAuthoringState?) -> Unit
 ) {
     var name by remember { mutableStateOf("New Character") }
     var style by remember { mutableStateOf(CharacterStyle.REALISTIC) }
@@ -69,6 +69,11 @@ fun CharacterCreatorDialog(
     var facialBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
     var facialRig by remember { mutableStateOf<FacialRigComponent?>(null) }
     var facialExpressions by remember { mutableStateOf<FacialBlendShapeComponent?>(null) }
+    var mandibleRig by remember { mutableStateOf<MandibleRig?>(null) }
+    var mandibleBindMesh by remember { mutableStateOf<EditableMesh?>(null) }
+    var mandibleControls by remember { mutableStateOf(MandibleControls()) }
+    var mandibleMuscleActivations by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var mandibleMuscleDriven by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -376,6 +381,86 @@ fun CharacterCreatorDialog(
                     FacialControl("Left brow raise", "brow_raise_left", facialRig!!.browRaiseLeft)
                     FacialControl("Right brow raise", "brow_raise_right", facialRig!!.browRaiseRight)
                 }
+                Text("Mandible biomechanics", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    mandibleRig?.let { "Bilateral condylar rig bound to ${it.bindVertexCount} vertices; five muscle groups available. This is a real-time kinematic/force approximation, not a medical FEM model." }
+                        ?: "Generate bilateral TMJ landmarks and bind the lower-face region before editing jaw motion.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = editableMesh != null,
+                        onClick = {
+                            runCatching {
+                                val bind = editableMesh ?: kotlin.error("Build or select a character mesh first.")
+                                mandibleRig = MandibleBiomechanics.generate(bind)
+                                mandibleBindMesh = bind
+                                mandibleControls = MandibleControls()
+                                mandibleMuscleActivations = MandibleBiomechanics.neutralActivations(mandibleRig!!)
+                                mandibleMuscleDriven = false
+                                error = null
+                            }.onFailure { error = "Mandible rig generation failed: ${it.message}" }
+                        }
+                    ) { Text("Generate mandible / TMJ rig") }
+                    OutlinedButton(
+                        enabled = mandibleRig != null && mandibleBindMesh != null,
+                        onClick = {
+                            mandibleRig = null
+                            mandibleBindMesh = null
+                            mandibleControls = MandibleControls()
+                            mandibleMuscleActivations = emptyMap()
+                            mandibleMuscleDriven = false
+                            error = null
+                        }
+                    ) { Text("Remove mandible rig") }
+                }
+                if (mandibleRig != null && mandibleBindMesh != null) {
+                    val rig = mandibleRig!!
+                    val bind = mandibleBindMesh!!
+                    Text("Bilateral TMJ landmarks", style = MaterialTheme.typography.titleSmall)
+                    Text("Left condyle: ${rig.leftCondylarCenter}; Right condyle: ${rig.rightCondylarCenter}", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { mandibleMuscleDriven = !mandibleMuscleDriven }) {
+                        Text(if (mandibleMuscleDriven) "Muscle-driven mode: ON" else "Kinematic mode: ON")
+                    }
+                    Measure("Jaw opening", mandibleControls.opening, 0f..1f, invalidateBuild = false) { value ->
+                        mandibleControls = mandibleControls.copy(opening = value)
+                        runCatching {
+                            editableMesh = MandibleBiomechanics.simulate(bind,rig,mandibleControls,mandibleMuscleActivations,mandibleMuscleDriven).mesh
+                        }.onFailure { error = "Jaw opening failed: ${it.message}" }
+                    }
+                    Measure("Jaw protrusion / retrusion", (mandibleControls.protrusion+1f)*0.5f, 0f..1f, invalidateBuild = false) { value ->
+                        mandibleControls = mandibleControls.copy(protrusion = value*2f-1f)
+                        runCatching {
+                            editableMesh = MandibleBiomechanics.simulate(bind,rig,mandibleControls,mandibleMuscleActivations,mandibleMuscleDriven).mesh
+                        }.onFailure { error = "Jaw translation failed: ${it.message}" }
+                    }
+                    Measure("Left / right excursion", (mandibleControls.lateralExcursion+1f)*0.5f, 0f..1f, invalidateBuild = false) { value ->
+                        mandibleControls = mandibleControls.copy(lateralExcursion = value*2f-1f)
+                        runCatching {
+                            editableMesh = MandibleBiomechanics.simulate(bind,rig,mandibleControls,mandibleMuscleActivations,mandibleMuscleDriven).mesh
+                        }.onFailure { error = "Lateral jaw movement failed: ${it.message}" }
+                    }
+                    Text("Muscle activation", style = MaterialTheme.typography.titleSmall)
+                    rig.muscles.forEach { muscle ->
+                        val activation = mandibleMuscleActivations[muscle.id] ?: 0f
+                        Measure(muscle.id.replace('_',' ').replaceFirstChar { it.uppercase() },activation,0f..1f,invalidateBuild=false) { value ->
+                            mandibleMuscleActivations = mandibleMuscleActivations + (muscle.id to value)
+                            runCatching {
+                                editableMesh = MandibleBiomechanics.simulate(bind,rig,mandibleControls,mandibleMuscleActivations,mandibleMuscleDriven).mesh
+                            }.onFailure { error = "Muscle evaluation failed: ${it.message}" }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            mandibleControls = MandibleControls()
+                            mandibleMuscleActivations = MandibleBiomechanics.neutralActivations(rig)
+                            mandibleMuscleDriven = false
+                            editableMesh = bind
+                            error = null
+                        }) { Text("Reset jaw pose") }
+                        Text("Weighted lower-face vertices: ${rig.jawRegionWeights.count { it > 0.01f }}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
                 Text("PBR texture assignment", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                 Choice("Texture slot", materialSlot, CharacterMaterialSlot.values()) { materialSlot = it }
                 OutlinedTextField(
@@ -582,6 +667,11 @@ fun CharacterCreatorDialog(
                         facialBindMesh = null
                         facialRig = null
                         facialExpressions = null
+                        mandibleRig = null
+                        mandibleBindMesh = null
+                        mandibleControls = MandibleControls()
+                        mandibleMuscleActivations = emptyMap()
+                        mandibleMuscleDriven = false
                         muscleActivations = CharacterMuscleGroup.values().associateWith { 0f }
                         muscleReport = null
                     }
@@ -591,7 +681,15 @@ fun CharacterCreatorDialog(
                     onClick = {
                         val candidate = definition()
                         val result = buildResult as? CharacterBuildResult.Success ?: return@Button
-                        onApply(candidate, result.report, editableMesh, anatomicalRig)
+                        onApply(
+                            candidate, result.report, editableMesh, anatomicalRig,
+                            mandibleRig?.let { rig ->
+                                MandibleAuthoringState(
+                                    rig, mandibleBindMesh ?: editableMesh ?: error("Mandible bind mesh is missing."),
+                                    mandibleControls, mandibleMuscleActivations, mandibleMuscleDriven
+                                )
+                            }
+                        )
                     }
                 ) { Text("Apply to 3D preview") }
                 }

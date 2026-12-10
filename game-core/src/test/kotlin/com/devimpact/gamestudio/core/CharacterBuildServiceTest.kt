@@ -38,7 +38,8 @@ class CharacterBuildServiceTest {
             name = "Skeletal face",
             anatomicalFacialRig = rig,
             anatomicalFacialBindMesh = bind,
-            anatomicalFacialPose = poses
+            anatomicalFacialPose = poses,
+            anatomicalFacialActionUnits = mapOf("AU12" to 0.6f)
         )
 
         val restored = Json.decodeFromString<CharacterDefinition>(Json.encodeToString(original))
@@ -46,6 +47,7 @@ class CharacterBuildServiceTest {
         assertEquals(original, restored)
         assertTrue(CharacterBuildService.validate(restored).isValid)
         assertEquals(rig.joints.size, restored.anatomicalFacialRig?.constraints?.size)
+        assertEquals(mapOf("AU12" to 0.6f), restored.anatomicalFacialActionUnits)
     }
 
     @Test fun buildProducesRealIndexedGeometryAndReport() {

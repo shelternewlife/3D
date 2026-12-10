@@ -31,7 +31,8 @@ internal class GameplayPluginManager(
     private data class Loaded(val plugin: GameplayPlugin, val loader: URLClassLoader, val jar: File)
     private val directory = File(projectDirectory, "plugins")
     private val loaded = linkedMapOf<String, Loaded>()
-    private val registeredApis = linkedMapOf<String, (List<Double>) -> Double>()
+    private data class RegisteredApi(val ownerId: String, val function: (List<Double>) -> Double)
+    private val registeredApis = linkedMapOf<String, RegisteredApi>()
 
     fun install(source: File): File {
         require(source.isFile && source.extension.equals("jar", true)) { "Choose a plugin JAR file." }
@@ -65,7 +66,7 @@ internal class GameplayPluginManager(
                 require(d.id !in loaded) { "Plugin ${d.id} is already loaded." }
                 val context = GameplayPluginContext(hostVersion, { name, fn ->
                     require(name !in registeredApis) { "Gameplay API already registered: $name" }
-                    registeredApis[name] = fn
+                    registeredApis[name] = RegisteredApi(d.id, fn)
                 }, log)
                 plugin.onLoad(context)
                 loaded[d.id] = Loaded(plugin, loader, jar)
@@ -82,7 +83,7 @@ internal class GameplayPluginManager(
     fun unload(pluginId: String): Boolean {
         val entry = loaded.remove(pluginId) ?: return false
         runCatching { entry.plugin.onUnload() }.onFailure { log("Plugin unload failed: ${it.message}") }
-        registeredApis.clear()
+        registeredApis.entries.removeAll { it.value.ownerId == pluginId }
         if (loaded.values.none { it.loader === entry.loader }) entry.loader.close()
         return true
     }
@@ -103,6 +104,9 @@ internal class GameplayPluginManager(
     }
 
     fun apiFunctions(): Set<String> = registeredApis.keys.toSet()
+
+    fun invokeApi(name: String, arguments: List<Double>): Double =
+        (registeredApis[name] ?: error("Unregistered gameplay API: $name")).function(arguments)
 
     override fun close() {
         loaded.keys.toList().forEach(::unload)

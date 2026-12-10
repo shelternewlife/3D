@@ -33,7 +33,9 @@ internal class GameplaySceneEventBridge {
                     return@map obj
                 }.also { entries[obj.id] = it }
             }
-            entry.target.transform = obj.transform
+            if (entry.lastOutputTransform == null || obj.transform != entry.lastOutputTransform) {
+                entry.target.transform = obj.transform
+            }
             entry.target.active = obj.active
             runCatching {
                 if (obj.active && !entry.started) {
@@ -48,6 +50,7 @@ internal class GameplaySceneEventBridge {
                 ConsoleLogStore.error("Gameplay Script", "Runtime error in ${obj.name}: ${failure.message}")
             }
             entry.wasActive = obj.active
+            entry.lastOutputTransform = entry.target.transform
             obj.copy(transform = entry.target.transform, active = entry.target.active)
         }
         return if (changed == document.objects) document else document.copy(objects = changed)

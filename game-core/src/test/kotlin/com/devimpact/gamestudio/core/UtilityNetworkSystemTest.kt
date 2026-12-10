@@ -112,4 +112,31 @@ class UtilityNetworkSystemTest {
         assertTrue(restored.node("avenue-light")!!.powered)
     }
 
+    @Test fun sceneWorldTickAdvancesUtilityNetworksAndPersistsTheirSnapshot() {
+        val scene=GameObjectScene()
+        val network=scene.utilityNetworkSystem()
+        network.createPowerStation(scene,"integrated-station",Float3(),1f,type=UtilityPowerPlantType.NATURAL_GAS)
+        val lamp=network.createStreetLight(scene,"integrated-lamp",Float3(3f,0f,0f),0.2f)
+        network.connect(scene,"integrated-cable","integrated-station","integrated-lamp",1f)
+        scene.advanceWorldPhysics(1f)
+        assertTrue(network.node(lamp.id)!!.powered)
+        assertTrue(scene.find(lamp.sceneObjectId)!!.light!!.enabled)
+        assertEquals(UtilityPowerPlantType.NATURAL_GAS,scene.document().utilityNetworks.powerStations.single().type)
+        val restored=GameObjectScene(scene.document())
+        assertEquals(UtilityPowerPlantType.NATURAL_GAS,restored.utilityNetworkSystem().powerStations().single().type)
+    }
+
+    @Test fun wastewaterPlantConvertsSewageIntoMeasuredTreatedWater() {
+        val scene=GameObjectScene()
+        val system=scene.utilityNetworkSystem()
+        val sewage=system.createNode(scene,"sewage-source",UtilityNetworkKind.SEWER,UtilityNodeRole.SOURCE,
+            Float3(),capacity=100f,initialStored=10f)
+        val (intake,clean)=system.createWastewaterPlant(scene,"city-treatment",Float3(4f,0f,0f),1f,0.95f)
+        system.connect(scene,"sewer-intake-line",sewage.id,intake.id,2f)
+        system.advance(scene,2f)
+        assertEquals(1.9f,system.node(clean.id)!!.stored,0.001f)
+        assertEquals(1.9f,system.wastewaterPlant("city-treatment")!!.cumulativeTreated,0.001f)
+        assertEquals(95f,system.wastewaterPlant("city-treatment")!!.treatedWaterQuality,0.001f)
+    }
+
 }

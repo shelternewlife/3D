@@ -6,6 +6,22 @@ import kotlin.math.sqrt
 
 @Serializable enum class UtilityNetworkKind { WATER, ELECTRICITY, GAS, SEWER, TELECOMMUNICATIONS }
 @Serializable enum class UtilityNodeRole { SOURCE, STORAGE, CONSUMER, JUNCTION }
+@Serializable enum class UtilityPowerPlantType { SOLAR, WIND, HYDROELECTRIC, NATURAL_GAS, COAL, NUCLEAR, DIESEL }
+@Serializable data class UtilityPowerStationState(
+    val id:String,val nodeId:String,val type:UtilityPowerPlantType,val ratedOutputPerSecond:Float,
+    val efficiency:Float=0.9f,val fuelStored:Float=10000f,val fuelUsePerUnit:Float=0.02f,
+    val solarIrradiance:Float=1f,val windSpeed:Float=12f,val waterFlow:Float=1f,val active:Boolean=true,
+    val generatedTotal:Float=0f
+) {
+    init { require(id.isNotBlank()&&nodeId.isNotBlank()); require(listOf(ratedOutputPerSecond,efficiency,fuelStored,fuelUsePerUnit,solarIrradiance,windSpeed,waterFlow,generatedTotal).all{it.isFinite()&&it>=0f}); require(ratedOutputPerSecond>0f&&efficiency in 0f..1f&&solarIrradiance<=1f) }
+}
+@Serializable data class WastewaterTreatmentState(
+    val id:String,val intakeNodeId:String,val cleanWaterNodeId:String,val ratedCapacityPerSecond:Float,
+    val removalEfficiency:Float=0.92f,val cumulativeTreated:Float=0f,val treatedWaterQuality:Float=0f,
+    val active:Boolean=true
+) {
+    init { require(id.isNotBlank()&&intakeNodeId.isNotBlank()&&cleanWaterNodeId.isNotBlank()); require(listOf(ratedCapacityPerSecond,removalEfficiency,cumulativeTreated,treatedWaterQuality).all{it.isFinite()&&it>=0f}); require(ratedCapacityPerSecond>0f&&removalEfficiency<=1f&&treatedWaterQuality<=100f) }
+}
 @Serializable data class UtilityNetworkNode(
     val id:String,
     val sceneObjectId:String,
@@ -47,8 +63,8 @@ import kotlin.math.sqrt
         require(capacityPerSecond.isFinite()&&capacityPerSecond>0f&&integrity.isFinite()&&integrity in 0f..1f&&leakRate.isFinite()&&leakRate>=0f)
     }
 }
-@Serializable data class UtilityNetworkSnapshot(val nodes:List<UtilityNetworkNode> = emptyList(),val pipes:List<UtilityPipe> = emptyList(),val outageNetworks:Set<UtilityNetworkKind> = emptySet()) {
-    init { require(nodes.map{it.id}.distinct().size==nodes.size&&pipes.map{it.id}.distinct().size==pipes.size) }
+@Serializable data class UtilityNetworkSnapshot(val nodes:List<UtilityNetworkNode> = emptyList(),val pipes:List<UtilityPipe> = emptyList(),val outageNetworks:Set<UtilityNetworkKind> = emptySet(),val powerStations:List<UtilityPowerStationState> = emptyList(),val wastewaterPlants:List<WastewaterTreatmentState> = emptyList()) {
+    init { require(nodes.map{it.id}.distinct().size==nodes.size&&pipes.map{it.id}.distinct().size==pipes.size); require(powerStations.map{it.id}.distinct().size==powerStations.size&&wastewaterPlants.map{it.id}.distinct().size==wastewaterPlants.size) }
 }
 data class UtilityNetworkUpdate(
     val nodes:List<UtilityNetworkNode>,
@@ -66,6 +82,29 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
     private val nodes=linkedMapOf<String,UtilityNetworkNode>().apply{initial.nodes.forEach{put(it.id,it)}}
     private val pipes=linkedMapOf<String,UtilityPipe>().apply{initial.pipes.forEach{put(it.id,it)}}
     private val outageNetworks=initial.outageNetworks.toMutableSet()
+    private val powerStations=linkedMapOf<String,UtilityPowerStationState>().apply{initial.powerStations.forEach{put(it.id,it)}}
+    private val wastewaterPlants=linkedMapOf<String,WastewaterTreatmentState>().apply{initial.wastewaterPlants.forEach{put(it.id,it)}}
+
+    fun powerStations()=powerStations.values.toList()
+    fun wastewaterPlants()=wastewaterPlants.values.toList()
+    fun powerStation(id:String)=powerStations[id]
+    fun wastewaterPlant(id:String)=wastewaterPlants[id]
+
+    fun setPowerStationConditions(id:String,solarIrradiance:Float=1f,windSpeed:Float=12f,waterFlow:Float=1f,fuelStored:Float?=null,active:Boolean=true):UtilityPowerStationState {
+        require(listOf(solarIrradiance,windSpeed,waterFlow).all{it.isFinite()&&it>=0f}&&solarIrradiance<=1f)
+        val old=powerStations[id]?:error("Power station does not exist.")
+        val next=old.copy(solarIrradiance=solarIrradiance,windSpeed=windSpeed,waterFlow=waterFlow,
+            fuelStored=fuelStored?.also{require(it.isFinite()&&it>=0f)}?:old.fuelStored,active=active)
+        powerStations[id]=next;return next
+    }
+
+    fun createWastewaterPlant(scene:GameObjectScene,id:String,position:Float3,capacityPerSecond:Float,removalEfficiency:Float=0.92f):Pair<UtilityNetworkNode,UtilityNetworkNode> {
+        require(id.isNotBlank()&&id !in wastewaterPlants&&capacityPerSecond.isFinite()&&capacityPerSecond>0f&&removalEfficiency in 0f..1f)
+        val intake=createNode(scene,\"$id-intake\",UtilityNetworkKind.SEWER,UtilityNodeRole.CONSUMER,position,demandPerSecond=capacityPerSecond)
+        val clean=createNode(scene,\"$id-clean-water\",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(position.x+1f,position.y,position.z),capacity=capacityPerSecond*120f)
+        wastewaterPlants[id]=WastewaterTreatmentState(id,intake.id,clean.id,capacityPerSecond,removalEfficiency)
+        return intake to clean
+    }
 
     fun activeOutages()=outageNetworks.toSet()
     fun setNetworkOutage(scene:GameObjectScene,network:UtilityNetworkKind,outage:Boolean) {
@@ -75,10 +114,11 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         }
     }
 
-    fun createPowerStation(scene:GameObjectScene,id:String,position:Float3,generationPerSecond:Float,storageCapacity:Float=100000f):UtilityNetworkNode {
-        require(generationPerSecond.isFinite()&&generationPerSecond>0f&&storageCapacity.isFinite()&&storageCapacity>0f)
-        return createNode(scene,id,UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.SOURCE,position,
-            capacity=storageCapacity,productionPerSecond=generationPerSecond)
+    fun createPowerStation(scene:GameObjectScene,id:String,position:Float3,generationPerSecond:Float,storageCapacity:Float=100000f,type:UtilityPowerPlantType=UtilityPowerPlantType.SOLAR,efficiency:Float=0.9f,fuelStored:Float=10000f):UtilityNetworkNode {
+        require(generationPerSecond.isFinite()&&generationPerSecond>0f&&storageCapacity.isFinite()&&storageCapacity>0f&&efficiency in 0f..1f&&fuelStored.isFinite()&&fuelStored>=0f)
+        val node=createNode(scene,id,UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.SOURCE,position,capacity=storageCapacity)
+        powerStations[id]=UtilityPowerStationState(id,node.id,type,generationPerSecond,efficiency,fuelStored)
+        return node
     }
 
     fun createStreetLight(scene:GameObjectScene,id:String,position:Float3,consumptionPerSecond:Float=0.00008f):UtilityNetworkNode {
@@ -194,6 +234,22 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
             val leak=(p.leakRate*deltaSeconds).coerceAtMost(p.capacityPerSecond*deltaSeconds)
             if(leak>0f){leakByPipe[p.id]=leak;leaked[p.network]=(leaked[p.network]?:0f)+leak;events+="PIPE_LEAK:${p.id}:$leak"}
         }
+        powerStations.values.toList().forEach{station->
+            val factor=when(station.type){
+                UtilityPowerPlantType.SOLAR->station.solarIrradiance
+                UtilityPowerPlantType.WIND->(station.windSpeed/12f).coerceIn(0f,1.5f)
+                UtilityPowerPlantType.HYDROELECTRIC->station.waterFlow.coerceIn(0f,1.5f)
+                else->if(station.fuelStored>0f)1f else 0f
+            }
+            val fuelBased=station.type in setOf(UtilityPowerPlantType.NATURAL_GAS,UtilityPowerPlantType.COAL,UtilityPowerPlantType.NUCLEAR,UtilityPowerPlantType.DIESEL)
+            val available=station.active&&station.id !in outageNetworks.map{it.name}&&(!fuelBased||station.fuelStored>0f)
+            val output=if(available)station.ratedOutputPerSecond*station.efficiency*factor else 0f
+            val fuelUse=if(fuelBased)output*deltaSeconds*station.fuelUsePerUnit else 0f
+            val next=station.copy(fuelStored=(station.fuelStored-fuelUse).coerceAtLeast(0f),generatedTotal=station.generatedTotal+output*deltaSeconds)
+            powerStations[station.id]=next
+            nodes[station.nodeId]?.let{nodes[station.nodeId]=it.copy(productionPerSecond=output)}
+        }
+        working.clear();working.putAll(nodes.mapValues{(_,n)->n.copy(deliveredLastStep=0f,suppliedLastStep=0f,powered=false)})
         UtilityNetworkKind.entries.forEach{kind->
             val sources=if(kind in outageNetworks) emptyList() else working.values.filter{it.network==kind&&it.active&&(it.role==UtilityNodeRole.SOURCE||(it.role==UtilityNodeRole.STORAGE&&it.stored>0f))}.map{it.id}
             sources.forEach{id->
@@ -244,6 +300,15 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                 }
             }
         }
+        wastewaterPlants.values.toList().forEach{plant->
+            val intake=working[plant.intakeNodeId]?:return@forEach
+            val clean=working[plant.cleanWaterNodeId]?:return@forEach
+            val treated=if(plant.active)intake.deliveredLastStep*plant.removalEfficiency else 0f
+            val pollutantRemoval=if(intake.deliveredLastStep>0f)plant.removalEfficiency*100f else 0f
+            wastewaterPlants[plant.id]=plant.copy(cumulativeTreated=plant.cumulativeTreated+treated,
+                treatedWaterQuality=if(treated>0f)pollutantRemoval else plant.treatedWaterQuality)
+            if(treated>0f)working[clean.id]=clean.copy(stored=(clean.stored+treated).coerceAtMost(clean.capacity),cumulativeProduced=clean.cumulativeProduced+treated)
+        }
         pipes.values.forEach{p->
             val obj=scene.find(p.sceneObjectId)?:return@forEach
             if(p.integrity<=0f)obj.active=false
@@ -269,7 +334,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         return results.sortedBy{path->path.size}
     }
 
-    fun snapshot()=UtilityNetworkSnapshot(nodes.values.toList(),pipes.values.toList(),outageNetworks.toSet())
+    fun snapshot()=UtilityNetworkSnapshot(nodes.values.toList(),pipes.values.toList(),outageNetworks.toSet(),powerStations.values.toList(),wastewaterPlants.values.toList())
     private fun pipeColor(kind:UtilityNetworkKind)=when(kind){
         UtilityNetworkKind.WATER->Float3(0.05f,0.32f,0.9f)
         UtilityNetworkKind.ELECTRICITY->Float3(0.95f,0.68f,0.05f)

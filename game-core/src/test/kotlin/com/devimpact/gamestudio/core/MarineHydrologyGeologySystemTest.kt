@@ -19,7 +19,7 @@ class MarineHydrologyGeologySystemTest {
  }
  @Test fun geologyCataloguesPreserveRockMineralAndLayerData(){
   val s=MarineHydrologyGeologySystem();s.registerRock(RockDeposit("g",Float3(),4f,RockKind.GRANITE,6.5f,2700f,0.02f))
-  s.registerMineral(MineralDeposit("q",Float3(),2f,MineralKind.QUARTZ,0.8f,1200f,RockKind.GRANITE))
+  s.registerMineral(MarineMineralDeposit("q",Float3(),2f,MineralKind.QUARTZ,0.8f,1200f,RockKind.GRANITE))
   s.addLayer("c",GeologicalLayer("top",10f,8f,StratumKind.TOPSOIL,0.4f,1e-4f,1f))
   s.addLayer("c",GeologicalLayer("base",8f,0f,StratumKind.GRANITE,0.02f,1e-9f,7f))
   assertEquals(1,s.rocks().size);assertEquals(1,s.minerals().size);assertEquals(2,s.strata("c").size)
@@ -40,7 +40,7 @@ class MarineHydrologyGeologySystemTest {
  @Test fun miningChangesTerrainMeshAndConsumesOre() {
   val s=MarineHydrologyGeologySystem()
   s.registerRock(RockDeposit("granite",Float3(),5f,RockKind.GRANITE,6f,2700f,0.02f))
-  s.registerMineral(MineralDeposit("ore",Float3(),3f,MineralKind.QUARTZ,0.5f,100000f,RockKind.GRANITE))
+  s.registerMineral(MarineMineralDeposit("ore",Float3(),3f,MineralKind.QUARTZ,0.5f,100000f,RockKind.GRANITE))
   val scene=GameObjectScene();val terrain=scene.create(GameObjectType.TERRAIN,"mineable")
   terrain.editableMesh=MeshSculpting.createFromPrimitive(GameObjectType.PLANE,16)
   val before=terrain.editableMesh!!.vertices;val report=s.mineDeposit(scene,"ore",8f,0.2f)

@@ -23,7 +23,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import com.google.ar.core.Anchor
 import com.google.ar.core.ArCoreApk
 import com.google.ar.core.Camera
@@ -105,7 +104,7 @@ class RealityStudioActivity : Activity() {
     override fun onResume() {
         super.onResume()
         gl.onResume()
-        if (ContextCompat.checkSelfPermission(this,Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.CAMERA),9101);return
         }
         startArSession()
@@ -116,15 +115,16 @@ class RealityStudioActivity : Activity() {
             val install=ArCoreApk.getInstance().requestInstall(this,!installRequested)
             if(install==ArCoreApk.InstallStatus.INSTALL_REQUESTED){installRequested=true;return}
             if(session==null){
-                session=Session(this)
-                val config=Config(session).apply{
+                val newSession=Session(this)
+                session=newSession
+                val config=Config(newSession).apply{
                     planeFindingMode=Config.PlaneFindingMode.HORIZONTAL_AND_VERTICAL
                     lightEstimationMode=Config.LightEstimationMode.ENVIRONMENTAL_HDR
                     focusMode=Config.FocusMode.AUTO
                     updateMode=Config.UpdateMode.LATEST_CAMERA_IMAGE
                 }
-                session!!.configure(config)
-                renderer.attachSession(session!!)
+                newSession.configure(config)
+                renderer.attachSession(newSession)
             }
             session?.resume()
         } catch (failure: Exception) {

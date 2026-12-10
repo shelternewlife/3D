@@ -32,6 +32,7 @@ import com.devimpact.gamestudio.core.RunnerProgressData
 import com.devimpact.gamestudio.core.CharacterClass
 import com.devimpact.gamestudio.core.LivingWorldSimulationRuntime
 import com.devimpact.gamestudio.core.WorldPosition
+import com.devimpact.gamestudio.core.Profession
 import kotlin.math.abs
 
 class MainActivity : Activity() {
@@ -290,40 +291,68 @@ class MainActivity : Activity() {
 
 
     private fun showLivingWorldMenu() {
-        val actions = arrayOf("World status", "Accept field patrol", "Search for loot", "Start horror chase", "Escape chase", "Contribute to team mission", "Attack world boss")
+        val actions = arrayOf(
+            "World status", "Change character class", "Accept field patrol", "Search for loot",
+            "Equip scout vest", "Choose profession", "Start food production", "Buy food",
+            "Sell food", "Start horror chase", "Use medkit", "Escape chase",
+            "Contribute to team mission", "Attack world boss"
+        )
         AlertDialog.Builder(this).setTitle("Living World").setItems(actions) { _, index ->
             val playerId = "local-player"
             when (index) {
                 0 -> {
                     val state = livingWorld.snapshot()
                     val player = state.players.firstOrNull { it.id == playerId }
-                    android.widget.Toast.makeText(this, "World " + state.worldId + " • " + state.players.size + " players • " + state.citizens.size + " citizens • " + state.weather + " • fear " + (player?.fear ?: 0) + " • market goods " + state.market.size, android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(this, "World " + state.worldId + " • " + state.players.size + " player records • " + state.citizens.size + " citizens • " + state.weather + " • fear " + (player?.fear ?: 0) + " • market goods " + state.market.size, android.widget.Toast.LENGTH_LONG).show()
                 }
-                1 -> android.widget.Toast.makeText(this, if (livingWorld.acceptQuest(playerId, "first-patrol")) "Field patrol accepted." else "Patrol already active or completed.", android.widget.Toast.LENGTH_SHORT).show()
-                2 -> {
+                1 -> {
+                    val classes = CharacterClass.values()
+                    val current = livingWorld.snapshot().players.first { it.id == playerId }.characterClass
+                    val next = classes[(classes.indexOf(current) + 1) % classes.size]
+                    livingWorld.setCharacterClass(playerId, next)
+                    android.widget.Toast.makeText(this, "Character class: " + next.name, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                2 -> android.widget.Toast.makeText(this, if (livingWorld.acceptQuest(playerId, "first-patrol")) "Field patrol accepted." else "Patrol already active or completed.", android.widget.Toast.LENGTH_SHORT).show()
+                3 -> {
                     val item = livingWorld.grantLoot(playerId)
                     android.widget.Toast.makeText(this, "Loot: " + (item?.id ?: "common supplies"), android.widget.Toast.LENGTH_SHORT).show()
                 }
-                3 -> {
+                4 -> android.widget.Toast.makeText(this, if (livingWorld.equip(playerId, "scout-vest")) "Scout vest equipped." else "Find a scout vest first.", android.widget.Toast.LENGTH_SHORT).show()
+                5 -> {
+                    val professions = Profession.values()
+                    val current = livingWorld.snapshot().players.first { it.id == playerId }.profession
+                    val next = professions[(current?.let { professions.indexOf(it) + 1 } ?: 0) % professions.size]
+                    livingWorld.setProfession(playerId, next)
+                    android.widget.Toast.makeText(this, "Profession: " + next.name, android.widget.Toast.LENGTH_SHORT).show()
+                }
+                6 -> {
+                    if (livingWorld.snapshot().players.first { it.id == playerId }.profession == null) livingWorld.setProfession(playerId, Profession.FARMER)
+                    livingWorld.startProduction(playerId, "food", 10)
+                    android.widget.Toast.makeText(this, "Food production started.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                7 -> android.widget.Toast.makeText(this, if (livingWorld.buy(playerId, "food", 1)) "Bought food from the shared market." else "Not enough credits or stock.", android.widget.Toast.LENGTH_SHORT).show()
+                8 -> android.widget.Toast.makeText(this, if (livingWorld.sell(playerId, "food", 1)) "Sold food to the shared market." else "No food available to sell.", android.widget.Toast.LENGTH_SHORT).show()
+                9 -> {
                     livingWorld.triggerHorrorEvent(playerId, 45)
                     livingWorld.spawnThreat(playerId)
                     horrorTone?.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 500)
                     hud.setTextColor(0xFFFF7777.toInt())
                     hud.setBackgroundColor(0xCC35000A.toInt())
                 }
-                4 -> {
+                10 -> android.widget.Toast.makeText(this, if (livingWorld.healPlayer(playerId, playerId)) "Medkit used." else "No medkit or no health missing.", android.widget.Toast.LENGTH_SHORT).show()
+                11 -> {
                     livingWorld.movePlayer(playerId, WorldPosition(50.0, 0.0, 50.0))
                     val escaped = livingWorld.escapeThreat(playerId)
                     if (escaped) { hud.setTextColor(Color.WHITE); hud.setBackgroundColor(0x77081120) }
                     android.widget.Toast.makeText(this, if (escaped) "You escaped the pursuit." else "No active pursuit.", android.widget.Toast.LENGTH_SHORT).show()
                 }
-                5 -> {
+                12 -> {
                     if (livingWorld.snapshot().teamMission == null || livingWorld.snapshot().teamMission?.completed == true) livingWorld.createTeamMission("community-repair", "Community repair", 5)
                     livingWorld.contributeToTeamMission(playerId)
                     val mission = livingWorld.snapshot().teamMission
                     android.widget.Toast.makeText(this, "Team mission: " + (mission?.contributions?.values?.sum() ?: 0) + "/" + (mission?.requiredContributions ?: 5), android.widget.Toast.LENGTH_SHORT).show()
                 }
-                6 -> {
+                13 -> {
                     if (livingWorld.snapshot().boss == null || livingWorld.snapshot().boss?.defeated == true) livingWorld.spawnBoss("old-guardian", "Old Guardian", 300)
                     livingWorld.damageBoss(playerId, 35)
                     val boss = livingWorld.snapshot().boss
@@ -333,7 +362,6 @@ class MainActivity : Activity() {
             persistLivingWorld()
         }.show()
     }
-
     private fun persistLivingWorld() {
         if (!::livingWorld.isInitialized) return
         worldSaveExecutor.execute {

@@ -108,3 +108,42 @@ class RuntimeObjectPool<T:Any>(private val maxRetained:Int,private val factory:(
  @Synchronized fun stats()=ObjectPoolStats(created,reused,leased.size,free.size)
 }
 data class ObjectPoolStats(val created:Long,val reused:Long,val leased:Int,val retained:Int)
+
+enum class RuntimePressureLevel { NORMAL, ELEVATED, HIGH, CRITICAL }
+data class RuntimeCapacitySnapshot(val characters:Int,val objects:Int,val particles:Int,val networkBytesThisWindow:Long,val pressure:RuntimePressureLevel)
+/** Admission control for high-population scenes and bursty effects/network traffic. Host systems must reserve before spawning/sending and release when work ends. */
+class RuntimeCapacityController(
+ private val maxCharacters:Int=5000,
+ private val maxObjects:Int=50000,
+ private val maxParticles:Int=100000,
+ private val maxNetworkBytesPerWindow:Long=2_000_000L,
+ private val networkWindowMillis:Long=1000L
+) {
+ private var characters=0;private var objects=0;private var particles=0
+ private var windowStart=0L;private var networkBytes=0L
+ init { require(maxCharacters>0&&maxObjects>0&&maxParticles>0&&maxNetworkBytesPerWindow>0L&&networkWindowMillis>0L) }
+ @Synchronized fun reserveCharacters(count:Int=1):Boolean { require(count>0);if(count>maxCharacters-characters)return false;characters+=count;return true }
+ @Synchronized fun releaseCharacters(count:Int=1):Int { require(count>0);val released=count.coerceAtMost(characters);characters-=released;return released }
+ @Synchronized fun reserveObjects(count:Int=1):Boolean { require(count>0);if(count>maxObjects-objects)return false;objects+=count;return true }
+ @Synchronized fun releaseObjects(count:Int=1):Int { require(count>0);val released=count.coerceAtMost(objects);objects-=released;return released }
+ @Synchronized fun reserveParticles(count:Int):Int { require(count>=0);val accepted=count.coerceAtMost(maxParticles-particles);particles+=accepted;return accepted }
+ @Synchronized fun releaseParticles(count:Int):Int { require(count>=0);val released=count.coerceAtMost(particles);particles-=released;return released }
+ @Synchronized fun reserveNetworkBytes(bytes:Long,nowMillis:Long):Boolean {
+  require(bytes>=0L&&nowMillis>=0L)
+  if(nowMillis-windowStart>=networkWindowMillis||nowMillis<windowStart){windowStart=nowMillis;networkBytes=0L}
+  if(bytes>maxNetworkBytesPerWindow-networkBytes)return false
+  networkBytes+=bytes;return true
+ }
+ @Synchronized fun snapshot(nowMillis:Long,memoryBytes:Long,memoryBudgetBytes:Long):RuntimeCapacitySnapshot {
+  require(nowMillis>=0L&&memoryBytes>=0L&&memoryBudgetBytes>0L)
+  val ratio=memoryBytes.toDouble()/memoryBudgetBytes
+  val pressure=when {
+   ratio>=0.95||characters>=maxCharacters||objects>=maxObjects||particles>=maxParticles->RuntimePressureLevel.CRITICAL
+   ratio>=0.85||characters>=maxCharacters*0.9||objects>=maxObjects*0.9||particles>=maxParticles*0.9->RuntimePressureLevel.HIGH
+   ratio>=0.7||characters>=maxCharacters*0.75||objects>=maxObjects*0.75||particles>=maxParticles*0.75->RuntimePressureLevel.ELEVATED
+   else->RuntimePressureLevel.NORMAL
+  }
+  if(nowMillis-windowStart>=networkWindowMillis||nowMillis<windowStart){windowStart=nowMillis;networkBytes=0L}
+  return RuntimeCapacitySnapshot(characters,objects,particles,networkBytes,pressure)
+ }
+}

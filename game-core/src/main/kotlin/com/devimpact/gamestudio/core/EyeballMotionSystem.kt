@@ -399,11 +399,13 @@ object EyeballMotionSystem {
                     }
                     testedLidVertices++
                     val signedDistance = dot(candidate - nearestPoint, nearestNormal)
-                    val penetration = (requiredClearance - signedDistance).coerceAtLeast(0f)
-                    if (penetration > 0f) {
+                    if (signedDistance < 0f) {
                         penetratingLidVertices++
-                        maximumPenetration = maxOf(maximumPenetration, penetration)
-                        candidate += nearestNormal * penetration
+                        maximumPenetration = maxOf(maximumPenetration, -signedDistance)
+                    }
+                    val correction = (requiredClearance - signedDistance).coerceAtLeast(0f)
+                    if (correction > 0f) {
+                        candidate += nearestNormal * correction
                         correctedLidVertices++
                     }
                     val finalDistance = dot(candidate - nearestPoint, nearestNormal)

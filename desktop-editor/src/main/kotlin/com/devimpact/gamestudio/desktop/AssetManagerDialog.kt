@@ -794,6 +794,9 @@ internal fun AssetManagerDialog(
     val files = remember(projectDirectory, refresh) {
         runCatching { ProjectAssetPipeline.root(projectDirectory).walkTopDown().filter { it.isFile }.toList() }.getOrDefault(emptyList())
     }
+    val catalog = remember(projectDirectory, scene, refresh) {
+        runCatching { ProjectAssetCatalog.scan(projectDirectory, scene) }.getOrNull()
+    }
     fun runAction(action: String) {
         try {
             when (action) {
@@ -987,6 +990,20 @@ internal fun AssetManagerDialog(
             Column(Modifier.fillMaxWidth().widthIn(min = 650.dp, max = 900.dp).heightIn(min = 520.dp, max = 760.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Asset Manager", style = MaterialTheme.typography.titleLarge)
                 Text("ASSET LIBRARY • ${files.size} file(s)", style = MaterialTheme.typography.titleMedium)
+                catalog?.let { snapshot ->
+                    Text(
+                        "Catalog: ${snapshot.records.size} assets • ${snapshot.categoryCounts.entries.joinToString("  |  ") { "${it.key}: ${it.value}" }}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Text(
+                        "Used by scene: ${snapshot.usedCount} • Unreferenced: ${snapshot.unusedCount} • Invalid: ${snapshot.invalidCount} • Total: ${snapshot.totalBytes / 1024} KB",
+                        color = if (snapshot.invalidCount > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    snapshot.records.filter { it.validation.startsWith("INVALID") }.take(4).forEach { record ->
+                        Text("${record.relativePath}: ${record.validation}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                } ?: Text("Asset catalog scan unavailable; refresh or check project asset permissions.", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(assetName, { assetName = it }, label = { Text("New asset name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
                 Text("Script Editor • Safe Scene Command Language", style = MaterialTheme.typography.titleSmall)
                 OutlinedTextField(

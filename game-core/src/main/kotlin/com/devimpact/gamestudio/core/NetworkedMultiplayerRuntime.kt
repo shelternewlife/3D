@@ -30,7 +30,7 @@ import kotlinx.serialization.json.Json
  val sessionId:String,val playerId:String,val sequence:Long,val acknowledgement:Long=0L,
  val kind:MultiplayerPacketKind,val entity:MultiplayerWorldEntityState?=null,
  val objectiveId:String?=null,val amount:Int=0,val resource:String?=null,val targetPlayerId:String?=null,
- val ready:Boolean?=null
+ val ready:Boolean?=null,val snapshot:MultiplayerNetworkSnapshot?=null
 ) {
  init { require(sessionId.isNotBlank()&&playerId.isNotBlank()&&sequence>=0L&&acknowledgement>=0L&&amount>=0) }
 }
@@ -77,6 +77,43 @@ object MultiplayerWireCodec {
  private val json=Json { ignoreUnknownKeys=true }
  fun encode(packet:MultiplayerWirePacket):String=json.encodeToString(packet)
  fun decode(frame:String):MultiplayerWirePacket=json.decodeFromString(frame)
+}
+
+/** Client-side ordered replica. It rejects stale server packets and applies full snapshots or entity deltas. */
+class MultiplayerClientReplica(private val sessionId:String,private val playerId:String) {
+ private var state:MultiplayerNetworkSnapshot?=null
+ private var lastServerSequence=0L
+ private var outgoingSequence=0L
+ init { require(sessionId.isNotBlank()&&playerId.isNotBlank()) }
+ fun snapshot()=state
+ fun lastReceivedSequence()=lastServerSequence
+ fun send(transport:MultiplayerTransport,kind:MultiplayerPacketKind,entity:MultiplayerWorldEntityState?=null,objectiveId:String?=null,amount:Int=0,resource:String?=null,targetPlayerId:String?=null,ready:Boolean?=null) {
+  outgoingSequence++
+  transport.send(MultiplayerWireCodec.encode(MultiplayerWirePacket(sessionId,playerId,outgoingSequence,lastServerSequence,kind,entity,objectiveId,amount,resource,targetPlayerId,ready)))
+ }
+ fun receive(transport:MultiplayerTransport):Int {
+  var applied=0
+  transport.receive().forEach{frame->
+   val packet=runCatching{MultiplayerWireCodec.decode(frame)}.getOrNull()?:return@forEach
+   if(packet.sessionId!=sessionId||packet.playerId!="server"||packet.sequence<=lastServerSequence)return@forEach
+   when(packet.kind) {
+    MultiplayerPacketKind.SERVER_SNAPSHOT -> {
+     val incoming=packet.snapshot?:return@forEach
+     if(incoming.sessionId!=sessionId)return@forEach
+     state=incoming;lastServerSequence=packet.sequence;applied++
+    }
+    MultiplayerPacketKind.WORLD_DELTA -> {
+     val entity=packet.entity?:return@forEach
+     val old=state?:return@forEach
+     val current=old.worldEntities.firstOrNull{it.entityId==entity.entityId}
+     if(current==null||entity.revision>current.revision)state=old.copy(worldEntities=(old.worldEntities.filterNot{it.entityId==entity.entityId}+entity))
+     lastServerSequence=packet.sequence;applied++
+    }
+    else -> {lastServerSequence=packet.sequence;applied++}
+   }
+  }
+  return applied
+ }
 }
 
 /** Server-authoritative multiplayer session, replication, shared progression and recovery. */
@@ -234,6 +271,6 @@ class NetworkedMultiplayerRuntime(
  private fun sendTo(playerId:String,kind:MultiplayerPacketKind,entity:MultiplayerWorldEntityState?=null,ack:Long=0L) {
   val transport=transports[playerId]?:return
   val seq=(outgoingSequence[playerId]?:0L)+1L;outgoingSequence[playerId]=seq
-  transport.send(MultiplayerWireCodec.encode(MultiplayerWirePacket(sessionId,"server",seq,ack,kind,entity=entity)))
+  transport.send(MultiplayerWireCodec.encode(MultiplayerWirePacket(sessionId,"server",seq,ack,kind,entity=entity,snapshot=if(kind==MultiplayerPacketKind.SERVER_SNAPSHOT)snapshot() else null)))
  }
 }

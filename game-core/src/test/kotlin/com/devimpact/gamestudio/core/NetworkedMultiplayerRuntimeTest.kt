@@ -19,6 +19,12 @@ class NetworkedMultiplayerRuntimeTest {
   val delta=client.receive().map{MultiplayerWireCodec.decode(it)}.first{it.kind==MultiplayerPacketKind.WORLD_DELTA}
   assertEquals(Float3(4f,0f,2f),delta.entity!!.position)
   assertEquals(1L,runtime.entity("avatar-1")!!.revision)
+  val replica=MultiplayerClientReplica("room","p1")
+  val (client2,server2)=InMemoryMultiplayerTransport.pair()
+  runtime.attach("p2",server2,2L)
+  runtime.publishWorldEntity("avatar-1","p1",Float3(9f,0f,2f))
+  replica.receive(client)
+  assertEquals(Float3(9f,0f,2f),replica.snapshot()!!.worldEntities.first{it.entityId=="avatar-1"}.position)
  }
  @Test fun heartbeatTimeoutAndGraceWindowSupportReconnect() {
   val (client,server)=InMemoryMultiplayerTransport.pair()

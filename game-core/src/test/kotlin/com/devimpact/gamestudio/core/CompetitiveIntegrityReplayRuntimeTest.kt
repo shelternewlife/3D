@@ -88,6 +88,19 @@ class CompetitiveIntegrityReplayRuntimeTest {
   assertEquals(1,r.spectatorsOf("m1").size)
   assertTrue(r.leaveSpectator("viewer"))
  }
+ @Test fun spectatorCameraComputesFollowAndTopDownWorldPose() {
+  val r=runtime()
+  r.joinSpectator("viewer","m1",1500L)
+  r.followPlayer("viewer","p1")
+  val target=ReplayPosition(10.0,2.0,5.0)
+  val follow=r.resolveSpectatorCameraPose("viewer",mapOf("p1" to target))
+  assertEquals(target,follow.lookAt)
+  assertTrue(follow.position.z!=target.z)
+  r.setSpectatorCamera("viewer",SpectatorCamera("top",SpectatorCameraMode.TOP_DOWN,targetPlayerId="p1",distance=20.0))
+  val top=r.resolveSpectatorCameraPose("viewer",mapOf("p1" to target))
+  assertEquals(22.0,top.position.y,0.0001)
+ }
+
  @Test fun broadcastLifecycleTracksViewersAndPublishedEvents() {
   val r=runtime()
   r.startBroadcast("stream","m1",2000L)

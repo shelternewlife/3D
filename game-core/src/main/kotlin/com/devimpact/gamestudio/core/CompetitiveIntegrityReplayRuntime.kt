@@ -87,6 +87,10 @@ import kotlin.math.pow
  val camera:SpectatorCamera=SpectatorCamera("default",SpectatorCameraMode.FREE),val joinedAtMillis:Long
 ) { init { require(spectatorId.isNotBlank()&&matchId.isNotBlank()&&joinedAtMillis>=0L) } }
 
+@Serializable data class SpectatorCameraPose(val position:ReplayPosition,val lookAt:ReplayPosition,val yaw:Double,val pitch:Double) {
+ init { require(yaw.isFinite()&&pitch.isFinite()) }
+}
+
 @Serializable data class LiveBroadcastSession(
  val streamId:String,val matchId:String,val status:LiveBroadcastStatus,val startedAtMillis:Long,
  val viewerIds:Set<String> = emptySet(),val publishedEventCount:Long=0L,val failureReason:String?=null
@@ -324,6 +328,21 @@ class CompetitiveIntegrityReplayRuntime(
   spectators[spectatorId]=updated;return updated
  }
  @Synchronized fun spectatorsOf(matchId:String)=spectators.values.filter{it.matchId==matchId}
+ @Synchronized fun resolveSpectatorCameraPose(spectatorId:String,playerPositions:Map<String,ReplayPosition>):SpectatorCameraPose {
+  val session=spectators[spectatorId]?:error("Spectator session not found.")
+  val camera=session.camera
+  val targetId=camera.targetPlayerId?:session.followedPlayerId
+  val target=targetId?.let{playerPositions[it]}
+  if(camera.mode!=SpectatorCameraMode.FREE&&target==null)error("The selected camera target has no current world position.")
+  val lookAt=target?:ReplayPosition(camera.x+ kotlin.math.sin(camera.yaw)*camera.distance,camera.y+ kotlin.math.sin(camera.pitch)*camera.distance,camera.z+ kotlin.math.cos(camera.yaw)*camera.distance)
+  val position=when(camera.mode) {
+   SpectatorCameraMode.FREE -> ReplayPosition(camera.x,camera.y,camera.z)
+   SpectatorCameraMode.FOLLOW_PLAYER -> ReplayPosition(lookAt.x-kotlin.math.sin(camera.yaw)*camera.distance,lookAt.y+max(1.5,camera.distance*0.25),lookAt.z-kotlin.math.cos(camera.yaw)*camera.distance)
+   SpectatorCameraMode.ORBIT_PLAYER -> ReplayPosition(lookAt.x+camera.distance*kotlin.math.cos(camera.pitch)*kotlin.math.sin(camera.yaw),lookAt.y+camera.distance*kotlin.math.sin(camera.pitch),lookAt.z+camera.distance*kotlin.math.cos(camera.pitch)*kotlin.math.cos(camera.yaw))
+   SpectatorCameraMode.TOP_DOWN -> ReplayPosition(lookAt.x,lookAt.y+camera.distance,lookAt.z)
+  }
+  return SpectatorCameraPose(position,lookAt,camera.yaw,camera.pitch)
+ }
 
  @Synchronized fun startBroadcast(streamId:String,matchId:String,nowMillis:Long):LiveBroadcastSession {
   require(streamId.isNotBlank()&&nowMillis>=0L&&streamId !in broadcasts)

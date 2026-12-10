@@ -114,6 +114,62 @@ object MilitaryModelLibrary {
         return WeaponModeling.build(definition) to WeaponModeling.material(definition)
     }
 
+    /** Instantiates generated equipment as a real editable child object in the scene graph. */
+    fun attachEquipment(
+        scene: GameObjectScene,
+        characterId: String,
+        assetId: String,
+        bodyHeight: Float = 1.8f
+    ): GameObject {
+        val character = scene.find(characterId) ?: error("Character not found.")
+        require(character.type == GameObjectType.CHARACTER && character.character != null) {
+            "Military equipment can only be attached to a character object."
+        }
+        val asset = catalog[assetId] ?: error("Unknown military model: $assetId")
+        require(asset.category == MilitaryModelCategory.EQUIPMENT) { "The selected asset is not equipment." }
+        val kind = InfantryEquipmentKind.valueOf(assetId.removePrefix("equipment-").uppercase().replace('-', '_'))
+        val (mesh, material) = buildEquipment(assetId, bodyHeight)
+        val item = scene.create(GameObjectType.CUBE, "military-${kind.name.lowercase()}-$characterId", characterId)
+        item.editableMesh = mesh
+        item.material = material
+        item.mesh = MeshComponent(GameObjectType.CUBE, material.color)
+        item.collider = null
+        item.transform = ObjectTransform(position = when (kind.slot) {
+            InfantryEquipmentSlot.HEAD -> Float3(0f, bodyHeight * .88f, .02f)
+            InfantryEquipmentSlot.BODY -> Float3(0f, bodyHeight * .54f, 0f)
+            InfantryEquipmentSlot.HANDS -> Float3(.22f, bodyHeight * .48f, .04f)
+            InfantryEquipmentSlot.BACK -> Float3(0f, bodyHeight * .52f, -.22f)
+            InfantryEquipmentSlot.SPECIAL -> Float3(-.22f, bodyHeight * .52f, .04f)
+        })
+        return item
+    }
+
+    /** Instantiates an editable weapon mesh and persists its hand attachment metadata. */
+    fun attachWeapon(scene: GameObjectScene, characterId: String, assetId: String): GameObject {
+        val character = scene.find(characterId) ?: error("Character not found.")
+        require(character.type == GameObjectType.CHARACTER && character.character != null) {
+            "Weapons can only be attached to a character object."
+        }
+        val asset = catalog[assetId] ?: error("Unknown military model: $assetId")
+        require(asset.category == MilitaryModelCategory.WEAPON) { "The selected asset is not a weapon." }
+        val definition = WeaponCatalog.find(assetId.removePrefix("weapon-")) ?: error("Weapon definition is missing.")
+        val (mesh, material) = buildWeapon(assetId)
+        val item = scene.create(GameObjectType.CUBE, "military-weapon-${definition.id}", characterId)
+        item.editableMesh = mesh
+        item.material = material
+        item.mesh = MeshComponent(GameObjectType.CUBE, material.color)
+        item.collider = null
+        item.weaponAttachment = WeaponAttachmentComponent(
+            definitionId = definition.id,
+            displayName = definition.displayName,
+            characterId = characterId,
+            boneName = WeaponModeling.defaultBone(),
+            offset = WeaponModeling.defaultOffset(definition.weaponClass),
+            rotationDegrees = WeaponModeling.defaultRotation(definition.weaponClass)
+        )
+        return item
+    }
+
     private fun equipmentMaterial(kind: InfantryEquipmentKind): MaterialComponent {
         val green = Float3(0.19f, 0.24f, 0.16f)
         val dark = Float3(0.075f, 0.09f, 0.075f)

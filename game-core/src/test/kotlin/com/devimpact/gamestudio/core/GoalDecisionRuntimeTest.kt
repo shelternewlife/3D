@@ -1,9 +1,7 @@
 package com.devimpact.gamestudio.core
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
+import org.junit.Assert.*
+import org.junit.Test
 
 class GoalDecisionRuntimeTest {
     @Test fun evaluatesPreconditionsAndGoalPriority() {
@@ -13,8 +11,8 @@ class GoalDecisionRuntimeTest {
         runtime.registerOption(DecisionOption("sleep","shelter","go_home",8.0,cost=1.0,requiredValues=mapOf("energy" to 20.0)))
         runtime.registerOption(DecisionOption("walk","explore","explore",8.0,risk=0.2))
         runtime.observe(AgentEvent("NIGHT"))
-        val decision=runtime.decide()
-        assertNotNull(decision); assertEquals("sleep",decision.option.id)
+        val decision=runtime.decide() ?: error("Expected a decision.")
+        assertEquals("sleep",decision.option.id)
         assertEquals(GoalAgentState.PLANNING,runtime.snapshot().state)
     }
     @Test fun executesActionsAndLearnsFromReward() {
@@ -26,8 +24,8 @@ class GoalDecisionRuntimeTest {
             assertEquals("collect_resource",option.actionId)
             GoalActionResult(true,1.0,mapOf("resources" to ((values["resources"]?:0.0)+1.0)),"collected")
         }
-        assertTrue(result.success); assertEquals(1.0,runtime.snapshot().values["resources"])
-        assertEquals(0.5,runtime.snapshot().learnedUtilities["safe"])
+        assertTrue(result.success); assertEquals(1.0,runtime.snapshot().values["resources"]!!,0.0001)
+        assertEquals(0.5,runtime.snapshot().learnedUtilities["safe"]!!,0.0001)
     }
     @Test fun reactsToEventsAndWorldState() {
         val runtime=GoalDecisionRuntime(mapOf("ammo" to 0.0))

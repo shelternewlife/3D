@@ -270,13 +270,12 @@ object AnatomicalFacialRigging {
                 t.z.coerceIn(constraint.minTranslation.z, constraint.maxTranslation.z))
             val q = normalizeQuaternion(pose.rotation)
             val angles = quaternionToEuler(q)
+            val resisted = Float3(angles.x * constraint.stiffness, angles.y * constraint.stiffness, angles.z * constraint.stiffness)
             val limited = eulerToQuaternion(Float3(
-                angles.x.coerceIn(constraint.minRotationRadians.x, constraint.maxRotationRadians.x),
-                angles.y.coerceIn(constraint.minRotationRadians.y, constraint.maxRotationRadians.y),
-                angles.z.coerceIn(constraint.minRotationRadians.z, constraint.maxRotationRadians.z)))
-            val blend = constraint.stiffness
-            val blended = normalizeQuaternion(List(4) { axis -> q[axis] * (1f - blend) + limited[axis] * blend })
-            pose.copy(translation = translation, rotation = blended.toList())
+                resisted.x.coerceIn(constraint.minRotationRadians.x, constraint.maxRotationRadians.x),
+                resisted.y.coerceIn(constraint.minRotationRadians.y, constraint.maxRotationRadians.y),
+                resisted.z.coerceIn(constraint.minRotationRadians.z, constraint.maxRotationRadians.z)))
+            pose.copy(translation = translation, rotation = limited.toList())
         }
     }
 

@@ -329,6 +329,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showAnimationTimeline by remember { mutableStateOf(false) }
     var showTerrainAudioWorkshop by remember { mutableStateOf(false) }
     var showGameplayAuthoring by remember { mutableStateOf(false) }
+    var showGameplayScriptEditor by remember { mutableStateOf(false) }
+    var showGameplayPluginManager by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
@@ -2689,6 +2691,8 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     if (projectDirectory == null) status = "Open or create a project before editing terrain, materials or audio."
                     else showTerrainAudioWorkshop = true
                 }
+                "Gameplay Script Editor" -> { if (projectDirectory == null) status = "Open a project before editing scripts." else showGameplayScriptEditor = true }
+                "Plugin Manager" -> { if (projectDirectory == null) status = "Open a project before managing plugins." else showGameplayPluginManager = true }
                 "Gameplay Authoring Studio" -> {
                     if (projectDirectory == null) status = "Open a project before authoring gameplay UI, audio events, particles or AI graphs."
                     else showGameplayAuthoring = true
@@ -3414,6 +3418,18 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 onStatus = { status = it }
             )
         } else showProjectBrowser = false
+    }
+
+    if (showGameplayScriptEditor) {
+        projectDirectory?.let { currentProject ->
+            GameplayScriptEditorDialog(currentProject, gameObjectScene, selectedGameObjectId,
+                { updateGameObjectScene(it) }, { status = it }, { showGameplayScriptEditor = false })
+        } ?: run { showGameplayScriptEditor = false }
+    }
+    if (showGameplayPluginManager) {
+        projectDirectory?.let { currentProject ->
+            GameplayPluginManagerDialog(currentProject, { status = it }, { showGameplayPluginManager = false })
+        } ?: run { showGameplayPluginManager = false }
     }
 
     if (showGameplayAuthoring) {\n        projectDirectory?.let { currentProject ->\n            GameplayAuthoringDialog(\n                projectDirectory = currentProject,\n                onStatus = { status = it },\n                onDismiss = { showGameplayAuthoring = false }\n            )\n        } ?: run { showGameplayAuthoring = false }\n    }\n\n    if (showTerrainAudioWorkshop) {

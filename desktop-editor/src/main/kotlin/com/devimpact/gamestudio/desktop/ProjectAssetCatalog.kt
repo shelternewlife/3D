@@ -87,7 +87,8 @@ internal object ProjectAssetCatalog {
 
     fun category(extension: String): String = when (extension.lowercase()) {
         "glb", "gltf", "obj", "fbx", "dae", "blend" -> "3D Models"
-        "png", "jpg", "jpeg", "webp", "bmp", "gif", "ktx", "ktx2" -> "Images / Textures"
+        "png", "jpg", "jpeg", "webp", "bmp", "gif" -> "Images"
+        "ktx", "ktx2" -> "GPU Textures"
         "wav", "ogg", "mp3", "flac", "aiff" -> "Audio"
         "material", "mtl" -> "Materials"
         "anim", "animation" -> "Animations"
@@ -100,13 +101,15 @@ internal object ProjectAssetCatalog {
 
     private fun validate(file: File, category: String): String = try {
         when (category) {
-            "Images / Textures" -> {
-                val image = ImageIO.read(file) ?: error("No installed ImageIO decoder accepted this image format.")
-                "VALID • ${image.width}×${image.height} px"
+            "Images" -> {
+                val image = ImageIO.read(file)
+                if (image == null) "UNVERIFIED • no installed ImageIO decoder for this image codec"
+                else "VALID • ${image.width}×${image.height} px"
             }
+            "GPU Textures" -> "UNVERIFIED • GPU texture container retained; renderer decoder validates it at load time"
             "Audio" -> {
-                require(file.extension.equals("wav", true)) { "Desktop playback currently decodes WAV only." }
-                AudioSystem.getAudioInputStream(file).use { stream ->
+                if (!file.extension.equals("wav", true)) "UNVERIFIED • desktop playback currently supports WAV"
+                else AudioSystem.getAudioInputStream(file).use { stream ->
                     require(stream.format.sampleRate > 0f && stream.format.channels > 0)
                     "VALID • ${stream.format.sampleRate.toInt()} Hz • ${stream.format.channels} channel(s)"
                 }
@@ -117,7 +120,7 @@ internal object ProjectAssetCatalog {
                         val uri = URI(rawUri)
                         require(uri.scheme == null && !uri.isAbsolute && uri.rawAuthority == null &&
                             uri.rawQuery == null && uri.rawFragment == null) { "External resource must be a local relative URI." }
-                        val relative = uri.path?.replace('\\\\', '/')?.takeIf { it.isNotBlank() }
+                        val relative = uri.path?.replace('\\', '/')?.takeIf { it.isNotBlank() }
                             ?: error("External resource URI has no path.")
                         val base = file.parentFile.canonicalFile
                         val resource = File(base, relative).canonicalFile

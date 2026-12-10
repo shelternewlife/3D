@@ -48,11 +48,12 @@ class PlatformSceneBridgeTest {
             mesh = MeshComponent(GameObjectType.CHARACTER),
             editableMesh = EditableMesh(
                 vertices = listOf(
-                    MeshVertex(Float3(0f, 0f, 0f)),
-                    MeshVertex(Float3(1f, 0f, 0f)),
-                    MeshVertex(Float3(0f, 1f, 0f))
+                    Float3(0f, 0f, 0f),
+                    Float3(1f, 0f, 0f),
+                    Float3(1f, 1f, 0f),
+                    Float3(0f, 1f, 0f)
                 ),
-                indices = listOf(0, 1, 2)
+                indices = listOf(0, 1, 2, 0, 2, 3)
             )
         )
         val result = PlatformSceneBridge.convert(GameObjectSceneDocument(objects = listOf(character)))

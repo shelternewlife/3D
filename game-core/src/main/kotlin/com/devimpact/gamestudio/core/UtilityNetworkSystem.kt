@@ -76,7 +76,7 @@ import kotlin.math.sqrt
         require(diameterMeters.isFinite()&&diameterMeters in 0.01f..5f&&frictionFactor.isFinite()&&frictionFactor in 0.005f..0.1f&&resistanceOhms.isFinite()&&resistanceOhms>=0f&&latencyMs.isFinite()&&latencyMs>=0f&&packetLossRate.isFinite()&&packetLossRate in 0f..1f)
     }
 }
-@Serializable data class UtilityNetworkSnapshot(val nodes:List<UtilityNetworkNode> = emptyList(),val pipes:List<UtilityPipe> = emptyList(),val outageNetworks:Set<UtilityNetworkKind> = emptySet(),val powerStations:List<UtilityPowerStationState> = emptyList(),val wastewaterPlants:List<WastewaterTreatmentState> = emptyList()) {
+@Serializable data class UtilityNetworkSnapshot(val nodes:List<UtilityNetworkNode> = emptyList(),val pipes:List<UtilityPipe> = emptyList(),val outageNetworks:Set<UtilityNetworkKind> = emptySet(),val powerStations:List<UtilityPowerStationState> = emptyList(),val wastewaterPlants:List<WastewaterTreatmentState> = emptyList(),val engineering:UtilityEngineeringSnapshot=UtilityEngineeringSnapshot()) {
     init { require(nodes.map{it.id}.distinct().size==nodes.size&&pipes.map{it.id}.distinct().size==pipes.size); require(powerStations.map{it.id}.distinct().size==powerStations.size&&wastewaterPlants.map{it.id}.distinct().size==wastewaterPlants.size) }
 }
 data class UtilityNetworkUpdate(
@@ -97,6 +97,17 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
     private val outageNetworks=initial.outageNetworks.toMutableSet()
     private val powerStations=linkedMapOf<String,UtilityPowerStationState>().apply{initial.powerStations.forEach{put(it.id,it)}}
     private val wastewaterPlants=linkedMapOf<String,WastewaterTreatmentState>().apply{initial.wastewaterPlants.forEach{put(it.id,it)}}
+    private val waterHammer=WaterHammerSimulation(initial.engineering.waterHammer)
+    private val threePhaseGrid=ThreePhasePowerGrid(initial.engineering.threePhaseGrid)
+    private val protocolSimulator=IpTcpProtocolSimulator(initial.engineering.protocols)
+    private val wastewaterProcess=WastewaterProcessSimulator(initial.engineering.wastewater)
+    private val primeMovers=PrimeMoverSimulator(initial.engineering.primeMovers)
+
+    fun waterHammerSimulation()=waterHammer
+    fun threePhasePowerGrid()=threePhaseGrid
+    fun ipTcpProtocolSimulator()=protocolSimulator
+    fun wastewaterProcessSimulator()=wastewaterProcess
+    fun primeMoverSimulator()=primeMovers
 
     fun powerStations()=powerStations.values.toList()
     fun wastewaterPlants()=wastewaterPlants.values.toList()
@@ -116,6 +127,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         val intake=createNode(scene,\"$id-intake\",UtilityNetworkKind.SEWER,UtilityNodeRole.CONSUMER,position,demandPerSecond=capacityPerSecond)
         val clean=createNode(scene,\"$id-clean-water\",UtilityNetworkKind.WATER,UtilityNodeRole.SOURCE,Float3(position.x+1f,position.y,position.z),capacity=capacityPerSecond*120f)
         wastewaterPlants[id]=WastewaterTreatmentState(id,intake.id,clean.id,capacityPerSecond,removalEfficiency)
+        wastewaterProcess.addPlant(WastewaterProcessState(id,capacityPerSecond))
         return intake to clean
     }
 
@@ -131,6 +143,8 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         require(generationPerSecond.isFinite()&&generationPerSecond>0f&&storageCapacity.isFinite()&&storageCapacity>0f&&efficiency in 0f..1f&&fuelStored.isFinite()&&fuelStored>=0f)
         val node=createNode(scene,id,UtilityNetworkKind.ELECTRICITY,UtilityNodeRole.SOURCE,position,capacity=storageCapacity)
         powerStations[id]=UtilityPowerStationState(id,node.id,type,generationPerSecond,efficiency,fuelStored)
+        if(type in setOf(UtilityPowerPlantType.NATURAL_GAS,UtilityPowerPlantType.COAL,UtilityPowerPlantType.NUCLEAR,UtilityPowerPlantType.DIESEL,UtilityPowerPlantType.HYDROELECTRIC))
+            primeMovers.add(PrimeMoverState(id,type))
         return node
     }
 
@@ -242,6 +256,10 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         require(deltaSeconds.isFinite()&&deltaSeconds in 0f..60f)
         val events=mutableListOf<String>()
         outageNetworks.forEach{events+="NETWORK_OUTAGE:$it"}
+        events+=waterHammer.advance(deltaSeconds.coerceAtMost(1f)).events
+        events+=threePhaseGrid.advance(deltaSeconds).events
+        events+=protocolSimulator.advance(deltaSeconds)
+        events+=primeMovers.advance(deltaSeconds.coerceAtMost(10f))
         val leaked=UtilityNetworkKind.entries.associateWith{0f}.toMutableMap()
         val working=nodes.mapValues{(_,n)->n.copy(deliveredLastStep=0f,suppliedLastStep=0f,powered=false)}.toMutableMap()
         val leakByPipe=mutableMapOf<String,Float>()
@@ -352,12 +370,18 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         }
         wastewaterPlants.values.toList().forEach{plant->
             val intake=working[plant.intakeNodeId]?:return@forEach
+            if(intake.deliveredLastStep>0f)wastewaterProcess.addInfluent(plant.id,intake.deliveredLastStep)
             val clean=working[plant.cleanWaterNodeId]?:return@forEach
             val treated=if(plant.active)intake.deliveredLastStep*plant.removalEfficiency else 0f
             val pollutantRemoval=if(intake.deliveredLastStep>0f)plant.removalEfficiency*100f else 0f
             wastewaterPlants[plant.id]=plant.copy(cumulativeTreated=plant.cumulativeTreated+treated,
                 treatedWaterQuality=if(treated>0f)pollutantRemoval else plant.treatedWaterQuality)
             if(treated>0f)working[clean.id]=clean.copy(stored=(clean.stored+treated).coerceAtMost(clean.capacity),cumulativeProduced=clean.cumulativeProduced+treated)
+        }
+        val processQuality=wastewaterProcess.advance(deltaSeconds)
+        wastewaterPlants.values.toList().forEach{plant->
+            val quality=processQuality[plant.id]?:return@forEach
+            wastewaterPlants[plant.id]=plant.copy(treatedWaterQuality=quality.complianceIndex)
         }
         pipes.values.forEach{p->
             val obj=scene.find(p.sceneObjectId)?:return@forEach
@@ -390,7 +414,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
         val n=node(nodeId)?:error("Utility node does not exist.")
         return n.networkLatencyMs to n.packetLossRate
     }
-    fun snapshot()=UtilityNetworkSnapshot(nodes.values.toList(),pipes.values.toList(),outageNetworks.toSet(),powerStations.values.toList(),wastewaterPlants.values.toList())
+    fun snapshot()=UtilityNetworkSnapshot(nodes.values.toList(),pipes.values.toList(),outageNetworks.toSet(),powerStations.values.toList(),wastewaterPlants.values.toList(),UtilityEngineeringSnapshot(waterHammer.snapshot(),threePhaseGrid.snapshot(),protocolSimulator.snapshot(),wastewaterProcess.snapshot(),primeMovers.snapshot()))
     private fun pipeColor(kind:UtilityNetworkKind)=when(kind){
         UtilityNetworkKind.WATER->Float3(0.05f,0.32f,0.9f)
         UtilityNetworkKind.ELECTRICITY->Float3(0.95f,0.68f,0.05f)

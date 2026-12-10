@@ -226,7 +226,7 @@ internal class GlslPbrPipeline {
 
     /** GPU vertex-texture morphing is enabled only when the current GL 2.x driver exposes vertex texture fetch. */
     fun supportsGpuMorphTargets(): Boolean {
-        if (!available) return false
+        if (!available || !GL.getCapabilities().GL_ARB_texture_float) return false
         val vertexUnits = IntArray(1)
         val combinedUnits = IntArray(1)
         glGetIntegerv(GL_MAX_VERTEX_TEXTURE_IMAGE_UNITS, vertexUnits)

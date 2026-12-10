@@ -497,7 +497,7 @@ internal class GlslPbrPipeline {
                 vec3 objectNormal = gl_Normal;
                 if (uMorphTargetCount > 0 && uMorphVertexCount > 0.0) {
                     for (int target = 0; target < 16; target++) {
-                        if (target < uMorphTargetCount) {
+                        if (target < uMorphTargetCount && abs(uMorphWeights[target]) > 0.000001) {
                             vec2 morphUv = vec2(gl_MultiTexCoord7.x, (float(target) + 0.5) / float(uMorphTargetCount));
                             objectVertex.xyz += texture2D(uMorphPositionMap, morphUv).xyz * uMorphWeights[target];
                             objectNormal += texture2D(uMorphNormalMap, morphUv).xyz * uMorphWeights[target];

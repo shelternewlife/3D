@@ -126,7 +126,8 @@ data class GameplayUiDocument(
     }
 }
 
-@Serializable\nenum class BehaviorNodeKind { SEQUENCE, SELECTOR, CONDITION, ACTION, WAIT }
+@Serializable
+enum class BehaviorNodeKind { SEQUENCE, SELECTOR, CONDITION, ACTION, WAIT }
 enum class BehaviorStatus { SUCCESS, FAILURE, RUNNING }
 
 @Serializable

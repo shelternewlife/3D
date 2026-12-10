@@ -35,9 +35,19 @@ data class MeshAsset(
     val primitive: MeshPrimitive,
     val material: Material3D,
     val bounds: Vec3 = Vec3(1f, 1f, 1f),
-    val sourceFile: String? = null
+    val sourceFile: String? = null,
+    /** Optional indexed local-space geometry for editable meshes; empty means use primitive geometry. */
+    val customVertices: List<Vec3> = emptyList(),
+    val customIndices: List<Int> = emptyList()
 ) {
-    init { require(id.isNotBlank() && (sourceFile == null || sourceFile.isNotBlank())) }
+    init {
+        require(id.isNotBlank() && (sourceFile == null || sourceFile.isNotBlank()))
+        require(customVertices.isEmpty() == customIndices.isEmpty()) { "Custom mesh vertices and indices must be supplied together." }
+        if (customVertices.isNotEmpty()) {
+            require(customVertices.size in 3..100_000 && customVertices.all { it.x.isFinite() && it.y.isFinite() && it.z.isFinite() })
+            require(customIndices.size in 3..300_000 && customIndices.size % 3 == 0 && customIndices.all { it in customVertices.indices })
+        }
+    }
 }
 
 enum class PhysicsBodyType3D { STATIC, DYNAMIC, KINEMATIC }

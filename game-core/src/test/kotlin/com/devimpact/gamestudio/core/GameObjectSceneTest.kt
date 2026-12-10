@@ -346,6 +346,57 @@ class GameObjectSceneTest {
     }
 
 
+    @Test fun importedCharacterMaterialLayersAndEmbeddedMapsSurviveSceneSerialization() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Textured Character")
+        val baseColor = byteArrayOf(1, 2, 3, 4)
+        val normal = byteArrayOf(5, 6, 7, 8)
+        character.characterMaterialSet = CharacterMaterialSetComponent(
+            listOf(
+                CharacterMaterialLayerComponent(
+                    materialName = "skin",
+                    indexStart = 0,
+                    indexCount = 6,
+                    color = Float3(0.8f, 0.6f, 0.5f),
+                    metallic = 0.15f,
+                    roughness = 0.72f,
+                    baseColorImage = baseColor,
+                    normalImage = normal,
+                    baseColorTexCoord = 1,
+                    baseColorUvOffset = 0.1f to 0.2f,
+                    baseColorUvScale = 0.8f to 0.9f,
+                    baseColorUvRotation = 0.25f
+                ),
+                CharacterMaterialLayerComponent(
+                    materialName = "eyes",
+                    indexStart = 6,
+                    indexCount = 3,
+                    color = Float3(0.1f, 0.1f, 0.1f)
+                )
+            )
+        )
+        val directory = Files.createTempDirectory("character-material-scene").toFile()
+        try {
+            val file = File(directory, "materials.scene.json")
+            GameObjectSceneStore.saveTo(directory, file, scene.document())
+            val restored = GameObjectSceneStore.readDocument(file)
+            val layers = GameObjectScene(restored).find(character.id)!!.characterMaterialSet!!.layers
+            assertEquals(2, layers.size)
+            assertEquals("skin", layers[0].materialName)
+            assertEquals(0, layers[0].indexStart)
+            assertEquals(6, layers[0].indexCount)
+            assertEquals(0.72f, layers[0].roughness, 0.0001f)
+            assertEquals(1, layers[0].baseColorTexCoord)
+            assertEquals(0.25f, layers[0].baseColorUvRotation, 0.0001f)
+            assertArrayEquals(baseColor, layers[0].baseColorImage)
+            assertArrayEquals(normal, layers[0].normalImage)
+            assertEquals("eyes", layers[1].materialName)
+            assertEquals(6, layers[1].indexStart)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun characterSceneAcceptsAndSerializesCreatorFacialAuthoringData() {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER)

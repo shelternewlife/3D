@@ -296,7 +296,9 @@ class LivingWorldSimulationRuntime(
     fun escapeThreat(playerId: String): Boolean = lock.withLock {
         val t = threat ?: return false
         if (t.targetPlayerId != playerId) return false
-        val p = requirePlayer(playerId); threat = null
+        val p = requirePlayer(playerId)
+        if (t.position.distanceTo(p.position) < 30.0) return false
+        threat = null
         players[playerId] = p.copy(fear = max(0, p.fear - 25), stamina = max(0, p.stamina - 15))
         tension = max(0, tension - 30); changed()
         emit(WorldEventKind.CHASE_ESCAPED, playerId, "Player escaped the pursuit."); true

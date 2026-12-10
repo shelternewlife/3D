@@ -1,5 +1,7 @@
 package com.devimpact.gamestudio.core
 
+import kotlinx.serialization.Serializable
+
 import kotlin.math.sqrt
 
 /**
@@ -9,6 +11,7 @@ import kotlin.math.sqrt
  * [0, 1]. The solver shortens the fascicle axis, produces a bounded radial bulge, and
  * propagates the displacement through neighboring surface vertices as soft tissue.
  */
+@Serializable
 data class MuscleAttachment(
     val id: String,
     val origin: Float3,
@@ -35,6 +38,7 @@ data class MuscleAttachment(
 }
 
 /** Numerical controls for the soft-tissue relaxation pass. */
+@Serializable
 data class MuscleSimulationSettings(
     val tissueStiffness: Float = 0.35f,
     val relaxationIterations: Int = 3,

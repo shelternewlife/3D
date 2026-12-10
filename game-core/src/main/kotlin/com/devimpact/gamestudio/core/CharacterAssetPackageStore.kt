@@ -46,11 +46,15 @@ data class CharacterAssetManifest(
     /** Explicit mapping from embedded package files to real PBR material texture slots. */
     val materialBindings: List<CharacterMaterialAssetBinding> = emptyList(),
     val eyeMotion: EyeMotionControls = EyeMotionControls(),
-    val lipGeometryControls: LipGeometryControls = LipGeometryControls()
+    val lipGeometryControls: LipGeometryControls = LipGeometryControls(),
+    /** Anatomical musculotendon definitions and editable surface attachment volumes. */
+    val muscleAnatomy: List<AnatomicalMuscleDefinition> = emptyList(),
+    val muscleAttachments: List<MuscleAttachment> = emptyList(),
+    val muscleSettings: MuscleSimulationSettings = MuscleSimulationSettings()
 ) {
     companion object {
         const val FORMAT_ID = "gplatform.character-package"
-        const val FORMAT_VERSION = 1
+        const val FORMAT_VERSION = 2
     }
 }
 
@@ -87,7 +91,10 @@ object CharacterAssetPackageStore {
         editableMesh: EditableMesh? = null,
         materialBindings: List<CharacterMaterialAssetBinding> = emptyList(),
         eyeMotion: EyeMotionControls = EyeMotionControls(),
-        lipGeometryControls: LipGeometryControls = LipGeometryControls()
+        lipGeometryControls: LipGeometryControls = LipGeometryControls(),
+        muscleAnatomy: List<AnatomicalMuscleDefinition> = emptyList(),
+        muscleAttachments: List<MuscleAttachment> = emptyList(),
+        muscleSettings: MuscleSimulationSettings = MuscleSimulationSettings()
     ): File {
         val validation = CharacterBuildService.validate(definition)
         require(validation.isValid) { validation.errors.joinToString("; ") }
@@ -121,6 +128,14 @@ object CharacterAssetPackageStore {
             }
             binding.copy(assetPath = path)
         }
+        require(muscleAnatomy.map { it.id }.distinct().size == muscleAnatomy.size) { "Anatomical muscle ids must be unique." }
+        require(muscleAttachments.map { it.id }.distinct().size == muscleAttachments.size) { "Muscle attachment ids must be unique." }
+        require(muscleAnatomy.all { definition -> muscleAttachments.any { it.id == definition.id } }) {
+            "Every anatomical muscle must have a matching editable surface attachment."
+        }
+        require(muscleAttachments.all { attachment -> muscleAnatomy.any { it.id == attachment.id } }) {
+            "Every saved surface attachment must have an anatomical definition."
+        }
         val manifest = CharacterAssetManifest(
             definition = definition,
             assets = normalizedAssets.map { (path, bytes) ->
@@ -129,7 +144,10 @@ object CharacterAssetPackageStore {
             editableMesh = editableMesh,
             materialBindings = normalizedBindings,
             eyeMotion = eyeMotion,
-            lipGeometryControls = lipGeometryControls
+            lipGeometryControls = lipGeometryControls,
+            muscleAnatomy = muscleAnatomy,
+            muscleAttachments = muscleAttachments,
+            muscleSettings = muscleSettings
         )
         val canonical = target.canonicalFile
         canonical.parentFile?.mkdirs()
@@ -197,8 +215,18 @@ object CharacterAssetPackageStore {
         val manifestBytes = entries[MANIFEST_PATH] ?: error("Character package manifest is missing.")
         val manifest = json.decodeFromString<CharacterAssetManifest>(manifestBytes.toString(Charsets.UTF_8))
         require(manifest.format == CharacterAssetManifest.FORMAT_ID) { "Unsupported character package format." }
-        require(manifest.formatVersion == CharacterAssetManifest.FORMAT_VERSION) {
+        require(manifest.formatVersion in 1..CharacterAssetManifest.FORMAT_VERSION) {
             "Unsupported character package version: ${manifest.formatVersion}."
+        }
+        require(manifest.muscleAnatomy.map { it.id }.distinct().size == manifest.muscleAnatomy.size) {
+            "Manifest contains duplicate anatomical muscle ids."
+        }
+        require(manifest.muscleAttachments.map { it.id }.distinct().size == manifest.muscleAttachments.size) {
+            "Manifest contains duplicate muscle attachment ids."
+        }
+        require(manifest.muscleAnatomy.all { definition -> manifest.muscleAttachments.any { it.id == definition.id } } &&
+            manifest.muscleAttachments.all { attachment -> manifest.muscleAnatomy.any { it.id == attachment.id } }) {
+            "Manifest anatomical definitions and surface attachments do not match."
         }
         require(manifest.generator == CharacterBuildService.GENERATOR_ID) {
             "Unsupported character mesh generator: ${manifest.generator}."

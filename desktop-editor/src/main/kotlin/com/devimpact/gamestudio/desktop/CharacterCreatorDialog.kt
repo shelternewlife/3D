@@ -375,6 +375,7 @@ fun CharacterCreatorDialog(
                                 skeletalFacialRig = generated
                                 skeletalFacialBindMesh = bind
                                 skeletalFacialPoses = List(generated.joints.size) { FacialJointPose() }
+                                skeletalFacialActionUnits = emptyMap()
                                 editableMesh = AnatomicalFacialRigging.deform(bind, generated, skeletalFacialPoses)
                                 error = null
                             }.onFailure { error = "Anatomical skeletal rig generation failed: ${it.message}" }
@@ -387,6 +388,7 @@ fun CharacterCreatorDialog(
                                 val rig = skeletalFacialRig ?: kotlin.error("Generate the skeletal facial rig first.")
                                 val bind = skeletalFacialBindMesh ?: kotlin.error("Skeletal facial bind mesh is missing.")
                                 skeletalFacialPoses = List(rig.joints.size) { FacialJointPose() }
+                                skeletalFacialActionUnits = emptyMap()
                                 editableMesh = AnatomicalFacialRigging.deform(bind, rig, skeletalFacialPoses)
                                 error = null
                             }.onFailure { error = "Skeletal facial reset failed: ${it.message}" }

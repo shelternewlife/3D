@@ -577,6 +577,11 @@ fun CharacterCreatorDialog(
                             error = "Generated character has no editable skin primitive: ${it.message}"
                             null
                         }
+                        // Use the generated skin primitive as the actual face/body editing mesh.
+                        editableMesh = muscleBindMesh
+                        facialBindMesh = null
+                        facialRig = null
+                        facialExpressions = null
                         muscleActivations = CharacterMuscleGroup.values().associateWith { 0f }
                         muscleReport = null
                     }

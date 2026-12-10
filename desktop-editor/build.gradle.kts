@@ -13,6 +13,8 @@ dependencies {
     implementation(compose.material3)
     implementation(compose.materialIconsExtended)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
 
     // LWJGLX provides the AWTGLCanvas / GLData integration used by the
     // embedded preview. Its published POM can propagate the unresolved

@@ -33,4 +33,12 @@ class RuntimeDiagnosticsTest {
   val a=pool.acquire();a.append("data");assertTrue(pool.release(a));val b=pool.acquire()
   assertSame(a,b);assertEquals(1L,pool.stats().reused);pool.release(b);assertEquals(1,pool.trim(0))
  }
+ @Test fun capacityControllerBoundsPopulationsAndNetworkPressure() {
+  val c=RuntimeCapacityController(2,3,4,100,1000)
+  assertTrue(c.reserveCharacters(2));assertFalse(c.reserveCharacters())
+  assertTrue(c.reserveObjects(3));assertEquals(4,c.reserveParticles(10))
+  assertFalse(c.reserveNetworkBytes(101,100));assertTrue(c.reserveNetworkBytes(100,100))
+  assertEquals(RuntimePressureLevel.CRITICAL,c.snapshot(100,950,1000).pressure)
+  assertEquals(2,c.releaseCharacters(5));assertEquals(3,c.releaseObjects(5));assertEquals(4,c.releaseParticles(9))
+ }
 }

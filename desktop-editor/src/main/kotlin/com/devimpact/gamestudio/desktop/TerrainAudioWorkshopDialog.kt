@@ -131,16 +131,13 @@ internal fun TerrainAudioWorkshopDialog(
     }
 
     fun createRoad() {
-        val points = roadPath.split(';').mapNotNull { token ->
+        val points = roadPath.split(';').map { token ->
             val pair = token.trim().split(',')
-            if (pair.size != 2) null else {
-                val x = pair[0].trim().toFloatOrNull() ?: error("Road points must use x,z pairs separated by commas.")
-                val z = pair[1].trim().toFloatOrNull() ?: error("Road points must use finite x,z coordinates.")
-                require(x.isFinite() && z.isFinite())
-                Float3(x, 0f, z)
-            }
+            require(pair.size == 2) { "Every road point must use an x,z pair." }
+            val x = pair[0].trim().toFloatOrNull()?.takeIf { it.isFinite() } ?: error("Road X must be finite.")
+            val z = pair[1].trim().toFloatOrNull()?.takeIf { it.isFinite() } ?: error("Road Z must be finite.")
+            Float3(x, 0f, z)
         }
-        require(points.size >= 2) { "Enter at least two road points, e.g. 0,0; 0,20; 20,20." }
         val width = roadWidth.toFloatOrNull()?.takeIf { it.isFinite() && it in 0.5f..100f } ?: error("Road width must be between 0.5 and 100.")
         val mesh = TerrainAuthoring3D.buildRoad(points, width)
         val color = Float3(0.18f, 0.19f, 0.20f)
@@ -288,7 +285,7 @@ internal fun TerrainAudioWorkshopDialog(
                     OutlinedTextField(roughness, { roughness = it }, label = { Text("Roughness (0–1)") }, modifier = Modifier.weight(1f), singleLine = true)
                     Button(onClick = { runCatching { applyMaterial() }.onFailure { result = it.message ?: "Material update failed." } }) { Text("Save & Apply") }
                 }
-                Text("Transparency/opacity editing is not yet wired to the editor's primitive MaterialComponent. Imported glTF materials retain their own alphaMode and alpha factor.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Primitive MaterialComponent still has no opacity channel. The imported glTF editor below writes baseColor alpha and BLEND mode into .gltf source material data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 HorizontalDivider()
                 HorizontalDivider()
                 Text("Texture editing • pixel-level tint and brightness; source preserved", style = MaterialTheme.typography.titleMedium)

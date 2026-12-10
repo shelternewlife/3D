@@ -332,6 +332,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showGameplayScriptEditor by remember { mutableStateOf(false) }
     var showGameplayPluginManager by remember { mutableStateOf(false) }
     var showProjectBrowser by remember { mutableStateOf(false) }
+    var showProjectVersionHistory by remember { mutableStateOf(false) }
     var showToolsWorkbench by remember { mutableStateOf(false) }
     var helpTopic by remember { mutableStateOf<String?>(null) }
     var activeToolsTool by remember { mutableStateOf("Tool Manager") }
@@ -1341,6 +1342,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             }
 
             DevImpactProjectStore.recordRecentProject(projectRoot)
+            val savedRevision = ProjectVersionControl(projectRoot).createSnapshot(if (saveAll) "Save All" else "Save")
             activeSceneFile = targetScene
             if (savedSpecifications.none { it.original }) {
                 val original = File(projectRoot, "specifications/original.txt")
@@ -1349,9 +1351,9 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             ConsoleLogStore.info("Project", "Saved project: " + projectRoot.name + ", specifications and active scene: " + targetScene.name)
             status = if (saveAll) {
                 "Save All completed: " + projectRoot.name + ". Working specifications, " + savedSceneCount +
-                    " scene file(s), active scene marker, project settings and recent-project history were flushed."
+                    " scene file(s), active scene marker, settings and revision " + savedRevision.id + " were saved."
             } else {
-                "Project saved successfully: " + projectRoot.name + ". Working specifications, active scene and recent-project history are up to date."
+                "Project saved successfully: " + projectRoot.name + ". Revision " + savedRevision.id + " records the saved project files."
             }
         } catch (e: Exception) {
             ConsoleLogStore.error("Project", "Save failed: " + e.stackTraceToString())
@@ -1372,6 +1374,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
             sceneUndoIndex = 0
             selectedGameObjectId = gameObjectScene.objects.firstOrNull()?.id
             projectDirectory = validatedDirectory
+            ProjectVersionControl(validatedDirectory).ensureBaseline()
             GameplayPluginManagerRegistry.activate(validatedDirectory)
             val physicsProperties = readProjectSettings(directory)
             PhysicsSettingsRuntime.apply(
@@ -1794,6 +1797,11 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                     } catch (e: Exception) {
                         status = "Could not manage recent projects: ${e.message}"
                     }
+                }
+                "Project Version History" -> {
+                    val current = projectDirectory
+                    if (current == null) status = "Open or create a project before viewing version history."
+                    else showProjectVersionHistory = true
                 }
                 "Project Browser" -> {
                     val current = projectDirectory
@@ -3421,6 +3429,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 onStatus = { status = it }
             )
         } else showProjectBrowser = false
+    }
+
+    if (showProjectVersionHistory) {
+        projectDirectory?.let { currentProject ->
+            ProjectVersionHistoryDialog(currentProject, { status = it }, { showProjectVersionHistory = false })
+        } ?: run { showProjectVersionHistory = false }
     }
 
     if (showGameplayScriptEditor) {

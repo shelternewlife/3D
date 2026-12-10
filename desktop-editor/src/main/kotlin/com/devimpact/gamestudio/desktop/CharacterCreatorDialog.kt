@@ -217,6 +217,13 @@ fun CharacterCreatorDialog(
                     editableMesh = loaded.editableMesh
                     textureAssets = loaded.assets.filterKeys { it.startsWith("textures/") }
                     materialBindings = loaded.manifest.materialBindings
+                    loaded.manifest.materialBindings.firstOrNull()?.let { binding ->
+                        materialSlot = binding.slot
+                        materialTarget = binding.materialName
+                    } ?: run {
+                        materialSlot = CharacterMaterialSlot.BASE_COLOR
+                        materialTarget = "*"
+                    }
                     error = null
                 }) { Text("Load Character") }
                 OutlinedButton(onClick = {

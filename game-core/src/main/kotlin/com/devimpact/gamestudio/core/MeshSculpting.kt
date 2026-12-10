@@ -36,7 +36,7 @@ data class EditableMesh(
     val triangleCount: Int get() = indices.size / 3
 }
 
-enum class SculptBrush { INFLATE, DEFLATE, SMOOTH, FLATTEN, PINCH, CLAY, CREASE }
+enum class MeshSculptBrush { INFLATE, DEFLATE, SMOOTH, FLATTEN, PINCH, CLAY, CREASE }
 
 /** CPU mesh editing operations. Every operation returns a new mesh and never mutates its input. */
 object MeshSculpting {
@@ -58,7 +58,7 @@ object MeshSculpting {
         center: Float3,
         radius: Float,
         strength: Float,
-        brush: SculptBrush
+        brush: MeshSculptBrush
     ): EditableMesh {
         require(radius.isFinite() && radius > 0f && radius <= 100f)
         require(strength.isFinite() && strength in 0f..2f)
@@ -73,17 +73,17 @@ object MeshSculpting {
                 val falloff = t * t * (3f - 2f * t)
                 val amount = strength * falloff
                 when (brush) {
-                    SculptBrush.INFLATE, SculptBrush.DEFLATE -> {
-                        val sign = if (brush == SculptBrush.INFLATE) 1f else -1f
+                    MeshSculptBrush.INFLATE, MeshSculptBrush.DEFLATE -> {
+                        val sign = if (brush == MeshSculptBrush.INFLATE) 1f else -1f
                         val normal = normals[index]
                         Float3(point.x + normal.x * amount * sign, point.y + normal.y * amount * sign, point.z + normal.z * amount * sign)
                     }
-                    SculptBrush.PINCH -> Float3(
+                    MeshSculptBrush.PINCH -> Float3(
                         point.x - dx / max(distance, 0.0001f) * amount,
                         point.y - dy / max(distance, 0.0001f) * amount,
                         point.z - dz / max(distance, 0.0001f) * amount
                     )
-                    SculptBrush.FLATTEN -> {
+                    MeshSculptBrush.FLATTEN -> {
                         val normal = normals[index]
                         val signedDistance = dx * normal.x + dy * normal.y + dz * normal.z
                         Float3(
@@ -92,12 +92,12 @@ object MeshSculpting {
                             point.z - normal.z * signedDistance * amount
                         )
                     }
-                    SculptBrush.CLAY -> {
+                    MeshSculptBrush.CLAY -> {
                         val normal = normals[index]
                         val push = amount * 0.72f
                         Float3(point.x + normal.x * push, point.y + normal.y * push, point.z + normal.z * push)
                     }
-                    SculptBrush.CREASE -> {
+                    MeshSculptBrush.CREASE -> {
                         val inward = amount * 0.65f
                         Float3(
                             point.x - dx / max(distance, 0.0001f) * inward,
@@ -105,11 +105,11 @@ object MeshSculpting {
                             point.z - dz / max(distance, 0.0001f) * inward
                         )
                     }
-                    SculptBrush.SMOOTH -> point
+                    MeshSculptBrush.SMOOTH -> point
                 }
             }
         }
-        return if (brush == SculptBrush.SMOOTH) smooth(mesh, radius, strength.coerceAtMost(1f), center) else mesh.copy(vertices = updated)
+        return if (brush == MeshSculptBrush.SMOOTH) smooth(mesh, radius, strength.coerceAtMost(1f), center) else mesh.copy(vertices = updated)
     }
 
     fun smooth(mesh: EditableMesh, radius: Float = 100f, strength: Float = 0.5f, center: Float3? = null): EditableMesh {
@@ -183,7 +183,7 @@ object MeshSculpting {
     }
 
     /** Locally increases triangle density around the brush before applying a sculpt stroke. */
-    fun applyDynamicBrush(mesh: EditableMesh, center: Float3, radius: Float, strength: Float, brush: SculptBrush): EditableMesh {
+    fun applyDynamicBrush(mesh: EditableMesh, center: Float3, radius: Float, strength: Float, brush: MeshSculptBrush): EditableMesh {
         require(radius.isFinite() && radius > 0f && strength.isFinite() && strength in 0f..2f)
         val dense = subdivideNear(mesh, center, radius, maxVertices = 100_000)
         return applyBrush(dense, center, radius, strength, brush)

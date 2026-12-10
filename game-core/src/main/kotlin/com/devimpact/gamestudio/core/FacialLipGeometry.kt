@@ -46,7 +46,12 @@ data class LipGeometryDeformationReport(
     val affectedVertexCount: Int,
     val maximumDisplacement: Float,
     val topologyPreserved: Boolean,
-    val validation: LipGeometryValidation
+    val validation: LipGeometryValidation,
+    val testedContactSamples: Int = 0,
+    val penetrations: Int = 0,
+    val correctedContactSamples: Int = 0,
+    val minimumGap: Float = 0f,
+    val contactConstraintSatisfied: Boolean = false
 )
 
 data class LipGeometryValidation(
@@ -126,10 +131,10 @@ object FacialLipGeometry {
                 val atCorner = i == 0 || i == SEGMENTS
                 upper[row][i] = if (atCorner) {
                     if (i == 0) leftCorner else rightCorner
-                } else addVertex(x, upperY, z, i.toFloat() / SEGMENTS, 1f - f * 0.5f)
+                } else addVertex(x, upperY, z, i.toFloat() / SEGMENTS, if (row == 2) 0.5001f else 1f - f * 0.5f)
                 lower[row][i] = if (atCorner) {
                     if (i == 0) leftCorner else rightCorner
-                } else addVertex(x, lowerY, z, i.toFloat() / SEGMENTS, f * 0.5f)
+                } else addVertex(x, lowerY, z, i.toFloat() / SEGMENTS, if (row == 2) 0.4999f else f * 0.5f)
             }
         }
 
@@ -199,7 +204,7 @@ object FacialLipGeometry {
         val centerY = (minY + maxY) * 0.5f
         val leftCorner = if (controls.symmetry) (controls.leftCorner + controls.rightCorner) * 0.5f else controls.leftCorner
         val rightCorner = if (controls.symmetry) leftCorner else controls.rightCorner
-        val vertices = bind.vertices.map { vertex ->
+        val displacedVertices = bind.vertices.map { vertex ->
             val u = vertex.uv.first.coerceIn(0f, 1f)
             val v = vertex.uv.second.coerceIn(0f, 1f)
             val t = u * 2f - 1f
@@ -222,10 +227,41 @@ object FacialLipGeometry {
                 y -= controls.lowerThickness * arch * region * height * 0.18f
                 y += controls.compression * arch * height * 0.055f
             }
-            y += corner * sideWeight * arch * height * 0.16f
+            y += corner * sideWeight * (0.25f + 0.75f * arch) * height * 0.16f
             val z = vertex.position.z - (controls.protrusion * 0.10f + controls.pucker * 0.12f) * arch * region * height
             vertex.copy(position = Vec3(x, y, z))
         }
+        val vertices = displacedVertices.toMutableList()
+        var testedContactSamples = 0
+        var penetrations = 0
+        var correctedContactSamples = 0
+        var minimumGap = Float.POSITIVE_INFINITY
+        val upperInner = vertices.indices.filter { vertices[it].uv.second > 0.5f && vertices[it].uv.second < 0.501f }
+        val lowerInner = vertices.indices.filter { vertices[it].uv.second < 0.5f && vertices[it].uv.second > 0.499f }
+        upperInner.forEach { upperIndex ->
+            val upperUv = vertices[upperIndex].uv
+            val lowerIndex = lowerInner.firstOrNull {
+                abs(vertices[it].uv.first - upperUv.first) < 1e-6f &&
+                    abs(vertices[it].uv.second + upperUv.second - 1f) < 1e-5f
+            } ?: return@forEach
+            val upperPosition = vertices[upperIndex].position
+            val lowerPosition = vertices[lowerIndex].position
+            val arch = sin(upperUv.first * PI).toFloat().coerceAtLeast(0f)
+            val requiredGap = height * 0.004f * arch
+            val gap = upperPosition.y - lowerPosition.y
+            testedContactSamples++
+            if (gap < requiredGap) {
+                penetrations++
+                val midpoint = (upperPosition.y + lowerPosition.y) * 0.5f
+                vertices[upperIndex] = vertices[upperIndex].copy(position = upperPosition.copy(y = midpoint + requiredGap * 0.5f))
+                vertices[lowerIndex] = vertices[lowerIndex].copy(position = lowerPosition.copy(y = midpoint - requiredGap * 0.5f))
+                correctedContactSamples++
+            }
+            val correctedGap = vertices[upperIndex].position.y - vertices[lowerIndex].position.y
+            minimumGap = minOf(minimumGap, correctedGap)
+        }
+        val contactConstraintSatisfied = testedContactSamples > 0 &&
+            minimumGap >= -1e-6f && correctedContactSamples >= penetrations
         val normalSums = MutableList(vertices.size) { Vec3() }
         bind.indices.toList().chunked(3).filter { it.size == 3 && it.all { index -> index in vertices.indices } }.forEach { tri ->
             val a = vertices[tri[0]].position
@@ -256,9 +292,16 @@ object FacialLipGeometry {
             affected, maxDisplacement,
             bind.indices.contentEquals(posed.indices) && bind.quadFaces == posed.quadFaces &&
                 bind.quadFeatureLoops == posed.quadFeatureLoops && bind.vertices.size == posed.vertices.size,
-            validation
+            validation,
+            testedContactSamples,
+            penetrations,
+            correctedContactSamples,
+            if (minimumGap.isFinite()) minimumGap else 0f,
+            contactConstraintSatisfied
         )
-        require(report.topologyPreserved && validation.isValid) { "Lip deformation violated topology validation: $validation" }
+        require(report.topologyPreserved && validation.isValid && contactConstraintSatisfied) {
+            "Lip deformation violated topology/contact validation: $validation, minGap=$minimumGap"
+        }
         return posed to report
     }
 

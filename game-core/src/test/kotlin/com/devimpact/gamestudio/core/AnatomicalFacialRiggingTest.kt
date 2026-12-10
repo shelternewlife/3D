@@ -23,7 +23,8 @@ class AnatomicalFacialRiggingTest {
         assertTrue(rig.joints.any { it.id == "jaw" })
         assertTrue(rig.joints.any { it.id == "left_eye" })
         assertTrue(rig.joints.any { it.id == "right_eye" })
-        assertTrue(rig.weights.influences.any { it.isNotEmpty() })
+        assertTrue(rig.weights.influences.all { it.isNotEmpty() })
+        assertTrue(rig.constraints.containsKey("jaw"))
         rig.weights.influences.filter { it.isNotEmpty() }.forEach { row ->
             assertEquals(1f, row.sumOf { it.weight.toDouble() }.toFloat(), 0.0001f)
             assertTrue(row.size <= 4)
@@ -52,6 +53,26 @@ class AnatomicalFacialRiggingTest {
         assertEquals(mesh.quadFaces, deformed.quadFaces)
         assertEquals(mesh.uvSets, deformed.uvSets)
         assertEquals(mesh.cornerUvSets, deformed.cornerUvSets)
+    }
+
+    @Test
+    fun anatomicalJointConstraintsClampJawRotationAndTranslation() {
+        val rig = AnatomicalFacialRigging.generate(skinMesh())
+        val jawIndex = rig.joints.indexOfFirst { it.id == "jaw" }
+        val poses = List(rig.joints.size) { index ->
+            if (index == jawIndex) FacialJointPose(
+                translation = Float3(10f, -10f, 10f),
+                rotation = listOf(kotlin.math.sin(1.2f), 0f, 0f, kotlin.math.cos(1.2f))
+            ) else FacialJointPose()
+        }
+        val constrained = AnatomicalFacialRigging.constrainPoses(rig, poses)[jawIndex]
+        val angle = 2f * kotlin.math.atan2(constrained.rotation[0], constrained.rotation[3])
+        val limits = rig.constraints.getValue("jaw")
+        assertTrue(angle <= limits.maxRotationRadians.x + 0.0001f)
+        assertTrue(angle >= limits.minRotationRadians.x - 0.0001f)
+        assertEquals(limits.maxTranslation.x, constrained.translation.x, 0.0001f)
+        assertEquals(limits.minTranslation.y, constrained.translation.y, 0.0001f)
+        assertEquals(limits.maxTranslation.z, constrained.translation.z, 0.0001f)
     }
 
     @Test

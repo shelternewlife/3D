@@ -413,7 +413,7 @@ class GameObjectSceneTest {
         val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
         val mesh = EditableMesh(
             vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
-            indices = skin.indices,
+            indices = skin.indices.toList(),
             quadFaces = skin.quadFaces
         )
         scene.setEditableMesh(character.id, mesh)
@@ -434,7 +434,7 @@ class GameObjectSceneTest {
         val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
         val bind = EditableMesh(
             vertices = skin.vertices.map { Float3(it.position.x, it.position.y, it.position.z) },
-            indices = skin.indices,
+            indices = skin.indices.toList(),
             quadFaces = skin.quadFaces
         )
         scene.setEditableMesh(character.id, bind)
@@ -466,7 +466,7 @@ class GameObjectSceneTest {
         val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
         val mesh = EditableMesh(
             vertices = skin.vertices.map { Float3(it.position.x,it.position.y,it.position.z) },
-            indices = skin.indices,
+            indices = skin.indices.toList(),
             quadFaces = skin.quadFaces
         )
         scene.setEditableMesh(character.id,mesh)

@@ -982,23 +982,27 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                 val gpuSkinning = palette.isNotEmpty() && !cpuSkinFallback
                 gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { mesh ->
                     val needsCpuDeformation = cpuSkinFallback || morphWeights.any { it != 0f }
-                    if (needsCpuDeformation) {
+                    val upload = if (needsCpuDeformation) {
                         val deformed = GltfSkinning.deformOnCpu(
                             mesh.sourceVertices, mesh.morphTargets, morphWeights,
                             if (cpuSkinFallback) palette else emptyList()
                         )
-                        val upload = mesh.sourceVertexData.copyOf()
-                        deformed.forEachIndexed { vertexIndex, vertex ->
-                            val offset = vertexIndex * 30
-                            upload[offset] = vertex.position.x
-                            upload[offset + 1] = vertex.position.y
-                            upload[offset + 2] = vertex.position.z
+                        mesh.sourceVertexData.copyOf().also { data ->
+                            deformed.forEachIndexed { vertexIndex, vertex ->
+                                val offset = vertexIndex * 30
+                                data[offset] = vertex.position.x
+                                data[offset + 1] = vertex.position.y
+                                data[offset + 2] = vertex.position.z
+                            }
                         }
-                        val vertexData = ByteBuffer.allocateDirect(upload.size * 4)
-                            .order(ByteOrder.nativeOrder()).asFloatBuffer().put(upload).apply { position(0) }
-                        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
-                        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData, GLES30.GL_STREAM_DRAW)
-                    }
+                    } else mesh.sourceVertexData
+                    val vertexData = ByteBuffer.allocateDirect(upload.size * 4)
+                        .order(ByteOrder.nativeOrder()).asFloatBuffer().put(upload).apply { position(0) }
+                    GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
+                    GLES30.glBufferData(
+                        GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData,
+                        if (needsCpuDeformation) GLES30.GL_STREAM_DRAW else GLES30.GL_DYNAMIC_DRAW
+                    )
                     GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
                     GLES30.glEnableVertexAttribArray(0)
                     GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 120, 0)

@@ -428,6 +428,7 @@ data class GameObject(
     /** Immutable source surface used to reevaluate the anatomical facial pose without cumulative drift. */
     var anatomicalFacialBindMesh: EditableMesh? = null,
     var anatomicalFacialPose: List<FacialJointPose> = emptyList(),
+    var anatomicalFacialActionUnits: Map<String, Float> = emptyMap(),
     /** Bilateral TMJ kinematics and muscle-driven jaw state, serialized with the character. */
     var mandibleRig: MandibleRig? = null,
     var mandibleBindMesh: EditableMesh? = null,
@@ -2357,6 +2358,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.anatomicalFacialRig = null
         obj.anatomicalFacialBindMesh = null
         obj.anatomicalFacialPose = emptyList()
+        obj.anatomicalFacialActionUnits = emptyMap()
     }
 
     /** Generates bilateral condylar landmarks, lower-jaw influence weights and muscle attachments. */
@@ -2489,7 +2491,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         id: String,
         rig: AnatomicalFacialRig?,
         bindMesh: EditableMesh?,
-        poses: List<FacialJointPose>
+        poses: List<FacialJointPose>,
+        actionUnits: Map<String, Float> = emptyMap()
     ) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.type == GameObjectType.CHARACTER) { "Anatomical facial rig requires a CHARACTER object." }
@@ -2500,6 +2503,7 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.anatomicalFacialRig = null
             obj.anatomicalFacialBindMesh = null
             obj.anatomicalFacialPose = emptyList()
+            obj.anatomicalFacialActionUnits = emptyMap()
             return
         }
         val bind = requireNotNull(bindMesh)
@@ -2508,9 +2512,14 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         }
         require(rig.weights.vertexCount == bind.vertices.size) { "Anatomical facial skin weights do not match the bind mesh." }
         require(poses.size == rig.joints.size) { "Anatomical facial pose count does not match the skeleton." }
+        val supportedActionUnits = setOf("AU1", "AU2", "AU4", "AU5", "AU6", "AU7", "AU9", "AU10", "AU12", "AU15", "AU17", "AU20", "AU23", "AU25", "AU26", "AU27")
+        require(actionUnits.all { (key, value) -> key in supportedActionUnits && value.isFinite() && value in 0f..1f }) {
+            "Anatomical facial Action Unit weights are invalid."
+        }
         obj.anatomicalFacialRig = rig
         obj.anatomicalFacialBindMesh = bind
         obj.anatomicalFacialPose = AnatomicalFacialRigging.constrainPoses(rig, poses)
+        obj.anatomicalFacialActionUnits = actionUnits.toMap()
         obj.editableMesh = AnatomicalFacialRigging.deform(bind, rig, obj.anatomicalFacialPose)
     }
 

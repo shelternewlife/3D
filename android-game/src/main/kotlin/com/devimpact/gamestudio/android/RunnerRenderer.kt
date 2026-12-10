@@ -1390,8 +1390,15 @@ class RunnerRenderer(
         }
         gltfMeshes.clear()
         next.primitives.forEach { primitive ->
-            val morphPositionTexture = uploadMorphDeltaTexture(primitive.vertices.size, primitive.morphTargets) { it.positionDeltas }
-            val morphNormalTexture = uploadMorphDeltaTexture(primitive.vertices.size, primitive.morphTargets) { it.normalDeltas }
+            var morphPositionTexture = uploadMorphDeltaTexture(primitive.vertices.size, primitive.morphTargets) { it.positionDeltas }
+            var morphNormalTexture = uploadMorphDeltaTexture(primitive.vertices.size, primitive.morphTargets) { it.normalDeltas }
+            if (morphPositionTexture == 0 || morphNormalTexture == 0) {
+                intArrayOf(morphPositionTexture, morphNormalTexture).filter { it != 0 }.forEach {
+                    GLES30.glDeleteTextures(1, intArrayOf(it), 0)
+                }
+                morphPositionTexture = 0
+                morphNormalTexture = 0
+            }
             val interleaved = FloatArray(primitive.vertices.size * 30)
             primitive.vertices.forEachIndexed { index, vertex ->
                 val offset = index * 30
@@ -1525,7 +1532,7 @@ class RunnerRenderer(
         val cpuFallback = palette.size > 48
         val gpuSkinning = palette.isNotEmpty() && !cpuFallback
         val activeMorphCount = minOf(morphWeights.size, mesh.morphTargets.size, 16)
-        val gpuMorphing = !cpuFallback && activeMorphCount > 0 &&
+        val gpuMorphing = !cpuFallback && mesh.morphTargets.size <= 16 && activeMorphCount > 0 &&
             morphWeights.take(activeMorphCount).any { it != 0f } &&
             mesh.morphPositionTexture != 0 && mesh.morphNormalTexture != 0
         GLES30.glUniform1i(skinningLocation, if (gpuSkinning) 1 else 0)

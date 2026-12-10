@@ -563,12 +563,23 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glEnableVertexAttribArray(1)
         GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 24, vertices)
 
+        val transparentGltfDraws = mutableListOf<Pair<Float, () -> Unit>>()
         activeGltf?.let { modelData ->
             val pose = GltfSkinning.evaluate(modelData, elapsedSeconds, primaryAnimation, secondaryAnimation, animationBlendWeight)
             modelData.nodes.forEachIndexed { nodeIndex, node ->
                 val meshIndex = node.meshIndex ?: return@forEachIndexed
                 gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { mesh ->
-                    drawImportedPrimitive(mesh, pose.worldMatrices[nodeIndex], pose.skinMatrices(nodeIndex), pose.morphWeights(nodeIndex))
+                    val transform = pose.worldMatrices[nodeIndex]
+                    val palette = pose.skinMatrices(nodeIndex)
+                    val morphWeights = pose.morphWeights(nodeIndex)
+                    if (mesh.color[3] < 0.999f) {
+                        val worldPosition = Vec3(transform[12], transform[13], transform[14])
+                        transparentGltfDraws += distanceSquared(worldPosition, camera.position) to {
+                            drawImportedPrimitive(mesh, transform, palette, morphWeights)
+                        }
+                    } else {
+                        drawImportedPrimitive(mesh, transform, palette, morphWeights)
+                    }
                 }
             }
         }
@@ -652,6 +663,13 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
                     metallic = material.metallic, roughness = material.roughness,
                     emissive = maxOf(material.emissive.x, material.emissive.y, material.emissive.z), alpha = material.opacity)
             }
+            GLES30.glDepthMask(true)
+        }
+        if (transparentGltfDraws.isNotEmpty()) {
+            GLES30.glEnable(GLES30.GL_BLEND)
+            GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+            GLES30.glDepthMask(false)
+            transparentGltfDraws.sortedByDescending { it.first }.forEach { it.second.invoke() }
             GLES30.glDepthMask(true)
         }
         particles.update(dt).forEach { particle ->
@@ -741,7 +759,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         val dx = sunDirection.x / directionLength
         val dy = sunDirection.y / directionLength
         val dz = sunDirection.z / directionLength
-        val eye = Vec3(center.x - dx * 90f, center.y - dy * 90f, center.z - dz * 90f)
+        // The lighting vector points from each surface toward the sun, so place the light camera on that side.
+        val eye = Vec3(center.x + dx * 90f, center.y + dy * 90f, center.z + dz * 90f)
         val lightView = FloatArray(16)
         val lightProjection = FloatArray(16)
         Matrix.setLookAtM(lightView, 0, eye.x, eye.y, eye.z, center.x, center.y, center.z, 0f, 1f, 0f)
@@ -749,6 +768,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         Matrix.multiplyMM(lightViewProjection, 0, lightProjection, 0, lightView, 0)
 
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, shadowFramebuffer)
+        GLES30.glDepthMask(true)
         GLES30.glViewport(0, 0, shadowResolution, shadowResolution)
         GLES30.glClear(GLES30.GL_DEPTH_BUFFER_BIT)
         GLES30.glEnable(GLES30.GL_DEPTH_TEST)

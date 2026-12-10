@@ -20,6 +20,8 @@ internal fun ProjectVersionHistoryDialog(projectDirectory:File,onStatus:(String)
     var compareId by remember(versions) { mutableStateOf(versions.getOrNull(versions.lastIndex-1)?.id) }
     var label by remember { mutableStateOf("Revision") }
     var changes by remember { mutableStateOf<List<ProjectFileChange>>(emptyList()) }
+    var diffText by remember { mutableStateOf("") }
+    var diffAgainstWorking by remember { mutableStateOf(true) }
     var restorePlan by remember { mutableStateOf<ProjectRestorePlan?>(null) }
     var message by remember { mutableStateOf("Immutable file snapshots, SHA-256 comparison and conflict-aware restoration.") }
 
@@ -64,10 +66,10 @@ internal fun ProjectVersionHistoryDialog(projectDirectory:File,onStatus:(String)
                 }
                 Text("Compare file contents",style=MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Button(enabled=selectedId!=null,onClick={ selectedId?.let { changes=control.compareWithWorkingTree(it) } }) { Text("Compare with current files") }
+                    Button(enabled=selectedId!=null,onClick={ selectedId?.let { changes=control.compareWithWorkingTree(it); diffAgainstWorking=true; diffText="" } }) { Text("Compare with current files") }
                     OutlinedButton(enabled=selectedId!=null && compareId!=null,onClick={
                         val a=compareId; val b=selectedId
-                        if(a!=null && b!=null) changes=control.compare(a,b)
+                        if(a!=null && b!=null) { changes=control.compare(a,b); diffAgainstWorking=false; diffText="" }
                     }) { Text("Compare revisions") }
                 }
                 versions.filter { it.id!=selectedId }.forEach { version ->
@@ -79,7 +81,18 @@ internal fun ProjectVersionHistoryDialog(projectDirectory:File,onStatus:(String)
                 if(changes.isNotEmpty()) {
                     Text("Detected file changes: ${changes.size}",style=MaterialTheme.typography.titleSmall)
                     changes.take(250).forEach { item ->
-                        Text("${item.kind}: ${item.path} (${item.beforeBytes?: "—"} → ${item.afterBytes?: "—"} bytes)")
+                        TextButton(onClick={
+                            diffText=runCatching {
+                                if(diffAgainstWorking) control.textDiffWithWorkingTree(selectedId!!,item.path)
+                                else control.textDiff(compareId!!,selectedId!!,item.path)
+                            }.getOrElse { "Could not compare file: ${it.message}" }
+                        }) { Text("${item.kind}: ${item.path} (${item.beforeBytes?: "—"} → ${item.afterBytes?: "—"} bytes)") }
+                    }
+                    if(diffText.isNotBlank()) {
+                        Text("Selected file content diff",style=MaterialTheme.typography.titleSmall)
+                        Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.surfaceVariant) {
+                            Text(diffText,Modifier.padding(8.dp),style=MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
                 Divider()

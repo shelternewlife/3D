@@ -65,6 +65,9 @@ class MainActivity : Activity() {
     private val importFolderRequestCode = 7313
     private val sceneImportRequestCode = 7318
     private val sceneExportRequestCode = 7319
+    private val characterPackageImportRequestCode = 7320
+    private val characterPackageExportRequestCode = 7321
+    private lateinit var activeCharacterPackageFile: java.io.File
     @Volatile private var activeImportedSceneDocument: GameObjectSceneDocument? = null
     private lateinit var platformSceneFile: java.io.File
     private val inputScheme get() = BuildConfig.DEVIMPACT_INPUT_SCHEME.lowercase()
@@ -118,6 +121,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         platformSceneFile = java.io.File(filesDir, "gplatform-scenes/last.scene.json")
+        activeCharacterPackageFile = java.io.File(filesDir, "gplatform-characters/active.gcharacter")
         gameDataStore = GameDataStore(java.io.File(filesDir, "game-data"))
         livingWorldSaveFile = java.io.File(filesDir, "game-data/living-world/world.json")
         livingWorld = LivingWorldSimulationRuntime(seed = BuildConfig.VERSION_CODE.toLong())
@@ -313,6 +317,32 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val importCharacterPackageButton = Button(this).apply {
+            text = "CHARACTER IN"
+            setOnClickListener {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/octet-stream", "application/zip", "*/*"))
+                }
+                startActivityForResult(intent, characterPackageImportRequestCode)
+            }
+        }
+        val exportCharacterPackageButton = Button(this).apply {
+            text = "CHARACTER OUT"
+            setOnClickListener {
+                if (!activeCharacterPackageFile.isFile) {
+                    android.widget.Toast.makeText(this@MainActivity, "Import a .gcharacter package first.", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/octet-stream"
+                        putExtra(Intent.EXTRA_TITLE, "character.gcharacter")
+                    }
+                    startActivityForResult(intent, characterPackageExportRequestCode)
+                }
+            }
+        }
         val backupButton = Button(this).apply {
             text = "BACK UP GAME DATA"
             setOnClickListener {
@@ -375,6 +405,10 @@ class MainActivity : Activity() {
                 addView(importButton, LinearLayout.LayoutParams(-2, -2))
                 addView(importSceneButton, LinearLayout.LayoutParams(-2, -2))
                 addView(exportSceneButton, LinearLayout.LayoutParams(-2, -2))
+            }, LinearLayout.LayoutParams(-1, -2))
+            addView(LinearLayout(this@MainActivity).apply {
+                addView(importCharacterPackageButton, LinearLayout.LayoutParams(0, -2, 1f))
+                addView(exportCharacterPackageButton, LinearLayout.LayoutParams(0, -2, 1f))
             }, LinearLayout.LayoutParams(-1, -2))
             addView(worldButton, LinearLayout.LayoutParams(-1, -2))
             addView(survivalButton, LinearLayout.LayoutParams(-1, -2))
@@ -1175,6 +1209,37 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == characterPackageImportRequestCode) {
+            val temporaryPackage = java.io.File(cacheDir, "character-import-${System.currentTimeMillis()}.gcharacter")
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    temporaryPackage.outputStream().use { output -> input.copyTo(output) }
+                } ?: error("Could not read the selected character package.")
+                val loaded = com.devimpact.gamestudio.core.CharacterAssetPackageStore.load(temporaryPackage)
+                activeCharacterPackageFile.parentFile?.mkdirs()
+                temporaryPackage.copyTo(activeCharacterPackageFile, overwrite = true)
+                hud.text = "CHARACTER PACKAGE LOADED • ${loaded.manifest.definition.name} • ${loaded.model.vertexCount} VERTICES"
+                android.widget.Toast.makeText(this, "Character package verified and loaded.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Character package import failed.", android.widget.Toast.LENGTH_LONG).show()
+            } finally {
+                temporaryPackage.delete()
+            }
+            return
+        }
+        if (requestCode == characterPackageExportRequestCode) {
+            try {
+                check(activeCharacterPackageFile.isFile) { "No character package is loaded." }
+                val verified = com.devimpact.gamestudio.core.CharacterAssetPackageStore.load(activeCharacterPackageFile)
+                contentResolver.openOutputStream(uri)?.use { output ->
+                    activeCharacterPackageFile.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("Could not open the selected character package destination.")
+                android.widget.Toast.makeText(this, "Exported ${verified.manifest.definition.name} character package.", android.widget.Toast.LENGTH_LONG).show()
+            } catch (failure: Exception) {
+                android.widget.Toast.makeText(this, failure.message ?: "Character package export failed.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode == backupRequestCode) {
             try {
                 persistProgress()

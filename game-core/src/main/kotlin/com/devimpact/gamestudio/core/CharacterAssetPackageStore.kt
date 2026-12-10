@@ -267,13 +267,13 @@ object CharacterAssetPackageStore {
             is CharacterBuildResult.Failure -> error("Stored character definition is invalid: ${build.errors.joinToString("; ")}")
         }
         val posedModel = EyeballMotionSystem.apply(model, manifest.eyeMotion).first
-        val texturedModel = applyMaterialBindings(posedModel, assets, manifest.materialBindings)
+        val texturedModel = resolveMaterialBindings(posedModel, assets, manifest.materialBindings)
         return LoadedCharacterPackage(manifest, texturedModel, assets, manifest.editableMesh)
     }
 
 
     /** Resolves package asset references into the actual GltfMaterial texture slots consumed by renderers. */
-    private fun applyMaterialBindings(
+    fun resolveMaterialBindings(
         model: GltfModel,
         assets: Map<String, ByteArray>,
         bindings: List<CharacterMaterialAssetBinding>

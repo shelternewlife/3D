@@ -3897,6 +3897,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 } ?: scene.create(GameObjectType.CHARACTER, definition.name)
                                 target.name = definition.name
                                 scene.setEditableMesh(target.id, editableMesh)
+                                // Apply the exact facial authoring data from CharacterDefinition
+                                // after mesh assignment, which may invalidate rigs on topology changes.
+                                target.facialRig = definition.facialRig
+                                target.facialBlendShapes = definition.facialBlendShapes
                                 scene.subtree(target.id)
                                     .filter { it.id != target.id && it.name.startsWith("__gplatform_eye_") }
                                     .forEach { scene.remove(it.id) }

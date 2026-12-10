@@ -5,7 +5,7 @@ package com.devimpact.gamestudio.core
  * Procedural organ meshes are gameplay anatomy proxies, not clinical-grade anatomical models.
  */
 class MedicalSurgicalAnatomyRuntime {
-    private data class Visual(val rootId: String, val organId: String, val incisionId: String, val instrumentId: String)
+    private data class Visual(val rootId: String, val organId: String, val incisionId: String, val instrumentId: String, val durationSeconds: Float)
     private val visuals = linkedMapOf<String, Visual>()
 
     fun begin(scene: GameObjectScene, procedure: OrganProcedure): List<String> {
@@ -25,14 +25,14 @@ class MedicalSurgicalAnatomyRuntime {
         val instrument = scene.create(GameObjectType.CYLINDER, "Surgical instrument", root.id)
         instrument.material = MaterialComponent(Float3(0.72f, 0.76f, 0.8f), metallic = 0.82f, roughness = 0.2f)
         instrument.transform = ObjectTransform(Float3(-0.22f, 1.18f, 0.24f), Float3(0f, 0f, 28f), Float3(0.018f, 0.22f, 0.018f))
-        visuals[procedure.id] = Visual(root.id, organ.id, incision.id, instrument.id)
+        visuals[procedure.id] = Visual(root.id, organ.id, incision.id, instrument.id, procedure.remainingSeconds)
         return listOf(root.id, organ.id, incision.id, instrument.id)
     }
 
     fun advance(scene: GameObjectScene, procedure: OrganProcedure) {
         val visual = visuals[procedure.id] ?: return
-        val progress = if (procedure.durationSeconds <= 0f) 1f
-            else (procedure.elapsedSeconds / procedure.durationSeconds).coerceIn(0f, 1f)
+        val progress = if (visual.durationSeconds <= 0f) 1f
+            else ((visual.durationSeconds - procedure.remainingSeconds) / visual.durationSeconds).coerceIn(0f, 1f)
         scene.find(visual.instrumentId)?.let { instrument ->
             instrument.transform = instrument.transform.copy(
                 position = Float3(-0.22f + progress * 0.44f, 1.18f, 0.24f)

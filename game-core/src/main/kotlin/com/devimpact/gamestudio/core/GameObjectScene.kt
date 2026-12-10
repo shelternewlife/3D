@@ -2387,7 +2387,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
     fun setCharacterFacialAuthoringData(
         id: String,
         facialRig: FacialRigComponent?,
-        facialBlendShapes: FacialBlendShapeComponent?
+        facialBlendShapes: FacialBlendShapeComponent?,
+        facialBindMesh: EditableMesh?
     ) {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.type == GameObjectType.CHARACTER) { "Facial authoring data requires a CHARACTER object." }

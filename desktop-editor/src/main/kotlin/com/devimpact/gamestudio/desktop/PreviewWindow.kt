@@ -39,8 +39,6 @@ import java.awt.event.MouseWheelEvent
 import java.awt.event.ComponentAdapter
 import java.awt.event.ComponentEvent
 import java.io.File
-import java.io.ByteArrayInputStream
-import javax.imageio.ImageIO
 import javax.swing.JFileChooser
 import javax.swing.filechooser.FileNameExtensionFilter
 import java.nio.ByteBuffer
@@ -3170,7 +3168,6 @@ private class EmbeddedGameCanvas(
     private val importedModel = AtomicReference<GltfModel?>(null)
     private val generatedCharacterModel = AtomicReference<GltfModel?>(null)
     private val gltfRenderer = GltfDesktopRenderer()
-    private val characterMaterialTextureCache = mutableMapOf<Int, Int>()
     private val vehicleModelCache = mutableMapOf<String, Pair<Long, GltfModel>>()
     private val skyAtmosphere = GlslSkyAtmosphere()
     private val environmentWorldRuntime = EnvironmentWorldRuntime(EnvironmentWorldSettings()).apply {
@@ -4142,7 +4139,7 @@ private class EmbeddedGameCanvas(
                         } else if (obj.editableMesh != null) {
                             val source = obj.editableMesh!!
                             val deformed = deformObjectMesh(obj, source)
-                            if (!drawCharacterMaterialSet(obj.characterMaterialSet, deformed)) drawEditableMesh(deformed)
+                            if (!drawCharacterMaterialSet(obj.characterMaterialSet, deformed, elapsed)) drawEditableMesh(deformed)
                         } else {
                             val radius = settings.radius
                             val halfCylinder = (settings.height * 0.5f - radius).coerceAtLeast(0.05f)
@@ -4556,95 +4553,92 @@ private class EmbeddedGameCanvas(
     }
 
     /**
-     * Draws package-imported character submeshes with their own material and base-colour texture.
-     * Other embedded PBR maps remain serialized on the scene component for the PBR renderer path.
+     * Rebuilds a transient glTF draw model from the deformed scene mesh and persisted per-primitive
+     * material payload. The existing GltfDesktopRenderer then consumes every PBR texture slot.
      */
     private fun drawCharacterMaterialSet(
         materialSet: CharacterMaterialSetComponent?,
-        mesh: EditableMesh
+        mesh: EditableMesh,
+        elapsedSeconds: Float
     ): Boolean {
         if (materialSet == null) return false
-        val layers = materialSet.layers
-        if (layers.any { it.indexStart + it.indexCount > mesh.indices.size }) return false
+        if (materialSet.layers.any { it.indexStart + it.indexCount > mesh.indices.size }) return false
         val normals = MeshSculpting.vertexNormals(mesh)
-        layers.forEach { layer ->
-            val textureId = layer.baseColorImage?.let { bytes ->
-                val key = bytes.contentHashCode()
-                characterMaterialTextureCache[key] ?: run {
-                    val image = ImageIO.read(ByteArrayInputStream(bytes))
-                        ?: error("Unsupported character base-colour texture format for material '${layer.materialName}'.")
-                    val pixels = ByteBuffer.allocateDirect(image.width * image.height * 4).order(ByteOrder.nativeOrder())
-                    for (y in image.height - 1 downTo 0) for (x in 0 until image.width) {
-                        val argb = image.getRGB(x, y)
-                        pixels.put(((argb shr 16) and 255).toByte())
-                        pixels.put(((argb shr 8) and 255).toByte())
-                        pixels.put((argb and 255).toByte())
-                        pixels.put(((argb ushr 24) and 255).toByte())
-                    }
-                    pixels.flip()
-                    val id = glGenTextures()
-                    glBindTexture(GL_TEXTURE_2D, id)
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR)
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR)
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT)
-                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT)
-                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels)
-                    glBindTexture(GL_TEXTURE_2D, 0)
-                    characterMaterialTextureCache[key] = id
-                    id
-                }
+        val primitives = materialSet.layers.mapIndexed { layerIndex, layer ->
+            val vertices = (layer.indexStart until layer.indexStart + layer.indexCount).map { corner ->
+                val vertexIndex = mesh.indices[corner]
+                val position = mesh.vertices[vertexIndex]
+                val normal = normals[vertexIndex]
+                val uvSets = (0..7).mapNotNull { channel ->
+                    val uv = mesh.cornerUvSets[channel]?.get(corner)
+                        ?: mesh.uvSets[channel]?.get(vertexIndex)
+                    uv?.let { channel to it }
+                }.toMap()
+                val uv0 = uvSets[0] ?: (0f to 0f)
+                GltfVertex(
+                    position = Vec3(position.x, position.y, position.z),
+                    normal = Vec3(normal.x, normal.y, normal.z),
+                    uv = uv0,
+                    uvSets = uvSets.ifEmpty { mapOf(0 to uv0) }
+                )
             }
-            setMaterial(Material3D(
-                layer.materialName,
-                Vec3(layer.color.x, layer.color.y, layer.color.z),
+            fun binding(value: CharacterTextureBindingComponent) = GltfTextureBinding(
+                texCoord = value.texCoord,
+                offset = value.offset,
+                scale = value.scale,
+                rotation = value.rotation,
+                wrapS = value.wrapS,
+                wrapT = value.wrapT,
+                minFilter = value.minFilter,
+                magFilter = value.magFilter
+            )
+            val material = GltfMaterial(
+                name = layer.materialName,
+                baseColor = Vec3(layer.color.x, layer.color.y, layer.color.z),
+                alpha = layer.alpha,
                 metallic = layer.metallic,
                 roughness = layer.roughness,
-                emissive = Vec3(layer.emissive.x, layer.emissive.y, layer.emissive.z)
-            ))
-            if (textureId != null) {
-                glEnable(GL_TEXTURE_2D)
-                glBindTexture(GL_TEXTURE_2D, textureId)
-                glColor4f(1f, 1f, 1f, layer.alpha)
-            } else {
-                glDisable(GL_TEXTURE_2D)
-                glColor4f(layer.color.x, layer.color.y, layer.color.z, layer.alpha)
-            }
-            val translucent = layer.alpha < 0.999f
-            if (translucent) {
-                glEnable(GL_BLEND)
-                glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA)
-                glDepthMask(false)
-            }
-            glBegin(GL_TRIANGLES)
-            for (corner in layer.indexStart until layer.indexStart + layer.indexCount) {
-                val vertexIndex = mesh.indices[corner]
-                val point = mesh.vertices[vertexIndex]
-                val normal = normals[vertexIndex]
-                glNormal3f(normal.x, normal.y, normal.z)
-                if (textureId != null) {
-                    val uv = mesh.cornerUvSets[layer.baseColorTexCoord]?.get(corner)
-                        ?: mesh.uvSets[layer.baseColorTexCoord]?.get(vertexIndex)
-                        ?: (0f to 0f)
-                    val c = kotlin.math.cos(layer.baseColorUvRotation)
-                    val s = kotlin.math.sin(layer.baseColorUvRotation)
-                    val u = layer.baseColorUvOffset.first + c * layer.baseColorUvScale.first * uv.first -
-                        s * layer.baseColorUvScale.second * uv.second
-                    val v = layer.baseColorUvOffset.second + s * layer.baseColorUvScale.first * uv.first +
-                        c * layer.baseColorUvScale.second * uv.second
-                    glTexCoord2f(u, 1f - v)
-                }
-                glVertex3f(point.x, point.y, point.z)
-            }
-            glEnd()
-            if (textureId != null) {
-                glBindTexture(GL_TEXTURE_2D, 0)
-                glDisable(GL_TEXTURE_2D)
-            }
-            if (translucent) {
-                glDepthMask(true)
-                glDisable(GL_BLEND)
-            }
+                emissive = Vec3(layer.emissive.x, layer.emissive.y, layer.emissive.z),
+                doubleSided = layer.doubleSided,
+                baseColorImage = layer.baseColorImage,
+                metallicRoughnessImage = layer.metallicRoughnessImage,
+                normalImage = layer.normalImage,
+                occlusionImage = layer.occlusionImage,
+                emissiveImage = layer.emissiveImage,
+                normalScale = layer.normalScale,
+                occlusionStrength = layer.occlusionStrength,
+                emissiveFactor = Vec3(layer.emissiveFactor.x, layer.emissiveFactor.y, layer.emissiveFactor.z),
+                baseColorTextureBinding = binding(layer.baseColorTextureBinding),
+                metallicRoughnessTextureBinding = binding(layer.metallicRoughnessTextureBinding),
+                normalTextureBinding = binding(layer.normalTextureBinding),
+                occlusionTextureBinding = binding(layer.occlusionTextureBinding),
+                emissiveTextureBinding = binding(layer.emissiveTextureBinding)
+            )
+            GltfPrimitive(
+                name = layer.materialName,
+                vertices = vertices,
+                indices = IntArray(vertices.size) { it },
+                material = material,
+                meshIndex = 0
+            )
         }
+        val model = GltfModel(
+            assetVersion = "2.0",
+            primitives = primitives,
+            nodes = listOf(
+                GltfNode(
+                    name = "character-materials",
+                    meshIndex = 0,
+                    translation = Vec3(0f, 0f, 0f),
+                    rotation = floatArrayOf(0f, 0f, 0f, 1f),
+                    scale = Vec3(1f, 1f, 1f),
+                    children = emptyList()
+                )
+            ),
+            sceneRoots = listOf(0),
+            warnings = emptyList()
+        )
+        gltfRenderer.draw(model, elapsedSeconds)
         return true
     }
 

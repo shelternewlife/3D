@@ -20,6 +20,8 @@ data class CharacterDefinition(
     val tags: Set<String> = emptySet(),
     /** Persisted weighted facial deformation rig bound to the character's editable mesh. */
     val facialRig: FacialRigComponent? = null,
+    /** Immutable bind surface used to reevaluate facial controls without cumulative deformation. */
+    val facialBindMesh: EditableMesh? = null,
     /** Persisted facial morph targets and their active expression weights. */
     val facialBlendShapes: FacialBlendShapeComponent? = null
 ) {

@@ -64,7 +64,7 @@ object CharacterDefinitionMigrator {
             fun <T : Enum<T>> enumValue(raw: String, default: T, field: String): String {
                 if (raw.isBlank()) return default.name
                 val candidate = raw.uppercase().replace('-', '_').replace(' ', '_')
-                val resolved = enumValues<T>().firstOrNull { it.name == candidate }
+                val resolved = default.javaClass.enumConstants.firstOrNull { (it as Enum<*>).name == candidate }
                 if (resolved == null) {
                     warnings += "Legacy $field value '$raw' is not supported; defaulted to ${default.name}."
                     return default.name

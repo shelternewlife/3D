@@ -82,7 +82,7 @@ class RuntimeHealthRuntime(
     }
 
     /** Samples actual process heap usage; CPU/GPU are intentionally not inferred when unavailable. */
-    @Synchronized fun startMemoryWatchdog(intervalMillis: Long = 5000L, heapBudgetBytes: Long, onPressure: (Long, Long) -> Unit = {}) {
+    @Synchronized fun startMemoryWatchdog(intervalMillis: Long = 5000L, heapBudgetBytes: Long, onPressure: (Long, Long) -> Unit = { _, _ -> }) {
         require(intervalMillis in 1000L..60000L && heapBudgetBytes > 0L)
         memoryWatch?.cancel(false)
         memoryWatch = scheduler.scheduleAtFixedRate({

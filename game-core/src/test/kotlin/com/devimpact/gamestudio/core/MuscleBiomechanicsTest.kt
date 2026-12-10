@@ -31,6 +31,7 @@ class MuscleBiomechanicsTest {
                 tendonLength = 0.084f, tendonVelocity = 0f)
         )
         assertTrue(result.activeContractileForce > 0f)
+        assertEquals(150f, muscle().effectiveMaximumIsometricForce, 1e-4f)
         assertEquals(0f, result.passiveElasticForce, 1e-4f)
         assertTrue(result.tendonForce > 0f)
         assertTrue(result.resultantMuscleForce > 0f)
@@ -54,5 +55,9 @@ class MuscleBiomechanicsTest {
         assertEquals(0f, slack.tendonForce, 1e-5f)
         assertEquals(0f, slack.resultantMuscleForce, 1e-5f)
         assertEquals(6f, MuscleJointBiomechanics.torque(120f, 0.05f), 1e-5f)
+        assertEquals(1f, MuscleJointBiomechanics.momentArm(
+            jointCenter = Float3(0f, 0f, 0f), jointAxis = Float3(0f, 0f, 1f),
+            origin = Float3(1f, 0f, 0f), insertion = Float3(1f, 1f, 0f)
+        ), 1e-5f)
     }
 }

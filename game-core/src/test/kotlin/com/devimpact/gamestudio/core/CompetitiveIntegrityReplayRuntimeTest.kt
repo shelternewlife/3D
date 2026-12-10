@@ -103,6 +103,14 @@ class CompetitiveIntegrityReplayRuntimeTest {
   assertEquals("private-player-data",CompetitiveIntegrityReplayRuntime.decryptPrivateData(encrypted,key))
   assertFailsWith<Exception>{CompetitiveIntegrityReplayRuntime.decryptPrivateData(encrypted,ByteArray(32){1})}
  }
+ @Test fun encryptedSnapshotCanBeRestoredWithoutPlaintextStorage() {
+  val r=runtime()
+  val key=ByteArray(32){(it+11).toByte()}
+  val encrypted=r.encryptedSnapshot(key)
+  val restored=CompetitiveIntegrityReplayRuntime.decodeEncryptedSnapshot(encrypted,key)
+  assertEquals(r.snapshot(),restored)
+ }
+
  @Test fun seasonAndCategoryRulesAreEnforced() {
   val r=CompetitiveIntegrityReplayRuntime(secret)
   r.addCategory(CompetitiveCategoryDefinition("arena","Arena"))

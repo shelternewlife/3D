@@ -1,6 +1,9 @@
 package com.devimpact.gamestudio.core
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -109,6 +112,7 @@ class CompetitiveIntegrityReplayRuntime(
  private val maxEventsPerSecond:Int=40,
  private val maxClientClockDriftMillis:Long=5000L
 ) {
+ private val signingKey=serverSecret.copyOf()
  private val seasons=linkedMapOf<String,CompetitiveSeason>().apply{initial.seasons.forEach{put(it.seasonId,it)}}
  private val categories=linkedMapOf<String,CompetitiveCategoryDefinition>().apply{initial.categories.forEach{put(it.categoryId,it)}}
  private val standings=linkedMapOf<String,CompetitiveStanding>().apply{initial.standings.forEach{put(standingKey(it.playerId,it.category,it.seasonId),it)}}
@@ -129,13 +133,14 @@ class CompetitiveIntegrityReplayRuntime(
  private fun hex(bytes:ByteArray)=bytes.joinToString(""){"%02x".format(it)}
  private fun digest(value:String)=hex(MessageDigest.getInstance("SHA-256").digest(value.toByteArray(StandardCharsets.UTF_8)))
  private fun sign(value:String):String {
-  val mac=Mac.getInstance("HmacSHA256");mac.init(SecretKeySpec(serverSecret,"HmacSHA256"))
+  val mac=Mac.getInstance("HmacSHA256");mac.init(SecretKeySpec(signingKey,"HmacSHA256"))
   return hex(mac.doFinal(value.toByteArray(StandardCharsets.UTF_8)))
  }
  private fun resultCanonical(matchId:String,category:String,seasonId:String,scores:Map<String,Long>,winner:String?,count:Int,eventDigest:String,time:Long)=
   listOf(matchId,category,seasonId,scores.toSortedMap().entries.joinToString(","){it.key+":"+it.value},winner?: "-",count,eventDigest,time).joinToString("|")
 
  @Synchronized fun snapshot()=CompetitiveIntegritySnapshot(seasons.values.toList(),categories.values.toList(),standings.values.toList(),matches.values.toList(),findings.toList(),replays.values.toList(),spectators.values.toList(),broadcasts.values.toList(),nextSequence)
+ @Synchronized fun encryptedSnapshot(dataKey:ByteArray):String=encryptPrivateData(Json.encodeToString(snapshot()),dataKey)
  @Synchronized fun addCategory(category:CompetitiveCategoryDefinition) {
   require(category.categoryId !in categories);categories[category.categoryId]=category
  }
@@ -288,11 +293,11 @@ class CompetitiveIntegrityReplayRuntime(
   val match=requireMatch(matchId)
   return match.participantIds.sorted().map{player->
    val events=archive.events.filter{it.playerId==player}
-   var distance=0.0;var samples=0;var previous:ReplayPosition?=null;var elapsedMillis=0L
+   var distance=0.0;var samples=0;var previous:ReplayPosition?=null;var previousMoveTime:Long?=null;var elapsedMillis=0L
    events.filter{it.type==ReplayEventType.PLAYER_MOVE}.forEach{event->
     val current=ReplayPosition(event.x,event.y,event.z)
-    previous?.let{p->distance+=kotlin.math.sqrt((current.x-p.x)*(current.x-p.x)+(current.y-p.y)*(current.y-p.y)+(current.z-p.z)*(current.z-p.z));elapsedMillis+=max(0L,event.serverTimeMillis-(events.filter{it.type==ReplayEventType.PLAYER_MOVE}.firstOrNull{it.sequence==event.sequence-1}?.serverTimeMillis?:event.serverTimeMillis))}
-    previous=current;samples++
+    previous?.let{p->distance+=kotlin.math.sqrt((current.x-p.x)*(current.x-p.x)+(current.y-p.y)*(current.y-p.y)+(current.z-p.z)*(current.z-p.z));elapsedMillis+=max(0L,event.serverTimeMillis-(previousMoveTime?:event.serverTimeMillis))}
+    previous=current;previousMoveTime=event.serverTimeMillis;samples++
    }
    val score=events.filter{it.type==ReplayEventType.SCORE_CHANGE}.sumOf{it.value.coerceAtLeast(0L)}
    ReplayPlayerAnalysis(player,distance,samples,score,events.count{it.type==ReplayEventType.PLAYER_ACTION},events.count{it.type==ReplayEventType.ELIMINATION},if(elapsedMillis>0L)distance/(elapsedMillis/1000.0) else 0.0)
@@ -351,6 +356,7 @@ class CompetitiveIntegrityReplayRuntime(
  }
 
  companion object {
+  fun decodeEncryptedSnapshot(encoded:String,key:ByteArray):CompetitiveIntegritySnapshot = Json.decodeFromString(decryptPrivateData(encoded,key))
   /** AES-GCM authenticated encryption for private records; use a server-held 256-bit key and unique nonce per call. */
   fun encryptPrivateData(plainText:String,key:ByteArray):String {
    require(key.size==32)

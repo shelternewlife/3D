@@ -135,7 +135,7 @@ class MilitaryCommandSystem(private val scene:GameObjectScene,private val moveme
  }
  private fun assessPosition(unit:MilitaryUnit,nominal:Float3):MilitaryPlanAssessment {
   val opposing=combat?.snapshot()?.combatants?.filter{it.organizationId!=unit.organizationId}?.mapNotNull{scene.find(it.characterId)?.takeIf{obj->obj.active}?.transform?.position}.orEmpty()
-  val candidates=(0..7).map{index->val angle=index*PI/4.0;Float3(nominal.x+cos(angle).toFloat()*4f,nominal.y,nominal.z+sin(angle).toFloat()*4f)}+nominal
+  val candidates=(0..7).map{index->val angle=index*Math.PI/4.0;Float3(nominal.x+cos(angle).toFloat()*4f,nominal.y,nominal.z+sin(angle).toFloat()*4f)}+nominal
   return candidates.map{candidate->
    val terrain=scene.all().filter{obj->obj.active&&obj.collider?.enabled==true&&obj.collider?.isTrigger!=true&&obj.type!=GameObjectType.CHARACTER&&obj.type!=GameObjectType.TERRAIN}.count{obj->val p=obj.transform.position;val halfX=obj.transform.scale.x*0.5f+1.2f;val halfZ=obj.transform.scale.z*0.5f+1.2f;kotlin.math.abs(candidate.x-p.x)<halfX&&kotlin.math.abs(candidate.z-p.z)<halfZ}.toFloat()
    val threat=opposing.minOfOrNull{enemy->(22f-distance(candidate,enemy)).coerceAtLeast(0f)/22f}?:0f

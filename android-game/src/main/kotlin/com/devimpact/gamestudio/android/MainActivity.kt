@@ -1237,6 +1237,9 @@ class MainActivity : Activity() {
                     com.devimpact.gamestudio.core.GameObjectType.CHARACTER,
                     loaded.manifest.definition.name
                 )
+                character.transform = character.transform.copy(
+                    position = com.devimpact.gamestudio.core.Float3(1.25f, 0f, -5f)
+                )
                 scene.setEditableMesh(character.id, editable)
                 val sourceMaterial = loaded.model.primitives.firstOrNull()?.material
                 if (sourceMaterial != null) {

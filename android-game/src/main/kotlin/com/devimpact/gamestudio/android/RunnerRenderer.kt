@@ -300,7 +300,7 @@ class RunnerRenderer(
                 if (uMorphTargetCount > 0 && uMorphVertexCount > 0.0) {
                     vec2 morphUvX = vec2((float(gl_VertexID) + 0.5) / uMorphVertexCount, 0.0);
                     for (int target = 0; target < 16; ++target) {
-                        if (target < uMorphTargetCount) {
+                        if (target < uMorphTargetCount && abs(uMorphWeights[target]) > 0.000001) {
                             vec2 morphUv = vec2(morphUvX.x, (float(target) + 0.5) / float(uMorphTargetCount));
                             morphedPosition += texture(uMorphPositionTexture, morphUv).xyz * uMorphWeights[target];
                             morphedNormal += texture(uMorphNormalTexture, morphUv).xyz * uMorphWeights[target];

@@ -295,6 +295,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     var showShortcutsDialog by remember { mutableStateOf(false) }
     var showAnatomyProportionsDialog by remember { mutableStateOf(false) }
     var showMorphTargetsDialog by remember { mutableStateOf(false) }
+    var showSculptingDialog by remember { mutableStateOf(false) }
     var showCharacterCreatorDialog by remember { mutableStateOf(false) }
     var spec by remember { mutableStateOf(runCatching { PromptParser.parse(initialPrompt) }.getOrNull()) }
     var status by remember { mutableStateOf("Save your project to preserve the original specification and every later version.") }
@@ -2862,6 +2863,12 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 ) {
                     Text("Facial Features / Body Morph Controls")
                 }
+                OutlinedButton(
+                    onClick = { showSculptingDialog = true },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Sculpt Selected Mesh")
+                }
                 Button(
                     onClick = {
                         runCatching {
@@ -3919,23 +3926,43 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 .getOrElse { spec?.morphWeights ?: emptyMap() },
             onDismiss = { showMorphTargetsDialog = false },
             onApply = { weights ->
-                val labels = mapOf(
-                    "head_width" to "head shape width",
-                    "waist_width" to "waist shape width",
-                    "hip_width" to "hip shape width"
-                )
-                val explicit = MorphTargets.definitions.joinToString("\n") { target ->
-                    (labels[target.id] ?: target.label.lowercase()) + " " + (weights[target.id] ?: 0f)
-                }
-                val updatedSource = source.trimEnd() + "\n\nMORPH TARGET OVERRIDES\n" + explicit
-                setEditorText(updatedSource)
-                runCatching { PromptParser.parse(updatedSource) }
-                    .onSuccess { parsed ->
-                        spec = parsed
-                        status = "Blend shapes applied to the character mesh. The live 3D preview is rebuilding."
+                runCatching {
+                    val targetId = selectedGameObjectId ?: error("Select a CHARACTER mesh in the scene before applying Morph Targets.")
+                    val scene = GameObjectScene(gameObjectScene)
+                    val target = scene.find(targetId) ?: error("The selected scene object no longer exists.")
+                    require(target.type == GameObjectType.CHARACTER) { "Morph Targets can only be applied to a CHARACTER mesh." }
+                    val deformed = scene.applyMorphTargets(targetId, weights)
+                    updateGameObjectScene(scene.document())
+                    val explicit = MorphTargets.definitions.joinToString("\n") { targetDefinition ->
+                        targetDefinition.label.lowercase() + " " + (weights[targetDefinition.id] ?: 0f)
                     }
-                    .onFailure { status = "Morph target values could not be applied: " + (it.message ?: it.javaClass.simpleName) }
+                    val updatedSource = source.trimEnd() + "\n\nMORPH TARGET OVERRIDES\n" + explicit
+                    setEditorText(updatedSource)
+                    spec = PromptParser.parse(updatedSource)
+                    status = "Applied " + weights.count { it.value > 0f } + " Morph Targets to the selected character's actual mesh (" + deformed.vertices.size + " vertices). The base mesh and weights are stored in the scene."
+                }.onFailure {
+                    status = "Morph Targets were not applied: " + (it.message ?: it.javaClass.simpleName)
+                }
                 showMorphTargetsDialog = false
+            }
+        )
+    }
+
+    if (showSculptingDialog) {
+        SculptingDialog(
+            onDismiss = { showSculptingDialog = false },
+            onApply = { center, radius, strength, brush, dynamicTopology ->
+                runCatching {
+                    val targetId = selectedGameObjectId ?: error("Select a mesh object before sculpting.")
+                    val scene = GameObjectScene(gameObjectScene)
+                    val target = scene.find(targetId) ?: error("The selected scene object no longer exists.")
+                    val sculpted = scene.sculptMesh(targetId, center, radius, strength, brush, dynamicTopology)
+                    updateGameObjectScene(scene.document())
+                    status = "Sculpted selected mesh with " + brush + ": " + sculpted.vertices.size + " vertices, " + sculpted.triangleCount + " triangles. Geometry is stored in the live scene."
+                }.onFailure {
+                    status = "Sculpt stroke failed: " + (it.message ?: it.javaClass.simpleName)
+                }
+                showSculptingDialog = false
             }
         )
     }

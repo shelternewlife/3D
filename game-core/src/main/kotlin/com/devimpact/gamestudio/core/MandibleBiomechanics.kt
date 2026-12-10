@@ -69,6 +69,17 @@ data class MandibleControls(
 }
 
 @Serializable
+data class MandibleAuthoringState(
+    val rig: MandibleRig,
+    val bindMesh: EditableMesh,
+    val controls: MandibleControls = MandibleControls(),
+    val muscleActivations: Map<String, Float> = emptyMap(),
+    val muscleDriven: Boolean = false
+) {
+    init { require(bindMesh.vertices.size == rig.bindVertexCount) }
+}
+
+@Serializable
 data class MandibleMuscleResult(
     val id: String,
     val force: Float3,

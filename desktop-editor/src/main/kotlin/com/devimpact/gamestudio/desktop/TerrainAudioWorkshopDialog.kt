@@ -1,6 +1,8 @@
 package com.devimpact.gamestudio.desktop
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -233,7 +235,7 @@ internal fun TerrainAudioWorkshopDialog(
 
     Dialog(onDismissRequest = onDismiss, title = "Terrain, Surface & Audio Workshop") {
         Surface {
-            Column(Modifier.widthIn(min = 760.dp, max = 1100.dp).heightIn(min = 560.dp, max = 820.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Column(Modifier.widthIn(min = 760.dp, max = 1100.dp).heightIn(min = 560.dp, max = 820.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("TERRAIN • MATERIAL • AUDIO", style = MaterialTheme.typography.titleLarge)
@@ -286,7 +288,6 @@ internal fun TerrainAudioWorkshopDialog(
                     Button(onClick = { runCatching { applyMaterial() }.onFailure { result = it.message ?: "Material update failed." } }) { Text("Save & Apply") }
                 }
                 Text("Primitive MaterialComponent still has no opacity channel. The imported glTF editor below writes baseColor alpha and BLEND mode into .gltf source material data.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                HorizontalDivider()
                 HorizontalDivider()
                 Text("Texture editing • pixel-level tint and brightness; source preserved", style = MaterialTheme.typography.titleMedium)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

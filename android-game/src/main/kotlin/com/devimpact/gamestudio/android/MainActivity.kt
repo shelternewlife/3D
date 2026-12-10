@@ -97,6 +97,7 @@ class MainActivity : Activity() {
             }
             setRenderer(runnerRenderer)
             setShadowMapResolution(deviceProfile.shadowMapResolution)
+            setTargetFrameRate(deviceProfile.targetFrameRate)
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
             requestFocus()
         }

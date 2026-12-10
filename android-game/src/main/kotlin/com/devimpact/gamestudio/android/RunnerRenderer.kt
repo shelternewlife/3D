@@ -95,6 +95,7 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     private val viewProjection = FloatArray(16)
     private val mvp = FloatArray(16)
     private var lastFrameNanos = 0L
+    @Volatile private var targetFrameIntervalNanos = 0L
     private var elapsedSeconds = 0f
     @Volatile private var primaryAnimation = 0
     @Volatile private var secondaryAnimation = -1
@@ -111,6 +112,12 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     @Volatile private var spectatorRuntime: CompetitiveIntegrityReplayRuntime? = null
     @Volatile private var spectatorId: String? = null
     @Volatile private var spectatorPlayerPositions: Map<String, ReplayPosition> = emptyMap()
+
+    /** Limit continuous preview rendering to a device-selected frame rate. */
+    fun setTargetFrameRate(framesPerSecond: Int) {
+        require(framesPerSecond in 15..120)
+        targetFrameIntervalNanos = 1_000_000_000L / framesPerSecond
+    }
 
     /** Configure a real depth-texture shadow map. Valid sizes are 512, 1024 and 2048. */
     fun setShadowMapResolution(size: Int) {
@@ -543,6 +550,17 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     }
 
     override fun onDrawFrame(gl: GL10?) {
+        val frameStart = System.nanoTime()
+        val interval = targetFrameIntervalNanos
+        val remaining = if (lastFrameNanos == 0L || interval == 0L) 0L else interval - (frameStart - lastFrameNanos)
+        if (remaining > 0L) {
+            try {
+                Thread.sleep(remaining / 1_000_000L, (remaining % 1_000_000L).toInt())
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
         val now = System.nanoTime()
         val dt = if (lastFrameNanos == 0L) 0f else ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.05f)
         lastFrameNanos = now

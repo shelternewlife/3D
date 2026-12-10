@@ -117,7 +117,9 @@ fun CharacterCreatorDialog(
             beardStyle = baseDefinition?.appearance?.beardStyle ?: "NONE"
         ),
         morphWeights = baseDefinition?.morphWeights.orEmpty(),
-        tags = baseDefinition?.tags.orEmpty()
+        tags = baseDefinition?.tags.orEmpty(),
+        facialRig = facialRig,
+        facialBlendShapes = facialExpressions
     )
 
     fun applyLipPose(model: GltfModel, controls: LipGeometryControls): Pair<GltfModel, LipGeometryDeformationReport> {

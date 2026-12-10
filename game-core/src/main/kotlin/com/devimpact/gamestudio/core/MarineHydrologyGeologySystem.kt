@@ -87,7 +87,7 @@ class MarineHydrologyGeologySystem {
     if(layer.bottomMeters<bottomMeters){excavationSequence++;kept+=layer.copy(id=layer.id+"-lower-"+excavationSequence,topMeters=bottomMeters)}
    }
   }
-  layers[columnId]=kept.sortedByDescending{it.topMeters}
+  layers[columnId]=kept.sortedByDescending{it.topMeters}.toMutableList()
   return removed
  }
  fun waveHeight(x:Float,z:Float)=waves.values.sumOf{w->

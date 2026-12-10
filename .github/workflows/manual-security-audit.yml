@@ -46,10 +46,10 @@ jobs:
           gradle-version: "8.11.1"
 
       - name: Resolve and lock declared dependencies
-        run: gradle :game-core:dependencies :desktop-editor:dependencies :android-game:dependencies --write-locks --console=plain
+        run: ./gradlew :game-core:dependencies :desktop-editor:dependencies :android-game:dependencies --write-locks --console=plain
 
       - name: Check for newer pinned dependency releases
-        run: gradle dependencyUpdates -Drevision=release --console=plain
+        run: ./gradlew dependencyUpdates -Drevision=release --console=plain
 
       - name: Scan dependency lockfiles for known vulnerabilities
         uses: google/osv-scanner-action/osv-scanner-action@v2.2.2

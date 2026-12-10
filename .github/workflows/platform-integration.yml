@@ -56,7 +56,7 @@ jobs:
 
       - name: Test shared core and compile Desktop and Android
         run: >
-          gradle
+          ./gradlew
           :game-core:test
           :desktop-editor:compileKotlin
           :android-game:assembleDebug

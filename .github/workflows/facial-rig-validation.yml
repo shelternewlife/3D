@@ -60,6 +60,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle :game-core:test \
+          ./gradlew :game-core:test \
             --tests "com.devimpact.gamestudio.core.AnatomicalFacialRiggingTest" \
             --no-build-cache --stacktrace --console=plain

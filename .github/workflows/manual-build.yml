@@ -85,7 +85,7 @@ jobs:
         shell: pwsh
         working-directory: source
         run: |
-          gradle clean :game-core:test :desktop-editor:compileKotlin --no-build-cache --project-prop=kotlin.incremental=false --stacktrace --console=plain
+          .\gradlew.bat clean :game-core:test :desktop-editor:compileKotlin --no-build-cache --project-prop=kotlin.incremental=false --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "JVM tests failed" }
 
       - name: Run explicit Windows character runtime smoke test
@@ -96,7 +96,7 @@ jobs:
           if ($env:RUNNER_OS -ne "Windows") { throw "Character runtime smoke test requires a Windows runner" }
           Write-Host "Windows version:"
           Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsArchitecture
-          gradle :game-core:test --tests "com.devimpact.gamestudio.core.CharacterRuntimeValidationTest.windowsRuntimeSupportsNativeFilesystemAndCharacterRoundTrip" --rerun-tasks --no-build-cache --stacktrace --console=plain
+          .\gradlew.bat :game-core:test --tests "com.devimpact.gamestudio.core.CharacterRuntimeValidationTest.windowsRuntimeSupportsNativeFilesystemAndCharacterRoundTrip" --rerun-tasks --no-build-cache --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Windows character runtime smoke test failed" }
 
       - name: Upload JVM test reports
@@ -112,7 +112,7 @@ jobs:
         shell: pwsh
         working-directory: source
         run: |
-          gradle :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable --stacktrace --console=plain
+          .\gradlew.bat :desktop-editor:packageExe :desktop-editor:packageMsi :desktop-editor:createDistributable --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Windows desktop packaging failed" }
 
       - name: Build Android APK and optional signed release APK/AAB
@@ -125,7 +125,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           $ErrorActionPreference = "Stop"
-          gradle :android-game:assembleDebug --stacktrace --console=plain
+          .\gradlew.bat :android-game:assembleDebug --stacktrace --console=plain
           if ($LASTEXITCODE -ne 0) { throw "Android debug APK build failed" }
           $signingValues = @($env:ANDROID_KEYSTORE_BASE64, $env:ANDROID_KEYSTORE_PASSWORD, $env:ANDROID_KEY_ALIAS, $env:ANDROID_KEY_PASSWORD)
           if (($signingValues | Where-Object { [string]::IsNullOrWhiteSpace($_) }).Count -eq 0) {
@@ -135,7 +135,7 @@ jobs:
             $env:ORG_GRADLE_PROJECT_devimpactSigningStorePassword = $env:ANDROID_KEYSTORE_PASSWORD
             $env:ORG_GRADLE_PROJECT_devimpactSigningKeyAlias = $env:ANDROID_KEY_ALIAS
             $env:ORG_GRADLE_PROJECT_devimpactSigningKeyPassword = $env:ANDROID_KEY_PASSWORD
-            gradle :android-game:assembleRelease :android-game:bundleRelease --no-daemon --stacktrace --console=plain
+            .\gradlew.bat :android-game:assembleRelease :android-game:bundleRelease --no-daemon --stacktrace --console=plain
             if ($LASTEXITCODE -ne 0) { throw "Signed Android release APK/AAB build failed" }
           } else {
             Write-Host "Android signing secrets are not all configured; signed release outputs are skipped. Debug APK remains available."

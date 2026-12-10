@@ -222,7 +222,7 @@ class RunnerRenderer(
     private data class PrimitiveGeometry(val buffer: FloatBuffer, val vertexCount: Int)
     private val generatedPrimitiveGeometry = mutableMapOf<MeshPrimitive, PrimitiveGeometry>()
     private val customAssetGeometry = mutableMapOf<String, PrimitiveGeometry>()
-    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>, val morphTargets: List<com.devimpact.gamestudio.core.GltfMorphTarget>)
+    private data class GpuGltfPrimitive(val meshIndex: Int, val vertexBuffer: Int, val indexBuffer: Int, val indexCount: Int, val baseColorTexture: Int, val metallicRoughnessTexture: Int, val normalTexture: Int, val occlusionTexture: Int, val emissiveTexture: Int, val morphPositionTexture: Int, val morphNormalTexture: Int, val color: FloatArray, val metallic: Float, val roughness: Float, val emissive: FloatArray, val normalScale: Float, val occlusionStrength: Float, val sourceVertices: List<GltfVertex>, val sourceVertexData: FloatArray, val textureBindings: List<GltfTextureBinding>, val morphTargets: List<com.devimpact.gamestudio.core.GltfMorphTarget>)
 
     init {
         scene.registerAsset(MeshAsset("track", MeshPrimitive.CUBE, Material3D("track surface", engine.settings.groundColor, metallic = 0.22f, roughness = 0.86f)))
@@ -285,11 +285,28 @@ class RunnerRenderer(
             out vec4 vShadowCoord;
             uniform mat4 uJointMatrices[48];
             uniform int uSkinning;
+            uniform sampler2D uMorphPositionTexture;
+            uniform sampler2D uMorphNormalTexture;
+            uniform int uMorphTargetCount;
+            uniform float uMorphWeights[16];
+            uniform float uMorphVertexCount;
             out vec3 vNormal;
             out vec3 vWorldPosition;
             out vec4 vVertexColor;
             uniform int uUseVertexColor;
             void main() {
+                vec3 morphedPosition = aPosition;
+                vec3 morphedNormal = aNormal;
+                if (uMorphTargetCount > 0 && uMorphVertexCount > 0.0) {
+                    vec2 morphUvX = vec2((float(gl_VertexID) + 0.5) / uMorphVertexCount, 0.0);
+                    for (int target = 0; target < 16; ++target) {
+                        if (target < uMorphTargetCount) {
+                            vec2 morphUv = vec2(morphUvX.x, (float(target) + 0.5) / float(uMorphTargetCount));
+                            morphedPosition += texture(uMorphPositionTexture, morphUv).xyz * uMorphWeights[target];
+                            morphedNormal += texture(uMorphNormalTexture, morphUv).xyz * uMorphWeights[target];
+                        }
+                    }
+                }
                 mat4 skin = mat4(1.0);
                 if (uSkinning == 1) {
                     skin = mat4(0.0);
@@ -298,14 +315,14 @@ class RunnerRenderer(
                         skin += uJointMatrices[joint] * aWeights[i];
                     }
                 }
-                vec4 localPosition = skin * vec4(aPosition, 1.0);
+                vec4 localPosition = skin * vec4(morphedPosition, 1.0);
                 vec4 world = uModel * localPosition;
                 vWorldPosition = world.xyz;
                 vShadowCoord = uLightVP * world;
                 vUv0 = aUv; vUv1 = aUv1; vUv2 = aUv2; vUv3 = aUv3;
                 vUv4 = aUv4; vUv5 = aUv5; vUv6 = aUv6; vUv7 = aUv7;
                 vVertexColor = uUseVertexColor == 1 ? aVertexColor : vec4(1.0);
-                vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * aNormal);
+                vNormal = normalize(transpose(inverse(mat3(uModel))) * transpose(inverse(mat3(skin))) * morphedNormal);
                 gl_Position = uMvp * localPosition;
             }
         """.trimIndent())
@@ -1368,11 +1385,13 @@ class RunnerRenderer(
         gltfMeshes.forEach { mesh ->
             GLES30.glDeleteBuffers(1, intArrayOf(mesh.vertexBuffer), 0)
             GLES30.glDeleteBuffers(1, intArrayOf(mesh.indexBuffer), 0)
-            val textureIds = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture).filter { it != 0 }.toIntArray()
+            val textureIds = intArrayOf(mesh.baseColorTexture, mesh.metallicRoughnessTexture, mesh.normalTexture, mesh.occlusionTexture, mesh.emissiveTexture, mesh.morphPositionTexture, mesh.morphNormalTexture).filter { it != 0 }.toIntArray()
             if (textureIds.isNotEmpty()) GLES30.glDeleteTextures(textureIds.size, textureIds, 0)
         }
         gltfMeshes.clear()
         next.primitives.forEach { primitive ->
+            val morphPositionTexture = uploadMorphDeltaTexture(primitive.vertices.size, primitive.morphTargets) { it.positionDeltas }
+            val morphNormalTexture = uploadMorphDeltaTexture(primitive.vertices.size, primitive.morphTargets) { it.normalDeltas }
             val interleaved = FloatArray(primitive.vertices.size * 30)
             primitive.vertices.forEachIndexed { index, vertex ->
                 val offset = index * 30
@@ -1449,6 +1468,7 @@ class RunnerRenderer(
                 uploadImage(material.normalImage, material.normalTextureBinding),
                 uploadImage(material.occlusionImage, material.occlusionTextureBinding),
                 uploadImage(material.emissiveImage, material.emissiveTextureBinding),
+                morphPositionTexture, morphNormalTexture,
                 floatArrayOf(material.baseColor.x, material.baseColor.y, material.baseColor.z, material.alpha),
                 material.metallic, material.roughness,
                 floatArrayOf(material.emissive.x, material.emissive.y, material.emissive.z),
@@ -1458,6 +1478,42 @@ class RunnerRenderer(
                 primitive.morphTargets)
         }
         activeGltf = next
+    }
+
+    /** Uploads target-major RGBA32F position/normal delta textures for vertex-shader morph blending. */
+    private fun uploadMorphDeltaTexture(
+        vertexCount: Int,
+        targets: List<com.devimpact.gamestudio.core.GltfMorphTarget>,
+        channel: (com.devimpact.gamestudio.core.GltfMorphTarget) -> FloatArray
+    ): Int {
+        if (vertexCount <= 0 || targets.isEmpty() || targets.size > 16) return 0
+        val maximumTextureSize = IntArray(1)
+        GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maximumTextureSize, 0)
+        if (vertexCount > maximumTextureSize[0] || targets.size > maximumTextureSize[0]) return 0
+        val data = ByteBuffer.allocateDirect(vertexCount * targets.size * 4 * 4)
+            .order(ByteOrder.nativeOrder()).asFloatBuffer()
+        targets.forEach { target ->
+            val deltas = channel(target)
+            if (deltas.size != vertexCount * 3) return 0
+            for (vertex in 0 until vertexCount) {
+                val offset = vertex * 3
+                data.put(deltas[offset]).put(deltas[offset + 1]).put(deltas[offset + 2]).put(0f)
+            }
+        }
+        data.position(0)
+        val texture = IntArray(1)
+        GLES30.glGenTextures(1, texture, 0)
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_S, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_WRAP_T, GLES30.GL_CLAMP_TO_EDGE)
+        GLES30.glTexImage2D(
+            GLES30.GL_TEXTURE_2D, 0, GLES30.GL_RGBA32F, vertexCount, targets.size, 0,
+            GLES30.GL_RGBA, GLES30.GL_FLOAT, data
+        )
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+        return texture[0]
     }
 
     private fun drawImportedPrimitive(mesh: GpuGltfPrimitive, transform: FloatArray, palette: List<FloatArray>, morphWeights: FloatArray) {

@@ -114,7 +114,7 @@ internal fun SceneManagerDialog(
                         try {
                             val report = PlatformSceneBridge.convert(document)
                             val details = buildString {
-                                append("Android primitive preview: ${report.renderedObjectCount} object(s) ready; ")
+                                append("Android preview: ${report.renderedObjectCount} object(s) ready; ")
                                 append("${report.skippedObjectIds.size} object(s) skipped.")
                                 if (report.warnings.isNotEmpty()) {
                                     append("\\n\\n")

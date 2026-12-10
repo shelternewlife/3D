@@ -161,7 +161,7 @@ class CivicGovernanceSystem(
   val seller=organizations.organization(sellerId)!!
   val result=if(buy)organizations.buy(scene,buyer.leaderId,relation.marketId,goodId,quantity,sellerId)
              else organizations.sell(scene,buyer.leaderId,relation.marketId,goodId,quantity,sellerId)
-  val updated=relation.copy(transactions=relation.transactions+1,volumeMinor=Math.addExact(relation.volumeMinor,result.trade.totalMinor))
+  val updated=relation.copy(transactions=relation.transactions+1,volumeMinor=Math.addExact(relation.volumeMinor,result.trade.totalAmountMinor))
   tradeRelations[relationId]=updated
   return result
  }

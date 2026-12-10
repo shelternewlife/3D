@@ -83,11 +83,6 @@ object PlatformSceneBridge {
                 }
                 return@forEach
             }
-            if (obj.editableMesh != null) {
-                skipped += obj.id
-                warnings += "${obj.name}: custom EditableMesh geometry is preserved in the document but is not yet uploaded by this primitive bridge."
-                return@forEach
-            }
             val sourceColor = obj.material?.color ?: obj.mesh?.color ?: Float3(0.42f, 0.62f, 0.88f)
             val color = Vec3(sourceColor.x, sourceColor.y, sourceColor.z)
             val sourceEmissive = obj.material?.emissive ?: Float3()
@@ -100,7 +95,16 @@ object PlatformSceneBridge {
             )
             val assetId = "platform-scene-${obj.id}"
             require(assetIds.add(assetId)) { "Duplicate platform scene asset id: $assetId" }
-            output.registerAsset(MeshAsset(assetId, primitive, material))
+            val editable = obj.editableMesh
+            output.registerAsset(
+                MeshAsset(
+                    id = assetId,
+                    primitive = primitive,
+                    material = material,
+                    customVertices = editable?.vertices.orEmpty().map { Vec3(it.x, it.y, it.z) },
+                    customIndices = editable?.indices.orEmpty()
+                )
+            )
             val transform = worldTransform(obj)
             output.addNode(
                 SceneNode(

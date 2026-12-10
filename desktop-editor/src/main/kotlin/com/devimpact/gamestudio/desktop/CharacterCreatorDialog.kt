@@ -36,7 +36,7 @@ fun CharacterCreatorDialog(
     initial: HumanBodyProportions,
     initialEditableMesh: EditableMesh? = null,
     onDismiss: () -> Unit,
-    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?) -> Unit
+    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?) -> Unit
 ) {
     var name by remember { mutableStateOf("New Character") }
     var style by remember { mutableStateOf(CharacterStyle.REALISTIC) }
@@ -60,6 +60,8 @@ fun CharacterCreatorDialog(
     var textureAssets by remember { mutableStateOf<Map<String, ByteArray>>(emptyMap()) }
     var materialBindings by remember { mutableStateOf<List<CharacterMaterialAssetBinding>>(emptyList()) }
     var anatomicalControls by remember { mutableStateOf(CharacterMeshControl.values().associateWith { 0f }) }
+    var anatomicalRig by remember { mutableStateOf<AutoRigComponent?>(null) }
+    var topologyReport by remember { mutableStateOf<HumanTopologyReport?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun definition() = CharacterDefinition(
@@ -195,6 +197,27 @@ fun CharacterCreatorDialog(
                     Measure(control.name.replace('_', ' '), anatomicalControls.getValue(control), -1f..1f) {
                         anatomicalControls = anatomicalControls + (control to it)
                     }
+                }
+                OutlinedButton(
+                    enabled = editableMesh != null,
+                    onClick = {
+                        runCatching {
+                            val sourceMesh = editableMesh ?: error("Attach an editable character mesh first.")
+                            val result = HumanAnimationTopology.build(sourceMesh, AutoRigging.generate(sourceMesh))
+                            editableMesh = result.mesh
+                            anatomicalRig = result.rig
+                            topologyReport = result.report
+                            anatomicalControls = anatomicalControls.mapValues { 0f }
+                            error = null
+                        }.onFailure { error = "Anatomical retopology failed: ${it.message}" }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Build anatomical quad topology") }
+                topologyReport?.let { report ->
+                    Text(
+                        "Topology: ${report.quadFaceCount} quads • ${report.anatomicalLoops.size} anatomical loops • ${report.boundaryEdgeCount} boundaries • ${report.nonManifoldEdgeCount} non-manifold edges • animation ready: ${report.animationReady}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { anatomicalControls = anatomicalControls.mapValues { 0f } }) {
@@ -348,7 +371,7 @@ fun CharacterCreatorDialog(
                     onClick = {
                         val candidate = definition()
                         val result = buildResult as? CharacterBuildResult.Success ?: return@Button
-                        onApply(candidate, result.report, editableMesh)
+                        onApply(candidate, result.report, editableMesh, anatomicalRig)
                     }
                 ) { Text("Apply to 3D preview") }
                 }

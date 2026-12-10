@@ -3114,6 +3114,7 @@ private class EmbeddedGameCanvas(
         return characterControllers.getValue(id).also { it.movementMultiplier = movementMultiplier.coerceIn(0.1f, 3f) }
     }
     private val sceneRuntime = GameObjectRuntime3D()
+    private val gameplayScriptEventBridge = GameplaySceneEventBridge()
     private val audioClips = mutableMapOf<String, Clip>()
     private val startedAudioSources = mutableSetOf<String>()
     private val suppressedAudioSources = mutableSetOf<String>()
@@ -3841,7 +3842,8 @@ private class EmbeddedGameCanvas(
     }
 
     private fun drawGameObjectScene(document: GameObjectSceneDocument, elapsed: Float, deltaSeconds: Float, hairDeltaSeconds: Float = deltaSeconds) {
-        val runtimeDocument = sceneRuntime.update(document, deltaSeconds)
+        val baseRuntimeDocument = sceneRuntime.update(document, deltaSeconds)
+        val runtimeDocument = gameplayScriptEventBridge.update(baseRuntimeDocument, deltaSeconds)
         runtimeDocument.objects.forEach { obj ->
             val cloth = obj.clothSimulation
             val garment = obj.garment

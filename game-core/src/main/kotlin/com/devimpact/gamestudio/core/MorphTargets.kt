@@ -54,6 +54,7 @@ object MorphTargets {
         Definition("eye_height", "Eye height", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.065f, 0.03f, 0.065f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL),
         Definition("eye_depth", "Eye depth", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.07f, 0.03f, 0.06f), Vec3(0f, 0f, 0.012f), face, "Face", Direction.DEPTH),
         Definition("eye_tilt", "Eye tilt", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.07f, 0.03f, 0.06f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.TILT),
+        Definition("eye_blink", "Eye blink", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.075f, 0.03f, 0.07f), Vec3(0f, -0.012f, 0f), face, "Face", Direction.VERTICAL),
         Definition("left_eye_width", "Left eye width", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0.014f, 0f, 0f), face, "Face", Direction.OUTWARD, -1),
         Definition("right_eye_width", "Right eye width", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0.014f, 0f, 0f), face, "Face", Direction.OUTWARD, 1),
         Definition("left_eye_height", "Left eye height", Vec3(0.13f, 0.925f, 0.17f), Vec3(0.06f, 0.03f, 0.06f), Vec3(0f, 0.012f, 0f), face, "Face", Direction.VERTICAL, -1),

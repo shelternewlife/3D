@@ -189,6 +189,21 @@ object CharacterBuildService {
                 errors += "Morph weight '$id' must be finite and between 0 and 1."
             }
         }
+        val facialBind = definition.facialBindMesh
+        if ((definition.facialRig != null || definition.facialBlendShapes != null) && facialBind == null) {
+            errors += "Facial rig and blend shapes require their immutable facial bind mesh."
+        }
+        if (facialBind != null) {
+            if (facialBind.vertices.size < 4 || facialBind.indices.size < 3) {
+                errors += "Facial bind mesh does not contain a valid editable surface."
+            }
+            if (definition.facialRig?.bindVertexCount?.let { it != facialBind.vertices.size } == true) {
+                errors += "Facial rig vertex count does not match its bind mesh."
+            }
+            if (definition.facialBlendShapes?.bindVertexCount?.let { it != facialBind.vertices.size } == true) {
+                errors += "Facial blend-shape vertex count does not match its bind mesh."
+            }
+        }
         if (definition.category == CharacterCategory.MILITARY) {
             warnings += "Military equipment and clothing are not part of this procedural build slice yet."
         }

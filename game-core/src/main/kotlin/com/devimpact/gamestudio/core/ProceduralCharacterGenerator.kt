@@ -40,6 +40,18 @@ object ProceduralCharacterGenerator {
         val cartoon = style == CharacterStyle.CARTOON
         val bodyHeightScale = bodyProportions.height / 1.8f
         val headScale = (if (cartoon) 1.2f else 1f) * bodyHeightScale
+        val eyeWidthScale = when (eyeShape) {
+            CharacterEyeShape.ALMOND -> 1.00f
+            CharacterEyeShape.ROUND -> 0.94f
+            CharacterEyeShape.NARROW -> 0.82f
+            CharacterEyeShape.WIDE -> 1.16f
+        }
+        val eyeHeightScale = when (eyeShape) {
+            CharacterEyeShape.ALMOND -> 1.00f
+            CharacterEyeShape.ROUND -> 1.18f
+            CharacterEyeShape.NARROW -> 0.72f
+            CharacterEyeShape.WIDE -> 0.92f
+        }
         val upperArmScale = bodyProportions.armLength * bodyProportions.upperArmLength
         val forearmScale = bodyProportions.armLength * bodyProportions.forearmLength
         val upperLegScale = bodyProportions.legLength * bodyProportions.upperLegLength

@@ -320,6 +320,8 @@ internal class GltfDesktopRenderer {
         val vertexCount = primitive.vertices.size
         val targetCount = primitive.morphTargets.size
         if (vertexCount <= 0 || targetCount !in 1..16) return null
+        val estimatedBytes = vertexCount.toLong() * targetCount.toLong() * 4L * 4L * 2L
+        if (estimatedBytes > 128L * 1024L * 1024L) return null
         val maximumTextureSize = IntArray(1)
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, maximumTextureSize)
         if (vertexCount > maximumTextureSize[0] || targetCount > maximumTextureSize[0]) return null

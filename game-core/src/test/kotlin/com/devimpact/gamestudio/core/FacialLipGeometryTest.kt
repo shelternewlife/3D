@@ -80,6 +80,24 @@ class FacialLipGeometryTest {
     }
 
     @Test
+    fun facialVisemeMorphsDeformTheStructuredLipPrimitive() {
+        val bind = ProceduralCharacterGenerator.create()
+        val before = bind.primitives.single { it.name == "lips" }
+        val posed = FacialPerformanceEngine.apply(
+            bind,
+            FacialPerformanceFrame(viseme = FacialViseme.OH, visemeWeight = 1f)
+        )
+        val after = posed.primitives.single { it.name == "lips" }
+
+        assertTrue(before.vertices.indices.any {
+            before.vertices[it].position != after.vertices[it].position
+        }, "Viseme did not deform the generated lip surface.")
+        assertEquals(before.indices.toList(), after.indices.toList())
+        assertEquals(before.quadFaces, after.quadFaces)
+        assertEquals(before.quadFeatureLoops, after.quadFeatureLoops)
+    }
+
+    @Test
     fun lipControlEvaluationAlwaysStartsFromBindGeometry() {
         val bind = ProceduralCharacterGenerator.create().primitives.single { it.name == "lips" }
         val controls = LipGeometryControls(pucker = 0.75f, protrusion = 0.5f, stretch = 0.25f)

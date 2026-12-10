@@ -18,11 +18,12 @@ data class Material3D(
     val baseColor: Vec3,
     val metallic: Float = 0f,
     val roughness: Float = 0.65f,
-    val emissive: Vec3 = Vec3()
+    val emissive: Vec3 = Vec3(),
+    val opacity: Float = 1f
 ) {
     init {
         require(name.isNotBlank())
-        require(metallic in 0f..1f && roughness in 0.04f..1f)
+        require(metallic in 0f..1f && roughness in 0.04f..1f && opacity.isFinite() && opacity in 0f..1f)
         require(listOf(baseColor.x, baseColor.y, baseColor.z, emissive.x, emissive.y, emissive.z).all { it.isFinite() && it >= 0f })
     }
 }
@@ -63,7 +64,8 @@ data class SceneNode(
     var visible: Boolean = true,
     val children: MutableList<SceneNode> = mutableListOf(),
     var animation: AnimationClip? = null,
-    var physics: PhysicsBody3D? = null
+    var physics: PhysicsBody3D? = null,
+    var renderOrder: Int = 0
 ) {
     init { require(id.isNotBlank() && assetId.isNotBlank()) }
 }

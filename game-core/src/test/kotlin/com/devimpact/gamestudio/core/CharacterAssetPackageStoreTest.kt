@@ -61,6 +61,53 @@ class CharacterAssetPackageStoreTest {
         }
     }
 
+    @Test fun packageImportTransfersEveryResolvedPrimitiveMaterialIntoScene() {
+        val built = CharacterBuildService.build(definition()) as CharacterBuildResult.Success
+        val texture = byteArrayOf(11, 22, 33, 44)
+        val assets = mapOf("textures/all-materials.bin" to texture)
+        val bindings = listOf(
+            CharacterMaterialAssetBinding(
+                CharacterMaterialSlot.BASE_COLOR,
+                "textures/all-materials.bin",
+                materialName = "*"
+            ),
+            CharacterMaterialAssetBinding(
+                CharacterMaterialSlot.NORMAL,
+                "textures/all-materials.bin",
+                materialName = "*"
+            )
+        )
+        val resolved = CharacterAssetPackageStore.resolveMaterialBindings(built.asset, assets, bindings)
+        val manifest = CharacterAssetManifest(
+            definition = definition(),
+            assets = listOf(CharacterAssetFile("textures/all-materials.bin", texture.size.toLong(), "test")),
+            materialBindings = bindings
+        )
+        val loaded = LoadedCharacterPackage(
+            manifest = manifest,
+            model = resolved,
+            assets = assets,
+            editableMesh = null,
+            materialBindings = mapOf(
+                ("*" to CharacterMaterialSlot.BASE_COLOR) to ("textures/all-materials.bin" to texture),
+                ("*" to CharacterMaterialSlot.NORMAL) to ("textures/all-materials.bin" to texture)
+            )
+        )
+
+        val imported = CharacterPackageSceneImporter.append(loaded)
+        val character = GameObjectScene(imported.document).find(imported.objectId)!!
+        val layers = character.characterMaterialSet!!.layers
+
+        assertTrue(imported.materialAssignmentsApplied)
+        assertNull(imported.materialAssignmentWarning)
+        assertEquals(resolved.primitives.size, layers.size)
+        assertEquals(resolved.primitives.sumOf { it.indices.size }, layers.sumOf { it.indexCount })
+        assertEquals(0, layers.first().indexStart)
+        assertArrayEquals(texture, layers.first().baseColorImage)
+        assertArrayEquals(texture, layers.first().normalImage)
+        assertTrue(character.editableMesh!!.uvSets.isNotEmpty())
+    }
+
     @Test fun packageRoundTripRestoresAnatomicalMusclesAndSimulationSettings() {
         val directory = createTempDir(prefix = "gplatform-muscle-package-")
         try {

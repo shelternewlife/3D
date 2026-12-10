@@ -347,6 +347,10 @@ class MainActivity : Activity() {
                 text = "TOWER DEFENSE • 2D PLATFORMER • VR"
                 setOnClickListener { showCombatPlatformerVrMenu() }
             }, LinearLayout.LayoutParams(-1, -2))
+            addView(Button(this@MainActivity).apply {
+                text = "REALITY STUDIO • AR • CINEMATICS"
+                setOnClickListener { startActivity(Intent(this@MainActivity, RealityStudioActivity::class.java)) }
+            }, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
             addView(restoreButton, LinearLayout.LayoutParams(-1, -2))

@@ -3830,7 +3830,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                 it.id == selectedGameObjectId && it.type == GameObjectType.CHARACTER
             }?.editableMesh,
             onDismiss = { showCharacterCreatorDialog = false },
-            onApply = { definition, report, editableMesh ->
+            onApply = { definition, report, editableMesh, anatomicalRig ->
                 val body = definition.body
                 val appearance = definition.appearance
                 val directives = buildList {
@@ -3897,6 +3897,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 } ?: scene.create(GameObjectType.CHARACTER, definition.name)
                                 target.name = definition.name
                                 scene.setEditableMesh(target.id, editableMesh)
+                                anatomicalRig?.let { scene.setAutoRigComponent(target.id, it) }
                                 updateGameObjectScene(scene.document())
                                 selectedGameObjectId = target.id
                                 showGameObjectEditor = true

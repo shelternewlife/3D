@@ -124,6 +124,16 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
   require(id !in routes && stopIds.all{it in stops} && vehicleIds.isNotEmpty())
   val route=TransitRoute(id,mode,stopIds,vehicleIds,intervalSeconds);routes[id]=route;routeElapsed[id]=0f;return route
  }
+ fun dispatchRoadJourney(scene:GameObjectScene,vehicleId:String,roadIds:List<String>,targetSpeed:Float=9f) {
+  require(roadIds.isNotEmpty() && roadIds.size<=128)
+  roadIds.forEachIndexed { i,id ->
+   val road=roads[id]?:error("Road segment not found: $id")
+   require(road.open && road.integrity>0f){"Road $id is closed or destroyed."}
+   if(i<roadIds.lastIndex)require(road.connectedRoadIds.contains(roadIds[i+1])){"Road route is disconnected."}
+  }
+  val waypoints=roadIds.flatMapIndexed { i,id -> roads.getValue(id).points.let{if(i==0)it else it.drop(1)} }
+  VehicleNavigationSystem.start(scene,vehicleId,waypoints,targetSpeed)
+ }
  fun dispatchTransitVehicle(scene:GameObjectScene,routeId:String,vehicleId:String,targetSpeed:Float=9f) {
   val route=routes[routeId]?:error("Transit route not found.");require(vehicleId in route.vehicleIds)
   val vehicle=scene.find(vehicleId)?:error("Transit vehicle not found.")
@@ -135,10 +145,8 @@ class TransportInfrastructureSystem(initial:TransportInfrastructureSnapshot=Tran
 
  fun createAirport(id:String,name:String,position:Float3,elevation:Float=0f,serviceCapacity:Int=8):AirportRecord {
   require(id !in airports);val a=AirportRecord(id,name,position,elevation,serviceCapacity=serviceCapacity);airports[id]=a
-  val terminal=sceneObjectAirportMarkerPlaceholder // marker intentionally replaced by buildAirport(scene,...)
   return a
  }
- private val sceneObjectAirportMarkerPlaceholder:String get()="airport-record"
  fun buildAirport(scene:GameObjectScene,id:String,name:String,position:Float3,elevation:Float=0f,serviceCapacity:Int=8):AirportRecord {
   val a=createAirport(id,name,position,elevation,serviceCapacity)
   val terminal=scene.create(GameObjectType.CUBE,"$name Terminal");terminal.transform=ObjectTransform(Float3(position.x,position.y+2f,position.z),scale=Float3(18f,4f,12f));terminal.collider=ColliderComponent(ColliderShape.BOX,radius=9f,height=4f)

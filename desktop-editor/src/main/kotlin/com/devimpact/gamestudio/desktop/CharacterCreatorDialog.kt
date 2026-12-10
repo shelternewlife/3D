@@ -331,7 +331,7 @@ fun CharacterCreatorDialog(
                         enabled = editableMesh != null,
                         onClick = {
                             runCatching {
-                                val bind = editableMesh ?: error("Build or select the head mesh first.")
+                                val bind = editableMesh ?: kotlin.error("Build or select the head mesh first.")
                                 val generated = AnatomicalFacialRigging.generate(bind)
                                 skeletalFacialRig = generated
                                 skeletalFacialBindMesh = bind
@@ -345,8 +345,8 @@ fun CharacterCreatorDialog(
                         enabled = skeletalFacialRig != null && skeletalFacialBindMesh != null,
                         onClick = {
                             runCatching {
-                                val rig = skeletalFacialRig ?: error("Generate the skeletal facial rig first.")
-                                val bind = skeletalFacialBindMesh ?: error("Skeletal facial bind mesh is missing.")
+                                val rig = skeletalFacialRig ?: kotlin.error("Generate the skeletal facial rig first.")
+                                val bind = skeletalFacialBindMesh ?: kotlin.error("Skeletal facial bind mesh is missing.")
                                 skeletalFacialPoses = List(rig.joints.size) { FacialJointPose() }
                                 editableMesh = AnatomicalFacialRigging.deform(bind, rig, skeletalFacialPoses)
                                 error = null
@@ -748,6 +748,9 @@ fun CharacterCreatorDialog(
                     val migrated = chooseLegacyCharacterDefinitionToLoad() ?: return@OutlinedButton
                     baseDefinition = migrated.definition
                     val d = migrated.definition
+                    skeletalFacialRig = d.anatomicalFacialRig
+                    skeletalFacialBindMesh = d.anatomicalFacialBindMesh
+                    skeletalFacialPoses = d.anatomicalFacialPose
                     name = d.name
                     style = enumValueOf(d.appearance.style)
                     clothing = enumValueOf(d.appearance.clothing)

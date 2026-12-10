@@ -6,7 +6,7 @@ import org.junit.jupiter.api.Test
 class MandibleBiomechanicsTest {
     private fun mesh(): EditableMesh {
         val p=ProceduralCharacterGenerator.create().primitives.first { it.name=="skin" }
-        return EditableMesh(vertices=p.vertices.map { Float3(it.position.x,it.position.y,it.position.z) },indices=p.indices,quadFaces=p.quadFaces)
+        return EditableMesh(vertices=p.vertices.map { Float3(it.position.x,it.position.y,it.position.z) },indices=p.indices.toList(),quadFaces=p.quadFaces)
     }
 
     @Test

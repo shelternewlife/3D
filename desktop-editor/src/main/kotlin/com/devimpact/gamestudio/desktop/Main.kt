@@ -3901,10 +3901,14 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                     .filter { it.id != target.id && it.name.startsWith("__gplatform_eye_") }
                                     .forEach { scene.remove(it.id) }
                                 val eyePrimitives = eyeModel.primitives.filter {
-                                    it.name.startsWith("eye-white-") || it.name.startsWith("iris-") || it.name.startsWith("pupil-")
+                                    it.name.startsWith("eye-white-") || it.name.startsWith("iris-") ||
+                                        it.name.startsWith("pupil-") || it.name.startsWith("eyelid-")
                                 }
-                                require(eyePrimitives.size == 6) {
-                                    "Character eye geometry is incomplete: expected six independent eye primitives, found ${eyePrimitives.size}."
+                                require(eyePrimitives.count { it.name.startsWith("eye-white-") || it.name.startsWith("iris-") || it.name.startsWith("pupil-") } == 6) {
+                                    "Character eye geometry is incomplete: expected six independent eyeball/iris/pupil primitives."
+                                }
+                                require(eyePrimitives.count { it.name.startsWith("eyelid-") } == 4) {
+                                    "Character eyelid geometry is incomplete: expected upper and lower lid surfaces for both eyes."
                                 }
                                 eyePrimitives.forEach { primitive ->
                                     val eyeGeometry = EditableMesh(
@@ -3933,7 +3937,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                 updateGameObjectScene(scene.document())
                                 selectedGameObjectId = target.id
                                 showGameObjectEditor = true
-                                status = "Restored character mesh and six independent eyeball/iris/pupil meshes as child objects in the live scene. Skin surface: ${editableMesh.vertices.size} vertices, ${editableMesh.triangleCount} triangles."
+                                status = "Restored character mesh, six independent eyeball/iris/pupil meshes, and four upper/lower eyelid surfaces as child objects in the live scene. Skin surface: ${editableMesh.vertices.size} vertices, ${editableMesh.triangleCount} triangles."
                             }.onFailure {
                                 status = "Character definition applied, but the sculpted mesh could not be inserted into the scene: ${it.message}"
                             }

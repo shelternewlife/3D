@@ -13,7 +13,7 @@ import kotlinx.serialization.json.Json
 
 @Serializable data class MarineCreature(val id:String,val species:String,val depthMeters:Double,val distanceMeters:Double,val aggression:Double=0.0,val discovered:Boolean=false)
 @Serializable data class DiveState(
- val active:Boolean=false,val depthMeters:Double=0.0,val maxDepthMeters:Double=0.0,val cylinderPressureBar:Double=200.0,
+ val active:Boolean=false,val depthMeters:Double=0.0,val targetDepthMeters:Double=0.0,val maxDepthMeters:Double=0.0,val cylinderPressureBar:Double=200.0,
  val cylinderCapacityLiters:Double=12.0,val oxygenPercent:Double=21.0,val nitrogenLoad:Double=0.0,
  val bodyTemperatureC:Double=37.0,val health:Double=100.0,val visibilityMeters:Double=30.0,
  val elapsedSeconds:Double=0.0,val decompressionDebtSeconds:Double=0.0,val exploredZones:Set<String> = emptySet(),
@@ -51,24 +51,28 @@ class DiveRhythmRuntime(seed:Long=991L){
  }
  fun setDiveTargetDepth(depth:Double)=lock.withLock{
   require(depth.isFinite()&&depth in 0.0..300.0);val d=state.dive;require(d.active)
-  val n=d.copy(depthMeters=depth,maxDepthMeters=max(d.maxDepthMeters,depth),nitrogenLoad=(d.nitrogenLoad+max(0.0,depth-d.depthMeters)*0.012).coerceAtMost(100.0),
-   surfaced=depth==0.0,revision=d.revision+1,log=(d.log+"Depth changed to ${depth.toInt()} m; ambient pressure ${"%.1f".format(1+depth/10)} bar.").takeLast(40))
+  val n=d.copy(targetDepthMeters=depth,maxDepthMeters=max(d.maxDepthMeters,depth),surfaced=false,revision=d.revision+1,
+   log=(d.log+"Depth target set to ${depth.toInt()} m; descent/ascent will be simulated over time.").takeLast(40))
   state=state.copy(dive=n);n
  }
  fun advanceDive(seconds:Double,exertion:Double=1.0)=lock.withLock{
   require(seconds.isFinite()&&seconds in 0.01..60.0&&exertion.isFinite()&&exertion in 0.0..3.0)
-  val d=state.dive;require(d.active);val pressure=1+d.depthMeters/10
-  val gasUsed=20*exertion*pressure*seconds/(d.cylinderCapacityLiters*60)
+  val d=state.dive;require(d.active || d.depthMeters>0.0)
+  val rate=if(d.targetDepthMeters>=d.depthMeters)0.30 else 0.15
+  val step=rate*seconds
+  val nextDepth=when { d.targetDepthMeters>d.depthMeters -> min(d.targetDepthMeters,d.depthMeters+step); d.targetDepthMeters<d.depthMeters -> max(d.targetDepthMeters,d.depthMeters-step); else -> d.depthMeters }
+  val averagePressure=1+(d.depthMeters+nextDepth)/20
+  val gasUsed=20*exertion*averagePressure*seconds/(d.cylinderCapacityLiters*60)
   val gas=(d.cylinderPressureBar-gasUsed).coerceAtLeast(0.0)
   val hypoxia=if(gas<=0)seconds*1.8 else 0.0
   val coldLoss=if(d.depthMeters>25)seconds*0.002 else 0.0
-  val nitrogen=(d.nitrogenLoad+d.depthMeters*seconds/9000).coerceAtMost(100.0)
-  val debt=if(d.depthMeters>18)d.decompressionDebtSeconds+seconds*(d.depthMeters-18)/120 else (d.decompressionDebtSeconds-seconds*0.35).coerceAtLeast(0.0)
+  val nitrogen=(d.nitrogenLoad+((d.depthMeters+nextDepth)/2)*seconds/9000).coerceAtMost(100.0)
+  val debt=if(nextDepth>18)d.decompressionDebtSeconds+seconds*(nextDepth-18)/120 else (d.decompressionDebtSeconds-seconds*0.35).coerceAtLeast(0.0)
   val fauna=d.creatures.map{it.copy(distanceMeters=(it.distanceMeters+(random.nextDouble()-0.5)*seconds*(0.2+it.aggression)).coerceAtLeast(2.0))}
   val health=(d.health-hypoxia-coldLoss-(if(debt>90)seconds*0.08 else 0.0)).coerceIn(0.0,100.0)
-  val n=d.copy(cylinderPressureBar=gas,oxygenPercent=if(gas<=0)0.0 else 21.0,nitrogenLoad=nitrogen,decompressionDebtSeconds=debt,health=health,
-   bodyTemperatureC=(d.bodyTemperatureC-coldLoss).coerceAtLeast(30.0),visibilityMeters=(30-d.depthMeters*0.07).coerceAtLeast(2.0),
-   elapsedSeconds=d.elapsedSeconds+seconds,creatures=fauna,active=gas>0&&health>0,revision=d.revision+1)
+  val n=d.copy(depthMeters=nextDepth,cylinderPressureBar=gas,oxygenPercent=if(gas<=0)0.0 else 21.0,nitrogenLoad=nitrogen,decompressionDebtSeconds=debt,health=health,
+   bodyTemperatureC=(d.bodyTemperatureC-coldLoss).coerceAtLeast(30.0),visibilityMeters=(30-nextDepth*0.07).coerceAtLeast(2.0),
+   elapsedSeconds=d.elapsedSeconds+seconds,creatures=fauna,active=gas>0&&health>0&&nextDepth>0.0,surfaced=nextDepth<=0.0,revision=d.revision+1)
   state=state.copy(dive=n);n
  }
  fun exploreDeepZone(zoneId:String)=lock.withLock{
@@ -88,11 +92,11 @@ class DiveRhythmRuntime(seed:Long=991L){
   state=state.copy(dive=d.copy(samples=d.samples+id,log=(d.log+"Biological sample secured: ${c.species}.").takeLast(40),revision=d.revision+1));true
  }
  fun ascendDive(seconds:Double)=lock.withLock{
-  require(seconds.isFinite()&&seconds in 0.01..60.0);val d=state.dive;require(d.active)
+  require(seconds.isFinite()&&seconds in 0.01..60.0);val d=state.dive;require(d.active||d.depthMeters>0.0)
   val rate=9.0/60;val depth=(d.depthMeters-rate*seconds).coerceAtLeast(0.0)
   val debt=(d.decompressionDebtSeconds-seconds*(if(d.depthMeters<=6)1.5 else 0.25)).coerceAtLeast(0.0)
   val n=d.copy(depthMeters=depth,nitrogenLoad=(d.nitrogenLoad-seconds*0.03).coerceAtLeast(0.0),decompressionDebtSeconds=debt,
-   surfaced=depth<=0,active=depth>0,revision=d.revision+1,log=(d.log+if(depth<=0)"Surfaced; dive completed." else "Controlled ascent to ${depth.toInt()} m.").takeLast(40))
+   targetDepthMeters=0.0,surfaced=depth<=0,active=depth>0&&d.cylinderPressureBar>0.0&&d.health>0.0,revision=d.revision+1,log=(d.log+if(depth<=0)"Surfaced; dive completed." else "Controlled ascent to ${depth.toInt()} m.").takeLast(40))
   state=state.copy(dive=n);n
  }
 
@@ -135,11 +139,11 @@ class DiveRhythmRuntime(seed:Long=991L){
   bestF to note
  }
  fun playRhythmCard(id:String)=lock.withLock{
-  val r=state.rhythm;val b=r.battle;require(!b.finished&&b.turn==0)
+  val r=state.rhythm;val b=r.battle;require(!b.finished)
   val card=b.hand.firstOrNull{it.id==id}?:error("Card not in hand.");require(b.player.energy>=card.cost)
   val comboBonus=if(id=="echo")b.player.combo*3 else 0
   val player=b.player.copy(score=b.player.score+card.score+comboBonus,energy=b.player.energy-card.cost,shield=b.player.shield+card.shield,combo=if(id=="sync")b.player.combo+1 else b.player.combo)
-  val aiCard=when{b.opponent.health<35->"guard";b.player.score>b.opponent.score->"surge";b.round%2==0->"echo";else->"sync"}
+  val aiCard=when{b.opponent.health<35->"guard";b.player.score>b.opponent.score->"surge";(b.round+b.turn)%2==0->"echo";else->"sync"}
   val damage=when(aiCard){"surge"->22;"echo"->12;"sync"->10;else->0};val absorbed=min(player.shield,damage)
   val opponent=b.opponent.copy(score=b.opponent.score+if(aiCard=="guard")5 else damage,health=(b.opponent.health-max(0,card.score/4-b.opponent.shield)).coerceAtLeast(0),energy=(b.opponent.energy-1).coerceAtLeast(0),shield=if(aiCard=="guard")16 else 0)
   val you=player.copy(health=(player.health-damage+absorbed).coerceAtLeast(0),shield=(player.shield-absorbed).coerceAtLeast(0),energy=(player.energy+1).coerceAtMost(5))

@@ -98,9 +98,9 @@ object FacialLipGeometry {
         fun addQuad(a: Int, b: Int, c: Int, d: Int, upperLip: Boolean) {
             quads += listOf(a, b, c, d)
             if (upperLip) {
-                indices += listOf(a, c, b, c, d, b)
+                indices += listOf(a, b, c, b, d, c)
             } else {
-                indices += listOf(a, b, c, c, b, d)
+                indices += listOf(a, c, b, b, c, d)
             }
         }
         for (i in 0 until SEGMENTS) {
@@ -116,7 +116,7 @@ object FacialLipGeometry {
         indices += listOf(upper[0][SEGMENTS], rightCorner, lower[0][SEGMENTS])
 
         val innerLoop = upper[2].toList() + lower[2].drop(1).dropLast(1).asReversed()
-        val outerLoop = upper[0].toList() + lower[0].drop(1).dropLast(1).asReversed()
+        val outerLoop = upper[0].toList() + lower[0].toList().asReversed()
         val featureLoops = linkedMapOf(
             "oral-opening-boundary" to innerLoop,
             "outer-lip-boundary" to outerLoop,
@@ -162,7 +162,22 @@ object FacialLipGeometry {
                 edgeCounts[edge] = (edgeCounts[edge] ?: 0) + 1
             }
         }
-        val openEdges = edgeCounts.values.count { it != 2 }
+        val boundaryEdges = edgeCounts.filterValues { it == 1 }.keys
+        val expectedBoundaryEdges = linkedSetOf<Pair<Int, Int>>()
+        listOf(
+            primitive.quadFeatureLoops["oral-opening-boundary"].orEmpty(),
+            primitive.quadFeatureLoops["outer-lip-boundary"].orEmpty()
+        ).forEach { loop ->
+            if (loop.size >= 3) loop.indices.forEach { index ->
+                val a = loop[index]
+                val b = loop[(index + 1) % loop.size]
+                expectedBoundaryEdges += if (a < b) a to b else b to a
+            }
+        }
+        val nonManifoldEdges = edgeCounts.values.count { it > 2 }
+        val unexpectedBoundaryEdges = (boundaryEdges - expectedBoundaryEdges).size +
+            (expectedBoundaryEdges - boundaryEdges).size
+        val openEdges = unexpectedBoundaryEdges + nonManifoldEdges
         return LipGeometryValidation(
             vertexCount = primitive.vertices.size,
             triangleCount = validTriangles.size,

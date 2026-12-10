@@ -370,7 +370,7 @@ internal class GltfDesktopRenderer {
             ensureGpuJointPaletteTexture(skinPalette) else 0
         val gpuMorphActive = gpuMorphTexturesForPrimitive != null &&
             (skinPalette.isEmpty() || gpuJointTexture != 0)
-        val vertices = if (gpuMorphActive) primitive.vertices else
+        var vertices = if (gpuMorphActive) primitive.vertices else
             GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
         val material = primitive.material
         val translucent = material.alpha < 0.999f
@@ -401,6 +401,9 @@ internal class GltfDesktopRenderer {
                 skinPalette.size
             )
             val useGpuMorphForDraw = gpuMorphActive && morphBound
+            if (gpuMorphActive && !morphBound) {
+                vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, morphWeights, skinPalette)
+            }
             val bindings = listOf(
                 material.baseColorTextureBinding,
                 material.metallicRoughnessTextureBinding,

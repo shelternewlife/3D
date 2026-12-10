@@ -6,7 +6,8 @@ data class MountainFormationSettings(val name:String,val center:Float3,val width
  init{require(name.isNotBlank()&&widthMeters>0f&&depthMeters>0f&&peakHeightMeters>0f&&resolution in 8..160&&ridgeSharpness in 0.5f..4f)}
 }
 data class MountainFormationReport(val objectId:String,val vertexCount:Int,val triangleCount:Int,val maximumElevationMeters:Float,val volumeCubicMeters:Float)
-data class CaveChamber(val center:Float3,val radius:Float)\nenum class NaturalCaveOrigin{KARST,LAVA_TUBE,SEA_CAVE,GLACIAL}
+data class CaveChamber(val center:Float3,val radius:Float)
+enum class NaturalCaveOrigin{KARST,LAVA_TUBE,SEA_CAVE,GLACIAL}
 data class NaturalCaveReport(val caveId:String,val tunnelObjectIds:List<String>,val chamberObjectIds:List<String>,val removedSurfaceTriangles:Int,val tunnelLengthMeters:Float,val chamberVolumeCubicMeters:Float)
 data class ErosionReport(val terrainId:String,val changedVertices:Int,val erodedVolumeCubicMeters:Float,val depositedVolumeCubicMeters:Float,val maximumLoweringMeters:Float,val iterations:Int)
 private data class CaveRecord(val id:String,val terrainId:String,val tunnels:List<String>,val chambers:List<String>)

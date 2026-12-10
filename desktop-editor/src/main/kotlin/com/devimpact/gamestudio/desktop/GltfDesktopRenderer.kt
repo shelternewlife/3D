@@ -15,6 +15,8 @@ import org.lwjgl.opengl.GL13.GL_TEXTURE_CUBE_MAP_POSITIVE_X
 import org.lwjgl.opengl.GL30.GL_TEXTURE_2D_ARRAY
 import org.lwjgl.opengl.GL11.*
 import org.lwjgl.opengl.GL13.*
+import org.lwjgl.opengl.GL15.glDeleteQueries
+import org.lwjgl.opengl.GL33.*
 import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
 import org.lwjgl.opengl.GL12.GL_TEXTURE_MAX_LEVEL
 import org.lwjgl.opengl.GL12.GL_TEXTURE_WRAP_R
@@ -36,6 +38,35 @@ internal class GltfDesktopRenderer {
     private val materialTextures = mutableMapOf<String, Int>()
     private val externalTextureIds = mutableSetOf<Int>()
     private val pbrPipeline = GlslPbrPipeline()
+    private val gpuQueries = IntArray(3)
+    private val gpuQueryPending = BooleanArray(3)
+    private var gpuQueryCursor = 0
+    @Volatile private var lastGpuFrameNanos = 0L
+    private val gpuFrameBudgetNanos = 16_666_667L
+
+    /** Latest non-blocking GPU timer result; zero means timer queries are unavailable or not ready yet. */
+    fun gpuFrameTimeNanos(): Long = lastGpuFrameNanos
+
+    private fun beginGpuMeasurement(): Int? {
+        if (!GL.getCapabilities().OpenGL33) return null
+        if (gpuQueries[0] == 0) for (index in gpuQueries.indices) gpuQueries[index] = glGenQueries()
+        gpuQueries.indices.forEach { index ->
+            if (gpuQueryPending[index] && glGetQueryObjecti(gpuQueries[index], GL_QUERY_RESULT_AVAILABLE) != 0) {
+                lastGpuFrameNanos = glGetQueryObjectui64(gpuQueries[index], GL_QUERY_RESULT).coerceAtLeast(0L)
+                gpuQueryPending[index] = false
+            }
+        }
+        val index = gpuQueryCursor
+        if (gpuQueryPending[index]) return null
+        gpuQueryCursor = (gpuQueryCursor + 1) % gpuQueries.size
+        glBeginQuery(GL_TIME_ELAPSED, gpuQueries[index])
+        gpuQueryPending[index] = true
+        return index
+    }
+
+    private fun endGpuMeasurement(queryIndex: Int?) {
+        if (queryIndex != null) glEndQuery(GL_TIME_ELAPSED)
+    }
 
     fun setSkyLighting(snapshot: com.devimpact.gamestudio.core.EnvironmentLightingSnapshot) {
         pbrPipeline.setSkyLighting(snapshot)
@@ -67,9 +98,12 @@ internal class GltfDesktopRenderer {
         secondaryAnimation: Int = -1,
         blendWeight: Float = 0f
     ) {
+        val gpuQuery = beginGpuMeasurement()
         val pose = GltfSkinning.evaluate(model, elapsedSeconds, primaryAnimation, secondaryAnimation, blendWeight)
         val pbrReady = pbrPipeline.initialize()
-        if (pbrReady && pbrPipeline.beginShadowPass()) {
+        val primitivesByMesh = model.primitives.groupBy { it.meshIndex }
+        val allowShadows = lastGpuFrameNanos == 0L || lastGpuFrameNanos <= gpuFrameBudgetNanos
+        if (pbrReady && allowShadows && pbrPipeline.beginShadowPass()) {
             model.nodes.forEachIndexed { nodeIndex, node ->
                 val meshIndex = node.meshIndex ?: return@forEachIndexed
                 val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
@@ -77,7 +111,7 @@ internal class GltfDesktopRenderer {
                 glPushMatrix()
                 glMultMatrixf(matrix)
                 val palette = pose.skinMatrices(nodeIndex)
-                model.primitives.filter { it.meshIndex == meshIndex && it.material.alpha >= 0.999f }.forEach { primitive ->
+                primitivesByMesh[meshIndex].orEmpty().filter { it.material.alpha >= 0.999f }.forEach { primitive ->
                     val vertices = GltfSkinning.deformOnCpu(primitive.vertices, primitive.morphTargets, pose.morphWeights(nodeIndex), palette)
                     pbrPipeline.drawDepth(vertices, primitive.indices)
                 }
@@ -86,7 +120,7 @@ internal class GltfDesktopRenderer {
             pbrPipeline.endShadowPass()
         }
         val drawOrder = model.nodes.indices.filter { model.nodes[it].meshIndex != null }.sortedWith(
-            compareBy<Int> { index -> model.primitives.filter { it.meshIndex == model.nodes[index].meshIndex }.any { it.material.alpha < 0.999f } }
+            compareBy<Int> { index -> primitivesByMesh[model.nodes[index].meshIndex].orEmpty().any { it.material.alpha < 0.999f } }
                 .thenByDescending { index -> pose.worldMatrices[index].getOrElse(14) { 0f } }
         )
         drawOrder.forEach { nodeIndex ->
@@ -97,15 +131,19 @@ internal class GltfDesktopRenderer {
             glPushMatrix()
             glMultMatrixf(matrix)
             val palette = pose.skinMatrices(nodeIndex)
-            model.primitives.filter { it.meshIndex == meshIndex }.forEach { primitive ->
+            primitivesByMesh[meshIndex].orEmpty().forEach { primitive ->
                 drawPrimitive(primitive, palette, pose.morphWeights(nodeIndex))
             }
             glPopMatrix()
         }
+        endGpuMeasurement(gpuQuery)
     }
 
     fun dispose() {
         pbrPipeline.dispose()
+        gpuQueries.filter { it != 0 }.forEach(::glDeleteQueries)
+        gpuQueries.fill(0)
+        gpuQueryPending.fill(false)
         textureCache.clear()
         meshBuffers.dispose()
         externalTextureIds.forEach(::glDeleteTextures)

@@ -27,9 +27,11 @@ enum class CharacterMaterialSlot { BASE_COLOR, NORMAL, METALLIC_ROUGHNESS, OCCLU
 data class CharacterMaterialAssetBinding(
     val slot: CharacterMaterialSlot,
     val assetPath: String,
+    /** "*" applies to every generated material; otherwise this must match a generated material name. */
+    val materialName: String = "*",
     val colorSpace: String = if (slot == CharacterMaterialSlot.BASE_COLOR || slot == CharacterMaterialSlot.EMISSIVE) "SRGB" else "LINEAR"
 ) {
-    init { require(colorSpace == "SRGB" || colorSpace == "LINEAR") }
+    init { require(materialName.isNotBlank() && (colorSpace == "SRGB" || colorSpace == "LINEAR")) }
 }
 
 @Serializable
@@ -89,6 +91,7 @@ object CharacterAssetPackageStore {
         require(buildCheck is CharacterBuildResult.Success) {
             (buildCheck as? CharacterBuildResult.Failure)?.errors?.joinToString("; ") ?: "Character mesh generation failed."
         }
+        val availableMaterialNames = buildCheck.asset.primitives.map { it.material.name }.toSet()
         require(assets.size <= MAX_ASSET_COUNT) { "A character package may contain at most $MAX_ASSET_COUNT assets." }
         var totalBytes = 0L
         val normalizedAssets = assets.toSortedMap().map { (rawPath, bytes) ->
@@ -109,6 +112,9 @@ object CharacterAssetPackageStore {
         val normalizedBindings = materialBindings.map { binding ->
             val path = normalizeAssetPath(binding.assetPath)
             require(path in normalizedAssetPaths) { "Material slot ${binding.slot} references an asset that is not embedded: $path." }
+            require(binding.materialName == "*" || binding.materialName in availableMaterialNames) {
+                "Material binding references an unknown generated material: ${binding.materialName}."
+            }
             binding.copy(assetPath = path)
         }
         val manifest = CharacterAssetManifest(
@@ -226,7 +232,37 @@ object CharacterAssetPackageStore {
             is CharacterBuildResult.Success -> build.asset
             is CharacterBuildResult.Failure -> error("Stored character definition is invalid: ${build.errors.joinToString("; ")}")
         }
-        return LoadedCharacterPackage(manifest, model, assets, manifest.editableMesh)
+        val texturedModel = applyMaterialBindings(model, assets, manifest.materialBindings)
+        return LoadedCharacterPackage(manifest, texturedModel, assets, manifest.editableMesh)
+    }
+
+
+    /** Resolves package asset references into the actual GltfMaterial texture slots consumed by renderers. */
+    private fun applyMaterialBindings(
+        model: GltfModel,
+        assets: Map<String, ByteArray>,
+        bindings: List<CharacterMaterialAssetBinding>
+    ): GltfModel {
+        if (bindings.isEmpty()) return model
+        val knownMaterials = model.primitives.map { it.material.name }.toSet()
+        require(bindings.all { it.materialName == "*" || it.materialName in knownMaterials }) {
+            "A material binding targets a material that is not present in the generated character."
+        }
+        val resolved = bindings.groupBy { it.materialName }
+        val primitives = model.primitives.map { primitive ->
+            val selected = (resolved["*"].orEmpty() + resolved[primitive.material.name].orEmpty())
+                .associateBy { it.slot }
+            val old = primitive.material
+            val material = old.copy(
+                baseColorImage = selected[CharacterMaterialSlot.BASE_COLOR]?.let { assets.getValue(it.assetPath) } ?: old.baseColorImage,
+                metallicRoughnessImage = selected[CharacterMaterialSlot.METALLIC_ROUGHNESS]?.let { assets.getValue(it.assetPath) } ?: old.metallicRoughnessImage,
+                normalImage = selected[CharacterMaterialSlot.NORMAL]?.let { assets.getValue(it.assetPath) } ?: old.normalImage,
+                occlusionImage = selected[CharacterMaterialSlot.OCCLUSION]?.let { assets.getValue(it.assetPath) } ?: old.occlusionImage,
+                emissiveImage = selected[CharacterMaterialSlot.EMISSIVE]?.let { assets.getValue(it.assetPath) } ?: old.emissiveImage
+            )
+            primitive.copy(material = material)
+        }
+        return model.copy(primitives = primitives)
     }
 
     private fun normalizeAssetPath(raw: String): String {

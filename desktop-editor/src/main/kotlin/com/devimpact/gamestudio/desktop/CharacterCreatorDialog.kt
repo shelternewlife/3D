@@ -36,7 +36,7 @@ fun CharacterCreatorDialog(
     initial: HumanBodyProportions,
     initialEditableMesh: EditableMesh? = null,
     onDismiss: () -> Unit,
-    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?, MandibleAuthoringState?) -> Unit
+    onApply: (CharacterDefinition, CharacterBuildReport, EditableMesh?, AutoRigComponent?, MandibleAuthoringState?, GltfModel) -> Unit
 ) {
     var name by remember { mutableStateOf("New Character") }
     var style by remember { mutableStateOf(CharacterStyle.REALISTIC) }
@@ -53,6 +53,9 @@ fun CharacterCreatorDialog(
     var muscle by remember { mutableStateOf(initial.muscularity) }
     var fat by remember { mutableStateOf(initial.bodyFat) }
     var buildResult by remember { mutableStateOf<CharacterBuildResult?>(null) }
+    var eyeBindModel by remember { mutableStateOf<GltfModel?>(null) }
+    var eyeMotionControls by remember { mutableStateOf(EyeMotionControls()) }
+    var eyeMotionReport by remember { mutableStateOf<EyeMotionReport?>(null) }
     var baseDefinition by remember { mutableStateOf<CharacterDefinition?>(null) }
     var editableMesh by remember { mutableStateOf(initialEditableMesh) }
     var materialSlot by remember { mutableStateOf(CharacterMaterialSlot.BASE_COLOR) }
@@ -113,6 +116,18 @@ fun CharacterCreatorDialog(
         morphWeights = baseDefinition?.morphWeights.orEmpty(),
         tags = baseDefinition?.tags.orEmpty()
     )
+
+    fun applyEyeMotion(next: EyeMotionControls) {
+        val current = buildResult as? CharacterBuildResult.Success
+            ?: error("Build the character before adjusting eye motion.")
+        val bind = eyeBindModel ?: error("The generated eye geometry has not been bound.")
+        val (posedModel, report) = EyeballMotionSystem.apply(bind, next)
+        eyeMotionControls = next
+        eyeMotionReport = report
+        buildResult = current.copy(asset = posedModel)
+        editableMesh = GltfMuscleSimulation.extractSkinMesh(posedModel)
+        error = null
+    }
 
     @Composable
     fun <T : Enum<T>> Choice(label: String, value: T, values: Array<T>, onSelect: (T) -> Unit) {
@@ -503,6 +518,50 @@ fun CharacterCreatorDialog(
                         is CharacterBuildResult.Failure -> result.errors.forEach { Text(it) }
                     }
                 }
+                Text("Independent eyeball and eyelid motion", style = MaterialTheme.typography.titleMedium)
+                Text(
+                    "Each eye is now separate geometry. Gaze rotates the eyeball, iris and pupil around the eye centre; blink and vertical gaze deform the nearby skin surface as an eyelid response.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+                Measure("Left eye yaw", eyeMotionControls.yawLeftDegrees, -35f..35f, invalidateBuild = false) {
+                    runCatching { applyEyeMotion(eyeMotionControls.copy(yawLeftDegrees = it)) }
+                        .onFailure { error = "Left eye motion failed: ${it.message}" }
+                }
+                Measure("Left eye pitch", eyeMotionControls.pitchLeftDegrees, -25f..25f, invalidateBuild = false) {
+                    runCatching { applyEyeMotion(eyeMotionControls.copy(pitchLeftDegrees = it)) }
+                        .onFailure { error = "Left eye motion failed: ${it.message}" }
+                }
+                Measure("Left blink", eyeMotionControls.blinkLeft, 0f..1f, invalidateBuild = false) {
+                    runCatching { applyEyeMotion(eyeMotionControls.copy(blinkLeft = it)) }
+                        .onFailure { error = "Left blink failed: ${it.message}" }
+                }
+                Measure("Right eye yaw", eyeMotionControls.yawRightDegrees, -35f..35f, invalidateBuild = false) {
+                    runCatching { applyEyeMotion(eyeMotionControls.copy(yawRightDegrees = it)) }
+                        .onFailure { error = "Right eye motion failed: ${it.message}" }
+                }
+                Measure("Right eye pitch", eyeMotionControls.pitchRightDegrees, -25f..25f, invalidateBuild = false) {
+                    runCatching { applyEyeMotion(eyeMotionControls.copy(pitchRightDegrees = it)) }
+                        .onFailure { error = "Right eye motion failed: ${it.message}" }
+                }
+                Measure("Right blink", eyeMotionControls.blinkRight, 0f..1f, invalidateBuild = false) {
+                    runCatching { applyEyeMotion(eyeMotionControls.copy(blinkRight = it)) }
+                        .onFailure { error = "Right blink failed: ${it.message}" }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        enabled = buildResult is CharacterBuildResult.Success && eyeBindModel != null,
+                        onClick = {
+                            runCatching { applyEyeMotion(EyeMotionControls()) }
+                                .onFailure { error = "Eye pose reset failed: ${it.message}" }
+                        }
+                    ) { Text("Reset eye pose") }
+                }
+                eyeMotionReport?.let { report ->
+                    Text(
+                        "Eye deformation: left ${report.movedLeftVertices} vertices · right ${report.movedRightVertices} vertices · eyelid surface ${report.movedEyelidVertices} vertices.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
                 Text("Generated glTF muscle simulation", style = MaterialTheme.typography.titleMedium)
                 Text(
                     muscleBindMesh?.let { "Bound to generated glTF skin primitive: ${it.vertices.size} vertices / ${it.triangleCount} triangles." }
@@ -539,13 +598,17 @@ fun CharacterCreatorDialog(
                             val built = buildResult as? CharacterBuildResult.Success
                                 ?: error("Build the character before running muscle simulation.")
                             val bind = muscleBindMesh ?: error("Bind the generated glTF skin mesh first.")
+                            val neutralEyeModel = eyeBindModel ?: built.asset
                             val simulated = GltfMuscleSimulation.simulate(
-                                model = built.asset,
+                                model = neutralEyeModel,
                                 bindMesh = bind,
                                 activations = muscleActivations
                             )
-                            buildResult = built.copy(asset = simulated.model)
-                            editableMesh = simulated.editableMesh
+                            eyeBindModel = simulated.model
+                            val (posedModel, eyeReport) = EyeballMotionSystem.apply(simulated.model, eyeMotionControls)
+                            eyeMotionReport = eyeReport
+                            buildResult = built.copy(asset = posedModel)
+                            editableMesh = GltfMuscleSimulation.extractSkinMesh(posedModel)
                             muscleReport = simulated.report
                             anatomicalRig = null
                             topologyReport = null
@@ -660,8 +723,11 @@ fun CharacterCreatorDialog(
                         muscleReport = null
                         error = (buildResult as CharacterBuildResult.Failure).errors.joinToString("; ")
                     } else {
+                        eyeBindModel = (buildResult as CharacterBuildResult.Success).asset
+                        eyeMotionControls = EyeMotionControls()
+                        eyeMotionReport = null
                         muscleBindMesh = runCatching {
-                            GltfMuscleSimulation.extractSkinMesh((buildResult as CharacterBuildResult.Success).asset)
+                            GltfMuscleSimulation.extractSkinMesh(eyeBindModel ?: (buildResult as CharacterBuildResult.Success).asset)
                         }.getOrElse {
                             error = "Generated character has no editable skin primitive: ${it.message}"
                             null
@@ -692,7 +758,8 @@ fun CharacterCreatorDialog(
                                     rig, mandibleBindMesh ?: editableMesh ?: error("Mandible bind mesh is missing."),
                                     mandibleControls, mandibleMuscleActivations, mandibleMuscleDriven
                                 )
-                            }
+                            },
+                            result.asset
                         )
                     }
                 ) { Text("Apply to 3D preview") }

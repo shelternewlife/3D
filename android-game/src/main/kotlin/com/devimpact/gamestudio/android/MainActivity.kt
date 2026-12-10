@@ -42,6 +42,7 @@ import com.devimpact.gamestudio.core.EmployeeState
 import com.devimpact.gamestudio.core.EmployeeRole
 import com.devimpact.gamestudio.core.SurvivalRiskKind
 import com.devimpact.gamestudio.core.SportsAviationSpaceRuntime
+import com.devimpact.gamestudio.core.DiveRhythmRuntime
 import com.devimpact.gamestudio.core.SportKind
 import com.devimpact.gamestudio.core.FlightWeather
 import com.devimpact.gamestudio.core.Vec3
@@ -68,6 +69,9 @@ class MainActivity : Activity() {
     private lateinit var survivalSaveFile: java.io.File
     private lateinit var simulationSuite: SportsAviationSpaceRuntime
     private lateinit var simulationSuiteSaveFile: java.io.File
+    private lateinit var diveRhythm: DiveRhythmRuntime
+    private lateinit var diveRhythmSaveFile: java.io.File
+    private val audioPermissionRequestCode = 7317
     private var lastWorldTickNanos = 0L
     private var lastWorldSaveNanos = 0L
     private var horrorTone: ToneGenerator? = null
@@ -96,6 +100,9 @@ class MainActivity : Activity() {
         simulationSuiteSaveFile = java.io.File(filesDir, "game-data/sports-aviation-space/state.json")
         simulationSuite = SportsAviationSpaceRuntime(seed = BuildConfig.VERSION_CODE.toLong() + 991L)
         if (simulationSuiteSaveFile.isFile) runCatching { simulationSuite.restore(simulationSuiteSaveFile) }
+        diveRhythmSaveFile = java.io.File(filesDir, "game-data/dive-rhythm/state.json")
+        diveRhythm = DiveRhythmRuntime(seed = BuildConfig.VERSION_CODE.toLong() + 1771L)
+        if (diveRhythmSaveFile.isFile) runCatching { diveRhythm.restore(diveRhythmSaveFile) }
         if (livingWorld.snapshot().players.none { it.id == "local-player" }) {
             livingWorld.createCharacter("local-player", "Explorer", CharacterClass.SCOUT)
             livingWorld.acceptQuest("local-player", "first-patrol")
@@ -306,6 +313,10 @@ class MainActivity : Activity() {
                 addView(aviationButton, LinearLayout.LayoutParams(0, -2, 1f))
                 addView(spaceButton, LinearLayout.LayoutParams(0, -2, 1f))
             }, LinearLayout.LayoutParams(-1, -2))
+            addView(Button(this@MainActivity).apply {
+                text = "DIVING • RHYTHM • CARD BATTLE"
+                setOnClickListener { showDiveRhythmMenu() }
+            }, LinearLayout.LayoutParams(-1, -2))
             addView(importFolderButton, LinearLayout.LayoutParams(-1, -2))
             addView(backupButton, LinearLayout.LayoutParams(-1, -2))
             addView(restoreButton, LinearLayout.LayoutParams(-1, -2))
@@ -462,6 +473,141 @@ class MainActivity : Activity() {
             persistSimulationSuite()
             if (index in 0..2) showSpaceMenu()
         }.setNegativeButton("Close", null).show()
+    }
+
+
+    private fun showDiveRhythmMenu() {
+        val choices = arrayOf("Deep-sea diving systems", "Rhythm stages and card battle")
+        AlertDialog.Builder(this).setTitle("Ocean and music systems").setItems(choices) { _, index ->
+            if (index == 0) showDiveMenu() else showRhythmMenu()
+        }.show()
+    }
+
+    private fun showDiveMenu() {
+        val d = diveRhythm.snapshot().dive
+        val message = "Status: " + if (d.active) "UNDERWATER" else if (d.surfaced) "SURFACED" else "INACTIVE"
+        val details = message + "\nDepth " + "%.1f".format(d.depthMeters) + " m • pressure " + "%.1f".format(d.ambientPressureBar) +
+            " bar\nCylinder " + "%.1f".format(d.cylinderPressureBar) + " bar • gas " + d.remainingGasLiters.toInt() +
+            " L • health " + d.health.toInt() + "%\nNitrogen load " + d.nitrogenLoad.toInt() + "% • decompression debt " +
+            d.decompressionDebtSeconds.toInt() + " s\nDiscovered species " + d.creatures.count { it.discovered } +
+            " • samples " + d.samples.size + " • zones " + d.exploredZones.size
+        val choices = arrayOf("Start a new dive", "Descend to 20 m", "Descend to 60 m", "Descend to 180 m",
+            "Consume gas / simulate 30 seconds", "Sonar scan marine life", "Explore current deep zone",
+            "Collect a discovered specimen", "Controlled ascent (one minute)", "Dive log")
+        AlertDialog.Builder(this).setTitle("Scuba diving • pressure and life support").setMessage(details).setItems(choices) { _, index ->
+            when (index) {
+                0 -> diveRhythm.startDive()
+                1, 2, 3 -> {
+                    val depth = arrayOf(20.0, 60.0, 180.0)[index - 1]
+                    runCatching { diveRhythm.setDiveTargetDepth(depth) }.onFailure { android.widget.Toast.makeText(this, "Start a dive first.", android.widget.Toast.LENGTH_SHORT).show() }
+                }
+                4 -> runCatching { diveRhythm.advanceDive(30.0, 1.25) }.onFailure { android.widget.Toast.makeText(this, "No active dive.", android.widget.Toast.LENGTH_SHORT).show() }
+                5 -> {
+                    val seen = diveRhythm.scanMarineLife()
+                    android.widget.Toast.makeText(this, if (seen.isEmpty()) "No animals detected at this depth or no active dive." else "Sonar: " + seen.joinToString { it.species }, android.widget.Toast.LENGTH_LONG).show()
+                }
+                6 -> {
+                    val ok = runCatching { diveRhythm.exploreDeepZone("abyss-sector-" + (d.depthMeters / 20).toInt()) }.getOrDefault(false)
+                    android.widget.Toast.makeText(this, if (ok) "Seafloor survey saved." else "Reach at least 20 m, keep reserve gas, and use a new zone.", android.widget.Toast.LENGTH_LONG).show()
+                }
+                7 -> {
+                    val candidates = d.creatures.filter { it.discovered }.toTypedArray()
+                    if (candidates.isEmpty()) android.widget.Toast.makeText(this, "Run a sonar scan first.", android.widget.Toast.LENGTH_SHORT).show()
+                    else AlertDialog.Builder(this).setTitle("Collect specimen").setItems(candidates.map { it.species }.toTypedArray()) { _, pick ->
+                        val ok = diveRhythm.collectMarineSample(candidates[pick].id)
+                        android.widget.Toast.makeText(this, if (ok) "Specimen stored in research log." else "Too far away, reserve gas low, or already sampled.", android.widget.Toast.LENGTH_LONG).show()
+                        persistDiveRhythm()
+                    }.show()
+                }
+                8 -> runCatching { diveRhythm.ascendDive(60.0) }.onFailure { android.widget.Toast.makeText(this, "No active dive to ascend.", android.widget.Toast.LENGTH_SHORT).show() }
+                9 -> android.widget.Toast.makeText(this, d.log.takeLast(5).joinToString("\n"), android.widget.Toast.LENGTH_LONG).show()
+            }
+            persistDiveRhythm()
+            if (index != 7 && index != 9) showDiveMenu()
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun showRhythmMenu() {
+        val r = diveRhythm.snapshot().rhythm
+        val next = r.notes.firstOrNull { !it.hit }
+        val battle = r.battle
+        val message = if (r.activeStage == 0) "No stage started." else
+            r.stageName + " • " + r.bpm + " BPM\nScore " + r.score + " • combo " + r.combo + " • best " + r.bestCombo +
+            "\nPerfect " + r.perfect + " • Good " + r.good + " • Miss " + r.misses +
+            "\nNext beat lane " + (next?.lane?.plus(1) ?: "complete") +
+            "\nAudio pitch " + r.detectedNote + " (" + "%.1f".format(r.detectedFrequencyHz) + " Hz) • level " + "%.2f".format(r.detectedAmplitude) +
+            "\nMovement sync impulse (" + "%.2f".format(r.movementX) + ", " + "%.2f".format(r.movementY) + ")" +
+            "\nCard battle: " + battle.player.score + " vs " + battle.opponent.score + " • HP " + battle.player.health + "/" + battle.opponent.health
+        val choices = arrayOf("Start / restart stage", "Hit the beat now", "Analyze microphone tone", "Play a strategy card", "Advance rhythm clock", "Show rules and stage progress")
+        AlertDialog.Builder(this).setTitle("Rhythm timing • note analysis • cards").setMessage(message).setItems(choices) { _, index ->
+            when (index) {
+                0 -> diveRhythm.startRhythmStage(((r.activeStage % 5) + 1).coerceIn(1, 5))
+                1 -> {
+                    val judgement = runCatching { diveRhythm.hitRhythm() }.getOrNull()
+                    android.widget.Toast.makeText(this, judgement?.name ?: "Start a stage first.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                2 -> startMicrophoneAnalysis()
+                3 -> {
+                    val cards = battle.hand.filter { battle.player.energy >= it.cost }
+                    if (cards.isEmpty() || battle.finished) android.widget.Toast.makeText(this, "Start a stage to reset the card battle.", android.widget.Toast.LENGTH_SHORT).show()
+                    else AlertDialog.Builder(this).setTitle("Choose a card • AI responds automatically")
+                        .setItems(cards.map { it.name + " — " + it.description }.toTypedArray()) { _, cardIndex ->
+                            val result = runCatching { diveRhythm.playRhythmCard(cards[cardIndex].id) }.getOrNull()
+                            android.widget.Toast.makeText(this, result?.let { "You " + it.player.score + " • AI " + it.opponent.score + (if (it.finished) " • Winner: " + it.winner else "") } ?: "Card unavailable.", android.widget.Toast.LENGTH_LONG).show()
+                            persistDiveRhythm()
+                            showRhythmMenu()
+                        }.show()
+                    return@setItems
+                }
+                4 -> diveRhythm.advanceRhythmClock()
+                5 -> android.widget.Toast.makeText(this, "Rules: hit each beat within ±180 ms; ±55 ms is PERFECT. Cards consume energy, alter score/shields, and the AI chooses a counter-card for up to eight turns. Five stages increase BPM.", android.widget.Toast.LENGTH_LONG).show()
+            }
+            persistDiveRhythm()
+            if (index != 2 && index != 5) showRhythmMenu()
+        }.setNegativeButton("Close", null).show()
+    }
+
+    private fun startMicrophoneAnalysis() {
+        if (android.os.Build.VERSION.SDK_INT >= 23 && checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), audioPermissionRequestCode)
+            return
+        }
+        Thread({
+            var recorder: android.media.AudioRecord? = null
+            try {
+                val rate = 22050
+                val minimum = android.media.AudioRecord.getMinBufferSize(rate, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                if (minimum <= 0) error("Microphone capture is not supported on this device.")
+                recorder = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.MIC, rate,
+                    android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(minimum, 8192))
+                val samples = ShortArray(4096)
+                recorder.startRecording()
+                val read = recorder.read(samples, 0, samples.size)
+                recorder.stop()
+                if (read < 256) error("Not enough microphone samples were captured.")
+                val result = diveRhythm.analyzeAudio(samples.copyOf(read), rate)
+                persistDiveRhythm()
+                runOnUiThread { android.widget.Toast.makeText(this, "Dominant tone: " + result.second + " • " + "%.1f".format(result.first) + " Hz", android.widget.Toast.LENGTH_LONG).show() }
+            } catch (failure: Exception) {
+                runOnUiThread { android.widget.Toast.makeText(this, failure.message ?: "Audio analysis failed.", android.widget.Toast.LENGTH_LONG).show() }
+            } finally { runCatching { recorder?.release() } }
+        }, "rhythm-microphone-analysis").start()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == audioPermissionRequestCode) {
+            if (grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED) startMicrophoneAnalysis()
+            else android.widget.Toast.makeText(this, "Microphone permission is required for live pitch analysis.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun persistDiveRhythm() {
+        if (!::diveRhythm.isInitialized) return
+        worldSaveExecutor.execute {
+            runCatching { diveRhythm.save(diveRhythmSaveFile) }
+                .onFailure { if (::runtimeHealth.isInitialized) runtimeHealth.log(RuntimeLogLevel.ERROR, "dive-rhythm-save", it.message ?: "Could not persist diving and rhythm state.") }
+        }
     }
 
     private fun showLivingWorldMenu() {
@@ -987,6 +1133,7 @@ class MainActivity : Activity() {
         persistLivingWorld()
         persistSurvivalManagement()
         persistSimulationSuite()
+        persistDiveRhythm()
         if (::runtimeHealth.isInitialized) {
             runtimeHealth.setForeground(false)
             runtimeHealth.log(RuntimeLogLevel.INFO, "lifecycle", "Game activity paused.")
@@ -1010,6 +1157,7 @@ class MainActivity : Activity() {
         persistLivingWorld()
         persistSurvivalManagement()
         persistSimulationSuite()
+        persistDiveRhythm()
         horrorTone?.release()
         horrorTone = null
         worldSaveExecutor.shutdown()

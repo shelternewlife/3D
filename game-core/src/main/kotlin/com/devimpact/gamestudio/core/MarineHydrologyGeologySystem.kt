@@ -18,7 +18,7 @@ data class WaterLink(val from:String,val to:String,val lengthMeters:Float,val wi
 data class RockDeposit(val id:String,val position:Float3,val radius:Float,val rock:RockKind,val hardnessMohs:Float,val densityKgM3:Float,val porosity:Float) {
  init { require(id.isNotBlank()&&radius>0f&&hardnessMohs in 0f..10f&&densityKgM3>0f&&porosity in 0f..1f) }
 }
-data class MineralDeposit(val id:String,val position:Float3,val radius:Float,val mineral:MineralKind,val gradeFraction:Float,val estimatedMassKg:Float,val hostRock:RockKind) {
+data class MarineMineralDeposit(val id:String,val position:Float3,val radius:Float,val mineral:MineralKind,val gradeFraction:Float,val estimatedMassKg:Float,val hostRock:RockKind) {
  init { require(id.isNotBlank()&&radius>0f&&gradeFraction in 0f..1f&&estimatedMassKg>=0f) }
 }
 data class GeologicalLayer(val id:String,val topMeters:Float,val bottomMeters:Float,val kind:StratumKind,val porosity:Float,val permeability:Float,val hardnessMohs:Float) {
@@ -28,7 +28,7 @@ data class WaterColumnState(val cellId:String,val surfaceElevationMeters:Float,v
 data class MarineAdvanceReport(val elapsedSeconds:Double,val transferredWaterCubicMeters:Float,val infiltratedWaterCubicMeters:Float,val events:List<String>,val columns:List<WaterColumnState>)
 data class CleanupReport(val removedPollution:Float,val removedWasteKg:Float,val affectedSources:Int)
 data class WaterfallSprayParticle(val position:Float3,val velocity:Float3,val ageSeconds:Float,val lifetimeSeconds:Float)
-data class MiningReport(val depositId:String,val extractedOreKg:Float,val excavatedVolumeCubicMeters:Float,val terrainVerticesChanged:Int,val remainingOreKg:Float)
+data class MarineMiningReport(val depositId:String,val extractedOreKg:Float,val excavatedVolumeCubicMeters:Float,val terrainVerticesChanged:Int,val remainingOreKg:Float)
 data class SwimLimbPose(val leftArmRadians:Float,val rightArmRadians:Float,val leftLegRadians:Float,val rightLegRadians:Float,val strokePhaseRadians:Float,val leftForearmRadians:Float=0f,val rightForearmRadians:Float=0f,val leftShinRadians:Float=0f,val rightShinRadians:Float=0f,val spinePitchRadians:Float=0f)
 private data class WaveSource(val id:String,val x:Float,val z:Float,val amplitude:Float,val wavelength:Float,val speed:Float,val heading:Float)
 private data class CurrentSource(val center:Float3,val radius:Float,val velocity:Float3)
@@ -40,7 +40,7 @@ class MarineHydrologyGeologySystem {
  private val cells=linkedMapOf<String,HydroCell>(); private val links=mutableListOf<WaterLink>()
  private val waves=linkedMapOf<String,WaveSource>(); private val currents=mutableListOf<CurrentSource>()
  private val rivers=mutableListOf<RiverSource>(); private val waterfalls=mutableListOf<WaterfallSource>()
- private val rocks=linkedMapOf<String,RockDeposit>(); private val minerals=linkedMapOf<String,MineralDeposit>()
+ private val rocks=linkedMapOf<String,RockDeposit>(); private val minerals=linkedMapOf<String,MarineMineralDeposit>()
  private val layers=linkedMapOf<String,MutableList<GeologicalLayer>>(); private val velocities=mutableMapOf<String,Float3>()
  private val linkDischarge=mutableMapOf<String,Float>(); private val groundwaterFlow=mutableMapOf<String,Float>()
  private val swimInputs=mutableMapOf<String,Pair<Float3,Float>>(); private val swimPhases=mutableMapOf<String,Float>(); private val swimBaseBoneRotations=mutableMapOf<String,Float3>()
@@ -68,7 +68,7 @@ class MarineHydrologyGeologySystem {
   waterfalls+=WaterfallSource(link,dropMeters,discharge,sprayParticlesPerSecond)
  }
  fun registerRock(deposit:RockDeposit){require(rocks.putIfAbsent(deposit.id,deposit)==null)}
- fun registerMineral(deposit:MineralDeposit){require(minerals.putIfAbsent(deposit.id,deposit)==null)}
+ fun registerMineral(deposit:MarineMineralDeposit){require(minerals.putIfAbsent(deposit.id,deposit)==null)}
  fun addLayer(columnId:String,layer:GeologicalLayer){
   val stack=layers.getOrPut(columnId){mutableListOf()}
   require(stack.none{it.id==layer.id}&&(stack.isEmpty()||layer.topMeters<=stack.minOf{it.bottomMeters}))
@@ -288,7 +288,7 @@ class MarineHydrologyGeologySystem {
   return swimPose(id)
  }
  /** Mines an ore body, checks host-rock hardness, deforms the actual terrain mesh and consumes ore mass. */
- fun mineDeposit(scene:GameObjectScene,id:String,toolMohs:Float,cutDepthMeters:Float):MiningReport {
+ fun mineDeposit(scene:GameObjectScene,id:String,toolMohs:Float,cutDepthMeters:Float):MarineMiningReport {
   require(toolMohs.isFinite()&&toolMohs in 0f..10f&&cutDepthMeters.isFinite()&&cutDepthMeters in 0.001f..5f)
   val ore=minerals[id]?:error("Unknown mineral deposit: "+id)
   val host=rocks.values.filter{it.rock==ore.hostRock&&distance(it.position,ore.position)<=it.radius+ore.radius}.minByOrNull{distance(it.position,ore.position)}
@@ -307,7 +307,7 @@ class MarineHydrologyGeologySystem {
   val volume=PI.toFloat()*ore.radius*ore.radius*cutDepthMeters
   val extracted=min(ore.estimatedMassKg,volume*2700f*ore.gradeFraction)
   minerals[id]=ore.copy(estimatedMassKg=ore.estimatedMassKg-extracted)
-  return MiningReport(id,extracted,volume,changed,minerals.getValue(id).estimatedMassKg)
+  return MarineMiningReport(id,extracted,volume,changed,minerals.getValue(id).estimatedMassKg)
  }
  fun cleanupEnvironment(hazards:PollutionFireDisasterSystem,center:Float3,radius:Float,pollutionRemoval:Float,wasteRemovalKg:Float):CleanupReport{
   require(radius>0f&&pollutionRemoval>=0f&&wasteRemovalKg>=0f)

@@ -1,0 +1,164 @@
+package com.devimpact.gamestudio.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.devimpact.gamestudio.core.*
+
+@Composable
+fun CharacterCreatorDialog(
+    initial: HumanBodyProportions,
+    onDismiss: () -> Unit,
+    onApply: (CharacterDefinition, CharacterBuildReport) -> Unit
+) {
+    var name by remember { mutableStateOf("New Character") }
+    var style by remember { mutableStateOf(CharacterStyle.REALISTIC) }
+    var clothing by remember { mutableStateOf(CharacterClothing.BLUE) }
+    var skin by remember { mutableStateOf(CharacterSkinTone.MEDIUM) }
+    var hair by remember { mutableStateOf(CharacterHairStyle.SHORT) }
+    var hairColor by remember { mutableStateOf(CharacterHairColor.BLACK) }
+    var outfit by remember { mutableStateOf(CharacterOutfitStyle.CASUAL) }
+    var height by remember { mutableStateOf(initial.height) }
+    var shoulder by remember { mutableStateOf(initial.shoulderWidth) }
+    var chest by remember { mutableStateOf(initial.chestWidth) }
+    var waist by remember { mutableStateOf(initial.waistWidth) }
+    var hips by remember { mutableStateOf(initial.hipWidth) }
+    var muscle by remember { mutableStateOf(initial.muscularity) }
+    var fat by remember { mutableStateOf(initial.bodyFat) }
+    var buildResult by remember { mutableStateOf<CharacterBuildResult?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    fun definition() = CharacterDefinition(
+        id = "character-" + name.trim().lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-').ifBlank { "new" },
+        name = name.trim(),
+        body = CharacterBodyDefinition(
+            heightMeters = height,
+            headWidth = initial.headWidth, headHeight = initial.headHeight, headDepth = initial.headDepth,
+            shoulderWidth = shoulder, chestWidth = chest, chestDepth = initial.chestDepth,
+            waistWidth = waist, waistDepth = initial.waistDepth, hipWidth = hips, hipDepth = initial.hipDepth,
+            armLength = initial.armLength, legLength = initial.legLength,
+            muscularity = muscle, bodyFat = fat
+        ),
+        appearance = CharacterAppearanceDefinition(
+            style = style.name, clothing = clothing.name, skinTone = skin.name,
+            hairStyle = hair.name, hairColor = hairColor.name, outfitStyle = outfit.name
+        )
+    )
+
+    @Composable
+    fun <T : Enum<T>> Choice(label: String, value: T, values: Array<T>, onSelect: (T) -> Unit) {
+        var expanded by remember { mutableStateOf(false) }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label)
+            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(value.name.replace('_', ' '))
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                values.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.name.replace('_', ' ')) },
+                        onClick = { onSelect(option); expanded = false; buildResult = null }
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    fun Measure(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onValue: (Float) -> Unit) {
+        Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(label)
+                Text("%.2f".format(value))
+            }
+            Slider(value = value, onValueChange = { onValue(it); buildResult = null }, valueRange = range)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Character Creator") },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 650.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text("Builds a real procedural character mesh through CharacterBuildService. Applying updates the editor's parsed character specification and rebuilds its 3D preview.")
+                OutlinedTextField(
+                    value = name, onValueChange = { name = it; buildResult = null },
+                    label = { Text("Character name") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                )
+                Choice("Geometry style", style, CharacterStyle.values()) { style = it }
+                Choice("Clothing color", clothing, CharacterClothing.values()) { clothing = it }
+                Choice("Skin tone", skin, CharacterSkinTone.values()) { skin = it }
+                Choice("Hair style", hair, CharacterHairStyle.values()) { hair = it }
+                Choice("Hair color", hairColor, CharacterHairColor.values()) { hairColor = it }
+                Choice("Outfit", outfit, CharacterOutfitStyle.values()) { outfit = it }
+                Text("Body geometry", style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+                Measure("Height (m)", height, 1.35f..2.25f) { height = it }
+                Measure("Shoulder width", shoulder, 0.55f..1.6f) { shoulder = it }
+                Measure("Chest width", chest, 0.55f..1.6f) { chest = it }
+                Measure("Waist width", waist, 0.55f..1.6f) { waist = it }
+                Measure("Hip width", hips, 0.55f..1.6f) { hips = it }
+                Measure("Muscularity", muscle, 0f..1f) { muscle = it }
+                Measure("Body fat", fat, 0f..1f) { fat = it }
+                buildResult?.let { result ->
+                    when (result) {
+                        is CharacterBuildResult.Success -> {
+                            Text("Build successful: ${result.report.vertexCount} vertices · ${result.report.triangleCount} triangles · ${result.report.primitiveCount} primitives")
+                            Text("Materials: ${result.report.materialNames.joinToString()}")
+                            result.report.warnings.forEach { Text("Warning: $it") }
+                        }
+                        is CharacterBuildResult.Failure -> result.errors.forEach { Text(it) }
+                    }
+                }
+                error?.let { Text(it) }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    error = null
+                    val candidate = runCatching { definition() }.getOrElse {
+                        error = it.message ?: "Invalid character settings"
+                        return@OutlinedButton
+                    }
+                    buildResult = CharacterBuildService.build(candidate)
+                    if (buildResult is CharacterBuildResult.Failure) {
+                        error = (buildResult as CharacterBuildResult.Failure).errors.joinToString("; ")
+                    }
+                }) { Text("Build mesh") }
+                Button(
+                    enabled = buildResult is CharacterBuildResult.Success && name.isNotBlank(),
+                    onClick = {
+                        val candidate = definition()
+                        val result = buildResult as? CharacterBuildResult.Success ?: return@Button
+                        onApply(candidate, result.report)
+                    }
+                ) { Text("Apply to 3D preview") }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } }
+    )
+}

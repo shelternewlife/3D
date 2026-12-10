@@ -33,8 +33,9 @@ internal class GameplaySceneEventBridge {
                     return@map obj
                 }.also { entries[obj.id] = it }
             }
-            if (entry.lastOutputTransform == null || obj.transform != entry.lastOutputTransform) {
+            if (entry.lastSceneInputTransform == null || obj.transform != entry.lastSceneInputTransform) {
                 entry.target.transform = obj.transform
+                entry.lastSceneInputTransform = obj.transform
             }
             entry.target.active = obj.active
             runCatching {
@@ -91,7 +92,7 @@ internal class GameplaySceneEventBridge {
                 0.0
             }
         )
-        return Entry(source, target, GameplayScriptRuntime(program, api))
+        return Entry(source, target, GameplayScriptRuntime(program, api), lastSceneInputTransform = obj.transform)
     }
 
     private fun isGameplayDsl(source: String): Boolean = source.lineSequence().any { line ->

@@ -75,7 +75,7 @@ end""") }
                         runCatching {
                             val root = File(projectDirectory, "scripts").canonicalFile
                             require(root.exists() || root.mkdirs()) { "Cannot create scripts folder." }
-                            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\\\').let { if (it.endsWith(".game")) it else "$it.game" }
+                            val safeName = fileName.substringAfterLast('/').substringAfterLast('\\').let { if (it.endsWith(".game")) it else "$it.game" }
                             val file = File(root, safeName).canonicalFile
                             require(file.toPath().startsWith(root.toPath())) { "Invalid script path." }
                             file.writeText(source, Charsets.UTF_8)

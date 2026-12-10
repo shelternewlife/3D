@@ -1985,6 +1985,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             obj.animationStateMachine = null
         }
         obj.editableMesh = acceptedGeometry
+        obj.morphBaseMesh = null
+        obj.morphWeights = emptyMap()
     }
 
     /**

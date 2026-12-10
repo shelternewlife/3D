@@ -42,6 +42,21 @@ private val projectSettingGroups = linkedMapOf(
         ProjectSettingField("input.invertY", "Invert Y axis", "false", "true or false"),
         ProjectSettingField("input.deadZone", "Gamepad dead zone", "0.15")
     ),
+    "Accessibility Settings" to listOf(
+        ProjectSettingField("accessibility.colorVision", "Color-vision mode", "STANDARD"),
+        ProjectSettingField("accessibility.textScale", "Text scale", "1.0"),
+        ProjectSettingField("accessibility.locale", "Visible text locale", "en"),
+        ProjectSettingField("accessibility.controls", "Alternative controls", "STANDARD"),
+        ProjectSettingField("accessibility.sensitivity", "Accessibility input sensitivity", "1.0"),
+        ProjectSettingField("accessibility.reduceMotion", "Reduce motion", "false")
+    ),
+    "Privacy Settings" to listOf(
+        ProjectSettingField("privacy.analytics", "Analytics consent", "false"),
+        ProjectSettingField("privacy.crashReports", "Crash-report consent", "false"),
+        ProjectSettingField("privacy.diagnostics", "Diagnostic telemetry consent", "false"),
+        ProjectSettingField("privacy.personalization", "Personalization consent", "false"),
+        ProjectSettingField("privacy.targetedAds", "Targeted advertising consent", "false")
+    ),
     "Physics Settings" to listOf(
         ProjectSettingField("physics.gravityX", "Gravity X", "0"),
         ProjectSettingField("physics.gravityY", "Gravity Y", "-9.81"),
@@ -140,6 +155,7 @@ private fun applyProjectRuntimeSettings(project: File) {
             preset = settings.getProperty("quality.preset", "high").takeIf { it in setOf("low", "medium", "high", "ultra") } ?: "high"
         )
     )
+    DesktopPrivacyAccessibilitySettings.apply(settings)
 }
 
 private fun settingsToProperties(values: Map<String, String>) = Properties().apply {
@@ -436,6 +452,49 @@ internal fun ProjectSettingsDialog(
                             )
                             Text("These controls are applied to WAV Audio Source playback in the desktop editor preview. Each Audio Source keeps its own local volume; the master volume is multiplied by that value.", style = MaterialTheme.typography.bodySmall)
                             Text("Music/effects split is not offered because Audio Source components currently have no category field to distinguish those buses.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Accessibility Settings") {
+                            val mode = values["accessibility.colorVision"] ?: "STANDARD"
+                            Text("Color-vision support", style = MaterialTheme.typography.titleSmall)
+                            listOf("STANDARD", "PROTANOPIA", "DEUTERANOPIA", "TRITANOPIA", "HIGH_CONTRAST").forEach { option ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = mode == option, onClick = { values["accessibility.colorVision"] = option; validation = null })
+                                    Text(option.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() })
+                                }
+                            }
+                            val scale = (values["accessibility.textScale"] ?: "1.0").toFloatOrNull()?.coerceIn(0.75f, 2.5f) ?: 1f
+                            Text("Text size: " + "%.0f".format(scale * 100f) + "%")
+                            Slider(value = scale, onValueChange = { values["accessibility.textScale"] = it.toString(); validation = null }, valueRange = 0.75f..2.5f)
+                            OutlinedTextField(value = values["accessibility.locale"] ?: "en", onValueChange = { values["accessibility.locale"] = it; validation = null }, label = { Text("Visible text locale (e.g. en, fr, ar)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                            val controls = values["accessibility.controls"] ?: "STANDARD"
+                            listOf("STANDARD", "LEFT_HANDED", "ONE_HANDED", "KEYBOARD_ONLY", "GAMEPAD_ONLY").forEach { option ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    RadioButton(selected = controls == option, onClick = { values["accessibility.controls"] = option; validation = null })
+                                    Text(option.replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() })
+                                }
+                            }
+                            val sensitivity = (values["accessibility.sensitivity"] ?: "1.0").toFloatOrNull()?.coerceIn(0.1f, 5f) ?: 1f
+                            Text("Input sensitivity: " + "%.2f".format(sensitivity))
+                            Slider(value = sensitivity, onValueChange = { values["accessibility.sensitivity"] = it.toString(); validation = null }, valueRange = 0.1f..5f)
+                            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("Reduce motion and animation", Modifier.weight(1f))
+                                Switch(checked = (values["accessibility.reduceMotion"] ?: "false").toBoolean(), onCheckedChange = { values["accessibility.reduceMotion"] = it.toString(); validation = null })
+                            }
+                            Text("Settings update the accessibility runtime on save. Visible text translation requires a locale catalog; missing keys use the base-language fallback.", style = MaterialTheme.typography.bodySmall)
+                        } else if (section == "Privacy Settings") {
+                            val privacyItems = listOf(
+                                "privacy.analytics" to ("Analytics" to "Allow collection of usage analytics."),
+                                "privacy.crashReports" to ("Crash reports" to "Allow sending crash reports."),
+                                "privacy.diagnostics" to ("Diagnostics" to "Allow diagnostic and performance telemetry."),
+                                "privacy.personalization" to ("Personalization" to "Allow personalization based on usage."),
+                                "privacy.targetedAds" to ("Targeted advertising" to "Allow targeted advertising data use.")
+                            )
+                            privacyItems.forEach { (key, item) ->
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) { Text(item.first); Text(item.second, style = MaterialTheme.typography.bodySmall) }
+                                    Switch(checked = (values[key] ?: "false").toBoolean(), onCheckedChange = { values[key] = it.toString(); validation = null })
+                                }
+                            }
+                            Text("Optional purposes default to off. Saving records explicit consent or withdrawal in the local consent ledger. Collection code must consult the ledger before sending data.", style = MaterialTheme.typography.bodySmall)
                         } else if (section == "Physics Settings") {
                             fun physicsValue(key: String, fallback: String): Float =
                                 (values[key] ?: fallback).toFloatOrNull()?.takeIf { it.isFinite() } ?: fallback.toFloat()
@@ -550,6 +609,7 @@ internal fun ProjectSettingsDialog(
                             try {
                                 writeProjectSettings(projectDirectory, settingsToProperties(values))
                                 applyProjectRuntimeSettings(projectDirectory)
+                                DesktopPrivacyAccessibilitySettings.recordExplicitConsent("local-project", settingsToProperties(values))
                                 onStatus("Project settings saved. Render quality preset is applied to desktop OpenGL preview shading, fog, dithering and perspective-correction state.")
                                 onDismiss()
                             } catch (e: Exception) { onStatus("Could not save project settings: ${e.message}") }

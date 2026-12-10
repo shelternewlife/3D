@@ -8,7 +8,7 @@ class FacialBlendShapesTest {
         val skin = ProceduralCharacterGenerator.create().primitives.first { it.name == "skin" }
         return EditableMesh(
             vertices = skin.vertices.map { Float3(it.position.x,it.position.y,it.position.z) },
-            indices = skin.indices,
+            indices = skin.indices.toList(),
             quadFaces = skin.quadFaces
         )
     }

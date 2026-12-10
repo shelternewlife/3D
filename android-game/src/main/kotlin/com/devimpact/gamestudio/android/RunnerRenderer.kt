@@ -1494,6 +1494,8 @@ class RunnerRenderer(
         channel: (com.devimpact.gamestudio.core.GltfMorphTarget) -> FloatArray
     ): Int {
         if (vertexCount <= 0 || targets.isEmpty() || targets.size > 16) return 0
+        val estimatedBytes = vertexCount.toLong() * targets.size.toLong() * 4L * 4L * 2L
+        if (estimatedBytes > 64L * 1024L * 1024L) return 0
         val maximumTextureSize = IntArray(1)
         GLES30.glGetIntegerv(GLES30.GL_MAX_TEXTURE_SIZE, maximumTextureSize, 0)
         if (vertexCount > maximumTextureSize[0] || targets.size > maximumTextureSize[0]) return 0
@@ -1510,6 +1512,7 @@ class RunnerRenderer(
         data.position(0)
         val texture = IntArray(1)
         GLES30.glGenTextures(1, texture, 0)
+        GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture[0])
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MIN_FILTER, GLES30.GL_NEAREST)
         GLES30.glTexParameteri(GLES30.GL_TEXTURE_2D, GLES30.GL_TEXTURE_MAG_FILTER, GLES30.GL_NEAREST)

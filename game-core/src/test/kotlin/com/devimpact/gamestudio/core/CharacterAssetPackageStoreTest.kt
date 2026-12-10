@@ -29,11 +29,13 @@ class CharacterAssetPackageStoreTest {
                 brush = SculptBrush.INFLATE
             )
             val bindings = listOf(CharacterMaterialAssetBinding(CharacterMaterialSlot.BASE_COLOR, "textures/cloth.bin"))
+            val eyeMotion = EyeMotionControls(yawLeftDegrees = 12f, pitchRightDegrees = -6f, blinkLeft = 0.5f)
             CharacterAssetPackageStore.save(
                 file, source,
                 mapOf("textures/cloth.bin" to texture, "notes/readme.txt" to "asset".toByteArray()),
                 editableMesh = sculpted,
-                materialBindings = bindings
+                materialBindings = bindings,
+                eyeMotion = eyeMotion
             )
             val loaded = CharacterAssetPackageStore.load(file)
 
@@ -46,6 +48,9 @@ class CharacterAssetPackageStoreTest {
             assertEquals(sculpted, loaded.editableMesh)
             assertEquals(sculpted.vertices, loaded.editableMesh?.vertices)
             assertEquals(bindings.single(), loaded.manifest.materialBindings.single())
+            assertEquals(eyeMotion, loaded.manifest.eyeMotion)
+            assertTrue(loaded.model.primitives.any { it.name == "eye-white-left" })
+            assertTrue(loaded.model.primitives.any { it.name == "eye-white-right" })
             assertArrayEquals(texture, loaded.materialBindings.getValue("*" to CharacterMaterialSlot.BASE_COLOR).second)
             assertTrue(loaded.model.primitives.any { it.material.baseColorImage?.contentEquals(texture) == true })
         } finally {

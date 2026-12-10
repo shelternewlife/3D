@@ -47,6 +47,7 @@ class CharacterAssetPackageStoreTest {
             assertEquals(sculpted.vertices, loaded.editableMesh?.vertices)
             assertEquals(bindings.single(), loaded.manifest.materialBindings.single())
             assertArrayEquals(texture, loaded.materialBindings.getValue(CharacterMaterialSlot.BASE_COLOR).second)
+            assertTrue(loaded.model.primitives.any { it.material.baseColorImage?.contentEquals(texture) == true })
         } finally {
             directory.deleteRecursively()
         }

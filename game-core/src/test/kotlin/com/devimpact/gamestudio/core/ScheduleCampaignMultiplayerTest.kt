@@ -8,8 +8,8 @@ import kotlin.test.assertTrue
 class ScheduleCampaignMultiplayerTest {
     @Test fun independentSchedulesEmitDueActionsAndPersistDailyOccurrences() {
         val system=CharacterDailyScheduleSystem()
-        system.setSchedule(CharacterDailySchedule("worker-a",listOf(DailyScheduleEntry("wake",360,DailyActionKind.WAKE),DailyScheduleEntry("shift",480,DailyActionKind.WORK))))
-        system.setSchedule(CharacterDailySchedule("guard-b",listOf(DailyScheduleEntry("patrol",420,DailyActionKind.PATROL,durationMinutes=60))))
+        system.setSchedule(CampaignCharacterDailySchedule("worker-a",listOf(CampaignDailyScheduleEntry("wake",360,DailyActionKind.WAKE),CampaignDailyScheduleEntry("shift",480,DailyActionKind.WORK))))
+        system.setSchedule(CampaignCharacterDailySchedule("guard-b",listOf(CampaignDailyScheduleEntry("patrol",420,DailyActionKind.PATROL,durationMinutes=60))))
         val due=system.advance(500)
         assertEquals(listOf("worker-a:wake","guard-b:patrol","worker-a:shift"),due.map{"${it.characterId}:${it.entry.id}"})
         assertTrue(system.advance(500).isEmpty())

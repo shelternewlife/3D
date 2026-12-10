@@ -47,6 +47,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
     @Volatile private var requestedShadowResolution = 1024
     private var shadowModelLocation = -1
     private var shadowLightVpLocation = -1
+    private var shadowSkinningLocation = -1
+    private var shadowJointMatricesLocation = -1
     private var lightViewProjection = FloatArray(16)
     private var shadowSamplerLocation = -1
     private var shadowEnabledLocation = -1
@@ -859,9 +861,23 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val vertex = compile(GLES30.GL_VERTEX_SHADER, """
                 #version 300 es
                 layout(location=0) in vec3 aPosition;
+                layout(location=3) in vec4 aJoints;
+                layout(location=4) in vec4 aWeights;
                 uniform mat4 uLightVP;
                 uniform mat4 uModel;
-                void main() { gl_Position = uLightVP * uModel * vec4(aPosition, 1.0); }
+                uniform mat4 uJointMatrices[48];
+                uniform int uSkinning;
+                void main() {
+                    mat4 skin = mat4(1.0);
+                    if (uSkinning == 1) {
+                        skin = mat4(0.0);
+                        for (int i = 0; i < 4; ++i) {
+                            int joint = int(aJoints[i] + 0.5);
+                            skin += uJointMatrices[joint] * aWeights[i];
+                        }
+                    }
+                    gl_Position = uLightVP * uModel * skin * vec4(aPosition, 1.0);
+                }
             """.trimIndent())
             val fragment = compile(GLES30.GL_FRAGMENT_SHADER, """
                 #version 300 es
@@ -879,6 +895,8 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             GLES30.glDeleteShader(fragment)
             shadowModelLocation = GLES30.glGetUniformLocation(shadowProgram, "uModel")
             shadowLightVpLocation = GLES30.glGetUniformLocation(shadowProgram, "uLightVP")
+            shadowSkinningLocation = GLES30.glGetUniformLocation(shadowProgram, "uSkinning")
+            shadowJointMatricesLocation = GLES30.glGetUniformLocation(shadowProgram, "uJointMatrices[0]")
         }
     }
 
@@ -909,6 +927,9 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
         GLES30.glUniformMatrix4fv(shadowLightVpLocation, 1, false, lightViewProjection, 0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glEnableVertexAttribArray(0)
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glDisableVertexAttribArray(4)
+        GLES30.glUniform1i(shadowSkinningLocation, 0)
         vertices.position(0)
         GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 24, vertices)
 
@@ -955,15 +976,57 @@ class RunnerRenderer(private val engine: EndlessRunnerEngine, private val onFram
             val pose = GltfSkinning.evaluate(modelData, elapsedSeconds, primaryAnimation, secondaryAnimation, animationBlendWeight)
             modelData.nodes.forEachIndexed { nodeIndex, node ->
                 val meshIndex = node.meshIndex ?: return@forEachIndexed
+                val palette = pose.skinMatrices(nodeIndex)
+                val morphWeights = pose.morphWeights(nodeIndex)
+                val cpuSkinFallback = palette.size > 48
+                val gpuSkinning = palette.isNotEmpty() && !cpuSkinFallback
                 gltfMeshes.filter { it.meshIndex == meshIndex }.forEach { mesh ->
+                    val needsCpuDeformation = cpuSkinFallback || morphWeights.any { it != 0f }
+                    if (needsCpuDeformation) {
+                        val deformed = GltfSkinning.deformOnCpu(
+                            mesh.sourceVertices, mesh.morphTargets, morphWeights,
+                            if (cpuSkinFallback) palette else emptyList()
+                        )
+                        val upload = mesh.sourceVertexData.copyOf()
+                        deformed.forEachIndexed { vertexIndex, vertex ->
+                            val offset = vertexIndex * 30
+                            upload[offset] = vertex.position.x
+                            upload[offset + 1] = vertex.position.y
+                            upload[offset + 2] = vertex.position.z
+                        }
+                        val vertexData = ByteBuffer.allocateDirect(upload.size * 4)
+                            .order(ByteOrder.nativeOrder()).asFloatBuffer().put(upload).apply { position(0) }
+                        GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
+                        GLES30.glBufferData(GLES30.GL_ARRAY_BUFFER, upload.size * 4, vertexData, GLES30.GL_STREAM_DRAW)
+                    }
                     GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, mesh.vertexBuffer)
+                    GLES30.glEnableVertexAttribArray(0)
                     GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 120, 0)
+                    if (gpuSkinning) {
+                        val packed = FloatArray(palette.size * 16)
+                        palette.forEachIndexed { jointIndex, matrix ->
+                            System.arraycopy(matrix, 0, packed, jointIndex * 16, 16)
+                        }
+                        GLES30.glUniformMatrix4fv(shadowJointMatricesLocation, palette.size, false, packed, 0)
+                        GLES30.glUniform1i(shadowSkinningLocation, 1)
+                        GLES30.glEnableVertexAttribArray(3)
+                        GLES30.glEnableVertexAttribArray(4)
+                        GLES30.glVertexAttribPointer(3, 4, GLES30.GL_FLOAT, false, 120, 32)
+                        GLES30.glVertexAttribPointer(4, 4, GLES30.GL_FLOAT, false, 120, 48)
+                    } else {
+                        GLES30.glUniform1i(shadowSkinningLocation, 0)
+                        GLES30.glDisableVertexAttribArray(3)
+                        GLES30.glDisableVertexAttribArray(4)
+                    }
                     GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, mesh.indexBuffer)
                     GLES30.glUniformMatrix4fv(shadowModelLocation, 1, false, pose.worldMatrices[nodeIndex], 0)
                     GLES30.glDrawElements(GLES30.GL_TRIANGLES, mesh.indexCount, GLES30.GL_UNSIGNED_INT, 0)
                 }
             }
         }
+        GLES30.glUniform1i(shadowSkinningLocation, 0)
+        GLES30.glDisableVertexAttribArray(3)
+        GLES30.glDisableVertexAttribArray(4)
         GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)

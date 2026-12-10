@@ -295,6 +295,12 @@ object BuildManager {
                 ?: return report(null, action, false, "Open a game project before cleaning build outputs.")
             return cleanBuildOutputs(root, project, configuration, onOutput)
         }
+        val projectForHistory = projectDirectory
+        if (action !in setOf("Build Report", "Clean Build") && projectForHistory != null) {
+            runCatching {
+                ProjectVersionControl(projectForHistory).createSnapshot("Before ${target.name} ${configuration.version} build")
+            }.onFailure { onOutput("Warning: could not create pre-build change snapshot: ${it.message}") }
+        }
         if (action == "Rebuild Project") {
             val project = projectDirectory
                 ?: return report(null, action, false, "Open a game project before rebuilding it.")
@@ -406,6 +412,9 @@ object BuildManager {
                 else -> null
             }
             if (action != "Clean Build" && artifacts.isNotEmpty() && projectDirectory != null) {
+                runCatching {
+                    ProjectVersionControl(projectDirectory).createSnapshot("After successful ${target.name} ${configuration.version} build")
+                }.onFailure { onOutput("Warning: could not create post-build change snapshot: ${it.message}") }
                 runCatching {
                     ProjectReleaseManager.recordSuccessfulRelease(
                         projectDirectory,

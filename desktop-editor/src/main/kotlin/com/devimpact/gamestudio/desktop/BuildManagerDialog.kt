@@ -607,6 +607,13 @@ internal fun BuildManagerDialog(
                     singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth()
                 )
                 OutlinedTextField(
+                    value = configuration.versionCode.toString(),
+                    onValueChange = { configuration = configuration.copy(versionCode = it.toIntOrNull() ?: -1) },
+                    label = { Text("Release build number (Android versionCode / iOS CURRENT_PROJECT_VERSION)") },
+                    supportingText = { Text("Must be >= 1 and strictly increase for each store update. Current saved value: ${configuration.versionCode}") },
+                    singleLine = true, enabled = !running, modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
                     value = configuration.outputDirectory,
                     onValueChange = { configuration = configuration.copy(outputDirectory = it) },
                     label = { Text("Output directory (inside this game project)") },

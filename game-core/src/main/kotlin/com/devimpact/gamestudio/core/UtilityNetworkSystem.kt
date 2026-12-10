@@ -242,7 +242,7 @@ class UtilityNetworkSystem(initial:UtilityNetworkSnapshot=UtilityNetworkSnapshot
                 else->if(station.fuelStored>0f)1f else 0f
             }
             val fuelBased=station.type in setOf(UtilityPowerPlantType.NATURAL_GAS,UtilityPowerPlantType.COAL,UtilityPowerPlantType.NUCLEAR,UtilityPowerPlantType.DIESEL)
-            val available=station.active&&station.id !in outageNetworks.map{it.name}&&(!fuelBased||station.fuelStored>0f)
+            val available=station.active&&UtilityNetworkKind.ELECTRICITY !in outageNetworks&&(!fuelBased||station.fuelStored>0f)
             val output=if(available)station.ratedOutputPerSecond*station.efficiency*factor else 0f
             val fuelUse=if(fuelBased)output*deltaSeconds*station.fuelUsePerUnit else 0f
             val next=station.copy(fuelStored=(station.fuelStored-fuelUse).coerceAtLeast(0f),generatedTotal=station.generatedTotal+output*deltaSeconds)

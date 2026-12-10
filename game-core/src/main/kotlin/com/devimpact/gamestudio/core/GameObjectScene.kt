@@ -898,17 +898,6 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
             societySimulationRuntime?.advance(dt)
             farmingSimulationRuntime?.let { farm ->
                 farm.advance(this,dt)
-    fun advanceWorldPhysics(deltaSeconds: Float) {
-        require(deltaSeconds.isFinite() && deltaSeconds >= 0f)
-        val physics = PhysicsSettingsRuntime.current
-        val total = deltaSeconds.coerceAtMost(1f)
-        if (total <= 0f) return
-        val steps = ceil(total / physics.fixedDelta).toInt().coerceAtLeast(1)
-        val dt = total / steps
-        repeat(steps) {
-            societySimulationRuntime?.advance(dt)
-            farmingSimulationRuntime?.let { farm ->
-                farm.advance(this,dt)
                 farmingSnapshot = farm.snapshot()
             }
             huntingSimulationRuntime?.let { hunting ->

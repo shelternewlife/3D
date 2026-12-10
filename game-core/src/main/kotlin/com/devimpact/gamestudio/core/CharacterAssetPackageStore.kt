@@ -1,0 +1,206 @@
+package com.devimpact.gamestudio.core
+
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+@Serializable
+data class CharacterAssetFile(
+    val path: String,
+    val sizeBytes: Long,
+    val sha256: String
+)
+
+@Serializable
+data class CharacterAssetManifest(
+    val format: String = FORMAT_ID,
+    val formatVersion: Int = FORMAT_VERSION,
+    val definition: CharacterDefinition,
+    val generator: String = CharacterBuildService.GENERATOR_ID,
+    val assets: List<CharacterAssetFile> = emptyList()
+) {
+    companion object {
+        const val FORMAT_ID = "gplatform.character-package"
+        const val FORMAT_VERSION = 1
+    }
+}
+
+data class LoadedCharacterPackage(
+    val manifest: CharacterAssetManifest,
+    /** The procedural mesh is rebuilt from the stored source definition on every load. */
+    val model: GltfModel,
+    /** Embedded asset bytes keyed by their package-relative path. */
+    val assets: Map<String, ByteArray>
+)
+
+/**
+ * Portable, filesystem-backed character packages.
+ *
+ * The package stores the editable CharacterDefinition plus real embedded asset bytes.
+ * Loading validates hashes and rebuilds the actual mesh through CharacterBuildService;
+ * it never trusts a cached preview or silently drops missing assets.
+ */
+object CharacterAssetPackageStore {
+    private val json = Json { prettyPrint = true; ignoreUnknownKeys = false }
+    private const val MAX_PACKAGE_BYTES = 256L * 1024L * 1024L
+    private const val MAX_ASSET_BYTES = 64L * 1024L * 1024L
+    private const val MAX_ASSET_COUNT = 512
+
+    fun save(
+        target: File,
+        definition: CharacterDefinition,
+        assets: Map<String, ByteArray> = emptyMap()
+    ): File {
+        val validation = CharacterBuildService.validate(definition)
+        require(validation.isValid) { validation.errors.joinToString("; ") }
+        require(assets.size <= MAX_ASSET_COUNT) { "A character package may contain at most $MAX_ASSET_COUNT assets." }
+        var totalBytes = 0L
+        val normalizedAssets = assets.toSortedMap().map { (rawPath, bytes) ->
+            val path = normalizeAssetPath(rawPath)
+            require(bytes.size.toLong() <= MAX_ASSET_BYTES) { "Asset '$path' exceeds the 64 MiB per-file limit." }
+            totalBytes += bytes.size
+            require(totalBytes <= MAX_PACKAGE_BYTES) { "Character assets exceed the 256 MiB package limit." }
+            path to bytes.copyOf()
+        }
+        require(normalizedAssets.map { it.first }.distinct().size == normalizedAssets.size) {
+            "Asset paths must be unique after normalization."
+        }
+
+        val manifest = CharacterAssetManifest(
+            definition = definition,
+            assets = normalizedAssets.map { (path, bytes) ->
+                CharacterAssetFile(path, bytes.size.toLong(), sha256(bytes))
+            }
+        )
+        val canonical = target.canonicalFile
+        canonical.parentFile?.mkdirs()
+        val temporary = File(canonical.parentFile ?: File("."), canonical.name + ".tmp")
+        try {
+            ZipOutputStream(FileOutputStream(temporary)).use { zip ->
+                zip.putNextEntry(ZipEntry(MANIFEST_PATH))
+                zip.write(json.encodeToString(manifest).toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                normalizedAssets.forEach { (path, bytes) ->
+                    zip.putNextEntry(ZipEntry("assets/$path"))
+                    zip.write(bytes)
+                    zip.closeEntry()
+                }
+            }
+            require(temporary.length() <= MAX_PACKAGE_BYTES) { "Compressed character package exceeds the 256 MiB limit." }
+            try {
+                java.nio.file.Files.move(
+                    temporary.toPath(), canonical.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING,
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                )
+            } catch (_: java.nio.file.AtomicMoveNotSupportedException) {
+                java.nio.file.Files.move(
+                    temporary.toPath(), canonical.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
+            }
+        } finally {
+            if (temporary.exists()) temporary.delete()
+        }
+        return canonical
+    }
+
+    fun load(source: File): LoadedCharacterPackage {
+        require(source.isFile && source.canRead()) { "Character package does not exist or is not readable." }
+        require(source.length() in 1..MAX_PACKAGE_BYTES) { "Character package is empty or exceeds the 256 MiB limit." }
+
+        val entries = linkedMapOf<String, ByteArray>()
+        var expandedBytes = 0L
+        ZipInputStream(FileInputStream(source)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                require(!entry.isDirectory) { "Directory entries are not allowed in character packages." }
+                val name = entry.name
+                require(name == MANIFEST_PATH || name.startsWith("assets/")) {
+                    "Unexpected package entry: $name"
+                }
+                require(name !in entries) { "Duplicate package entry: $name" }
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val count = zip.read(buffer)
+                    if (count < 0) break
+                    expandedBytes += count
+                    require(expandedBytes <= MAX_PACKAGE_BYTES) { "Expanded character package exceeds the 256 MiB limit." }
+                    output.write(buffer, 0, count)
+                }
+                entries[name] = output.toByteArray()
+                zip.closeEntry()
+                require(entries.size <= MAX_ASSET_COUNT + 1) { "Character package contains too many entries." }
+            }
+        }
+
+        val manifestBytes = entries[MANIFEST_PATH] ?: error("Character package manifest is missing.")
+        val manifest = json.decodeFromString<CharacterAssetManifest>(manifestBytes.toString(Charsets.UTF_8))
+        require(manifest.format == CharacterAssetManifest.FORMAT_ID) { "Unsupported character package format." }
+        require(manifest.formatVersion == CharacterAssetManifest.FORMAT_VERSION) {
+            "Unsupported character package version: ${manifest.formatVersion}."
+        }
+        require(manifest.generator == CharacterBuildService.GENERATOR_ID) {
+            "Unsupported character mesh generator: ${manifest.generator}."
+        }
+        require(manifest.assets.size <= MAX_ASSET_COUNT) { "Manifest declares too many assets." }
+
+        val expectedEntries = manifest.assets.map { "assets/${normalizeAssetPath(it.path)}" }.toSet()
+        require(expectedEntries.size == manifest.assets.size) { "Manifest contains duplicate asset paths." }
+        require(entries.keys.filter { it != MANIFEST_PATH }.toSet() == expectedEntries) {
+            "Package entries do not match the manifest; an asset is missing or unlisted."
+        }
+
+        val assets = linkedMapOf<String, ByteArray>()
+        var assetTotal = 0L
+        manifest.assets.forEach { metadata ->
+            val path = normalizeAssetPath(metadata.path)
+            val bytes = entries.getValue("assets/$path")
+            require(metadata.sizeBytes == bytes.size.toLong()) { "Asset size mismatch: $path." }
+            require(metadata.sha256 == sha256(bytes)) { "Asset checksum mismatch: $path." }
+            assetTotal += bytes.size
+            require(bytes.size.toLong() <= MAX_ASSET_BYTES && assetTotal <= MAX_PACKAGE_BYTES) {
+                "Character package asset limits were exceeded."
+            }
+            assets[path] = bytes
+        }
+
+        val build = CharacterBuildService.build(manifest.definition)
+        val model = when (build) {
+            is CharacterBuildResult.Success -> build.asset
+            is CharacterBuildResult.Failure -> error("Stored character definition is invalid: ${build.errors.joinToString("; ")}")
+        }
+        return LoadedCharacterPackage(manifest, model, assets)
+    }
+
+    private fun normalizeAssetPath(raw: String): String {
+        require(raw.isNotBlank() && raw.length <= 240) { "Asset path must contain 1–240 characters." }
+        val path = raw.replace('\\\\', '/')
+        require(!path.startsWith('/') && !Regex("^[A-Za-z]:").containsMatchIn(path)) {
+            "Asset paths must be package-relative."
+        }
+        val segments = path.split('/')
+        require(segments.all { it.isNotBlank() && it != "." && it != ".." && it.none { c -> c.code < 32 } }) {
+            "Asset path contains an unsafe path segment."
+        }
+        require(!path.equals(MANIFEST_PATH, ignoreCase = true) && !path.startsWith("assets/", ignoreCase = true)) {
+            "Asset path must not include the package's reserved assets/ prefix or manifest name."
+        }
+        return segments.joinToString("/")
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private const val MANIFEST_PATH = "character.json"
+}

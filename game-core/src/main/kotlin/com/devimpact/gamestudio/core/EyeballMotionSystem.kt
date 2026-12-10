@@ -3,6 +3,7 @@ package com.devimpact.gamestudio.core
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlinx.serialization.Serializable
 
 /**
@@ -31,7 +32,9 @@ data class EyeMotionReport(
     val rightEyePrimitiveCount: Int,
     val movedLeftVertices: Int,
     val movedRightVertices: Int,
-    val movedEyelidVertices: Int
+    val movedEyelidVertices: Int,
+    val eyelidPrimitiveCount: Int = 0,
+    val minimumLidClearance: Float = 0f
 )
 
 object EyeballMotionSystem {
@@ -73,6 +76,14 @@ object EyeballMotionSystem {
                 append("right", rightTriangles)
             }
         }
+        // Build independent upper/lower lid ribbons from each eyeball's measured ellipsoid.
+        // Each ribbon is a real indexed surface, not a line or a skin-only displacement.
+        listOf("left", "right").forEach { side ->
+            val eye = split.first { it.name == "eye-white-$side" }
+            split += createEyelidPrimitive(eye, side, upper = true)
+            split += createEyelidPrimitive(eye, side, upper = false)
+        }
+
         val nodes = split.mapIndexed { index, primitive ->
             GltfNode(
                 name = primitive.name,
@@ -85,6 +96,53 @@ object EyeballMotionSystem {
         }
         val indexed = split.mapIndexed { index, primitive -> primitive.copy(meshIndex = index) }
         return model.copy(primitives = indexed, nodes = nodes, sceneRoots = nodes.indices.toList())
+    }
+
+    private fun createEyelidPrimitive(eye: GltfPrimitive, side: String, upper: Boolean): GltfPrimitive {
+        val points = eye.vertices.map { it.position }
+        val center = Vec3(
+            (points.minOf { it.x } + points.maxOf { it.x }) * 0.5f,
+            (points.minOf { it.y } + points.maxOf { it.y }) * 0.5f,
+            (points.minOf { it.z } + points.maxOf { it.z }) * 0.5f
+        )
+        val rx = (points.maxOf { it.x } - points.minOf { it.x }) * 0.5f
+        val ry = (points.maxOf { it.y } - points.minOf { it.y }) * 0.5f
+        val rz = (points.maxOf { it.z } - points.minOf { it.z }) * 0.5f
+        require(rx > 0f && ry > 0f && rz > 0f) { "Eye ellipsoid has invalid dimensions." }
+        val vertices = mutableListOf<GltfVertex>()
+        val segments = 24
+        for (i in 0..segments) {
+            val t = i.toFloat() / segments
+            val xNorm = (t * 2f - 1f) * 0.94f
+            val arch = sin((t * Math.PI).toFloat())
+            val yNorm = (if (upper) 1f else -1f) * 0.78f * arch
+            val surface = sqrt((1.015f * 1.015f - xNorm * xNorm - yNorm * yNorm).coerceAtLeast(0f))
+            val x = center.x + xNorm * rx
+            val y = center.y + yNorm * ry
+            val z = center.z - rz * surface - 0.0005f
+            // Two rows form a narrow, shaded lid margin with real surface area.
+            for (row in 0..1) {
+                val offset = if (row == 0) 0f else (if (upper) -1f else 1f) * 0.004f * ry / 0.018f
+                vertices += GltfVertex(
+                    Vec3(x, y + offset, z - 0.0008f),
+                    Vec3(0f, 0f, -1f),
+                    t to row.toFloat()
+                )
+            }
+        }
+        val indices = mutableListOf<Int>()
+        for (i in 0 until segments) {
+            val a = i * 2
+            val b = a + 2
+            indices += listOf(a, b, a + 1, a + 1, b, b + 1)
+        }
+        return GltfPrimitive(
+            name = "eyelid-${if (upper) "upper" else "lower"}-$side",
+            vertices = vertices,
+            indices = indices.toIntArray(),
+            material = eye.material.copy(name = "eyelid-surface", baseColor = Vec3(0.48f, 0.28f, 0.22f), roughness = 0.62f),
+            meshIndex = -1
+        )
     }
 
     fun apply(model: GltfModel, controls: EyeMotionControls): Pair<GltfModel, EyeMotionReport> {
@@ -197,12 +255,50 @@ object EyeballMotionSystem {
         }
         rotated[skinIndex] = skin.copy(vertices = normalizedLids)
 
+        // Animate the independent lid ribbons and enforce a geometric no-penetration
+        // constraint against the eyeball ellipsoid. Clearance is measured in normalized
+        // ellipsoid radii; 1.015 leaves a small non-zero gap to avoid z-fighting.
+        var minimumLidClearance = Float.POSITIVE_INFINITY
+        var movedLidGeometry = 0
+        eyes.forEach { eye ->
+            val white = byName.getValue("eye-white-${eye.side}")
+            val points = white.vertices.map { it.position }
+            val rx = ((points.maxOf { it.x } - points.minOf { it.x }) * 0.5f).coerceAtLeast(0.00001f)
+            val ry = ((points.maxOf { it.y } - points.minOf { it.y }) * 0.5f).coerceAtLeast(0.00001f)
+            val rz = ((points.maxOf { it.z } - points.minOf { it.z }) * 0.5f).coerceAtLeast(0.00001f)
+            val center = eye.center
+            listOf("upper", "lower").forEach { lid ->
+                val index = rotated.indexOfFirst { it.name == "eyelid-$lid-${eye.side}" }
+                require(index >= 0) { "Missing $lid eyelid geometry for ${eye.side} eye." }
+                val primitive = rotated[index]
+                val vertices = primitive.vertices.map { vertex ->
+                    val original = vertex.position
+                    val xNorm = (original.x - center.x) / rx
+                    val yNorm = (original.y - center.y) / ry
+                    val closingY = center.y + (original.y - center.y) * (1f - eye.blink)
+                    val closedYNorm = (closingY - center.y) / ry
+                    val requiredZNorm = sqrt((1.015f * 1.015f - xNorm * xNorm - closedYNorm * closedYNorm).coerceAtLeast(0f))
+                    val contactZ = center.z - rz * requiredZNorm
+                    val next = Vec3(original.x, closingY, minOf(original.z, contactZ))
+                    val nx = (next.x - center.x) / rx
+                    val ny = (next.y - center.y) / ry
+                    val nz = (next.z - center.z) / rz
+                    val clearance = sqrt(nx * nx + ny * ny + nz * nz)
+                    minimumLidClearance = minOf(minimumLidClearance, clearance)
+                    if (next != original) movedLidGeometry++
+                    vertex.copy(position = next)
+                }
+                rotated[index] = primitive.copy(vertices = vertices)
+            }
+        }
         val report = EyeMotionReport(
             leftEyePrimitiveCount = 3,
             rightEyePrimitiveCount = 3,
             movedLeftVertices = movedCounts.getValue("left"),
             movedRightVertices = movedCounts.getValue("right"),
-            movedEyelidVertices = movedLids
+            movedEyelidVertices = movedLids,
+            eyelidPrimitiveCount = movedLidGeometry,
+            minimumLidClearance = if (minimumLidClearance.isFinite()) minimumLidClearance else 0f
         )
         return model.copy(primitives = rotated) to report
     }

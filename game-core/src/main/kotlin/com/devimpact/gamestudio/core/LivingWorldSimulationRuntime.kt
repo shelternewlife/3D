@@ -17,8 +17,8 @@ import kotlinx.serialization.json.Json
 @Serializable enum class CharacterClass { SCOUT, GUARDIAN, MEDIC, ENGINEER, TRADER }
 @Serializable enum class GearSlot { HEAD, BODY, HANDS, LEGS, TOOL, VEHICLE }
 @Serializable enum class Profession { FARMER, MINER, BUILDER, MECHANIC, COOK, MERCHANT, MEDIC }
-@Serializable enum class VehicleKind { CAR, TRUCK, BOAT, MOTORCYCLE }
-@Serializable enum class WeatherKind { CLEAR, RAIN, FOG, STORM }
+@Serializable enum class LivingWorldVehicleKind { CAR, TRUCK, BOAT, MOTORCYCLE }
+@Serializable enum class LivingWorldWeatherKind { CLEAR, RAIN, FOG, STORM }
 @Serializable enum class WorldEventKind { QUEST_ACCEPTED, QUEST_COMPLETED, LOOT_FOUND, LEVEL_UP, PLAYER_JOINED, PLAYER_LEFT, SOCIAL, THREAT_SPAWNED, CHASE_STARTED, CHASE_ESCAPED, HORROR_EVENT, BOSS_DAMAGED, BOSS_DEFEATED, MARKET_TRADE, PRODUCTION_COMPLETED, VEHICLE_MOVED, WEATHER_CHANGED }
 
 @Serializable data class WorldPosition(val x: Double = 0.0, val y: Double = 0.0, val z: Double = 0.0) {
@@ -28,8 +28,8 @@ import kotlinx.serialization.json.Json
     }
 }
 @Serializable data class GearItem(val id: String, val slot: GearSlot, val power: Int, val value: Int)
-@Serializable data class QuestObjective(val id: String, val target: Int)
-@Serializable data class QuestDefinition(val id: String, val title: String, val objectives: List<QuestObjective>, val rewardXp: Int, val rewardCredits: Int)
+@Serializable data class LivingWorldQuestObjective(val id: String, val target: Int)
+@Serializable data class LivingWorldQuestDefinition(val id: String, val title: String, val objectives: List<LivingWorldQuestObjective>, val rewardXp: Int, val rewardCredits: Int)
 @Serializable data class PlayerCharacter(
     val id: String, val name: String, val characterClass: CharacterClass,
     val level: Int = 1, val experience: Int = 0, val credits: Int = 100,
@@ -43,7 +43,7 @@ import kotlinx.serialization.json.Json
 @Serializable data class CitizenAgent(val id: String, val name: String, val profession: Profession, val position: WorldPosition, val routinePhase: Int = 0, val energy: Int = 100, val socialNeed: Int = 50)
 @Serializable data class MarketGood(val id: String, val basePrice: Int, val stock: Int, val demand: Int, val productionPerHour: Int = 0, val price: Int = basePrice, val productionRemainder: Double = 0.0, val demandDecayRemainder: Double = 0.0)
 @Serializable data class ProductionOrder(val id: String, val goodId: String, val profession: Profession, val units: Int, val progressHours: Double = 0.0, val hoursRequired: Double = 1.0)
-@Serializable data class VehicleState(val id: String, val kind: VehicleKind, val ownerPlayerId: String, val position: WorldPosition, val destination: WorldPosition? = null, val speed: Double = 0.0, val fuel: Double = 100.0, val durability: Int = 100)
+@Serializable data class VehicleState(val id: String, val kind: LivingWorldVehicleKind, val ownerPlayerId: String, val position: WorldPosition, val destination: WorldPosition? = null, val speed: Double = 0.0, val fuel: Double = 100.0, val durability: Int = 100)
 @Serializable data class ThreatState(val id: String, val position: WorldPosition, val targetPlayerId: String, val pursuitSpeed: Double, val active: Boolean = true)
 @Serializable data class BossState(val id: String, val name: String, val health: Int, val maxHealth: Int, val phase: Int = 1, val defeated: Boolean = false)
 @Serializable data class TeamMissionState(val id: String, val title: String, val requiredContributions: Int, val contributions: Map<String, Int> = emptyMap(), val completed: Boolean = false)
@@ -52,7 +52,7 @@ import kotlinx.serialization.json.Json
     val schemaVersion: Int = 1, val worldId: String, val revision: Long, val timeHours: Double,
     val players: List<PlayerCharacter>, val citizens: List<CitizenAgent>, val market: List<MarketGood>,
     val production: List<ProductionOrder>, val vehicles: List<VehicleState>, val threat: ThreatState?,
-    val boss: BossState?, val teamMission: TeamMissionState?, val weather: WeatherKind,
+    val boss: BossState?, val teamMission: TeamMissionState?, val weather: LivingWorldWeatherKind,
     val tension: Int, val events: List<WorldEvent>
 )
 
@@ -66,13 +66,13 @@ import kotlinx.serialization.json.Json
 class LivingWorldSimulationRuntime(
     private val worldId: String = "devimpact-world",
     seed: Long = 0xD3A1L,
-    private val quests: List<QuestDefinition> = defaultQuests()
+    private val quests: List<LivingWorldQuestDefinition> = defaultQuests()
 ) {
     private val lock = ReentrantLock()
     private val random = Random(seed)
     private var revision = 0L
     private var timeHours = 8.0
-    private var weather = WeatherKind.CLEAR
+    private var weather = LivingWorldWeatherKind.CLEAR
     private var tension = 0
     private var eventSequence = 0L
     private var lastRoutineSlot = -1
@@ -331,7 +331,7 @@ class LivingWorldSimulationRuntime(
         val oldWeather = weather
         timeHours = (timeHours + deltaHours) % 24.0
         val weatherSlot = (timeHours / 6.0).toInt() % 4
-        weather = when (weatherSlot) { 0 -> WeatherKind.CLEAR; 1 -> WeatherKind.RAIN; 2 -> WeatherKind.FOG; else -> WeatherKind.STORM }
+        weather = when (weatherSlot) { 0 -> LivingWorldWeatherKind.CLEAR; 1 -> LivingWorldWeatherKind.RAIN; 2 -> LivingWorldWeatherKind.FOG; else -> LivingWorldWeatherKind.STORM }
         if (weather != oldWeather) emit(WorldEventKind.WEATHER_CHANGED, worldId, "Weather changed to " + weather.name + ".")
         advanceCitizens()
         advanceEconomy(deltaHours)
@@ -442,7 +442,7 @@ class LivingWorldSimulationRuntime(
                 val pos = WorldPosition(v.position.x + (target.x-v.position.x)*ratio, v.position.y + (target.y-v.position.y)*ratio, v.position.z + (target.z-v.position.z)*ratio)
                 val arrived = pos.distanceTo(target) < 0.5
                 if (step > 0) emit(WorldEventKind.VEHICLE_MOVED, v.id, "Vehicle " + v.id + " moved.")
-                v.copy(position = pos, destination = if (arrived) null else target, fuel = max(0.0, v.fuel - step * 0.002), durability = max(0, v.durability - if (weather == WeatherKind.STORM && step > 0) 1 else 0))
+                v.copy(position = pos, destination = if (arrived) null else target, fuel = max(0.0, v.fuel - step * 0.002), durability = max(0, v.durability - if (weather == LivingWorldWeatherKind.STORM && step > 0) 1 else 0))
             }
         }
     }
@@ -477,7 +477,7 @@ class LivingWorldSimulationRuntime(
     companion object {
         private val lootTables = mapOf("field-cache" to listOf("medkit" to 40, "scrap" to 35, "scout-vest" to 15, "repair-kit" to 10))
         private fun defaultGear() = listOf(GearItem("scout-vest", GearSlot.BODY, 12, 80), GearItem("medkit", GearSlot.TOOL, 0, 25), GearItem("repair-kit", GearSlot.TOOL, 0, 40)).associateBy { it.id }
-        private fun defaultQuests() = listOf(QuestDefinition("first-patrol", "First patrol", listOf(QuestObjective("travel-distance", 250)), 80, 35), QuestDefinition("field-supply", "Field supplies", listOf(QuestObjective("collect-coins", 10)), 60, 25))
+        private fun defaultQuests() = listOf(LivingWorldQuestDefinition("first-patrol", "First patrol", listOf(LivingWorldQuestObjective("travel-distance", 250)), 80, 35), LivingWorldQuestDefinition("field-supply", "Field supplies", listOf(LivingWorldQuestObjective("collect-coins", 10)), 60, 25))
         private fun defaultCitizens() = listOf(CitizenAgent("citizen-farmer", "Mira", Profession.FARMER, WorldPosition(12.0, 0.0, 8.0)), CitizenAgent("citizen-mechanic", "Rafi", Profession.MECHANIC, WorldPosition(-8.0, 0.0, 5.0)), CitizenAgent("citizen-merchant", "Nora", Profession.MERCHANT, WorldPosition(2.0, 0.0, -12.0)))
         private fun defaultMarket() = listOf(MarketGood("food", 8, 120, 30, 12), MarketGood("scrap", 15, 60, 20, 4), MarketGood("fuel", 20, 45, 35, 2), MarketGood("medicine", 35, 25, 18, 1))
     }

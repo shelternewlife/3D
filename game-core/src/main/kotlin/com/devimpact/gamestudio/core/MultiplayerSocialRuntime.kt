@@ -25,6 +25,7 @@ import kotlin.math.pow
 @Serializable data class SocialGroup(val groupId:String,val name:String,val ownerPlayerId:String,val memberIds:Set<String>,val createdAtMillis:Long) {
  init { require(groupId.isNotBlank()&&name.isNotBlank()&&ownerPlayerId in memberIds&&memberIds.isNotEmpty()&&createdAtMillis>=0L) }
 }
+@Serializable data class SocialGroupInvite(val inviteId:String,val groupId:String,val fromPlayerId:String,val toPlayerId:String,val createdAtMillis:Long,val accepted:Boolean?=null) { init { require(inviteId.isNotBlank()&&groupId.isNotBlank()&&fromPlayerId.isNotBlank()&&toPlayerId.isNotBlank()&&fromPlayerId!=toPlayerId&&createdAtMillis>=0L) } }
 @Serializable data class SocialNotification(val notificationId:String,val playerId:String,val kind:SocialNotificationKind,val title:String,val body:String,val createdAtMillis:Long,val read:Boolean=false,val referenceId:String?=null) {
  init { require(notificationId.isNotBlank()&&playerId.isNotBlank()&&title.isNotBlank()&&body.isNotBlank()&&createdAtMillis>=0L) }
 }
@@ -55,6 +56,7 @@ import kotlin.math.pow
  val notifications:List<SocialNotification> = emptyList(),
  val messages:List<SocialChatMessage> = emptyList(),
  val invites:List<SocialMatchInvite> = emptyList(),
+ val groupInvites:List<SocialGroupInvite> = emptyList(),
  val matches:List<SocialMatch> = emptyList(),
  val queue:List<MatchmakingTicket> = emptyList(),
  val voiceRooms:List<SocialVoiceRoom> = emptyList(),
@@ -78,6 +80,7 @@ class MultiplayerSocialRuntime(initial:MultiplayerSocialSnapshot=MultiplayerSoci
  private val notifications=initial.notifications.toMutableList()
  private val messages=initial.messages.toMutableList()
  private val invites=linkedMapOf<String,SocialMatchInvite>().apply{initial.invites.forEach{put(it.inviteId,it)}}
+ private val groupInvites=linkedMapOf<String,SocialGroupInvite>().apply{initial.groupInvites.forEach{put(it.inviteId,it)}}
  private val matches=linkedMapOf<String,SocialMatch>().apply{initial.matches.forEach{put(it.matchId,it)}}
  private val queue=linkedMapOf<String,MatchmakingTicket>().apply{initial.queue.forEach{put(it.playerId,it)}}
  private val voiceRooms=linkedMapOf<String,SocialVoiceRoom>().apply{initial.voiceRooms.forEach{put(it.roomId,it)}}
@@ -89,7 +92,7 @@ class MultiplayerSocialRuntime(initial:MultiplayerSocialSnapshot=MultiplayerSoci
  private fun notify(playerId:String,kind:SocialNotificationKind,title:String,body:String,now:Long,ref:String?=null) {
   notifications+=SocialNotification(id("notice"),playerId,kind,title,body,now,false,ref)
  }
- @Synchronized fun snapshot()=MultiplayerSocialSnapshot(profiles.values.toList(),friendships.values.toList(),groups.values.toList(),notifications.toList(),messages.toList(),invites.values.toList(),matches.values.toList(),queue.values.toList(),voiceRooms.values.toList(),voiceSignals.toList(),nextId)
+ @Synchronized fun snapshot()=MultiplayerSocialSnapshot(profiles.values.toList(),friendships.values.toList(),groups.values.toList(),notifications.toList(),messages.toList(),invites.values.toList(),groupInvites.values.toList(),matches.values.toList(),queue.values.toList(),voiceRooms.values.toList(),voiceSignals.toList(),nextId)
  @Synchronized fun register(profile:SocialPlayerProfile) {
   require(profile.playerId !in profiles){"Player already registered."}
   profiles[profile.playerId]=profile
@@ -133,15 +136,27 @@ class MultiplayerSocialRuntime(initial:MultiplayerSocialSnapshot=MultiplayerSoci
   require(nowMillis>=0L&&name.isNotBlank()&&name.length<=60);requirePlayer(ownerPlayerId)
   val group=SocialGroup(id("group"),name.trim(),ownerPlayerId,setOf(ownerPlayerId),nowMillis);groups[group.groupId]=group;return group
  }
- @Synchronized fun inviteToGroup(groupId:String,fromPlayerId:String,toPlayerId:String,nowMillis:Long) {
+ @Synchronized fun inviteToGroup(groupId:String,fromPlayerId:String,toPlayerId:String,nowMillis:Long):SocialGroupInvite {
   require(nowMillis>=0L);requirePlayer(toPlayerId);val group=groups[groupId]?:error("Unknown group.")
   require(fromPlayerId in group.memberIds){"Only group members can invite players."}
   require(toPlayerId !in group.memberIds)
-  notify(toPlayerId,SocialNotificationKind.GROUP_INVITE,"Group invitation","You were invited to "+group.name,nowMillis,groupId)
+  require(groupInvites.values.none{it.groupId==groupId&&it.toPlayerId==toPlayerId&&it.accepted==null}){"An invitation is already pending."}
+  val invite=SocialGroupInvite(id("group-invite"),groupId,fromPlayerId,toPlayerId,nowMillis)
+  groupInvites[invite.inviteId]=invite
+  notify(toPlayerId,SocialNotificationKind.GROUP_INVITE,"Group invitation","You were invited to "+group.name,nowMillis,invite.inviteId)
+  return invite
+ }
+ @Synchronized fun respondToGroupInvite(inviteId:String,playerId:String,accept:Boolean):SocialGroupInvite {
+  val invite=groupInvites[inviteId]?:error("Unknown group invitation.")
+  require(invite.toPlayerId==playerId&&invite.accepted==null)
+  val updated=invite.copy(accepted=accept);groupInvites[inviteId]=updated
+  if(accept) { val group=groups[invite.groupId]?:error("Group no longer exists.");groups[invite.groupId]=group.copy(memberIds=group.memberIds+playerId) }
+  return updated
  }
  @Synchronized fun joinGroup(groupId:String,playerId:String):SocialGroup {
   requirePlayer(playerId);val group=groups[groupId]?:error("Unknown group.")
-  val updated=group.copy(memberIds=group.memberIds+playerId);groups[groupId]=updated;return updated
+  require(playerId in group.memberIds){"A group invitation must be accepted before joining."}
+  return group
  }
  @Synchronized fun leaveGroup(groupId:String,playerId:String):Boolean {
   val group=groups[groupId]?:return false
@@ -200,7 +215,7 @@ class MultiplayerSocialRuntime(initial:MultiplayerSocialSnapshot=MultiplayerSoci
  }
  @Synchronized fun completeMatch(matchId:String,winningTeamId:String?,nowMillis:Long):SocialMatch {
   require(nowMillis>=0L);val match=matches[matchId]?:error("Unknown match.")
-  require(match.status==SocialMatchStatus.RUNNING&&winningTeamId==null||match.status==SocialMatchStatus.RUNNING&&match.players.any{it.teamId==winningTeamId})
+  require(match.status==SocialMatchStatus.RUNNING&&(winningTeamId==null||match.players.any{it.teamId==winningTeamId}))
   val updated=match.copy(status=SocialMatchStatus.FINISHED,winningTeamId=winningTeamId);matches[matchId]=updated
   val teams=match.players.groupBy{it.teamId}
   val average=teams.mapValues{(_,members)->members.map{it.skillAtMatch}.average()}
@@ -252,7 +267,17 @@ class MultiplayerSocialRuntime(initial:MultiplayerSocialSnapshot=MultiplayerSoci
   val invite=invites[inviteId]?:error("Unknown invitation.");require(invite.toPlayerId==playerId)
   require(invite.accepted==null)
   val updated=invite.copy(accepted=accept);invites[inviteId]=updated
-  if(accept) joinSession(invite.sessionId,playerId)
+  if(accept) {
+   val match=matches[invite.sessionId]?:error("Session no longer exists.")
+   require(match.status==SocialMatchStatus.WAITING)
+   val profile=requirePlayer(playerId)
+   val teamId=if(match.mode==SocialMatchMode.FREE_FOR_ALL)"solo-"+playerId else {
+    val counts=match.players.groupingBy{it.teamId}.eachCount()
+    val existingTeams=match.players.map{it.teamId}.distinct()
+    if(existingTeams.isEmpty())"team-a" else existingTeams.minBy{counts[it]?:0}
+   }
+   matches[match.matchId]=match.copy(players=match.players+SocialMatchPlayer(playerId,teamId,profile.skillRating))
+  }
   return updated
  }
  @Synchronized fun joinVoiceRoom(roomId:String,playerId:String,nowMillis:Long):SocialVoiceRoom {

@@ -36,7 +36,7 @@ class MultiplayerSocialRuntimeTest {
  }
  @Test fun groupsAndGroupChatRequireMembership() {
   val s=runtime();val group=s.createGroup("a","Raid team",1L)
-  s.inviteToGroup(group.groupId,"a","b",2L);s.joinGroup(group.groupId,"b")
+  val invitation=s.inviteToGroup(group.groupId,"a","b",2L);s.respondToGroupInvite(invitation.inviteId,"b",true);s.joinGroup(group.groupId,"b")
   s.sendGroupMessage(group.groupId,"a","Ready?",3L)
   assertEquals("Ready?",s.conversation("group:"+group.groupId,"b").single().body)
   assertEquals(1,s.notificationsFor("b",true).count{it.kind==SocialNotificationKind.CHAT_MESSAGE})
@@ -53,7 +53,7 @@ class MultiplayerSocialRuntimeTest {
   val match=s.createMatch("a",listOf("a","b"),SocialMatchMode.TEAM_VERSUS,1,0L)
   val invite=s.inviteToSession("a","c",match.matchId,1L)
   assertTrue(s.respondToInvite(invite.inviteId,"c",true).accepted!!)
-  assertEquals("c",s.joinSession(match.matchId,"c").let{"c"})
+  assertTrue(s.joinSession(match.matchId,"c").players.any{it.playerId=="c"})
  }
  @Test fun voiceRoomSignalingRoutesAndConsumesSignals() {
   val s=runtime();s.joinVoiceRoom("party","a",0L);s.joinVoiceRoom("party","b",1L)

@@ -124,12 +124,13 @@ class LivingWorldSimulationRuntimeTest {
         assertEquals(86, traderCredits)
         assertEquals(84, scoutCredits)
 
-        world.setProfession("trader", Profession.MERCHANT)
+        world.createCharacter("engineer", "Tariq", CharacterClass.ENGINEER)
+        world.setProfession("engineer", Profession.MECHANIC)
         world.setProfession("scout", Profession.BUILDER)
-        val traderOrder = world.startProduction("trader", "food", 10)
+        val engineerOrder = world.startProduction("engineer", "food", 10)
         val scoutOrder = world.startProduction("scout", "food", 10)
         val orders = world.snapshot().production.associateBy { it.id }
-        assertTrue(orders.getValue(traderOrder).hoursRequired < orders.getValue(scoutOrder).hoursRequired)
+        assertTrue(orders.getValue(engineerOrder).hoursRequired < orders.getValue(scoutOrder).hoursRequired)
     }
 
     @Test fun runnerProgressResetsCleanlyBetweenRuns() {

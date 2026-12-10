@@ -86,7 +86,7 @@ class SportsAviationSpaceRuntimeTest {
         assertTrue(aircraft.velocity.length() > 0.0)
         assertTrue(aircraft.fuelKg < 180.0)
         assertTrue(aircraft.position.z > 0.0)
-        assertTrue(runtime.setWeather(FlightWeather(wind = Vec3(8.0, 0.0, 2.0), turbulence = 0.5, visibilityKm = 0.7, precipitation = 0.4)))
+        assertTrue(runtime.setWeather(FlightWeather(wind = AviationVec3(8.0, 0.0, 2.0), turbulence = 0.5, visibilityKm = 0.7, precipitation = 0.4)))
         aircraft = runtime.advanceFlight(1.0)
         assertTrue(aircraft.distanceFlownMeters > 0.0)
     }
@@ -130,7 +130,7 @@ class SportsAviationSpaceRuntimeTest {
         val runtime = SportsAviationSpaceRuntime()
         val before = runtime.snapshot().space.spacecraft
         val earthBefore = runtime.snapshot().space.bodies.first { it.id == "earth" }.position
-        val burned = runtime.applySpacecraftThrust(Vec3(1.0, 0.0, 0.0), 5.0)
+        val burned = runtime.applySpacecraftThrust(AviationVec3(1.0, 0.0, 0.0), 5.0)
         assertNull(burned.dockedBodyId)
         assertTrue(burned.fuelKg < before.fuelKg)
         val moved = runtime.advanceSpace(10.0).spacecraft
@@ -147,7 +147,7 @@ class SportsAviationSpaceRuntimeTest {
             val match = runtime.startMatch(SportKind.FOOTBALL)
             runtime.performSportAction(match.id, match.home.id, match.home.players[0].id, "pass")
             runtime.setThrottle(0.8)
-            runtime.applySpacecraftThrust(Vec3(1.0, 0.0, 0.0), 2.0)
+            runtime.applySpacecraftThrust(AviationVec3(1.0, 0.0, 0.0), 2.0)
             runtime.save(file)
             val restored = SportsAviationSpaceRuntime()
             restored.restore(file)

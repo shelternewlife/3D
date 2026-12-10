@@ -279,7 +279,7 @@ fun CharacterCreatorDialog(
                         enabled = editableMesh != null,
                         onClick = {
                             runCatching {
-                                val source = editableMesh ?: error("Select a character mesh first.")
+                                val source = editableMesh ?: kotlin.error("Select a character mesh first.")
                                 facialRig = FacialRigging.generate(source)
                                 facialBindMesh = source
                                 anatomicalRig = null

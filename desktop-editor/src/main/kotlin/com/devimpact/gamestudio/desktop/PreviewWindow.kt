@@ -763,13 +763,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                             .onFailure { brushSettingsError = it.message }
                     }) { Text("Apply Brush") }
                     listOf(
-                        "INFLATE" to SculptBrush.INFLATE,
-                        "DEFLATE" to SculptBrush.DEFLATE,
-                        "SMOOTH" to SculptBrush.SMOOTH,
-                        "FLATTEN" to SculptBrush.FLATTEN,
-                        "PINCH" to SculptBrush.PINCH,
-                        "CLAY" to SculptBrush.CLAY,
-                        "CREASE" to SculptBrush.CREASE
+                        "INFLATE" to MeshSculptBrush.INFLATE,
+                        "DEFLATE" to MeshSculptBrush.DEFLATE,
+                        "SMOOTH" to MeshSculptBrush.SMOOTH,
+                        "FLATTEN" to MeshSculptBrush.FLATTEN,
+                        "PINCH" to MeshSculptBrush.PINCH,
+                        "CLAY" to MeshSculptBrush.CLAY,
+                        "CREASE" to MeshSculptBrush.CREASE
                     ).forEach { (label, brush) ->
                         Button(onClick = { canvas.setEditorTool("SCULPT"); canvas.setSculptBrush(brush) }) { Text(label) }
                     }
@@ -1338,7 +1338,7 @@ private class EmbeddedGameCanvas(
     private var pendingEditorSceneChange = false
     private var editorBrushRadius = 0.42f
     private var editorBrushStrength = 0.28f
-    private val editorBrush = AtomicReference(SculptBrush.INFLATE)
+    private val editorBrush = AtomicReference(MeshSculptBrush.INFLATE)
     private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(true)
     private var subdivisionLevel = 1
     private var creaseWeight = 1f
@@ -1494,7 +1494,7 @@ private class EmbeddedGameCanvas(
         boneSelectionListener.get().invoke(index, index?.let { rig?.bones?.getOrNull(it)?.name })
     }
 
-    fun setSculptBrush(brush: SculptBrush) { editorBrush.set(brush) }
+    fun setSculptBrush(brush: MeshSculptBrush) { editorBrush.set(brush) }
     fun setBrushSettings(radius: Float, strength: Float) {
         require(radius.isFinite() && radius in 0.01f..10f)
         require(strength.isFinite() && strength in 0f..2f)
@@ -2814,7 +2814,7 @@ private class EmbeddedGameCanvas(
                 val localDirection = worldVectorToLocal(id,worldDelta,objects)
                 val updated = HairGrooming.applyBrush(
                     component.guides,
-                    Vec3(guide.rootX,guide.rootY,guide.rootZ),
+                    Float3(guide.rootX,guide.rootY,guide.rootZ),
                     hairBrushRadius,
                     hairBrushStrength,
                     hairBrush,
@@ -4190,7 +4190,7 @@ private class EmbeddedGameCanvas(
                     }
                 }
             }
-            if (editorCameraControls && obj.id == selectedMeshObjectId) obj.hairGroom?.let(::drawHairGuideOverlay)
+            if (editorCameraControls && obj.id == selectedMeshObjectId) drawHairGuideOverlay(obj)
             if (editorCameraControls && obj.id == selectedMeshObjectId) obj.autoRig?.let(::drawSkeletonGizmo)
             if (editorCameraControls && obj.id == selectedMeshObjectId) drawMeshSelectionOverlay(obj)
             obj.collider?.takeIf { it.enabled && it.showGizmo }?.let(::drawColliderGizmo)

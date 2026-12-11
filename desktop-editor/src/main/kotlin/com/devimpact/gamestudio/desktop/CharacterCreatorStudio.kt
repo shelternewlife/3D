@@ -471,6 +471,7 @@ private fun CharacterCreatorStudioContent() {
                     val mesh = editableMesh ?: error("Character generation returned no editable skin mesh.")
                     val isolated = GameObjectScene()
                     val root = isolated.create(GameObjectType.CHARACTER, definition.name)
+                    isolated.characterDefinitions = mapOf(root.id to definition)
                     isolated.setEditableMesh(root.id, mesh)
                     val skinPrimitive = materialModel.primitives.firstOrNull { it.name == "skin" }
                     if (skinPrimitive != null) {

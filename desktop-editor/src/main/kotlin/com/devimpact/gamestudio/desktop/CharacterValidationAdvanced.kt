@@ -52,7 +52,7 @@ internal object CharacterSkeletonProfileValidator {
     )
     fun validate(rig: AutoRigComponent, profile: CharacterSkeletonProfile): List<SkeletonProfileDiagnostic> {
         val out = mutableListOf<SkeletonProfileDiagnostic>()
-        val names = rig.bones.map { it.name.lowercase().filter(Char::isLetterOrDigit) }
+        val names = rig.bones.map { it.name.lowercase().filter { char -> char.isLetterOrDigit() } }
         if (names.distinct().size != names.size) out += SkeletonProfileDiagnostic("DUPLICATE_BONE_NAME", "Bone names are not unique.")
         val roots = rig.bones.indices.filter { rig.bones[it].parentIndex == -1 }
         if (roots.size != 1) out += SkeletonProfileDiagnostic("ROOT_COUNT", "Expected one root; found " + roots.size + ".")
@@ -91,7 +91,7 @@ internal object TexturePayloadDecoder {
             if (!readers.hasNext()) return TextureDecodeResult(false, message = "no installed decoder recognizes this image")
             val reader = readers.next()
             try {
-                reader.input = input
+                reader.setInput(input, false, false)
                 val width = reader.getWidth(0); val height = reader.getHeight(0)
                 if (width <= 0 || height <= 0) return TextureDecodeResult(false, message = "non-positive dimensions")
                 if (width.toLong() * height.toLong() > MAX_PIXELS) return TextureDecodeResult(false, width, height, "pixel limit exceeded")

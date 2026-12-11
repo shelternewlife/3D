@@ -4,6 +4,8 @@ import org.lwjgl.opengl.EXTFramebufferObject.*
 import org.lwjgl.opengl.ARBTextureFloat.GL_RGBA16F_ARB
 import org.lwjgl.opengl.GL
 import org.lwjgl.opengl.GL11.*
+import org.lwjgl.opengl.GL12.GL_CLAMP_TO_EDGE
+import org.lwjgl.opengl.GL14.GL_DEPTH_COMPONENT24
 import org.lwjgl.opengl.GL13.*
 import org.lwjgl.opengl.GL20.*
 

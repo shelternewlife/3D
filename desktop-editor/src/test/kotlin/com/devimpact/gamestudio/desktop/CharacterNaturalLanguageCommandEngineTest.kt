@@ -84,6 +84,17 @@ class CharacterNaturalLanguageCommandEngineTest {
         assertNotEquals(before, character.editableMesh?.vertices)
     }
 
+    @Test fun parsesBilingualFacialMuscleAndExpressionCommands() {
+        val zygomaticus = CharacterNaturalLanguageCommandEngine.parse("activate zygomaticus major 40%")
+        assertEquals("facial-muscle", zygomaticus?.domain)
+        assertEquals("zygomaticus_major", zygomaticus?.target)
+        assertEquals(.4f, zygomaticus?.amount ?: -1f, .0001f)
+        val orbicularis = CharacterNaturalLanguageCommandEngine.parse("فعّل العضلة الدويرية للعين اليمنى")
+        assertEquals("orbicularis_oculi", orbicularis?.target)
+        assertEquals("right", orbicularis?.side)
+        assertEquals("smile", CharacterNaturalLanguageCommandEngine.parse("نفّذ ابتسامة خفيفة")?.target)
+    }
+
     @Test fun refusesCommandsWithoutASelectedCharacter() {
         assertFalse(CharacterNaturalLanguageCommandEngine.execute("make the nose wider", GameObjectScene(), null).accepted)
     }

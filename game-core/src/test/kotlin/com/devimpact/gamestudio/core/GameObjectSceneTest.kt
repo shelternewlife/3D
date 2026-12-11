@@ -122,6 +122,29 @@ class GameObjectSceneTest {
             directory.deleteRecursively()
         }
     }
+    @Test fun facialLandmarksAndMuscleStatePersistOnTheCharacterDocument() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Facial Authoring")
+        val mesh = character.editableMesh ?: error("Character mesh was not created.")
+        val landmark = FacialLandmarkAuthoring.placeAtVertex(mesh, "pronasale", "Pronasale", "nose", 0)
+        val landmarkSet = FacialLandmarkAuthoring.addLandmark(mesh, null, landmark)
+        scene.setFacialLandmarks(character.id, landmarkSet)
+        val muscle = FacialMuscleDefinition(
+            id = "zygomaticus_major_left", anatomicalName = "Zygomaticus Major",
+            group = "mouth", side = "left", origin = mesh.vertices[0], insertion = mesh.vertices[4],
+            influenceRadius = 0.3f, maximumDisplacement = 0.025f
+        )
+        scene.setFacialMuscleState(character.id, FacialMuscleState(listOf(muscle)))
+        scene.setFacialMuscleActivation(character.id, muscle.id, 0.5f)
+        val stored = scene.document()
+        val restored = GameObjectSceneStore.decodeDocument(GameObjectSceneStore.encodeDocument(stored))
+        val restoredCharacter = restored.objects.first { it.id == character.id }
+        assertEquals("pronasale", restoredCharacter.facialLandmarks?.landmarks?.single()?.id)
+        assertEquals(0.5f, restoredCharacter.facialMuscles?.activations?.get(muscle.id) ?: -1f, 0.0001f)
+        assertEquals(mesh.indices, restoredCharacter.editableMesh?.indices)
+        assertTrue(mesh.vertices.indices.any { mesh.vertices[it] != restoredCharacter.editableMesh!!.vertices[it] })
+    }
+
     @Test fun componentsCanBeAddedEditedAndRemovedWithDependencies() {
         val scene = GameObjectScene()
         val cube = scene.create(GameObjectType.CUBE)

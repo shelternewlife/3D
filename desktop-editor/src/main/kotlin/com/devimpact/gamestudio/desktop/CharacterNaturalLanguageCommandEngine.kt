@@ -70,6 +70,33 @@ object CharacterNaturalLanguageCommandEngine {
                 else -> null
             }
         }
+
+        if (has(t, "zygomaticus", "الوجنيه الكبرى", "الوجنية الكبرى", "orbicularis oculi", "الدويريه للعين", "الدويرية للعين", "frontalis", "عضله الجبهه", "عضلة الجبهة", "orbicularis oris", "الدويريه للفم", "الدويرية للفم", "corrugator", "المقطبه", "المقطبة", "depressor anguli", "خافضه زاويه الفم", "خافضة زاوية الفم")) {
+            val muscleId = when {
+                has(t, "zygomaticus major", "الوجنيه الكبرى", "الوجنية الكبرى") -> "zygomaticus_major"
+                has(t, "orbicularis oculi", "الدويريه للعين", "الدويرية للعين") -> "orbicularis_oculi"
+                has(t, "orbicularis oris", "الدويريه للفم", "الدويرية للفم") -> "orbicularis_oris"
+                has(t, "frontalis", "عضله الجبهه", "عضلة الجبهة") -> "frontalis"
+                has(t, "corrugator", "المقطبه", "المقطبة") -> "corrugator_supercilii"
+                else -> "depressor_anguli_oris"
+            }
+            return CharacterCommandIntent("facial-muscle", "activation", muscleId, when {
+                has(t, "relax", "release", "ارخ", "استرخ") -> 0f
+                v != null && pct -> (v / 100f).coerceIn(0f, 1f)
+                else -> 1f
+            }, side = side)
+        }
+        if (has(t, "smile", "ابتسم", "ابتسامه", "ابتسامة", "frown", "عبوس", "surprise", "مفاجاه", "مفاجأة", "eye closure", "اغلق العين", "أغلق العين", "lip pucker", "ضم الشفتين")) {
+            val expression = when {
+                has(t, "smile", "ابتسم", "ابتسامه", "ابتسامة") -> "smile"
+                has(t, "frown", "عبوس") -> "frown"
+                has(t, "surprise", "مفاجاه", "مفاجأة") -> "surprise"
+                has(t, "eye closure", "اغلق العين", "أغلق العين") -> "eye_closure"
+                else -> "lip_pucker"
+            }
+            return CharacterCommandIntent("facial-muscle", "expression", expression, (v?.div(100f) ?: 1f).coerceIn(0f, 1f), side = side)
+        }
+
         if(has(t,"masseter","temporalis","pterygoid","digastric","الماضغه","الصدغيه","الجناحيه","ذات البطنين","عضله","عضلات")) {
             val id=when {
                 has(t,"masseter","الماضغه")->"masseter"
@@ -184,6 +211,25 @@ object CharacterNaturalLanguageCommandEngine {
                         CharacterCommandExecutionResult(true,"Applied bilateral mandible opening through the TMJ rig.",command)
                     }
                 }
+
+                "facial-muscle" -> {
+                    val before = character.editableMesh ?: error("Character has no editable mesh.")
+                    val after = if (command.operation == "expression") {
+                        scene.applyFacialMuscleExpression(id, command.target, command.amount ?: 1f)
+                    } else {
+                        val state = character.facialMuscles ?: error("Author and attach the requested facial muscles before activation.")
+                        val candidates = state.muscles.filter { muscle ->
+                            muscle.id.startsWith(command.target) && (command.side == "both" || muscle.side == command.side || muscle.side == "both")
+                        }
+                        require(candidates.isNotEmpty()) { "No authored ${command.target} muscle attachment exists for the requested side." }
+                        var result = before
+                        candidates.forEach { muscle -> result = scene.setFacialMuscleActivation(id, muscle.id, command.amount ?: 1f) }
+                        result
+                    }
+                    require(after.vertices != before.vertices) { "Facial muscle activation produced no geometric change." }
+                    CharacterCommandExecutionResult(true, "Applied ${command.target} facial muscle operation to ${after.vertices.size} vertices; mesh topology was retained.", command)
+                }
+
                 "muscle" -> {
                     require(command.operation=="activation") { "This muscle is not connected to an executable rig." }
                     require(command.side=="both") { "The current mandible muscle solver does not expose independent left/right muscle channels." }

@@ -429,6 +429,11 @@ data class GameObject(
     var anatomicalFacialBindMesh: EditableMesh? = null,
     var anatomicalFacialPose: List<FacialJointPose> = emptyList(),
     var anatomicalFacialActionUnits: Map<String, Float> = emptyMap(),
+    /** Manually authored, topology-bound anatomical landmarks and overlapping facial regions. */
+    var facialLandmarks: FacialLandmarkSet? = null,
+    /** Persistent expression muscle attachments and their live activation channels. */
+    var facialMuscles: FacialMuscleState? = null,
+    var facialMuscleBindMesh: EditableMesh? = null,
     /** Bilateral TMJ kinematics and muscle-driven jaw state, serialized with the character. */
     var mandibleRig: MandibleRig? = null,
     var mandibleBindMesh: EditableMesh? = null,
@@ -2456,6 +2461,85 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         obj.mandibleControls = MandibleControls()
         obj.mandibleMuscleActivations = emptyMap()
         obj.mandibleMuscleDriven = false
+    }
+
+
+    /** Installs manually authored landmarks only when every surface attachment matches the character mesh. */
+    fun setFacialLandmarks(id: String, landmarks: FacialLandmarkSet?) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Facial landmarks require a CHARACTER object." }
+        val mesh = obj.editableMesh ?: error("The character has no editable mesh.")
+        if (landmarks != null) {
+            require(FacialLandmarkAuthoring.validate(mesh, landmarks).isEmpty()) {
+                FacialLandmarkAuthoring.validate(mesh, landmarks).joinToString("; ")
+            }
+        }
+        obj.facialLandmarks = landmarks
+    }
+
+    fun addFacialLandmarkAtVertex(id: String, landmarkId: String, anatomicalName: String, group: String, vertexIndex: Int): FacialLandmarkSet {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val mesh = obj.editableMesh ?: error("The character has no editable mesh.")
+        val landmark = FacialLandmarkAuthoring.placeAtVertex(mesh, landmarkId, anatomicalName, group, vertexIndex)
+        return FacialLandmarkAuthoring.addLandmark(mesh, obj.facialLandmarks, landmark).also { obj.facialLandmarks = it }
+    }
+
+    fun mirrorFacialLandmark(id: String, sourceId: String, mirroredId: String): FacialLandmarkSet {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val mesh = obj.editableMesh ?: error("The character has no editable mesh.")
+        val current = obj.facialLandmarks ?: error("Author at least one facial landmark before mirroring.")
+        return FacialLandmarkAuthoring.mirror(mesh, current, sourceId, mirroredId).also { obj.facialLandmarks = it }
+    }
+
+    /** Binds a manually authored muscle set to the current immutable surface. */
+    fun setFacialMuscleState(id: String, state: FacialMuscleState?) {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        require(obj.type == GameObjectType.CHARACTER) { "Facial muscles require a CHARACTER object." }
+        val mesh = obj.editableMesh ?: error("The character has no editable mesh.")
+        if (state == null) {
+            obj.facialMuscles = null
+            obj.facialMuscleBindMesh = null
+            return
+        }
+        require(state.muscles.all { muscle -> muscle.regionId == null || obj.facialLandmarks?.regions?.any { it.id == muscle.regionId } == true }) {
+            "A facial muscle references a region that is not authored on this character."
+        }
+        obj.facialMuscles = state
+        obj.facialMuscleBindMesh = mesh
+    }
+
+    fun setFacialMuscleActivation(id: String, muscleId: String, activation: Float): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val state = obj.facialMuscles ?: error("No authored facial muscle attachments are available.")
+        val bind = obj.facialMuscleBindMesh ?: error("Facial muscle bind surface is missing.")
+        require(bind.vertices.size == (obj.editableMesh ?: bind).vertices.size) { "Facial muscle bind topology is stale." }
+        val nextState = FacialMuscleEngine.setActivation(state, muscleId, activation)
+        val nextMesh = FacialMuscleEngine.deform(bind, nextState, obj.facialLandmarks)
+        obj.facialMuscles = nextState
+        obj.editableMesh = nextMesh
+        return nextMesh
+    }
+
+    fun applyFacialMuscleExpression(id: String, expression: String, intensity: Float = 1f): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val state = obj.facialMuscles ?: error("No authored facial muscle attachments are available.")
+        val bind = obj.facialMuscleBindMesh ?: error("Facial muscle bind surface is missing.")
+        val nextState = FacialMuscleEngine.applyExpression(state, expression, intensity)
+        val nextMesh = FacialMuscleEngine.deform(bind, nextState, obj.facialLandmarks)
+        obj.facialMuscles = nextState
+        obj.editableMesh = nextMesh
+        return nextMesh
+    }
+
+    fun resetFacialMuscles(id: String): EditableMesh {
+        val obj = entries[id] ?: error("GameObject does not exist.")
+        val bind = obj.facialMuscleBindMesh ?: error("No facial muscle bind surface is available.")
+        val state = obj.facialMuscles ?: error("No authored facial muscles are available.")
+        val neutral = state.copy(activations = emptyMap())
+        val mesh = FacialMuscleEngine.deform(bind, neutral, obj.facialLandmarks)
+        obj.facialMuscles = neutral
+        obj.editableMesh = mesh
+        return mesh
     }
 
     /**

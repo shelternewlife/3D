@@ -38,6 +38,7 @@ internal object CharacterValidationValidatorRegistry {
         DiagnosticValidatorDescriptor("structure.transform", DiagnosticCategory.STRUCTURE, "Finite transforms and positive scale.", "Object transforms"),
         DiagnosticValidatorDescriptor("mesh.geometry", DiagnosticCategory.GEOMETRY, "Vertex coordinates, triangle areas and UV integrity.", "EditableMesh"),
         DiagnosticValidatorDescriptor("mesh.topology", DiagnosticCategory.TOPOLOGY, "Triangle duplication and edge incidence.", "EditableMesh indices", true),
+        DiagnosticValidatorDescriptor("mesh.self-intersection", DiagnosticCategory.GEOMETRY, "Triangle/triangle self-intersection using sweep-and-prune broadphase.", "EditableMesh triangle positions", true),
         DiagnosticValidatorDescriptor("skeleton.autorig", DiagnosticCategory.SKELETON, "Body AutoRig bone graph, roots, parents and lengths.", "AutoRigComponent"),
         DiagnosticValidatorDescriptor("skinning.weights", DiagnosticCategory.SKINNING, "Per-vertex bone influence validity and normalization.", "AutoRig vertex weights"),
         DiagnosticValidatorDescriptor("facial.rig", DiagnosticCategory.FACIAL_RIG, "Weighted facial rig bind correspondence.", "FacialRigComponent"),
@@ -298,8 +299,43 @@ internal object CharacterValidationEngine {
             mesh.cornerUvSets.forEach { (channel,uv) -> if(uv.size!=mesh.indices.size || uv.any { !it.first.isFinite() || !it.second.isFinite() })
                 add("mesh.uv","INVALID_CORNER_UV","Invalid corner UV channel","Corner UV data does not match triangle index data.",
                     DiagnosticSeverity.ERROR,DiagnosticCategory.GEOMETRY,obj,"channel=" + channel) }
+            val selfIntersectionInputValid = invalid.isEmpty() && badIndices.isEmpty() && mesh.indices.size % 3 == 0
+            if (!selfIntersectionInputValid) {
+                add("mesh.self-intersection","SELF_INTERSECTION_INPUT_INVALID","Self-intersection analysis unavailable",
+                    "Self-intersection detection requires finite vertices and a complete, valid triangle index buffer.",
+                    DiagnosticSeverity.NOT_VERIFIED,DiagnosticCategory.GEOMETRY,obj,
+                    "invalid vertices=" + invalid.size + "; invalid indices=" + badIndices.size +
+                        "; index remainder=" + (mesh.indices.size % 3),
+                    "Finite vertices and valid triangle triples","input validation failed",
+                    "Repair the mesh input before running triangle intersection analysis.")
+            } else {
+                val intersectionResult = MeshSelfIntersectionDetector.detect(
+                    mesh.vertices,
+                    mesh.indices,
+                    isCancelled = { Thread.currentThread().isInterrupted }
+                )
+                intersectionResult.findings.forEach { finding ->
+                    add("mesh.self-intersection","TRIANGLE_SELF_INTERSECTION","Mesh triangles intersect",
+                        "Two non-adjacent triangles intersect in the mesh surface.",
+                        DiagnosticSeverity.ERROR,DiagnosticCategory.GEOMETRY,obj,
+                        "triangleA=" + finding.triangleA + "; triangleB=" + finding.triangleB +
+                            "; kind=" + finding.kind + "; point=" + finding.point,
+                        "No non-adjacent triangle intersections","intersection detected",
+                        "Inspect the reported triangles and repair the source topology.")
+                }
+                if (intersectionResult.status != MeshSelfIntersectionStatus.COMPLETE) {
+                    add("mesh.self-intersection","SELF_INTERSECTION_INCOMPLETE","Self-intersection analysis incomplete",
+                        intersectionResult.message,DiagnosticSeverity.NOT_VERIFIED,DiagnosticCategory.GEOMETRY,obj,
+                        "triangles analyzed=" + intersectionResult.trianglesAnalyzed +
+                            "; broadphase comparisons=" + intersectionResult.broadphaseComparisons +
+                            "; candidate pairs=" + intersectionResult.candidatePairs,
+                        "Complete triangle-pair analysis","INCOMPLETE",
+                        "Reduce mesh complexity or increase the configured analysis limits; do not treat this result as PASS.")
+                }
+            }
             check("mesh.geometry",DiagnosticCategory.GEOMETRY,mesh.vertices.size,"Mesh vertices and triangle areas inspected.")
             check("mesh.topology",DiagnosticCategory.TOPOLOGY,mesh.indices.size/3,"Triangle duplicates and edge incidence inspected.")
+            check("mesh.self-intersection",DiagnosticCategory.GEOMETRY,mesh.indices.size/3,"Non-adjacent triangle pairs tested for geometric intersection.")
         }
         if(meshCount==0) add("mesh.presence","NO_EDITABLE_MESH","No editable character mesh","No editable character mesh exists in this document.",
             DiagnosticSeverity.NOT_VERIFIED,DiagnosticCategory.GEOMETRY,evidence="character mesh count=0",

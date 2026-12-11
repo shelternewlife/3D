@@ -372,6 +372,19 @@ private fun CharacterCreatorStudioContent() {
                             Text(entry, color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall, maxLines = 3)
                         }
                     }
+                },
+                DockPanelSpec("diagnostics", "Character Validation & Diagnostics") {
+                    CharacterValidationDiagnosticsPanel(
+                        document = sceneDocument,
+                        documentId = documentId,
+                        revision = documentRevision,
+                        onSelectObject = { id ->
+                            val target = sceneDocument.objects.firstOrNull { it.id == id }
+                            selectedCharacterId = if (target?.type == GameObjectType.CHARACTER && target.parentId == null) {
+                                target.id
+                            } else target?.parentId
+                        }
+                    )
                 }
             )
         )

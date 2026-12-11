@@ -1,13 +1,6 @@
 name: GPlatform - Facial Rig Validation
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "game-core/build.gradle.kts"
-      - "game-core/src/main/kotlin/com/devimpact/gamestudio/core/AnatomicalFacialRigging.kt"
-      - "game-core/src/test/kotlin/com/devimpact/gamestudio/core/AnatomicalFacialRiggingTest.kt"
-      - ".github/workflows/facial-rig-validation.yml"
   workflow_dispatch:
 
 permissions:

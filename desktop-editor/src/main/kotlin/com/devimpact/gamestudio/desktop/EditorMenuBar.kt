@@ -28,6 +28,7 @@ private val editorMenus = listOf(
     EditorMenu("View", listOf("Scene View", "Game View", "3D Viewport", "Hierarchy", "Inspector", "Project Browser", "Console", "Asset Browser", "Animation Timeline", "Full Screen", "Reset Layout")),
     EditorMenu("Project", listOf("Project Version History", "Project Settings", "Build Settings", "Input Settings", "Physics Settings", "Graphics Settings", "Audio Settings", "Quality Settings", "Platform Settings", "Project Validation", "Project Information")),
     EditorMenu("GameObject", listOf("Create Empty", "Create 3D Object", "Cube", "Sphere", "Plane", "Cylinder", "Capsule", "Create Camera", "Create Light", "Create Terrain", "Create Character", "Create Particle System", "Create Empty Parent")),
+    EditorMenu("Creator", listOf("Character")),
     EditorMenu("Component", listOf("Add Component", "Transform", "Mesh Renderer", "Mesh Filter", "Material", "Collider", "Rigidbody", "Camera Component", "Light Component", "Audio Source", "Animator", "Script Component")),
     EditorMenu("Assets", listOf("Import Assets", "Create Material", "Create Texture", "Create Shader", "Create Script", "Create Animation", "Create Prefab", "Create Audio Asset", "Reimport All", "Asset Dependencies", "Asset Optimization")),
     EditorMenu("Scene", listOf("New Scene", "Open Scene", "Save Scene", "Save Scene As", "Duplicate Scene", "Scene Settings", "Lighting", "Environment", "Grid Settings", "Snap to Grid", "Frame Selected", "Frame All")),

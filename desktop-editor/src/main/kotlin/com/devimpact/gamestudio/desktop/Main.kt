@@ -1717,6 +1717,10 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
     ) {
         EditorMenuBar { command ->
             when (command) {
+                "Character" -> {
+                    openCharacterCreatorStudioWindow()
+                    status = "Character Creator Studio opened in an isolated editing session. Changes remain separate from the live game scene until saved or exported."
+                }
                 "AdMob Settings" -> showAdMobSettingsDialog = true
                 "Undo", "Redo", "Cut", "Copy", "Paste", "Duplicate", "Delete", "Select All", "Find", "Replace", "Preferences" -> editCommand(command, sceneContext = true)
                 "Documentation", "Getting Started", "User Manual", "Keyboard Shortcuts", "API Reference", "Tutorials", "Report a Bug", "Send Feedback", "Check for Updates", "About GPlatform" -> helpTopic = command

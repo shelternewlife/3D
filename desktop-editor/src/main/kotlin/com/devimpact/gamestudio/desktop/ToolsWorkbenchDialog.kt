@@ -512,9 +512,9 @@ private fun resetEditorCache(projectRoot: File): String {
     return "EDITOR CACHE RESET COMPLETE\nRemoved files: " + filesBefore.size + "\nReclaimed bytes: " + bytesBefore + "\nCache directory recreated: " + cache.absolutePath + "\nProject assets, source files, logs, plugins and build outputs were preserved."
 }
 
-private data class ManagedPlugin(val id: String, val name: String, val version: String, val description: String, val enabled: Boolean, val directory: File)
+private data class ManagedProjectPlugin(val id: String, val name: String, val version: String, val description: String, val enabled: Boolean, val directory: File)
 private fun pluginRoot(projectRoot: File) = File(projectRoot, "plugins").canonicalFile
-private fun readManagedPlugin(directory: File): ManagedPlugin {
+private fun readManagedPlugin(directory: File): ManagedProjectPlugin {
     val manifest = File(directory, "plugin.properties")
     require(manifest.isFile) { "Missing plugin.properties manifest." }
     val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
@@ -523,14 +523,14 @@ private fun readManagedPlugin(directory: File): ManagedPlugin {
     require(directory.name == id) { "Plugin directory must match manifest id." }
     val name = p.getProperty("name", "").trim(); val version = p.getProperty("version", "").trim()
     require(name.isNotBlank() && version.isNotBlank()) { "Plugin name and version are required." }
-    return ManagedPlugin(id, name, version, p.getProperty("description", ""), p.getProperty("enabled", "false").toBoolean(), directory.canonicalFile)
+    return ManagedProjectPlugin(id, name, version, p.getProperty("description", ""), p.getProperty("enabled", "false").toBoolean(), directory.canonicalFile)
 }
-private fun listManagedPlugins(projectRoot: File): List<ManagedPlugin> {
+private fun listManagedPlugins(projectRoot: File): List<ManagedProjectPlugin> {
     val root = pluginRoot(projectRoot); if (!root.exists()) return emptyList()
     require(root.isDirectory) { "Project plugins path is not a directory." }
     return root.listFiles().orEmpty().filter { it.isDirectory && !it.name.startsWith(".") }.mapNotNull { runCatching { readManagedPlugin(it) }.getOrNull() }.sortedBy { it.name.lowercase() }
 }
-private fun installManagedPlugin(projectRoot: File, archive: File): ManagedPlugin {
+private fun installManagedPlugin(projectRoot: File, archive: File): ManagedProjectPlugin {
     require(archive.isFile && archive.canRead() && archive.extension.equals("zip", true)) { "Select a readable plugin ZIP file." }
     val root = pluginRoot(projectRoot); require(root.exists() || root.mkdirs()) { "Cannot create plugins directory." }
     val staging = File(root, ".install-" + java.util.UUID.randomUUID()).canonicalFile
@@ -560,7 +560,7 @@ private fun installManagedPlugin(projectRoot: File, archive: File): ManagedPlugi
         require(staging.renameTo(destination)) { "Could not finalize plugin installation." }; return readManagedPlugin(destination)
     } catch (e: Throwable) { staging.deleteRecursively(); throw e }
 }
-private fun setManagedPluginEnabled(plugin: ManagedPlugin, enabled: Boolean): ManagedPlugin {
+private fun setManagedPluginEnabled(plugin: ManagedProjectPlugin, enabled: Boolean): ManagedPlugin {
     val manifest = File(plugin.directory, "plugin.properties"); val p = java.util.Properties(); manifest.inputStream().use { p.load(it) }
     p.setProperty("enabled", enabled.toString()); manifest.outputStream().use { p.store(it, "GPlatform managed plugin") }; return readManagedPlugin(plugin.directory)
 }

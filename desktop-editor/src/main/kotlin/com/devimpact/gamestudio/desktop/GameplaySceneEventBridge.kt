@@ -6,8 +6,14 @@ import com.devimpact.gamestudio.core.*
 internal class GameplaySceneEventBridge {
     private data class Target(var transform: ObjectTransform, var active: Boolean)
     private data class Entry(
-        val source: String, val target: Target, val runtime: GameplayScriptRuntime,
-        var started: Boolean = false, var wasActive: Boolean = false
+        val source: String,
+        val target: Target,
+        val runtime: GameplayScriptRuntime,
+        val pluginApiRevision: Int,
+        var lastSceneInputTransform: ObjectTransform?,
+        var lastOutputTransform: ObjectTransform? = null,
+        var started: Boolean = false,
+        var wasActive: Boolean = false
     )
     private val entries = mutableMapOf<String, Entry>()
     private val failedSources = mutableMapOf<String, String>()

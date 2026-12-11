@@ -86,11 +86,11 @@ object CharacterNaturalLanguageCommandEngine {
             }
             return CharacterCommandIntent("muscle","activation",id,activation,side=side)
         }
-        if(has(t,"material","skin","roughness","metallic","glossy","matte","بشره","جلد","خشونه","خامة","لامع","مطفي")) {
+        if(has(t,"material","skin","roughness","metallic","glossy","glossier","shinier","smoother","rougher","matte","بشره","جلد","خشونه","اخشن","انعم","خامة","لامع","مطفي")) {
             val shade=color(t)
             return when {
                 shade!=null->CharacterCommandIntent("material","color","skin",color=shade)
-                has(t,"roughness","خشونه","matte","مطفي")->CharacterCommandIntent("material","roughness","skin",geoAmount(t,n)*if(has(t,"glossy","لامع"))-1f else 1f)
+                has(t,"roughness","rougher","smoother","shinier","glossier","خشونه","اخشن","انعم","matte","مطفي")->CharacterCommandIntent("material","roughness","skin",geoAmount(t,n)*if(has(t,"glossy","glossier","shinier","smoother","لامع","انعم"))-1f else 1f)
                 has(t,"metallic","metalness")->CharacterCommandIntent("material","metallic","skin",(v?.div(100f)?:.1f)*sign(t))
                 else->null
             }
@@ -170,7 +170,7 @@ object CharacterNaturalLanguageCommandEngine {
                 "jaw" -> {
                     if(command.operation=="deform") {
                         val before=character.editableMesh?:error("Character has no editable mesh.")
-                        val after=scene.deformCharacterMesh(id,mapOf(CharacterMeshControl.JAW_WIDTH to (command.amount?:.2f)))
+                        val after=scene.deformCharacterMesh(id,mapOf(CharacterMeshControl.JAW_WIDTH to (command.amount?:.2f)),command.side)
                         require(after.vertices!=before.vertices) { "Jaw width produced no geometric change." }
                         CharacterCommandExecutionResult(true,"Applied localized jaw-width deformation.",command)
                     } else {
@@ -186,6 +186,7 @@ object CharacterNaturalLanguageCommandEngine {
                 }
                 "muscle" -> {
                     require(command.operation=="activation") { "This muscle is not connected to an executable rig." }
+                    require(command.side=="both") { "The current mandible muscle solver does not expose independent left/right muscle channels." }
                     if(character.mandibleRig==null) scene.generateMandibleRig(id)
                     scene.setMandibleMuscleActivation(id,command.target,command.amount?:0f)
                     scene.setMandibleMuscleDrivenMode(id,true)

@@ -16,6 +16,8 @@ class CharacterNaturalLanguageCommandEngineTest {
         assertEquals("chin", CharacterNaturalLanguageCommandEngine.parse("اجعل الذقن أكثر بروزاً")?.target)
         assertEquals("face-length", CharacterNaturalLanguageCommandEngine.parse("increase face length")?.target)
         assertEquals("left", CharacterNaturalLanguageCommandEngine.parse("raise left eye height")?.side)
+        assertEquals("roughness", CharacterNaturalLanguageCommandEngine.parse("make skin shinier")?.operation)
+        assertTrue((CharacterNaturalLanguageCommandEngine.parse("make skin shinier")?.amount ?: 0f) < 0f)
     }
 
     @Test fun executesLocalizedDeformationWithoutChangingOtherCharacter() {

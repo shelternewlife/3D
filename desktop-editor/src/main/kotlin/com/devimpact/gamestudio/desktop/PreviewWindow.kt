@@ -2818,7 +2818,7 @@ private class EmbeddedGameCanvas(
                     hairBrushRadius,
                     hairBrushStrength,
                     hairBrush,
-                    Vec3(localDirection.x,localDirection.y,localDirection.z)
+                    Float3(localDirection.x,localDirection.y,localDirection.z)
                 )
                 graph.updateHairGrooming(id,component.copy(guides=updated))
                 latestGameObjectScene.set(graph.document())

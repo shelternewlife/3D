@@ -451,7 +451,7 @@ private fun EditorScreen(onExit: () -> Unit, isFullScreen: Boolean, onToggleFull
                                         }
                                     }
                                     Box(Modifier.weight(1f).fillMaxWidth()) {
-                                        EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled, sceneOnly = true, editorCameraControls = true, selectedObjectId = selectedGameObjectId, onSceneChange = { updateGameObjectScene(it) }, onSelectObject = { selectedGameObjectId = it })
+                                        EmbeddedPreview(spec, gameObjectScene, characterPreviewCommand, audioPreviewCommand, viewportCommand, runCommand, { runtimeMetrics = it }, debugModeEnabled, sceneOnly = true, editorCameraControls = true, selectedObjectId = selectedGameObjectId, onSceneChange = { sceneUpdateAction(it) }, onSelectObject = { selectedGameObjectId = it })
                                     }
                                     val selected = gameObjectScene.objects.firstOrNull { it.id == selectedGameObjectId }
                                     Text(if (selected == null) "No object selected" else "${selected.name}  |  Position ${selected.transform.position}  |  Scale ${selected.transform.scale}", style = MaterialTheme.typography.bodySmall)

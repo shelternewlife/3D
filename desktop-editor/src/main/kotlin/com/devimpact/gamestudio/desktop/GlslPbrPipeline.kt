@@ -24,6 +24,8 @@ import kotlin.math.sqrt
  * It consumes the glTF metallic-roughness material channels and keeps the fixed-function
  * renderer available as a fallback when a driver cannot compile the shaders.
  */
+internal enum class DesktopToneMappingMode(val shaderValue: Int) { ACES(0), REINHARD(1), CLAMP(2) }
+
 internal class GlslPbrPipeline {
     private var pbrProgram = 0
     private var depthProgram = 0
@@ -46,9 +48,17 @@ internal class GlslPbrPipeline {
     private var skySunIntensity = 1f
     private var skyMoonIntensity = 0f
     private var skyAmbientIntensity = 0.22f
+    private var exposure = 1f
+    private var toneMappingMode = DesktopToneMappingMode.ACES
 
     val isAvailable: Boolean get() = available
     val hasEnvironment: Boolean get() = environmentTexture != 0
+
+    fun setToneMapping(exposure: Float, mode: DesktopToneMappingMode) {
+        require(exposure.isFinite() && exposure in 0f..16f)
+        this.exposure = exposure
+        toneMappingMode = mode
+    }
 
     fun initialize(): Boolean {
         if (initialized) return available
@@ -220,7 +230,8 @@ internal class GlslPbrPipeline {
         uniform1i("uHasShadow", if (shadowAvailable && shadowFrameValid) 1 else 0)
         uniformMatrix4("uLightViewProjection", lightViewProjection)
         uniform1f("uEnvironmentIntensity", if (environmentTexture != 0) 0.85f else 0.12f)
-        uniform1f("uExposure", 1f)
+        uniform1f("uExposure", exposure)
+        uniform1i("uToneMappingMode", toneMappingMode.shaderValue)
         glActiveTexture(GL_TEXTURE0)
     }
 
@@ -552,6 +563,7 @@ internal class GlslPbrPipeline {
             uniform float uMoonIntensity;
             uniform float uSkyAmbientIntensity;
             uniform float uExposure;
+            uniform int uToneMappingMode;
             uniform int uHasBaseColor;
             uniform int uHasMetallicRoughness;
             uniform int uHasNormal;
@@ -664,10 +676,22 @@ internal class GlslPbrPipeline {
                 vec3 emissive = uEmissive;
                 if (uHasEmissive == 1) emissive *= pow(max(texture2D(uEmissiveMap, vUvEmissive).rgb, vec3(0.0)), vec3(2.2));
                 vec3 color = (direct + moonDirect + ambient + subsurface + emissive);
-                color = color * uExposure;
-                color = color / (color + vec3(1.0));
-                color = pow(max(color, vec3(0.0)), vec3(1.0 / 2.2));
-                gl_FragColor = vec4(color, uAlpha * baseSample.a);
+                color = max(color * uExposure, vec3(0.0));
+                if (uToneMappingMode == 0) {
+                    color = clamp((color * (2.51 * color + 0.03)) /
+                        (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
+                } else if (uToneMappingMode == 1) {
+                    color = color / (color + vec3(1.0));
+                } else {
+                    color = clamp(color, 0.0, 1.0);
+                }
+                vec3 srgbLow = color * 12.92;
+                vec3 srgbHigh = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
+                vec3 srgb = vec3(
+                    color.r <= 0.0031308 ? srgbLow.r : srgbHigh.r,
+                    color.g <= 0.0031308 ? srgbLow.g : srgbHigh.g,
+                    color.b <= 0.0031308 ? srgbLow.b : srgbHigh.b);
+                gl_FragColor = vec4(srgb, uAlpha * baseSample.a);
             }
         """.trimIndent()
     }

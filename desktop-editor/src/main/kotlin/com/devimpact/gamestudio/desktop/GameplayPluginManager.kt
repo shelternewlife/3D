@@ -60,9 +60,10 @@ internal class GameplayPluginManager(
             require(providers.isNotEmpty()) { "No GameplayPlugin provider found." }
             providers.forEach { plugin ->
                 val d = plugin.descriptor
+                val maximumHostVersion = d.maximumHostVersion
                 require(isCompatible(d.apiVersion, hostApiVersion) &&
                     isCompatible(hostVersion, d.minimumHostVersion) &&
-                    (d.maximumHostVersion == null || isCompatible(d.maximumHostVersion, hostVersion))) {
+                    (maximumHostVersion == null || isCompatible(maximumHostVersion, hostVersion))) {
                     "Plugin ${d.id} is incompatible with host $hostVersion / API $hostApiVersion."
                 }
                 require(d.id !in loaded) { "Plugin ${d.id} is already loaded." }
@@ -125,9 +126,10 @@ internal class GameplayPluginManager(
         URLClassLoader(arrayOf(jar.toURI().toURL()), GameplayPlugin::class.java.classLoader).use { loader ->
             ServiceLoader.load(GameplayPlugin::class.java, loader).all { plugin ->
                 val d = plugin.descriptor
+                val maximumHostVersion = d.maximumHostVersion
                 isCompatible(d.apiVersion, hostApiVersion) &&
                     isCompatible(hostVersion, d.minimumHostVersion) &&
-                    (d.maximumHostVersion == null || isCompatible(d.maximumHostVersion, hostVersion))
+                    (maximumHostVersion == null || isCompatible(maximumHostVersion, hostVersion))
             }
         }
     }.getOrDefault(false)

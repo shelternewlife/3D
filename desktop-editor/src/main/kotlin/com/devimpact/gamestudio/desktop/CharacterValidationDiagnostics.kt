@@ -33,6 +33,7 @@ internal data class DiagnosticValidatorDescriptor(
 internal object CharacterValidationValidatorRegistry {
     val validators = listOf(
         DiagnosticValidatorDescriptor("character.ids", DiagnosticCategory.CHARACTER, "Object identity and character root integrity.", "GameObject IDs and root objects"),
+        DiagnosticValidatorDescriptor("character.definition.schema", DiagnosticCategory.CHARACTER, "Authoritative source definition schema and references.", "GameObjectSceneDocument.characterDefinitions"),
         DiagnosticValidatorDescriptor("structure.parent", DiagnosticCategory.STRUCTURE, "Parent references and cycle detection.", "Scene object hierarchy"),
         DiagnosticValidatorDescriptor("structure.transform", DiagnosticCategory.STRUCTURE, "Finite transforms and positive scale.", "Object transforms"),
         DiagnosticValidatorDescriptor("mesh.geometry", DiagnosticCategory.GEOMETRY, "Vertex coordinates, triangle areas and UV integrity.", "EditableMesh"),
@@ -164,6 +165,29 @@ internal object CharacterValidationEngine {
         }
         val objects = document.objects
         val byId = objects.associateBy { it.id }
+        if (document.characterDefinitions.isEmpty()) {
+            add("character.definition.schema","DEFINITION_NOT_PRESERVED","Source CharacterDefinition unavailable",
+                "The scene document contains no authoritative source CharacterDefinition for schema validation.",
+                DiagnosticSeverity.NOT_VERIFIED,DiagnosticCategory.CHARACTER,
+                objects.firstOrNull { it.type == GameObjectType.CHARACTER && it.parentId == null },
+                "characterDefinitions is empty","Persisted source definition","unavailable",
+                "Import or associate the original CharacterDefinition; do not reconstruct it from the generated mesh.")
+            unsupported += "No authoritative CharacterDefinition is stored in this document."
+        } else {
+            document.characterDefinitions.forEach { (objectId, definition) ->
+                val owner = byId[objectId]
+                if (owner == null) add("character.definition.schema","DEFINITION_OWNER_MISSING",
+                    "Definition owner is missing","A preserved CharacterDefinition points to an object absent from the scene.",
+                    DiagnosticSeverity.ERROR,DiagnosticCategory.CHARACTER,evidence="objectId=" + objectId)
+                CharacterDefinitionSchemaValidator.validate(definition).forEach { problem ->
+                    add("character.definition.schema","DEFINITION_SCHEMA_INVALID",
+                        "Character definition schema violation","The authoritative CharacterDefinition violates the core schema rules.",
+                        problem.severity,DiagnosticCategory.CHARACTER,owner,
+                        "path=" + problem.path + "; " + problem.message,"Valid CharacterDefinition schema",
+                        problem.message,"Correct the source definition at " + problem.path + ".")
+                }
+            }
+        }
         objects.groupBy { it.id }.filterValues { it.size > 1 }.forEach { (id, rows) ->
             add("character.ids","DUPLICATE_OBJECT_ID","Duplicate object ID","More than one object uses this ID.",
                 DiagnosticSeverity.CRITICAL,DiagnosticCategory.CHARACTER,rows.first(),"id=" + id + "; count=" + rows.size,
@@ -199,6 +223,7 @@ internal object CharacterValidationEngine {
             DiagnosticSeverity.ERROR,DiagnosticCategory.CHARACTER,evidence="top-level character roots=0",
             expected="At least one top-level CHARACTER object",actual="0",fix="Create or restore a character root.")
         check("character.ids",DiagnosticCategory.CHARACTER,objects.size,"Object identifiers, names and character roots inspected.")
+        check("character.definition.schema",DiagnosticCategory.CHARACTER,document.characterDefinitions.size,"Preserved source CharacterDefinitions validated against the core schema.")
         check("structure.parent",DiagnosticCategory.STRUCTURE,objects.size,"Parent references and cycles inspected.")
         check("structure.transform",DiagnosticCategory.STRUCTURE,objects.size,"Object transforms inspected.")
 

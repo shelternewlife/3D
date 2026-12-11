@@ -542,7 +542,9 @@ data class GameObjectSceneDocument(
     val portMunicipalEmergency:PortMunicipalEmergencySnapshot = PortMunicipalEmergencySnapshot(),
     val portFieldOperations:PortFieldOperationsSnapshot = PortFieldOperationsSnapshot(),
     val pollutionFireDisaster:PollutionFireDisasterSnapshot = PollutionFireDisasterSnapshot(),
-    val multiplayerNetwork:MultiplayerNetworkSnapshot? = null
+    val multiplayerNetwork:MultiplayerNetworkSnapshot? = null,
+    /** Original source definitions keyed by the scene character object ID. */
+    val characterDefinitions: Map<String, CharacterDefinition> = emptyMap()
 ) {
     init { require(formatVersion == 1) }
 }
@@ -550,6 +552,8 @@ data class GameObjectSceneDocument(
 /** Mutable scene graph with referential integrity and cycle-safe parenting. */
 class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument()) {
     private val entries = linkedMapOf<String, GameObject>()
+    /** Authoritative imported definitions; never reconstructed from generated geometry. */
+    var characterDefinitions: Map<String, CharacterDefinition> = initial.characterDefinitions
     var resourceGatheringSnapshot: GatheringSnapshot = initial.resourceGathering
     var farmingSnapshot: FarmingSnapshot = initial.farming
     var fieldOperationsSnapshot: FieldOperationsSnapshot = initial.fieldOperations
@@ -4047,7 +4051,8 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
         portMunicipalEmergency = portMunicipalEmergencyRuntime.snapshot(),
         portFieldOperations = portFieldOperationsRuntime.snapshot(),
         pollutionFireDisaster = pollutionFireRuntime.snapshot(),
-        multiplayerNetwork = multiplayerNetworkRuntime?.snapshot()
+        multiplayerNetwork = multiplayerNetworkRuntime?.snapshot(),
+        characterDefinitions = characterDefinitions
     )
 
     private fun validateGraph() {

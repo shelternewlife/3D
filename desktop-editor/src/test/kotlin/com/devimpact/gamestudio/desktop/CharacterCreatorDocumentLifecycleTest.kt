@@ -10,6 +10,7 @@ class CharacterCreatorDocumentLifecycleTest {
     private fun scene(): GameObjectSceneDocument {
         val scene = GameObjectScene()
         val root = scene.create(GameObjectType.CHARACTER, "Recovery Scout")
+        scene.characterDefinitions = mapOf(root.id to CharacterDefinition(id = "recovery-scout", name = "Recovery Scout"))
         val mesh = MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 4)
         scene.setEditableMesh(root.id, mesh)
         root.morphWeights = mapOf("blink_left" to 0.35f)
@@ -36,6 +37,7 @@ class CharacterCreatorDocumentLifecycleTest {
             assertEquals(source.objects.size, loaded.scene.objects.size)
             assertEquals(source.objects.single().editableMesh, loaded.scene.objects.single().editableMesh)
             assertEquals(source.objects.single().morphWeights, loaded.scene.objects.single().morphWeights)
+            assertEquals(source.characterDefinitions, loaded.scene.characterDefinitions)
             assertArrayEquals(
                 source.objects.single().characterMaterialSet!!.layers.single().baseColorImage,
                 loaded.scene.objects.single().characterMaterialSet!!.layers.single().baseColorImage

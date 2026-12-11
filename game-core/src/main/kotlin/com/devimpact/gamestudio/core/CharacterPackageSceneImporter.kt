@@ -36,6 +36,7 @@ object CharacterPackageSceneImporter {
         val editable = storedMesh ?: editableMeshFromModel(loaded.model)
         val scene = GameObjectScene(existingDocument)
         val character = scene.create(GameObjectType.CHARACTER, loaded.manifest.definition.name)
+        scene.characterDefinitions = scene.characterDefinitions + (character.id to loaded.manifest.definition)
         character.transform = character.transform.copy(position = position)
         scene.setEditableMesh(character.id, editable)
 

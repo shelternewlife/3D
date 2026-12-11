@@ -80,6 +80,8 @@ class RunnerRenderer(
     private var environmentIntensityLocation = -1
     private var exposureLocation = -1
     private var toneMappingModeLocation = -1
+    private var hdrOutputLocation = -1
+    private val hdrRenderTarget = GlesHdrRenderTarget()
     @Volatile private var requestedExposure = 1f
     @Volatile private var requestedToneMappingMode = GlesToneMappingMode.ACES
     @Volatile private var environmentCubemapTexture = 0
@@ -271,6 +273,7 @@ class RunnerRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        hdrRenderTarget.contextLost()
         val sky = engine.settings.skyColor
         GLES30.glClearColor(sky.x, sky.y, sky.z, 1f)
         if (!skyAtmosphere.initialize()) android.util.Log.w("GPlatformSky", skyAtmosphere.error ?: "Sky shader unavailable")
@@ -388,6 +391,7 @@ class RunnerRenderer(
             uniform float uEnvironmentIntensity;
             uniform float uExposure;
             uniform int uToneMappingMode;
+            uniform int uHdrOutput;
             out vec4 fragColor;
             uniform int uTextureUvSet[5];
             uniform mat3 uTextureTransform[5];
@@ -501,8 +505,12 @@ class RunnerRenderer(
                     vec3 reflectionFresnel = f0 + (1.0 - f0) * pow(1.0 - ndotv, 5.0);
                     color += environmentRadiance * reflectionFresnel * uEnvironmentIntensity * (0.22 + metallic * 0.78);
                 }
-                vec3 displayLinear = applyToneMapping(color);
-                fragColor = vec4(linearToSrgb(displayLinear), uColor.a * baseSample.a * vVertexColor.a);
+                if (uHdrOutput == 1) {
+                    fragColor = vec4(max(color, vec3(0.0)), uColor.a * baseSample.a * vVertexColor.a);
+                } else {
+                    vec3 displayLinear = applyToneMapping(color);
+                    fragColor = vec4(linearToSrgb(displayLinear), uColor.a * baseSample.a * vVertexColor.a);
+                }
             }
         """.trimIndent())
         program = GLES30.glCreateProgram()
@@ -538,6 +546,7 @@ class RunnerRenderer(
         environmentIntensityLocation = GLES30.glGetUniformLocation(program, "uEnvironmentIntensity")
         exposureLocation = GLES30.glGetUniformLocation(program, "uExposure")
         toneMappingModeLocation = GLES30.glGetUniformLocation(program, "uToneMappingMode")
+        hdrOutputLocation = GLES30.glGetUniformLocation(program, "uHdrOutput")
         createShadowTarget(shadowResolution)
 
         val cube = floatArrayOf(
@@ -707,13 +716,15 @@ class RunnerRenderer(
         )
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
 
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
+        val hdrFrameActive = hdrRenderTarget.begin(surfaceWidth, surfaceHeight)
+        if (!hdrFrameActive) GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val skyLighting = environmentRuntime.advance(dt)
         if (requestedShadowResolution != shadowResolution) createShadowTarget(requestedShadowResolution)
         rebuildTerrainIfNeeded()
         renderShadowMap(frame, replayFrame, skyLighting.sunDirection)
         skyAtmosphere.draw(skyLighting, camera, aspectRatio, elapsedSeconds)
         GLES30.glUseProgram(program)
+        if (hdrOutputLocation >= 0) GLES30.glUniform1i(hdrOutputLocation, if (hdrFrameActive) 1 else 0)
         if (lightVpLocation >= 0) GLES30.glUniformMatrix4fv(lightVpLocation, 1, false, lightViewProjection, 0)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE5)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, shadowDepthTexture)
@@ -929,6 +940,7 @@ class RunnerRenderer(
         GLES30.glDisableVertexAttribArray(2)
         GLES30.glDisableVertexAttribArray(1)
         GLES30.glDisableVertexAttribArray(0)
+        if (hdrFrameActive) hdrRenderTarget.end(requestedExposure, requestedToneMappingMode.shaderValue)
     }
 
 

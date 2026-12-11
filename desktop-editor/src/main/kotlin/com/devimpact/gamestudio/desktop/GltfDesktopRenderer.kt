@@ -98,6 +98,8 @@ internal class GltfDesktopRenderer {
 
     fun iblStatus(): DesktopIblProcessor.Status = pbrPipeline.iblStatus()
 
+    fun hdrStatus(): String = pbrPipeline.hdrStatus()
+
     /** Uploads/reuses a named dynamic GPU buffer. The caller owns the key until releaseMeshBuffer(). */
     fun uploadMeshBuffer(key: String, target: Int, data: ByteBuffer, usage: Int = org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW): Int =
         meshBuffers.upload(key, target, data, usage)
@@ -145,6 +147,7 @@ internal class GltfDesktopRenderer {
             }
             pbrPipeline.endShadowPass()
         }
+        val hdrActive = if (pbrReady) pbrPipeline.beginHdrScene() else false
         val drawOrder = model.nodes.indices.filter { model.nodes[it].meshIndex != null }.sortedWith(
             compareBy<Int> { index -> primitivesByMesh[model.nodes[index].meshIndex].orEmpty().any { it.material.alpha < 0.999f } }
                 .thenByDescending { index -> pose.worldMatrices[index].getOrElse(14) { 0f } }
@@ -162,6 +165,7 @@ internal class GltfDesktopRenderer {
             }
             glPopMatrix()
         }
+        if (hdrActive) pbrPipeline.endHdrScene()
         endGpuMeasurement(gpuQuery)
     }
 

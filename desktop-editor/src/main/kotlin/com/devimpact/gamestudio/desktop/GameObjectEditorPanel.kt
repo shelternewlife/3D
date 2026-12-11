@@ -1132,7 +1132,7 @@ internal fun GameObjectEditorPanel(
                                         componentNotice = "Vertex " + index + " position updated and rendered in the viewport."
                                     }.onFailure { componentError = it.message }
                                 }) { Text("Apply Vertex Position") }
-                                fun applySculpt(brush: SculptBrush) {
+                                fun applySculpt(brush: MeshSculptBrush) {
                                     runCatching {
                                         val radius = brushRadius.toFloatOrNull() ?: error("Enter a valid brush radius.")
                                         val strength = brushStrength.toFloatOrNull() ?: error("Enter a valid brush strength.")
@@ -1149,13 +1149,13 @@ internal fun GameObjectEditorPanel(
                                     }.onFailure { componentError = it.message }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Button(onClick = { applySculpt(SculptBrush.INFLATE) }) { Text("Inflate") }
-                                    OutlinedButton(onClick = { applySculpt(SculptBrush.DEFLATE) }) { Text("Deflate") }
-                                    OutlinedButton(onClick = { applySculpt(SculptBrush.SMOOTH) }) { Text("Smooth") }
+                                    Button(onClick = { applySculpt(MeshSculptBrush.INFLATE) }) { Text("Inflate") }
+                                    OutlinedButton(onClick = { applySculpt(MeshSculptBrush.DEFLATE) }) { Text("Deflate") }
+                                    OutlinedButton(onClick = { applySculpt(MeshSculptBrush.SMOOTH) }) { Text("Smooth") }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    OutlinedButton(onClick = { applySculpt(SculptBrush.FLATTEN) }) { Text("Flatten") }
-                                    OutlinedButton(onClick = { applySculpt(SculptBrush.PINCH) }) { Text("Pinch") }
+                                    OutlinedButton(onClick = { applySculpt(MeshSculptBrush.FLATTEN) }) { Text("Flatten") }
+                                    OutlinedButton(onClick = { applySculpt(MeshSculptBrush.PINCH) }) { Text("Pinch") }
                                     OutlinedButton(onClick = {
                                         runCatching {
                                             val refined = MeshSculpting.subdivide(editable)

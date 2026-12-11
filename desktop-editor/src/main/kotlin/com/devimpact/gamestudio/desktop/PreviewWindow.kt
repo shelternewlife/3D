@@ -342,6 +342,10 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
         EmbeddedGameCanvas(sceneOnly, editorCameraControls, graphicsSettings)
     }
     var dynamicTopologyUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(canvas.isDynamicTopologyEnabled()) }
+    var sculptSymmetryUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(false) }
+    var sculptHardnessUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.15") }
+    var sculptFalloffUi by remember(canvas) { androidx.compose.runtime.mutableStateOf(SculptFalloff.SMOOTH) }
+    var sculptTargetFacesUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("2000") }
     var brushRadiusUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.42") }
     var brushStrengthUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.28") }
     var brushSettingsError by remember(canvas) { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -783,6 +787,63 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                         style = MaterialTheme.typography.labelSmall
                     )
                 }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    listOf(
+                        "DRAW" to ProfessionalSculptBrush.DRAW,
+                        "DRAW SHARP" to ProfessionalSculptBrush.DRAW_SHARP,
+                        "CLAY STRIPS" to ProfessionalSculptBrush.CLAY_STRIPS,
+                        "BLOB" to ProfessionalSculptBrush.BLOB,
+                        "LAYER" to ProfessionalSculptBrush.LAYER,
+                        "SCRAPE" to ProfessionalSculptBrush.SCRAPE,
+                        "GRAB" to ProfessionalSculptBrush.GRAB,
+                        "ELASTIC" to ProfessionalSculptBrush.ELASTIC_DEFORM,
+                        "SNAKE HOOK" to ProfessionalSculptBrush.SNAKE_HOOK,
+                        "MUSCLE" to ProfessionalSculptBrush.MUSCLE_DEFINITION,
+                        "RELAX" to ProfessionalSculptBrush.MUSCLE_RELAX,
+                        "FACIAL" to ProfessionalSculptBrush.FACIAL_VOLUME
+                    ).forEach { (label, brush) ->
+                        Button(onClick = { canvas.setEditorTool("SCULPT"); canvas.setProfessionalBrush(brush) }) { Text(label) }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.Checkbox(checked = sculptSymmetryUi, onCheckedChange = {
+                        sculptSymmetryUi = it
+                        canvas.setProfessionalSculptOptions(sculptHardnessUi.toFloatOrNull() ?: 0.15f, sculptFalloffUi, it)
+                    })
+                    Text("X Symmetry")
+                    androidx.compose.material3.OutlinedTextField(
+                        value = sculptHardnessUi, onValueChange = { sculptHardnessUi = it },
+                        label = { Text("Hardness 0–1") }, singleLine = true, modifier = Modifier.width(112.dp)
+                    )
+                    listOf(SculptFalloff.LINEAR, SculptFalloff.SMOOTH, SculptFalloff.SPHERICAL, SculptFalloff.SHARP).forEach { profile ->
+                        Button(onClick = {
+                            sculptFalloffUi = profile
+                            canvas.setProfessionalSculptOptions(sculptHardnessUi.toFloatOrNull() ?: 0.15f, profile, sculptSymmetryUi)
+                        }) { Text(profile.name) }
+                    }
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setProfessionalSculptOptions(
+                                sculptHardnessUi.toFloatOrNull() ?: error("Hardness must be numeric."),
+                                sculptFalloffUi, sculptSymmetryUi
+                            )
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Apply Falloff") }
+                    Button(onClick = { canvas.setEditorTool("SCULPT_MASK") }) { Text("Paint Mask") }
+                    Button(onClick = { canvas.invertSculptMask() }) { Text("Invert Mask") }
+                    Button(onClick = { canvas.clearSculptMask() }) { Text("Clear Mask") }
+                    androidx.compose.material3.OutlinedTextField(
+                        value = sculptTargetFacesUi, onValueChange = { sculptTargetFacesUi = it },
+                        label = { Text("Target triangles") }, singleLine = true, modifier = Modifier.width(130.dp)
+                    )
+                    Button(onClick = {
+                        runCatching {
+                            canvas.setDecimationTargetFaces(sculptTargetFacesUi.toIntOrNull() ?: error("Target triangles must be an integer."))
+                            canvas.runTopologyOperation("DECIMATE")
+                        }.onFailure { brushSettingsError = it.message }
+                    }) { Text("Decimate Mesh") }
+                }
+                Text(canvas.sculptTopologySummary(), color = Color(0xFF9AA9C2), style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     androidx.compose.material3.OutlinedTextField(
                         value = hairDensityUi,
@@ -1338,8 +1399,14 @@ private class EmbeddedGameCanvas(
     private var pendingEditorSceneChange = false
     private var editorBrushRadius = 0.42f
     private var editorBrushStrength = 0.28f
+    private var professionalSculptSettings = ProfessionalSculptSettings()
+    private var professionalBrush = ProfessionalSculptBrush.INFLATE
+    private var decimationTargetFaces = 2000
+    private var lastSculptPoint: Float3? = null
+    private var lastSculptCursor: Triple<Float3, Float3, Float>? = null
+    private val sculptMasks = ConcurrentHashMap<String, Map<Int, Float>>()
     private val editorBrush = AtomicReference(MeshSculptBrush.INFLATE)
-    private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(true)
+    private val dynamicTopologyEnabled = java.util.concurrent.atomic.AtomicBoolean(false)
     private var subdivisionLevel = 1
     private var creaseWeight = 1f
     private var subdivisionSmoothness = 1f
@@ -1388,6 +1455,7 @@ private class EmbeddedGameCanvas(
                     dragButton = 0
                     dragStartMesh = null
                     dragObjectId = null
+                    lastSculptPoint = null
                 }
             })
             addMouseMotionListener(object : MouseAdapter() {
@@ -1417,6 +1485,25 @@ private class EmbeddedGameCanvas(
                     }
                     lastMouseX = event.x
                     lastMouseY = event.y
+                }
+                override fun mouseMoved(event: MouseEvent) {
+                    if (editorTool.get() != "SCULPT" && editorTool.get() != "SCULPT_MASK") return
+                    val hit = raycast(event.x,event.y)
+                    if (hit == null) {
+                        lastSculptCursor = null
+                        repaint()
+                        return
+                    }
+                    val obj = GameObjectScene(latestGameObjectScene.get()).find(hit.objectId) ?: return
+                    val mesh = obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
+                    val tri = mesh.indices.drop(hit.triangleIndex * 3).take(3)
+                    val normals = MeshSculpting.vertexNormals(mesh)
+                    val summed = tri.map { normals[it] }.fold(Float3()) { a,b -> add(a,b) }
+                    val length = sqrt(summed.x*summed.x+summed.y*summed.y+summed.z*summed.z).coerceAtLeast(0.000001f)
+                    val normal = Float3(summed.x/length,summed.y/length,summed.z/length)
+                    lastSculptCursor = Triple(hit.localPoint,normal,professionalSculptSettings.radius)
+                    selectedMeshObjectId = hit.objectId
+                    repaint()
                 }
             })
             addMouseWheelListener { event: MouseWheelEvent ->
@@ -1478,7 +1565,7 @@ private class EmbeddedGameCanvas(
     }
 
     fun setEditorTool(tool: String) {
-        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "MOVE", "RIG", "HAIR"))
+        require(tool in setOf("OBJECT", "VERTEX", "EDGE", "FACE", "SCULPT", "SCULPT_MASK", "MOVE", "RIG", "HAIR"))
         editorTool.set(tool)
         selectedVertexIndices.clear()
         selectedEdge = null
@@ -1494,12 +1581,48 @@ private class EmbeddedGameCanvas(
         boneSelectionListener.get().invoke(index, index?.let { rig?.bones?.getOrNull(it)?.name })
     }
 
-    fun setSculptBrush(brush: MeshSculptBrush) { editorBrush.set(brush) }
+    fun setSculptBrush(brush: MeshSculptBrush) {
+        editorBrush.set(brush)
+        professionalBrush = when (brush) {
+            MeshSculptBrush.INFLATE -> ProfessionalSculptBrush.INFLATE
+            MeshSculptBrush.DEFLATE -> ProfessionalSculptBrush.DEFLATE
+            MeshSculptBrush.SMOOTH -> ProfessionalSculptBrush.SMOOTH
+            MeshSculptBrush.FLATTEN -> ProfessionalSculptBrush.FLATTEN
+            MeshSculptBrush.PINCH -> ProfessionalSculptBrush.PINCH
+            MeshSculptBrush.CLAY -> ProfessionalSculptBrush.CLAY
+            MeshSculptBrush.CREASE -> ProfessionalSculptBrush.CREASE
+        }
+    }
+    fun setProfessionalBrush(brush: ProfessionalSculptBrush) { professionalBrush = brush }
+    fun setProfessionalSculptOptions(hardness: Float, falloff: SculptFalloff, symmetryX: Boolean) {
+        professionalSculptSettings = professionalSculptSettings.copy(hardness = hardness, falloff = falloff, symmetryX = symmetryX)
+    }
+    fun setDecimationTargetFaces(target: Int) {
+        require(target in 2..100_000) { "Decimation target must be between 2 and 100,000 triangles." }
+        decimationTargetFaces = target
+    }
+    fun invertSculptMask() {
+        val id = selectedMeshObjectId ?: error("Select a mesh before inverting its sculpt mask.")
+        val mesh = GameObjectScene(latestGameObjectScene.get()).find(id)?.editableMesh ?: error("Selected mesh has no editable geometry.")
+        sculptMasks[id] = ProfessionalSculpting.invertMask(sculptMasks[id].orEmpty(), mesh.vertices.size)
+    }
+    fun clearSculptMask() {
+        val id = selectedMeshObjectId ?: error("Select a mesh before clearing its sculpt mask.")
+        sculptMasks.remove(id)
+    }
+    fun sculptTopologySummary(): String {
+        val id = selectedMeshObjectId ?: selectedObjectRef.get() ?: return "Sculpt diagnostics: no selected mesh."
+        val mesh = GameObjectScene(latestGameObjectScene.get()).find(id)?.editableMesh
+            ?: return "Sculpt diagnostics: selected object has no editable mesh."
+        val report = ProfessionalSculpting.diagnose(mesh)
+        return "Topology: V ${report.vertexCount} · E ${report.edgeCount} · F ${report.faceCount} · components ${report.connectedComponents} · boundary ${report.boundaryEdges} · non-manifold ${report.nonManifoldEdges} · degenerate ${report.degenerateTriangles} · isolated ${report.isolatedVertices}"
+    }
     fun setBrushSettings(radius: Float, strength: Float) {
         require(radius.isFinite() && radius in 0.01f..10f)
         require(strength.isFinite() && strength in 0f..2f)
         editorBrushRadius = radius
         editorBrushStrength = strength
+        professionalSculptSettings = professionalSculptSettings.copy(radius = radius, strength = strength)
     }
     fun toggleDynamicTopology() { dynamicTopologyEnabled.set(!dynamicTopologyEnabled.get()) }
     fun isDynamicTopologyEnabled(): Boolean = dynamicTopologyEnabled.get()
@@ -2441,6 +2564,10 @@ private class EmbeddedGameCanvas(
                     QuadTopology.knifeCut(quad, point, normal).toEditableMesh()
                 }
                 "REMESH" -> QuadTopology.remesh(quad, 0.35f, 2).toEditableMesh()
+                "DECIMATE" -> {
+                    require(mesh.triangleCount > 2) { "The selected mesh is already too small to decimate." }
+                    ProfessionalSculpting.decimate(mesh, decimationTargetFaces.coerceAtMost(mesh.triangleCount - 1), preserveBoundary = false)
+                }
                 else -> error("Unsupported mesh operation.")
             }
             graph.setEditableMesh(id, updated)
@@ -2746,7 +2873,7 @@ private class EmbeddedGameCanvas(
         selectedMeshObjectId=hit.objectId
         selectedObjectRef.set(hit.objectId)
         objectSelectionListener.get().invoke(hit.objectId)
-        if(editorTool.get()=="SCULPT") {
+        if(editorTool.get()=="SCULPT" || editorTool.get()=="SCULPT_MASK") {
             sculptAt(event.x,event.y)
             return
         }
@@ -2762,18 +2889,55 @@ private class EmbeddedGameCanvas(
 
     private fun sculptAt(x: Int,y: Int) {
         try {
-            val hit=raycast(x,y) ?: return
+            val hit=raycast(x,y)
+            if (hit == null) { lastSculptPoint = null; return }
             val doc=latestGameObjectScene.get()
             val graph=GameObjectScene(doc)
             val obj=graph.find(hit.objectId) ?: return
-            val mesh=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
-            val updated=if(dynamicTopologyEnabled.get()) MeshSculpting.applyDynamicBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get()) else MeshSculpting.applyBrush(mesh,hit.localPoint,editorBrushRadius,editorBrushStrength,editorBrush.get())
-            graph.setEditableMesh(obj.id,updated)
-            latestGameObjectScene.set(graph.document())
+            val source=obj.editableMesh ?: MeshSculpting.createFromPrimitive(sourcePrimitive(obj))
+            val triangle=source.indices.drop(hit.triangleIndex*3).take(3)
+            val normals=MeshSculpting.vertexNormals(source)
+            val hitNormal=if(triangle.size==3) {
+                val n=triangle.map { normals[it] }
+                Float3(n.sumOf { it.x.toDouble() }.toFloat(),n.sumOf { it.y.toDouble() }.toFloat(),n.sumOf { it.z.toDouble() }.toFloat()).let { value ->
+                    val length=sqrt(value.x*value.x+value.y*value.y+value.z*value.z).coerceAtLeast(0.000001f)
+                    Float3(value.x/length,value.y/length,value.z/length)
+                }
+            } else Float3(0f,1f,0f)
+            lastSculptCursor=Triple(hit.localPoint,hitNormal,professionalSculptSettings.radius)
             selectedMeshObjectId=obj.id
             selectedObjectRef.set(obj.id)
+            if(editorTool.get()=="SCULPT_MASK") {
+                sculptMasks[obj.id]=ProfessionalSculpting.paintMask(
+                    source,hit.localPoint,professionalSculptSettings.radius,professionalSculptSettings.strength.coerceIn(0f,1f),
+                    sculptMasks[obj.id].orEmpty()
+                )
+                pendingEditorSceneChange=true
+                return
+            }
+            var working=source
+            if(dynamicTopologyEnabled.get()) {
+                working=MeshSculpting.subdivideNear(source,hit.localPoint,professionalSculptSettings.radius,maxVertices=100_000)
+                if(working.vertices.size!=source.vertices.size) sculptMasks.remove(obj.id)
+            }
+            val previous=lastSculptPoint
+            val delta=previous?.let { sub(hit.localPoint,it) } ?: Float3()
+            val distance=previous?.let { sqrt(delta.x*delta.x+delta.y*delta.y+delta.z*delta.z) } ?: 0f
+            val step=(professionalSculptSettings.radius*professionalSculptSettings.spacing).coerceAtLeast(0.001f)
+            val sampleCount=if(previous==null) 1 else kotlin.math.ceil(distance/step).toInt().coerceIn(1,96)
+            val samples=(0..sampleCount).map { index ->
+                val t=if(previous==null) 1f else index.toFloat()/sampleCount.toFloat()
+                val center=if(previous==null) hit.localPoint else add(previous,mul(delta,t))
+                SculptStrokePoint(center,hitNormal,delta)
+            }
+            val result=ProfessionalSculpting.applyStroke(working,samples,professionalBrush,professionalSculptSettings,sculptMasks[obj.id].orEmpty())
+            lastSculptPoint=hit.localPoint
+            if(result.modifiedVertexIndices.isEmpty() && working==source) return
+            graph.setEditableMesh(obj.id,result.mesh)
+            latestGameObjectScene.set(graph.document())
             pendingEditorSceneChange=true
         } catch (failure: Throwable) {
+            lastSculptPoint = null
             ConsoleLogStore.error("Mesh Sculpting", failure.message ?: "The sculpt stroke could not be applied.")
         }
     }
@@ -2851,7 +3015,7 @@ private class EmbeddedGameCanvas(
                 latestGameObjectScene.set(graph.document())
                 pendingEditorSceneChange = true
             }
-            "SCULPT" -> sculptAt(event.x,event.y)
+            "SCULPT","SCULPT_MASK" -> sculptAt(event.x,event.y)
             "MOVE","VERTEX" -> {
                 val id=dragObjectId ?: return
                 val start=dragStartMesh ?: return
@@ -3082,6 +3246,22 @@ private class EmbeddedGameCanvas(
                 val p=mesh.vertices[index]; glVertex3f(p.x,p.y,p.z)
             }
             glEnd(); glPointSize(1f)
+        }
+        lastSculptCursor?.let { (center, normal, radius) ->
+            val n=normalize(normal)
+            val reference=if(kotlin.math.abs(n.y)<0.92f) Float3(0f,1f,0f) else Float3(1f,0f,0f)
+            val tangent=normalize(cross(n,reference))
+            val bitangent=normalize(cross(n,tangent))
+            glColor3f(0.25f,0.88f,1f)
+            glLineWidth(1.8f)
+            glBegin(GL_LINE_LOOP)
+            for(i in 0 until 48) {
+                val angle=i*Math.PI*2.0/48.0
+                val offset=add(mul(tangent,(kotlin.math.cos(angle)*radius).toFloat()),mul(bitangent,(kotlin.math.sin(angle)*radius).toFloat()))
+                val point=add(center,offset)
+                glVertex3f(point.x,point.y,point.z)
+            }
+            glEnd()
         }
         glLineWidth(1f)
         glEnable(GL_LIGHTING)

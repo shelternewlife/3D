@@ -207,7 +207,11 @@ private fun CharacterCreatorStudioContent() {
                         sceneOnly = true,
                         editorCameraControls = true,
                         selectedObjectId = selectedCharacterId,
-                        onSceneChange = { sceneDocument = it },
+                        onSceneChange = { changed ->
+                            if (changed != sceneDocument) {
+                                commitDocument(changed, "Committed character mesh edit to the isolated sculpting session.")
+                            }
+                        },
                         onSelectObject = { id ->
                             val selected = sceneDocument.objects.firstOrNull { it.id == id }
                             if (selected?.type == GameObjectType.CHARACTER && selected.parentId == null) selectedCharacterId = id

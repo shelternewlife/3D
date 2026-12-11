@@ -79,8 +79,12 @@ object CharacterMeshDeformation {
         CharacterMeshControl.CALF_VOLUME to Region(.15f, .075f, .52f, .15f, .16f, .16f, .022f, 0f, 0f, true)
     )
 
-    /** Applies multiple normalized controls (-1..1) in one pass against the original bounds. */
-    fun apply(mesh: EditableMesh, controls: Map<CharacterMeshControl, Float>): EditableMesh {
+    /** Applies symmetric controls by default; side may restrict bilateral edits to one mesh half. */
+    fun apply(mesh: EditableMesh, controls: Map<CharacterMeshControl, Float>): EditableMesh =
+        apply(mesh, controls, "both")
+
+    fun apply(mesh: EditableMesh, controls: Map<CharacterMeshControl, Float>, side: String): EditableMesh {
+        require(side in setOf("both", "left", "right")) { "Deformation side must be both, left or right." }
         require(controls.values.all { it.isFinite() && it in -1f..1f }) {
             "Character mesh control values must be finite and between -1 and 1."
         }
@@ -99,13 +103,15 @@ object CharacterMeshDeformation {
             controls.forEach { (control, amount) ->
                 if (amount == 0f) return@forEach
                 val r = regions.getValue(control)
-                val sideDistance = if (r.bilateral) kotlin.math.abs(nx) - r.x else nx - r.x
+                val onRequestedSide = side == "both" || (side == "left" && nx < 0f) || (side == "right" && nx >= 0f)
+                val localX = if (side == "left") -nx else nx
+                val sideDistance = if (r.bilateral) kotlin.math.abs(nx) - r.x else localX - r.x
                 val ax = sideDistance / r.rx
                 val ay = (ny - r.y) / r.ry
                 val az = (nz - r.z) / r.rz
-                val weight = exp(-.5f * (ax * ax + ay * ay + az * az))
-                val side = if (r.bilateral) if (nx < 0f) -1f else 1f else 1f
-                ox += r.dx * sx * side * weight * amount
+                val weight = if (onRequestedSide) exp(-.5f * (ax * ax + ay * ay + az * az)) else 0f
+                val sideSign = if (r.bilateral) if (nx < 0f) -1f else 1f else 1f
+                ox += r.dx * sx * sideSign * weight * amount
                 oy += r.dy * sy * weight * amount
                 oz += r.dz * sz * weight * amount
             }

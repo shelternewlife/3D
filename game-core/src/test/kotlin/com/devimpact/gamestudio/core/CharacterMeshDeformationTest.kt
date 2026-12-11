@@ -60,6 +60,17 @@ class CharacterMeshDeformationTest {
     }
 
     @Test
+    fun unilateralFacialDeformationLeavesTheOppositeMeshHalfUntouched() {
+        val mesh = MeshSculpting.createFromPrimitive(GameObjectType.SPHERE, 12)
+        val left = CharacterMeshDeformation.apply(mesh, mapOf(CharacterMeshControl.NOSE_WIDTH to .8f), "left")
+        assertNotEquals(mesh.vertices, left.vertices)
+        mesh.vertices.indices.filter { mesh.vertices[it].x > 0f }.forEach { index ->
+            assertEquals(mesh.vertices[index], left.vertices[index])
+        }
+        assertEquals(mesh.indices, left.indices)
+    }
+
+    @Test
     fun sceneApiPersistsAnatomicalDeformationOnCharacterObjects() {
         val scene = GameObjectScene()
         val character = scene.create(GameObjectType.CHARACTER)

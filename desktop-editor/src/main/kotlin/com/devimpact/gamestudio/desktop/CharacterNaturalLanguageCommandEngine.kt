@@ -142,7 +142,7 @@ object CharacterNaturalLanguageCommandEngine {
         val command=parse(raw) ?: return CharacterCommandExecutionResult(false,"Unknown or unsupported command. Specify a supported face, nose, eye, jaw, masticatory-muscle, material or groomed-hair operation.")
         return try {
             when(command.domain) {
-                "face","nose","eyes","jaw" -> {
+                "face","nose","eyes" -> {
                     val control=when(command.target) {
                         "face-width"->CharacterMeshControl.HEAD_WIDTH
                         "face-length"->CharacterMeshControl.FACE_LENGTH
@@ -163,19 +163,26 @@ object CharacterNaturalLanguageCommandEngine {
                         else->error("Unsupported geometric target: "+command.target)
                     }
                     val before=character.editableMesh?:error("Character has no editable mesh.")
-                    val after=scene.deformCharacterMesh(id,mapOf(control to (command.amount?:.2f)))
+                    val after=scene.deformCharacterMesh(id,mapOf(control to (command.amount?:.2f)),command.side)
                     require(after.vertices!=before.vertices) { "The requested control produced no geometric change." }
                     CharacterCommandExecutionResult(true,"Applied "+command.target+" deformation to "+after.vertices.size+" vertices; mesh topology was retained.",command)
                 }
                 "jaw" -> {
-                    require(command.operation=="open") { "Unsupported jaw operation." }
-                    if(character.mandibleRig==null) scene.generateMandibleRig(id)
-                    val rig=character.mandibleRig?:error("Mandible rig generation failed.")
-                    val before=character.editableMesh?.vertices?:error("Character has no editable mesh.")
-                    val fraction=Math.toRadians((command.amount?:15f).toDouble()).toFloat()/rig.maximumOpeningRadians
-                    scene.setMandibleControls(id,character.mandibleControls.copy(opening=fraction.coerceIn(0f,1f)))
-                    require(character.editableMesh?.vertices!=before) { "Jaw motion produced no geometry change." }
-                    CharacterCommandExecutionResult(true,"Applied bilateral mandible opening through the TMJ rig.",command)
+                    if(command.operation=="deform") {
+                        val before=character.editableMesh?:error("Character has no editable mesh.")
+                        val after=scene.deformCharacterMesh(id,mapOf(CharacterMeshControl.JAW_WIDTH to (command.amount?:.2f)))
+                        require(after.vertices!=before.vertices) { "Jaw width produced no geometric change." }
+                        CharacterCommandExecutionResult(true,"Applied localized jaw-width deformation.",command)
+                    } else {
+                        require(command.operation=="open") { "Unsupported jaw operation." }
+                        if(character.mandibleRig==null) scene.generateMandibleRig(id)
+                        val rig=character.mandibleRig?:error("Mandible rig generation failed.")
+                        val before=character.editableMesh?.vertices?:error("Character has no editable mesh.")
+                        val fraction=Math.toRadians((command.amount?:15f).toDouble()).toFloat()/rig.maximumOpeningRadians
+                        scene.setMandibleControls(id,character.mandibleControls.copy(opening=fraction.coerceIn(0f,1f)))
+                        require(character.editableMesh?.vertices!=before) { "Jaw motion produced no geometry change." }
+                        CharacterCommandExecutionResult(true,"Applied bilateral mandible opening through the TMJ rig.",command)
+                    }
                 }
                 "muscle" -> {
                     require(command.operation=="activation") { "This muscle is not connected to an executable rig." }

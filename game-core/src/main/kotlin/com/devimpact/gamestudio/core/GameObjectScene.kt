@@ -2142,12 +2142,12 @@ class GameObjectScene(initial: GameObjectSceneDocument = GameObjectSceneDocument
      * Applies anatomical body/face controls to a character's stored editable mesh and persists
      * the deformed geometry in this scene. Existing topology and mesh attributes are retained.
      */
-    fun deformCharacterMesh(id: String, controls: Map<CharacterMeshControl, Float>): EditableMesh {
+    fun deformCharacterMesh(id: String, controls: Map<CharacterMeshControl, Float>, side: String = "both"): EditableMesh {
         val obj = entries[id] ?: error("GameObject does not exist.")
         require(obj.type == GameObjectType.CHARACTER) { "Anatomical deformation requires a CHARACTER object." }
         val source = obj.editableMesh ?: obj.mesh?.let { MeshSculpting.createFromPrimitive(it.primitive) }
             ?: error("The character has no editable mesh.")
-        val deformed = CharacterMeshDeformation.apply(source, controls)
+        val deformed = CharacterMeshDeformation.apply(source, controls, side)
         setEditableMesh(id, deformed)
         return deformed
     }

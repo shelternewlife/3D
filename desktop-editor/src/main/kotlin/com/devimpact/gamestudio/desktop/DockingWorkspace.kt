@@ -127,6 +127,18 @@ internal object DockWorkspaceModel {
             .map { it.copy(width = it.width.coerceIn(220, 1600), height = it.height.coerceIn(160, 1200)) }
         return DockWorkspaceLayout(1, safe, floats, layout.hiddenPanelIds.intersect(ids))
     }
+    fun includeUnplacedPanels(layout: DockWorkspaceLayout, ids: Set<String>): DockWorkspaceLayout {
+        var result = validate(layout, ids)
+        val placed = (allIds(result.root) + result.floating.map { it.panelId } + result.hiddenPanelIds).toSet()
+        ids.filterNot { it in placed }.sorted().forEach { id ->
+            val existingIds = allIds(result.root)
+            val target = "viewport".takeIf { it in existingIds } ?: existingIds.firstOrNull()
+            result = if (target == null) result.copy(root = DockTabs(listOf(id), id))
+                else dock(result, id, target, DockZone.CENTER)
+        }
+        return result
+    }
+
     fun moveFloat(layout: DockWorkspaceLayout, id: String, dx: Int, dy: Int) = layout.copy(floating = layout.floating.map { if (it.panelId == id) it.copy(x = (it.x + dx).coerceAtLeast(0), y = (it.y + dy).coerceAtLeast(0)) else it })
     fun resizeFloat(layout: DockWorkspaceLayout, id: String, dw: Int, dh: Int) = layout.copy(floating = layout.floating.map { if (it.panelId == id) it.copy(width = (it.width + dw).coerceIn(220, 1600), height = (it.height + dh).coerceIn(160, 1200)) else it })
 }
@@ -136,11 +148,11 @@ private object DockWorkspaceStore {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; classDiscriminator = "kind" }
     private val prefs = Preferences.userNodeForPackage(DockWorkspaceStore::class.java)
     fun load(ids: Set<String>): DockWorkspaceLayout = runCatching {
-        val raw = prefs.get(KEY, null) ?: return@runCatching DockWorkspaceModel.validate(DockWorkspaceModel.defaultLayout(), ids)
+        val raw = prefs.get(KEY, null) ?: return@runCatching DockWorkspaceModel.includeUnplacedPanels(DockWorkspaceModel.defaultLayout(), ids)
         val parsed = json.decodeFromString<DockWorkspaceLayout>(raw)
         require(parsed.schemaVersion == 1)
-        DockWorkspaceModel.validate(parsed, ids)
-    }.getOrElse { DockWorkspaceModel.validate(DockWorkspaceModel.defaultLayout(), ids) }
+        DockWorkspaceModel.includeUnplacedPanels(parsed, ids)
+    }.getOrElse { DockWorkspaceModel.includeUnplacedPanels(DockWorkspaceModel.defaultLayout(), ids) }
     fun save(layout: DockWorkspaceLayout) { runCatching { prefs.put(KEY, json.encodeToString(layout)); prefs.flush() } }
 }
 

@@ -59,4 +59,11 @@ class DockWorkspaceModelTest {
         val tabs = reordered.first as DockTabs
         assertEquals(listOf("viewport", "hierarchy"), tabs.panelIds)
     }
+
+    @Test fun newlyRegisteredDiagnosticsPanelIsAddedToSavedWorkspace() {
+        val ids = setOf("hierarchy", "viewport", "properties", "diagnostics")
+        val restored = DockWorkspaceModel.includeUnplacedPanels(DockWorkspaceModel.defaultLayout(), ids)
+        assertTrue(DockWorkspaceModel.allIds(restored.root).contains("diagnostics"))
+        assertEquals(1, DockWorkspaceModel.allIds(restored.root).count { it == "diagnostics" })
+    }
 }

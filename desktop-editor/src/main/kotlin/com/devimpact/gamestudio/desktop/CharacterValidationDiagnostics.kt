@@ -20,7 +20,38 @@ import kotlinx.serialization.json.Json
 import kotlin.math.abs
 
 @Serializable internal enum class DiagnosticSeverity { CRITICAL, ERROR, WARNING, INFO, NOT_VERIFIED }
-@Serializable internal enum class DiagnosticCategory { CHARACTER, STRUCTURE, GEOMETRY, TOPOLOGY, SKELETON, SKINNING, FACIAL_RIG, MORPH, MATERIALS, TEXTURES, ANIMATION, DOCUMENT }
+@Serializable internal enum class DiagnosticCategory { CHARACTER, STRUCTURE, GEOMETRY, TOPOLOGY, SKELETON, SKINNING, FACIAL_RIG, MORPH, MATERIALS, TEXTURES, ANIMATION, ASSET_DEPENDENCIES, DOCUMENT, RESOURCE_INTEGRITY }
+
+internal data class DiagnosticValidatorDescriptor(
+    val id: String,
+    val category: DiagnosticCategory,
+    val description: String,
+    val requiredData: String,
+    val expensive: Boolean = false
+)
+
+internal object CharacterValidationValidatorRegistry {
+    val validators = listOf(
+        DiagnosticValidatorDescriptor("character.ids", DiagnosticCategory.CHARACTER, "Object identity and character root integrity.", "GameObject IDs and root objects"),
+        DiagnosticValidatorDescriptor("structure.parent", DiagnosticCategory.STRUCTURE, "Parent references and cycle detection.", "Scene object hierarchy"),
+        DiagnosticValidatorDescriptor("structure.transform", DiagnosticCategory.STRUCTURE, "Finite transforms and positive scale.", "Object transforms"),
+        DiagnosticValidatorDescriptor("mesh.geometry", DiagnosticCategory.GEOMETRY, "Vertex coordinates, triangle areas and UV integrity.", "EditableMesh"),
+        DiagnosticValidatorDescriptor("mesh.topology", DiagnosticCategory.TOPOLOGY, "Triangle duplication and edge incidence.", "EditableMesh indices", true),
+        DiagnosticValidatorDescriptor("skeleton.autorig", DiagnosticCategory.SKELETON, "Body AutoRig bone graph, roots, parents and lengths.", "AutoRigComponent"),
+        DiagnosticValidatorDescriptor("skinning.weights", DiagnosticCategory.SKINNING, "Per-vertex bone influence validity and normalization.", "AutoRig vertex weights"),
+        DiagnosticValidatorDescriptor("facial.rig", DiagnosticCategory.FACIAL_RIG, "Weighted facial rig bind correspondence.", "FacialRigComponent"),
+        DiagnosticValidatorDescriptor("facial.skeleton", DiagnosticCategory.SKELETON, "Anatomical facial joints and inverse bind matrices.", "AnatomicalFacialRig"),
+        DiagnosticValidatorDescriptor("morph.weights", DiagnosticCategory.MORPH, "Morph IDs, active weights and base topology.", "Morph state"),
+        DiagnosticValidatorDescriptor("facial.blend-shapes", DiagnosticCategory.MORPH, "Facial blend-shape delta arrays and bind correspondence.", "FacialBlendShapeComponent"),
+        DiagnosticValidatorDescriptor("materials.range", DiagnosticCategory.MATERIALS, "PBR values and material index ranges.", "CharacterMaterialSetComponent"),
+        DiagnosticValidatorDescriptor("textures.signature", DiagnosticCategory.TEXTURES, "Embedded PNG/JPEG signatures (not full image decoding).", "Embedded texture bytes"),
+        DiagnosticValidatorDescriptor("animation.bones", DiagnosticCategory.ANIMATION, "Rig animation track targets and clip timing.", "RigAnimationComponent"),
+        DiagnosticValidatorDescriptor("dependencies.references", DiagnosticCategory.ASSET_DEPENDENCIES, "Accessory and weapon target and bone references.", "Attachment metadata"),
+        DiagnosticValidatorDescriptor("document.format", DiagnosticCategory.DOCUMENT, "In-memory scene document format version.", "GameObjectSceneDocument")
+    )
+    private val byId = validators.associateBy { it.id }
+    fun find(id: String): DiagnosticValidatorDescriptor? = byId[id]
+}
 
 @Serializable internal data class DiagnosticIssue(
     val id: String, val validatorId: String, val code: String, val title: String, val description: String,
@@ -37,12 +68,83 @@ import kotlin.math.abs
     val errors get() = issues.count { it.severity == DiagnosticSeverity.ERROR }
     val warnings get() = issues.count { it.severity == DiagnosticSeverity.WARNING }
     val notVerified get() = issues.count { it.severity == DiagnosticSeverity.NOT_VERIFIED }
+    val categorySummaries: List<DiagnosticCategorySummary>
+        get() = DiagnosticCategory.entries.map { category ->
+            val categoryChecks = checks.filter { it.category == category }
+            val categoryIssues = issues.filter { it.category == category }
+            DiagnosticCategorySummary(
+                category = category,
+                checksExecuted = categoryChecks.size,
+                issueCount = categoryIssues.size,
+                checksNotVerified = categoryChecks.count { it.status == "NOT_VERIFIED" },
+                status = when {
+                    categoryChecks.any { it.status == "ISSUES" } ||
+                        categoryIssues.any { it.severity in setOf(DiagnosticSeverity.CRITICAL, DiagnosticSeverity.ERROR, DiagnosticSeverity.WARNING) } -> "ISSUES"
+                    categoryChecks.any { it.status == "NOT_VERIFIED" } ||
+                        categoryIssues.any { it.severity == DiagnosticSeverity.NOT_VERIFIED } -> "NOT_VERIFIED"
+                    categoryChecks.isEmpty() -> "NOT_RUN"
+                    else -> "CHECKED"
+                }
+            )
+        }
 }
+
+@Serializable internal data class DiagnosticCategorySummary(
+    val category: DiagnosticCategory,
+    val checksExecuted: Int,
+    val issueCount: Int,
+    val checksNotVerified: Int,
+    val status: String
+)
 
 /** Inspects only data actually represented by GameObjectSceneDocument. */
 internal object CharacterValidationEngine {
     private val json = Json { prettyPrint = true; encodeDefaults = true }
     fun encode(report: DiagnosticReport) = json.encodeToString(report)
+
+    fun encodeHtml(report: DiagnosticReport): String {
+        fun escape(value: String): String = value.replace("&", "&amp;").replace("<", "&lt;")
+            .replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;")
+        return buildString {
+            append("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">")
+            append("<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">")
+            append("<title>Character Validation Report</title>")
+            append("<style>body{font:14px system-ui;margin:2rem;background:#111827;color:#e5e7eb}section,article{background:#1f2937;padding:1rem;margin:1rem 0;border-radius:8px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:.5rem;border-bottom:1px solid #374151}code{color:#93c5fd}.critical{color:#f87171}.error{color:#fb923c}.warning{color:#facc15}</style></head><body>")
+            append("<h1>Character Validation &amp; Diagnostics</h1>")
+            append("<section><strong>Character:</strong> ").append(escape(report.characterName))
+            append("<br><strong>Document:</strong> ").append(escape(report.documentId))
+            append("<br><strong>Revision:</strong> ").append(report.revision)
+            append("<br><strong>Generated:</strong> ").append(report.generatedAtMillis)
+            append("<br><strong>Critical:</strong> ").append(report.critical)
+            append(" &nbsp; <strong>Errors:</strong> ").append(report.errors)
+            append(" &nbsp; <strong>Warnings:</strong> ").append(report.warnings)
+            append(" &nbsp; <strong>Not verified:</strong> ").append(report.notVerified).append("</section>")
+            append("<h2>Checks</h2><table><tr><th>Status</th><th>Validator</th><th>Inspected</th><th>Summary</th></tr>")
+            report.checks.forEach { check ->
+                append("<tr><td>").append(escape(check.status)).append("</td><td><code>")
+                    .append(escape(check.id)).append("</code></td><td>").append(check.inspected)
+                    .append("</td><td>").append(escape(check.summary)).append("</td></tr>")
+            }
+            append("</table><h2>Issues</h2>")
+            report.issues.forEach { item ->
+                append("<article><h3 class=\"").append(item.severity.name.lowercase()).append("\">")
+                    .append(escape(item.severity.name)).append(" — ").append(escape(item.title)).append("</h3>")
+                append("<p><code>").append(escape(item.code)).append("</code> • ").append(escape(item.category.name)).append("</p>")
+                append("<p>").append(escape(item.description)).append("</p>")
+                append("<p><strong>Evidence:</strong> ").append(escape(item.evidence)).append("</p>")
+                item.expected?.let { append("<p><strong>Expected:</strong> ").append(escape(it)).append("</p>") }
+                item.actual?.let { append("<p><strong>Actual:</strong> ").append(escape(it)).append("</p>") }
+                item.resolution?.let { append("<p><strong>Suggested:</strong> ").append(escape(it)).append("</p>") }
+                append("</article>")
+            }
+            if (report.notVerifiable.isNotEmpty()) {
+                append("<h2>Not verified</h2><ul>")
+                report.notVerifiable.forEach { append("<li>").append(escape(it)).append("</li>") }
+                append("</ul>")
+            }
+            append("<footer>Automatic repair actions are not included in this report version.</footer></body></html>")
+        }
+    }
 
     fun validate(document: GameObjectSceneDocument, documentId: String, revision: Long): DiagnosticReport {
         val issues = mutableListOf<DiagnosticIssue>()
@@ -55,7 +157,9 @@ internal object CharacterValidationEngine {
                 id, code, title, detail, severity, category, obj?.id, obj?.name, evidence, expected, actual, fix)
         }
         fun check(id: String, category: DiagnosticCategory, count: Int, summary: String) {
-            checks += DiagnosticCheck(id, category, if (issues.none { it.validatorId == id }) "PASS" else "ISSUES", count, summary)
+            require(CharacterValidationValidatorRegistry.find(id) != null) { "Unregistered diagnostic validator: $id" }
+            val hasIssues = issues.any { it.validatorId == id || (it.category == category && it.severity != DiagnosticSeverity.NOT_VERIFIED) }
+            checks += DiagnosticCheck(id, category, if (hasIssues) "ISSUES" else "PASS", count, summary)
         }
         val objects = document.objects
         val byId = objects.associateBy { it.id }
@@ -88,7 +192,12 @@ internal object CharacterValidationEngine {
                 cursor=cursor.parentId?.let { byId[it] }
             }
         }
-        check("character.ids",DiagnosticCategory.CHARACTER,objects.size,"Object identifiers and names inspected.")
+        val characterRoots = objects.filter { it.type == GameObjectType.CHARACTER && it.parentId == null }
+        if (objects.isNotEmpty() && characterRoots.isEmpty()) add("character.root","MISSING_CHARACTER_ROOT",
+            "Character root missing","No top-level CHARACTER object exists in the active document.",
+            DiagnosticSeverity.ERROR,DiagnosticCategory.CHARACTER,evidence="top-level character roots=0",
+            expected="At least one top-level CHARACTER object",actual="0",fix="Create or restore a character root.")
+        check("character.ids",DiagnosticCategory.CHARACTER,objects.size,"Object identifiers, names and character roots inspected.")
         check("structure.parent",DiagnosticCategory.STRUCTURE,objects.size,"Parent references and cycles inspected.")
         check("structure.transform",DiagnosticCategory.STRUCTURE,objects.size,"Object transforms inspected.")
 
@@ -186,6 +295,27 @@ internal object CharacterValidationEngine {
                         "; weights=" + rig.weights.size + "; mesh=" + (obj.facialBindMesh?.vertices?.size ?: -1))
                 check("facial.rig",DiagnosticCategory.FACIAL_RIG,rig.weights.size,"Facial vertex weights and bind correspondence inspected.")
             }
+            obj.facialBlendShapes?.let { shapes ->
+                if (shapes.bindVertexCount != (obj.facialBindMesh?.vertices?.size ?: -1))
+                    add("facial.blend-shapes","FACIAL_BLEND_BIND_MISMATCH","Facial blend-shape bind mismatch",
+                        "Facial blend-shape deltas are not bound to the current facial bind mesh.",
+                        DiagnosticSeverity.ERROR,DiagnosticCategory.MORPH,obj,
+                        "declared=" + shapes.bindVertexCount + "; bindMesh=" + (obj.facialBindMesh?.vertices?.size ?: -1))
+                shapes.targetDeltas.forEach { (target,deltas) ->
+                    if (deltas.size != shapes.bindVertexCount || deltas.any { !it.x.isFinite() || !it.y.isFinite() || !it.z.isFinite() })
+                        add("facial.blend-shapes","INVALID_FACIAL_BLEND_DELTAS","Invalid facial blend-shape deltas",
+                            "A facial expression target has a wrong delta count or non-finite vertex offsets.",
+                            DiagnosticSeverity.ERROR,DiagnosticCategory.MORPH,obj,"target=" + target + "; deltaCount=" + deltas.size)
+                }
+                shapes.weights.forEach { (target,value) ->
+                    if (target !in shapes.targetDeltas || !value.isFinite() || value !in 0f..1f)
+                        add("facial.blend-shapes","INVALID_FACIAL_BLEND_WEIGHT","Invalid facial blend-shape weight",
+                            "Facial expression weights must reference an existing target and remain in 0..1.",
+                            DiagnosticSeverity.ERROR,DiagnosticCategory.MORPH,obj,"target=" + target + "; value=" + value)
+                }
+                check("facial.blend-shapes",DiagnosticCategory.MORPH,shapes.targetDeltas.size,
+                    "Facial blend-shape targets, delta arrays and active weights inspected.")
+            }
             obj.anatomicalFacialRig?.let { rig ->
                 val ids=rig.joints.map { it.id }
                 if(ids.distinct().size!=ids.size || rig.joints.indices.any { rig.joints[it].parentIndex !in -1 until it })
@@ -239,6 +369,28 @@ internal object CharacterValidationEngine {
                 check("materials.range",DiagnosticCategory.MATERIALS,set.layers.size,"PBR parameters and material index ranges inspected.")
                 check("textures.signature",DiagnosticCategory.TEXTURES,set.layers.size,"Embedded image byte signatures inspected; image decoding is not claimed.")
             }
+            obj.accessory?.characterId?.let { targetId ->
+                val target = byId[targetId]
+                if (target == null) add("dependencies.references","MISSING_ACCESSORY_TARGET","Accessory target missing",
+                    "Accessory metadata references a character object that is not present in the document.",
+                    DiagnosticSeverity.ERROR,DiagnosticCategory.ASSET_DEPENDENCIES,obj,"characterId=" + targetId)
+                else if (target.autoRig != null && target.autoRig!!.bones.none { it.name.equals(obj.accessory!!.boneName,true) })
+                    add("dependencies.references","MISSING_ACCESSORY_BONE","Accessory bone target missing",
+                        "Accessory anchor bone does not exist on the referenced character rig.",
+                        DiagnosticSeverity.ERROR,DiagnosticCategory.ASSET_DEPENDENCIES,obj,
+                        "characterId=" + targetId + "; boneName=" + obj.accessory!!.boneName)
+            }
+            obj.weaponAttachment?.characterId?.let { targetId ->
+                val target = byId[targetId]
+                if (target == null) add("dependencies.references","MISSING_WEAPON_TARGET","Weapon target missing",
+                    "Weapon attachment references a character object that is not present in the document.",
+                    DiagnosticSeverity.ERROR,DiagnosticCategory.ASSET_DEPENDENCIES,obj,"characterId=" + targetId)
+                else if (target.autoRig != null && target.autoRig!!.bones.none { it.name.equals(obj.weaponAttachment!!.boneName,true) })
+                    add("dependencies.references","MISSING_WEAPON_BONE","Weapon attachment bone missing",
+                        "Weapon anchor bone does not exist on the referenced character rig.",
+                        DiagnosticSeverity.ERROR,DiagnosticCategory.ASSET_DEPENDENCIES,obj,
+                        "characterId=" + targetId + "; boneName=" + obj.weaponAttachment!!.boneName)
+            }
             obj.rigAnimation?.let { animation ->
                 val names=obj.autoRig?.bones?.map { it.name }.orEmpty()
                 animation.clips.forEach { clip -> clip.tracks.forEach { track ->
@@ -255,11 +407,16 @@ internal object CharacterValidationEngine {
             }
             if(obj.autoRig==null && obj.anatomicalFacialRig==null) unsupported += obj.name + ": no general body skeleton graph is available in the document model."
         }
+        check("dependencies.references",DiagnosticCategory.ASSET_DEPENDENCIES,objects.size,
+            "Accessory and weapon target character/bone references inspected.")
         val root=objects.firstOrNull { it.type==GameObjectType.CHARACTER && it.parentId==null }
         checks += DiagnosticCheck("document.format",DiagnosticCategory.DOCUMENT,
             if(document.formatVersion==1) "PASS" else "NOT_VERIFIED",1,
             "In-memory scene format inspected; package checksum and ZIP integrity are verified by document store when opened.")
-        unsupported += "External asset path resolution, general body skeleton profiles, GPU skinning parity, and full image decoding are not represented by the current Character Creator document model."
+        unsupported += "CharacterDefinition source schema is not retained in GameObjectSceneDocument and therefore cannot be revalidated after import."
+        unsupported += "External asset path resolution and external texture-file existence are not represented by the current Character Creator scene model."
+        unsupported += "Generic/Human/Humanoid body skeleton profiles are not represented; only persisted AutoRig and anatomical facial joint data are checked."
+        unsupported += "GPU skinning parity and full image decoding are not verified; texture checks are limited to embedded PNG/JPEG signatures."
         return DiagnosticReport(documentId,revision,root?.name ?: "No character root",System.currentTimeMillis(),
             checks,issues,unsupported.distinct())
     }
@@ -274,6 +431,8 @@ internal fun CharacterValidationDiagnosticsPanel(
     var running by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("Run validation to inspect the active document.") }
     var severity by remember { mutableStateOf<DiagnosticSeverity?>(null) }
+    var search by remember { mutableStateOf("") }
+    var category by remember { mutableStateOf<DiagnosticCategory?>(null) }
     var job by remember { mutableStateOf<Job?>(null) }
     val current=report?.takeIf { it.documentId==documentId && it.revision==revision }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
@@ -302,8 +461,18 @@ internal fun CharacterValidationDiagnosticsPanel(
                     message="Exported " + target.name
                 }.onFailure { message="Export failed: " + it.message }
             }) { Text("Export JSON") }
+            OutlinedButton(enabled=current!=null,onClick={
+                val chooser=JFileChooser().apply { dialogTitle="Export HTML Diagnostic Report"; selectedFile=File("character-diagnostics.html"); fileFilter=FileNameExtensionFilter("HTML report","html") }
+                if(chooser.showSaveDialog(null)==JFileChooser.APPROVE_OPTION) runCatching {
+                    var target=chooser.selectedFile
+                    if(!target.name.endsWith(".html",true)) target=File(target.parentFile,target.name + ".html")
+                    target.writeText(CharacterValidationEngine.encodeHtml(current!!),Charsets.UTF_8)
+                    message="Exported " + target.name
+                }.onFailure { message="HTML export failed: " + it.message }
+            }) { Text("Export HTML") }
         }
         Text(message,style=MaterialTheme.typography.bodySmall)
+        if(running) LinearProgressIndicator(Modifier.fillMaxWidth())
         if(report!=null && current==null) Text("Results are stale; rerun validation for this document revision.",color=MaterialTheme.colorScheme.error)
         current?.let { result ->
             Card {
@@ -314,15 +483,32 @@ internal fun CharacterValidationDiagnosticsPanel(
                         " • Warnings: " + result.warnings + " • Not verified: " + result.notVerified)
                 }
             }
+            Text("VALIDATOR REGISTRY: " + CharacterValidationValidatorRegistry.validators.size +
+                " registered • " + result.checks.size + " executed",style=MaterialTheme.typography.labelMedium)
+            Text("CATEGORY OVERVIEW",style=MaterialTheme.typography.titleSmall)
+            result.categorySummaries.filter { it.checksExecuted > 0 || it.issueCount > 0 }.forEach {
+                Text(it.status + " • " + it.category.name + " • checks=" + it.checksExecuted + " • issues=" + it.issueCount,
+                    style=MaterialTheme.typography.bodySmall)
+            }
             Text("CHECKS",style=MaterialTheme.typography.titleSmall)
             result.checks.forEach { Text(it.status + " • " + it.id + " • " + it.inspected + " — " + it.summary,style=MaterialTheme.typography.bodySmall) }
-            Text("ISSUES",style=MaterialTheme.typography.titleSmall)
+            Text("ISSUES",style=MaterialTheme.typography.titleSmall)\n            Text("Automatic repair actions are not implemented yet. Suggested resolutions are advisory; no scene data is changed by this panel.",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.error)
+            OutlinedTextField(value=search,onValueChange={search=it},modifier=Modifier.fillMaxWidth(),
+                singleLine=true,label={Text("Search diagnostics")})
+            Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                OutlinedButton(onClick={category=null}) { Text("ALL CATEGORIES") }
+                DiagnosticCategory.entries.forEach { value ->
+                    if (result.issues.any { it.category == value }) OutlinedButton(onClick={category=value}) { Text(value.name) }
+                }
+            }
             Row(horizontalArrangement=Arrangement.spacedBy(3.dp)) {
                 listOf(null,DiagnosticSeverity.CRITICAL,DiagnosticSeverity.ERROR,DiagnosticSeverity.WARNING,DiagnosticSeverity.NOT_VERIFIED).forEach {
                     OutlinedButton(onClick={severity=it}) { Text(it?.name ?: "ALL") }
                 }
             }
-            val visible=result.issues.filter { severity==null || it.severity==severity }
+            val visible=result.issues.filter { (severity==null || it.severity==severity) &&
+                (category==null || it.category==category) &&
+                (search.isBlank() || listOf(it.title,it.description,it.code,it.objectName.orEmpty(),it.evidence).any { value -> value.contains(search,true) }) }
             if(visible.isEmpty()) Text("No issues in this filter.")
             visible.forEach { item ->
                 Card(colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surfaceVariant)) {

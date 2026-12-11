@@ -84,6 +84,10 @@ internal class GltfDesktopRenderer {
         pbrPipeline.setSkyLighting(snapshot)
     }
 
+    fun setToneMapping(exposure: Float, mode: DesktopToneMappingMode) {
+        pbrPipeline.setToneMapping(exposure, mode)
+    }
+
     /** Uploads/reuses a named dynamic GPU buffer. The caller owns the key until releaseMeshBuffer(). */
     fun uploadMeshBuffer(key: String, target: Int, data: ByteBuffer, usage: Int = org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW): Int =
         meshBuffers.upload(key, target, data, usage)

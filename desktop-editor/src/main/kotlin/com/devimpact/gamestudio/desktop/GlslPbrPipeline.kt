@@ -51,6 +51,8 @@ internal class GlslPbrPipeline {
     private var skyAmbientIntensity = 0.22f
     private var exposure = 1f
     private var toneMappingMode = DesktopToneMappingMode.ACES
+    private var iblEnabled = true
+    private var environmentIntensity = 0.85f
 
     val isAvailable: Boolean get() = available
     val hasEnvironment: Boolean get() = environmentTexture != 0
@@ -60,6 +62,15 @@ internal class GlslPbrPipeline {
         this.exposure = exposure
         toneMappingMode = mode
     }
+
+    fun setIblEnabled(enabled: Boolean) { iblEnabled = enabled }
+
+    fun setEnvironmentIntensity(intensity: Float) {
+        require(intensity.isFinite() && intensity in 0f..16f)
+        environmentIntensity = intensity
+    }
+
+    fun iblStatus(): DesktopIblProcessor.Status = iblProcessor.status()
 
     fun initialize(): Boolean {
         if (initialized) return available
@@ -227,7 +238,7 @@ internal class GlslPbrPipeline {
         uniform1i("uHasEmissive", if (emissive != 0) 1 else 0)
         bindTexture(5, environmentTexture, "uEnvironmentMap", environmentTexture != 0)
         bindTexture(6, shadowTexture, "uShadowMap", shadowAvailable)
-        val iblReady = iblProcessor.status().ready
+        val iblReady = iblEnabled && iblProcessor.status().ready
         if (iblReady) iblProcessor.bind(10, 11, 12)
         uniform1i("uIrradianceMap", 10)
         uniform1i("uPrefilteredMap", 11)
@@ -236,7 +247,7 @@ internal class GlslPbrPipeline {
         uniform1i("uHasEnvironment", if (environmentTexture != 0) 1 else 0)
         uniform1i("uHasShadow", if (shadowAvailable && shadowFrameValid) 1 else 0)
         uniformMatrix4("uLightViewProjection", lightViewProjection)
-        uniform1f("uEnvironmentIntensity", if (environmentTexture != 0) 0.85f else 0.12f)
+        uniform1f("uEnvironmentIntensity", if (environmentTexture != 0) environmentIntensity else 0.12f)
         uniform1f("uExposure", exposure)
         uniform1i("uToneMappingMode", toneMappingMode.shaderValue)
         glActiveTexture(GL_TEXTURE0)

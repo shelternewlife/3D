@@ -84,16 +84,9 @@ class FarmingLivestockSystemTest {
         assertTrue(system.snapshot().animals.any { it.kind==FarmAnimalKind.COW && it.productItemId=="milk" })
         assertTrue(system.snapshot().animals.any { it.kind==FarmAnimalKind.CHICKEN && it.productItemId=="egg" })
     }
-    @Test fun breedingProducesAnOffspringAfterGestation() {
-        val (scene,character,system)=fixture()
-        val female=system.spawnAnimal(scene,"cow-f",character.id,FarmAnimalKind.COW,Float3(),sex=FarmAnimalSex.FEMALE)
-        val male=system.spawnAnimal(scene,"cow-m",character.id,FarmAnimalKind.COW,Float3(1f,0f,0f),sex=FarmAnimalSex.MALE)
-        system.advance(scene,60f)
-        system.breed(scene,female.id,male.id,character.id,gestationSeconds=5f,radius=4f)
-        system.advance(scene,5f)
-        assertEquals(1,system.animals().first { it.id==female.id }.offspringCount)
-        assertTrue(system.animals().any { it.id=="cow-f-offspring-1" })
-    }
+    
+    // Duplicate test removed: breedingProducesAnOffspringAfterGestation
+
     @Test fun standardLivestockDefinitionsCoverCattleSheepGoatsAndPoultry() {
         val system=FarmingLivestockSystem()
         system.registerStandardLivestock()

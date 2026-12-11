@@ -31,6 +31,12 @@ internal class DesktopIblProcessor : AutoCloseable {
     fun generate(hdrEquirectangularTexture: Int): Boolean {
         require(hdrEquirectangularTexture != 0)
         releaseResources()
+        val previousViewport = IntArray(4)
+        val previousFramebuffer = IntArray(1)
+        val previousActiveTexture = IntArray(1)
+        glGetIntegerv(GL_VIEWPORT, previousViewport)
+        glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, previousFramebuffer)
+        glGetIntegerv(GL_ACTIVE_TEXTURE, previousActiveTexture)
         error = null
         faces = 0
         return try {
@@ -60,6 +66,11 @@ internal class DesktopIblProcessor : AutoCloseable {
             error = t.message ?: t.javaClass.simpleName
             releaseResources()
             false
+        } finally {
+            glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, previousFramebuffer[0])
+            glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3])
+            glActiveTexture(previousActiveTexture[0])
+            glUseProgram(0)
         }
     }
 

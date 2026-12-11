@@ -252,9 +252,9 @@ class ProceduralCharacterGeneratorTest {
         assertEquals(1.15f, p.thighWidth, 0.0001f)
         assertEquals(0.9f, p.calfWidth, 0.0001f)
         val json = spec.toJson()
-        assertTrue(json.contains("\\"headWidth\\": 1.12"))
-        assertTrue(json.contains("\\"forearmLength\\": 0.94"))
-        assertTrue(json.contains("\\"calfWidth\\": 0.9"))
+        assertTrue(json.contains("\"headWidth\": 1.12"))
+        assertTrue(json.contains("\"forearmLength\": 0.94"))
+        assertTrue(json.contains("\"calfWidth\": 0.9"))
     }
 
     @Test fun laterExplicitAnatomyValuesOverrideEarlierPromptAdjectivesAndNumbers() {

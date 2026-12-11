@@ -15,6 +15,11 @@ import com.devimpact.gamestudio.core.*
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
 import java.io.File
+import java.util.UUID
+import javax.swing.JOptionPane
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import javax.swing.JFileChooser
 import javax.swing.JFrame
 import javax.swing.SwingUtilities
@@ -77,11 +82,23 @@ private fun CharacterCreatorStudioContent() {
     val history = remember { mutableStateListOf<GameObjectSceneDocument>(emptyDocument) }
     var historyIndex by remember { mutableIntStateOf(0) }
 
+    val documentStore = remember { CharacterCreatorDocumentStore() }
+    var documentId by remember { mutableStateOf(UUID.randomUUID().toString()) }
+    var documentName by remember { mutableStateOf("Untitled Character") }
+    var documentCreatedAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var documentFile by remember { mutableStateOf<File?>(null) }
+    var documentRevision by remember { mutableLongStateOf(0L) }
+    var documentSavedRevision by remember { mutableLongStateOf(0L) }
+    var showVersionHistory by remember { mutableStateOf(false) }
+    var recoveryCandidate by remember { mutableStateOf<CharacterCreatorRecoveryCandidate?>(null) }
+
+
     fun commitDocument(document: GameObjectSceneDocument, message: String) {
         while (history.size > historyIndex + 1) history.removeAt(history.lastIndex)
         history.add(document)
         historyIndex = history.lastIndex
         sceneDocument = document
+        documentRevision++
         status = message
     }
 
@@ -89,6 +106,7 @@ private fun CharacterCreatorStudioContent() {
         if (historyIndex <= 0) return
         historyIndex--
         sceneDocument = history[historyIndex]
+        documentRevision++
         selectedCharacterId = sceneDocument.objects.firstOrNull { it.type == GameObjectType.CHARACTER && it.parentId == null }?.id
         status = "Undid the previous character-scoped operation."
     }
@@ -97,6 +115,7 @@ private fun CharacterCreatorStudioContent() {
         if (historyIndex >= history.lastIndex) return
         historyIndex++
         sceneDocument = history[historyIndex]
+        documentRevision++
         selectedCharacterId = sceneDocument.objects.firstOrNull { it.type == GameObjectType.CHARACTER && it.parentId == null }?.id
         status = "Redid the character-scoped operation."
     }
@@ -115,29 +134,126 @@ private fun CharacterCreatorStudioContent() {
             viewportCommand = Triple("FRAME_SELECTED", selectedId, viewportSequence)
         }
     }
-    fun saveSession() {
-        if (selectedCharacterId == null) {
-            status = "There is no character session to save."
-            return
-        }
+    fun saveTo(target: File): Boolean {
+        return runCatching {
+            val manifest = documentStore.save(target, sceneDocument, documentId, documentName, documentCreatedAt)
+            documentFile = target.canonicalFile
+            documentName = manifest.documentName
+            documentSavedRevision = documentRevision
+            status = "Saved '${manifest.documentName}' to ${target.canonicalPath}."
+        }.fold(onSuccess = { true }, onFailure = {
+            status = "Document save failed; the previous file was preserved: ${it.message ?: it.javaClass.simpleName}"
+            false
+        })
+    }
+
+    fun chooseSaveAs(): Boolean {
         val chooser = JFileChooser().apply {
-            dialogTitle = "Save Character Creator session"
-            selectedFile = File("character-session.scene.json")
-            fileFilter = FileNameExtensionFilter("GPlatform scene document (*.json)", "json")
+            dialogTitle = "Save Character Creator Document"
+            selectedFile = File("${documentName.replace(Regex("[^A-Za-z0-9._-]"), "_")}.gcreator")
+            fileFilter = FileNameExtensionFilter("GPlatform Character Creator document (*.gcreator)", "gcreator")
         }
-        if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
-            runCatching {
-                val target = chooser.selectedFile.canonicalFile
-                require(target.parentFile.isDirectory) { "Choose an existing destination folder." }
-                GameObjectSceneStore.saveTo(target.parentFile, target, sceneDocument)
-                status = "Saved isolated Character Creator session to ${target.absolutePath}."
-            }.onFailure { status = "Session save failed: ${it.message ?: it.javaClass.simpleName}" }
+        if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return false
+        var target = chooser.selectedFile
+        if (!target.name.endsWith(".gcreator", ignoreCase = true)) target = File(target.parentFile, target.name + ".gcreator")
+        if (target.exists() && JOptionPane.showConfirmDialog(
+                null, "Replace the selected document? A verified backup will be created first.",
+                "Confirm Save As", JOptionPane.YES_NO_OPTION
+            ) != JOptionPane.YES_OPTION) return false
+        return saveTo(target)
+    }
+
+    fun saveDocument(): Boolean = documentFile?.let(::saveTo) ?: chooseSaveAs()
+
+    fun mayDiscardCurrentChanges(): Boolean {
+        if (documentRevision == documentSavedRevision) return true
+        return when (JOptionPane.showConfirmDialog(
+            null, "The current Character Creator document has unsaved changes. Save them before continuing?",
+            "Unsaved Character Document", JOptionPane.YES_NO_CANCEL_OPTION
+        )) {
+            JOptionPane.YES_OPTION -> saveDocument()
+            JOptionPane.NO_OPTION -> { documentStore.clearRecoveries(documentId); true }
+            else -> false
         }
+    }
+
+    fun openDocument() {
+        if (!mayDiscardCurrentChanges()) return
+        val chooser = JFileChooser().apply {
+            dialogTitle = "Open Character Creator Document"
+            fileFilter = FileNameExtensionFilter("GPlatform Character Creator document (*.gcreator)", "gcreator")
+        }
+        if (chooser.showOpenDialog(null) != JFileChooser.APPROVE_OPTION) return
+        runCatching { documentStore.load(chooser.selectedFile) }.onSuccess { loaded ->
+            sceneDocument = loaded.scene
+            documentId = loaded.manifest.documentId
+            documentName = loaded.manifest.documentName
+            documentCreatedAt = loaded.manifest.createdAtMillis
+            documentFile = chooser.selectedFile.canonicalFile
+            documentRevision++
+            documentSavedRevision = documentRevision
+            history.clear()
+            history.add(sceneDocument)
+            historyIndex = 0
+            selectedCharacterId = sceneDocument.objects.firstOrNull { it.type == GameObjectType.CHARACTER && it.parentId == null }?.id
+            status = "Opened and checksum-verified '${documentName}'."
+            viewportSequence++
+            viewportCommand = Triple("FRAME_ALL", null, viewportSequence)
+        }.onFailure {
+            status = "Document was not opened; no current session data was changed: ${it.message ?: it.javaClass.simpleName}"
+        }
+    }
+
+    fun createNewDocument() {
+        if (!mayDiscardCurrentChanges()) return
+        sceneDocument = GameObjectScene().document()
+        selectedCharacterId = null
+        documentId = UUID.randomUUID().toString()
+        documentName = "Untitled Character"
+        documentCreatedAt = System.currentTimeMillis()
+        documentFile = null
+        documentRevision = 0L
+        documentSavedRevision = 0L
+        history.clear()
+        history.add(sceneDocument)
+        historyIndex = 0
+        status = "Created a new isolated Character Creator document."
     }
 
     val rootCharacter = sceneDocument.objects.firstOrNull { it.id == selectedCharacterId && it.type == GameObjectType.CHARACTER && it.parentId == null }
     val canUndo = historyIndex > 0
     val canRedo = historyIndex < history.lastIndex
+
+    LaunchedEffect(Unit) {
+        recoveryCandidate = withContext(Dispatchers.IO) { documentStore.listRecoveries().firstOrNull() }
+    }
+    LaunchedEffect(documentId) {
+        while (true) {
+            delay(60_000)
+            if (documentRevision > documentSavedRevision && sceneDocument.objects.isNotEmpty()) {
+                val snapshot = sceneDocument
+                runCatching {
+                    withContext(Dispatchers.IO) { documentStore.autosave(documentId, documentName, snapshot, documentCreatedAt) }
+                }.onFailure { status = "Periodic autosave failed: ${it.message ?: it.javaClass.simpleName}" }
+            }
+        }
+    }
+    LaunchedEffect(documentId, documentRevision, documentSavedRevision) {
+        if (documentRevision > documentSavedRevision && sceneDocument.objects.isNotEmpty()) {
+            delay(1800)
+            val snapshot = sceneDocument
+            val revision = documentRevision
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    documentStore.autosave(documentId, documentName, snapshot, documentCreatedAt)
+                }
+            }.onSuccess {
+                if (revision == documentRevision) status = "Autosaved recovery checkpoint for '${documentName}'."
+            }.onFailure {
+                status = "Autosave failed; the original document remains untouched: ${it.message ?: it.javaClass.simpleName}"
+            }
+        }
+    }
 
     Column(
         Modifier.fillMaxSize().background(Color(0xFF171A20)).padding(10.dp),
@@ -148,10 +264,14 @@ private fun CharacterCreatorStudioContent() {
                 Text("CHARACTER CREATOR", style = MaterialTheme.typography.titleLarge, color = Color.White)
                 Text("Isolated character authoring workspace", style = MaterialTheme.typography.bodySmall, color = Color(0xFFADB7C5))
             }
+            OutlinedButton(onClick = { createNewDocument() }) { Text("New") }
+            OutlinedButton(onClick = { openDocument() }) { Text("Open") }
+            Button(onClick = { saveDocument() }, enabled = rootCharacter != null) { Text("Save") }
+            OutlinedButton(onClick = { chooseSaveAs() }, enabled = rootCharacter != null) { Text("Save As") }
+            OutlinedButton(onClick = { showVersionHistory = true }, enabled = rootCharacter != null) { Text("Versions") }
             OutlinedButton(onClick = { showBuilder = true }) { Text(if (rootCharacter == null) "Create / Import Character" else "Edit Character Definition") }
             OutlinedButton(onClick = { undo() }, enabled = canUndo) { Text("Undo") }
             OutlinedButton(onClick = { redo() }, enabled = canRedo) { Text("Redo") }
-            Button(onClick = { saveSession() }, enabled = rootCharacter != null) { Text("Save Session") }
         }
         HorizontalDivider(color = Color(0xFF343B46))
         DockingWorkspace(
@@ -255,7 +375,55 @@ private fun CharacterCreatorStudioContent() {
                 }
             )
         )
+        Text("Document: $documentName • " + (if (documentRevision == documentSavedRevision) "Saved" else "Modified") + (documentFile?.let { " • " + it.name } ?: " • Not saved to a document file"), color = Color(0xFF8FC7FF), style = MaterialTheme.typography.labelSmall)
         Text(status, color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+    }
+
+
+    if (showVersionHistory) {
+        CharacterCreatorVersionHistoryDialog(
+            store = documentStore,
+            documentId = documentId,
+            documentName = documentName,
+            createdAtMillis = documentCreatedAt,
+            currentScene = sceneDocument,
+            onRestore = { loaded ->
+                sceneDocument = loaded.scene
+                documentRevision++
+                selectedCharacterId = sceneDocument.objects.firstOrNull { it.type == GameObjectType.CHARACTER && it.parentId == null }?.id
+                history.clear()
+                history.add(sceneDocument)
+                historyIndex = 0
+                status = "Restored a previous version. Save the document to make this the official file revision."
+                showVersionHistory = false
+            },
+            onStatus = { status = it },
+            onDismiss = { showVersionHistory = false }
+        )
+    }
+
+    recoveryCandidate?.let { candidate ->
+        CharacterCreatorRecoveryDialog(
+            candidate = candidate,
+            store = documentStore,
+            onRestore = { loaded ->
+                sceneDocument = loaded.scene
+                documentId = loaded.manifest.documentId
+                documentName = loaded.manifest.documentName
+                documentCreatedAt = loaded.manifest.createdAtMillis
+                documentFile = null
+                documentStore.clearRecoveries(loaded.manifest.documentId)
+                documentRevision++
+                documentSavedRevision = documentRevision - 1L
+                selectedCharacterId = sceneDocument.objects.firstOrNull { it.type == GameObjectType.CHARACTER && it.parentId == null }?.id
+                history.clear()
+                history.add(sceneDocument)
+                historyIndex = 0
+                recoveryCandidate = null
+            },
+            onDismiss = { recoveryCandidate = null },
+            onStatus = { status = it }
+        )
     }
 
     if (showMorphTargets) {

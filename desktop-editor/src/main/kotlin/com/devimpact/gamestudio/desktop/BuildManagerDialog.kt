@@ -180,9 +180,10 @@ internal fun BuildManagerDialog(
     fun runIosBuild(kind: IosBuildKind) {
         val selectedProject = projectDirectory ?: return
         if (running || iosBuildBusy) return
-        val signing = if (kind == IosBuildKind.SIMULATOR) null else appleSigning.copy(bundleId = iosBundleIdentifier.trim())
+        val signing = if (kind == IosBuildKind.SIMULATOR) null else appleSigning?.copy(bundleId = iosBundleIdentifier.trim())
         if (kind != IosBuildKind.SIMULATOR) {
-            if (signing.p12Path.isBlank() || signing.provisioningPath.isBlank() || signing.teamId.isBlank() || appleSigningPassword.isBlank()) {
+            val profile = signing ?: run { iosBuildStatus = "Load an Apple signing profile before a device build."; return }
+            if (profile.p12Path.isBlank() || profile.provisioningPath.isBlank() || profile.teamId.isBlank() || appleSigningPassword.isBlank()) {
                 iosBuildStatus = "Device, Archive and IPA require a certificate, password, provisioning profile and Team ID."
                 return
             }
@@ -515,10 +516,11 @@ internal fun BuildManagerDialog(
                 OutlinedTextField(value = signingProfile.storeFile, onValueChange = { signingProfile = signingProfile.copy(storeFile = it) }, label = { Text("Keystore file (.jks)") }, singleLine = true, enabled = !running && !creatingKeystore, modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedButton(onClick = {
-                        val chooser = JFileChooser(projectDirectory)
+                        val activeProject = projectDirectory ?: return@OutlinedButton
+                        val chooser = JFileChooser(activeProject)
                         chooser.dialogTitle = "Choose Android signing keystore (.jks)"
                         chooser.dialogType = JFileChooser.SAVE_DIALOG
-                        chooser.selectedFile = File(projectDirectory, ".devimpact/keys/${projectDirectory.name}-release.jks")
+                        chooser.selectedFile = File(activeProject, ".devimpact/keys/${activeProject.name}-release.jks")
                         if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
                             val selected = chooser.selectedFile
                             signingProfile = signingProfile.copy(storeFile = if (selected.name.endsWith(".jks", true)) selected.absolutePath else selected.absolutePath + ".jks")
@@ -564,10 +566,11 @@ internal fun BuildManagerDialog(
                         if (chooser.showOpenDialog(null) == JFileChooser.APPROVE_OPTION) windowsSigningProfile = windowsSigningProfile.copy(pfxFile = chooser.selectedFile.absolutePath)
                     }, enabled = !running && !creatingWindowsCertificate) { Text("Import PFX / P12") }
                     OutlinedButton(onClick = {
-                        val chooser = JFileChooser(projectDirectory)
+                        val activeProject = projectDirectory ?: return@OutlinedButton
+                        val chooser = JFileChooser(activeProject)
                         chooser.dialogTitle = "Choose destination for new Windows certificate"
                         chooser.dialogType = JFileChooser.SAVE_DIALOG
-                        chooser.selectedFile = File(projectDirectory, ".devimpact/keys/${projectDirectory.name}-windows-code-signing.pfx")
+                        chooser.selectedFile = File(activeProject, ".devimpact/keys/${activeProject.name}-windows-code-signing.pfx")
                         if (chooser.showSaveDialog(null) == JFileChooser.APPROVE_OPTION) {
                             val selected = chooser.selectedFile
                             val path = if (selected.name.endsWith(".pfx", true) || selected.name.endsWith(".p12", true)) selected.absolutePath else selected.absolutePath + ".pfx"

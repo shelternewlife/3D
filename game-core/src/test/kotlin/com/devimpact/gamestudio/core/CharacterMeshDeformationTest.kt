@@ -47,6 +47,16 @@ class CharacterMeshDeformationTest {
             CharacterMeshDeformation.apply(mesh, CharacterMeshControl.JAW_WIDTH, 1.5f)
         }
         assertEquals(CharacterMeshControl.values().toSet(), CharacterMeshDeformation.supportedControls())
+        val detailedFace = CharacterMeshDeformation.apply(mesh, mapOf(
+            CharacterMeshControl.FACE_LENGTH to .35f,
+            CharacterMeshControl.NOSE_BRIDGE_HEIGHT to .4f,
+            CharacterMeshControl.NOSTRIL_WIDTH to .3f,
+            CharacterMeshControl.EYE_SIZE to .45f,
+            CharacterMeshControl.EYE_HEIGHT to .25f
+        ))
+        assertNotEquals(mesh.vertices, detailedFace.vertices)
+        assertEquals(mesh.indices, detailedFace.indices)
+        assertEquals(mesh.quadFaces, detailedFace.quadFaces)
     }
 
     @Test

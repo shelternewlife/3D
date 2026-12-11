@@ -1,146 +1,228 @@
 package com.devimpact.gamestudio.desktop
+
 import com.devimpact.gamestudio.core.*
 
-data class CharacterCommandIntent(val domain:String,val operation:String,val target:String,val amount:Float?=null,val color:Float3?=null)
-data class CharacterCommandExecutionResult(val accepted:Boolean,val message:String,val intent:CharacterCommandIntent?=null)
+data class CharacterCommandIntent(
+    val domain: String, val operation: String, val target: String,
+    val amount: Float? = null, val color: Float3? = null,
+    val unit: String? = null, val side: String = "both"
+)
+data class CharacterCommandExecutionResult(val accepted: Boolean, val message: String, val intent: CharacterCommandIntent? = null)
 
-/** Deterministic bilingual command engine. It commits only real scene mutations. */
+/** Deterministic bilingual command engine. It mutates only the supplied isolated character scene. */
 object CharacterNaturalLanguageCommandEngine {
- private fun norm(s:String)=s.trim().lowercase().replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ى','ي')
- private fun number(s:String):Float?=s.split(' ').firstNotNullOfOrNull { it.trimEnd('%',',','.').replace(',','.').toFloatOrNull() }
- private fun color(t:String):Float3?=when {
-  t.contains("black")||t.contains("اسود")->Float3(.015f,.012f,.01f)
-  t.contains("brown")||t.contains("بني")->Float3(.22f,.09f,.035f)
-  t.contains("blue")||t.contains("ازرق")->Float3(.04f,.22f,.85f)
-  t.contains("green")||t.contains("اخضر")->Float3(.08f,.48f,.18f)
-  t.contains("red")||t.contains("احمر")->Float3(.75f,.04f,.035f)
-  t.contains("blonde")||t.contains("اشقر")->Float3(.72f,.52f,.18f)
-  else->null
- }
- fun parse(raw:String):CharacterCommandIntent? {
-  val t=norm(raw); if(t.isBlank())return null
-  val n=number(t); val pct=t.contains('%')
-  val magnitude=((n?:5f)/(if(pct)25f else 100f)).coerceIn(.04f,1f)
-  val negative=listOf("smaller","narrower","reduce","decrease","less","قلل","صغر","اخفض","انقص").any(t::contains)
-  val v=if(negative)-magnitude else magnitude
-  if(t.contains("hair")||t.contains("شعر")) return when {
-   color(t)!=null->CharacterCommandIntent("hair","color","hair",color=color(t))
-   listOf("longer","length","اطول","طول").any(t::contains)->CharacterCommandIntent("hair","length","hair",v)
-   listOf("backward","comb back","للخلف","اتجاه").any(t::contains)->CharacterCommandIntent("hair","flow","hair")
-   else->null
-  }
-  if(listOf("material","skin","لون البشرة","لون الجلد","roughness","خشونة","خامة").any(t::contains))
-   return if(color(t)!=null)CharacterCommandIntent("material","color","skin",color=color(t))
-   else if(t.contains("roughness")||t.contains("خشونة"))CharacterCommandIntent("material","roughness","skin",v) else null
-  if(listOf("masseter","temporalis","pterygoid","digastric","عضلة","عضلات").any(t::contains)) {
-   val id=when {
-    t.contains("masseter")||t.contains("الماضغة")->"masseter"
-    t.contains("temporalis")||t.contains("الصدغية")->"temporalis"
-    t.contains("medial pterygoid")||t.contains("الجناحية الانسية")->"medial_pterygoid"
-    t.contains("lateral pterygoid")||t.contains("الجناحية الوحشية")->"lateral_pterygoid"
-    t.contains("digastric")||t.contains("ذات البطنين")->"digastric"
-    else->return CharacterCommandIntent("muscle","unsupported","facial-muscle")
-   }
-   val activation=when {t.contains("relax")||t.contains("ارخ")->0f;pct->((n?:0f)/100f).coerceIn(0f,1f);else->1f}
-   return CharacterCommandIntent("muscle","activation",id,activation)
-  }
-  if(listOf("jaw","mandible","فك").any(t::contains)) {
-   if(listOf("open","افتح","فتح").any(t::contains))return CharacterCommandIntent("jaw","open","mandible",n?:15f)
-   if(listOf("close","اغلق").any(t::contains))return CharacterCommandIntent("jaw","open","mandible",0f)
-   return CharacterCommandIntent("jaw","width","jaw",v)
-  }
-  if(t.contains("nose")||t.contains("انف"))return when {
-   listOf("projection","protrusion","بروز","بارز").any(t::contains)->CharacterCommandIntent("nose","projection","nose-projection",v)
-   listOf("width","wide","wider","broad","اعرض","اوسع","عرض").any(t::contains)->CharacterCommandIntent("nose","width","nose-width",v)
-   else->null
-  }
-  if(listOf("eyes","eye","عين","عيون").any(t::contains))
-   return if(listOf("spacing","distance","apart","المسافة","التباعد").any(t::contains))CharacterCommandIntent("eyes","spacing","eye-spacing",v) else null
-  if(listOf("face","وجه","cheek","خد","وجنة","chin","ذقن","forehead","جبهة").any(t::contains))return when {
-   listOf("cheekbone","cheek bone","عظم الخد","عظام الخد").any(t::contains)->CharacterCommandIntent("face","cheekbone","cheekbone",v)
-   listOf("cheek","خد","وجنة").any(t::contains)->CharacterCommandIntent("face","cheek","cheek",v)
-   listOf("chin","ذقن").any(t::contains)->CharacterCommandIntent("face","chin","chin",v)
-   listOf("forehead","جبهة").any(t::contains)->CharacterCommandIntent("face","forehead","forehead",v)
-   listOf("width","wider","broader","اعرض","اوسع","عرض").any(t::contains)->CharacterCommandIntent("face","width","face-width",v)
-   else->null
-  }
-  return null
- }
- fun execute(raw:String,scene:GameObjectScene,id:String?):CharacterCommandExecutionResult {
-  if(id.isNullOrBlank())return CharacterCommandExecutionResult(false,"Select a character before issuing a command.")
-  val o=scene.find(id)?.takeIf{it.type==GameObjectType.CHARACTER&&it.parentId==null}
-   ?:return CharacterCommandExecutionResult(false,"Selected character root is not present in the isolated session.")
-  val c=parse(raw)?:return CharacterCommandExecutionResult(false,"Unknown or unsupported command. Supported: face, nose, eye spacing, jaw, material, hair and mandible muscles.")
-  return try {
-   when(c.domain) {
-    "face","nose","eyes"->{
-     val control=when(c.target) {
-      "face-width"->CharacterMeshControl.HEAD_WIDTH
-      "cheek"->CharacterMeshControl.CHEEK_FULLNESS
-      "cheekbone"->CharacterMeshControl.CHEEKBONE_PROMINENCE
-      "chin"->CharacterMeshControl.CHIN_PROJECTION
-      "forehead"->CharacterMeshControl.FOREHEAD_HEIGHT
-      "nose-width"->CharacterMeshControl.NOSE_WIDTH
-      "nose-projection"->CharacterMeshControl.NOSE_PROJECTION
-      "eye-spacing"->CharacterMeshControl.EYE_SPACING
-      else->error("Unsupported geometric target.")
-     }
-     val before=o.editableMesh?:error("Character has no editable mesh.")
-     val after=scene.deformCharacterMesh(id,mapOf(control to (c.amount?:.2f)))
-     require(after.vertices!=before.vertices){"No geometric change was produced."}
-     CharacterCommandExecutionResult(true,"Applied ${c.target} deformation to ${after.vertices.size} vertices; topology is retained.",c)
+    private val numberPattern = Regex("""(-?\d+(?:[.,]\d+)?)\s*(%|mm|cm|deg|degrees|درجة|درجات)?""")
+    private fun norm(value: String): String {
+        val digits = value.map { ch -> when (ch) {
+            in '٠'..'٩' -> ('0'.code + ch.code - '٠'.code).toChar()
+            in '۰'..'۹' -> ('0'.code + ch.code - '۰'.code).toChar()
+            else -> ch
+        } }.joinToString("")
+        return digits.lowercase().replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
+            .replace('أ','ا').replace('إ','ا').replace('آ','ا').replace('ى','ي').replace('ة','ه')
+            .replace('ؤ','و').replace('ئ','ي').replace('ـ',' ')
+            .replace(Regex("[،؛]"), " ").replace(Regex("\\s+"), " ").trim()
     }
-    "jaw"->{
-     if(c.operation=="open") {
-      if(o.mandibleRig==null)scene.generateMandibleRig(id)
-      val rig=o.mandibleRig?:error("Mandible rig generation failed.")
-      val fraction=Math.toRadians((c.amount?:15f).toDouble()).toFloat()/rig.maximumOpeningRadians
-      val before=o.editableMesh?.vertices
-      scene.setMandibleControls(id,o.mandibleControls.copy(opening=fraction.coerceIn(0f,1f)))
-      require(o.editableMesh?.vertices!=before){"Jaw motion produced no geometry change."}
-     } else {
-      val before=o.editableMesh?.vertices?:error("Character has no editable mesh.")
-      val after=scene.deformCharacterMesh(id,mapOf(CharacterMeshControl.JAW_WIDTH to (c.amount?:.2f)))
-      require(after.vertices!=before){"Jaw width produced no geometry change."}
-     }
-     CharacterCommandExecutionResult(true,"Applied mandible/jaw operation to the isolated character.",c)
+    private fun has(t: String, vararg words: String) = words.any(t::contains)
+    private fun numeric(t: String): Pair<Float,String?>? {
+        val m = numberPattern.find(t) ?: return null
+        return (m.groupValues[1].replace(',','.').toFloatOrNull() ?: return null) to m.groupValues.getOrNull(2)?.ifBlank { null }
     }
-    "muscle"->{
-     require(c.operation=="activation"){"This facial muscle is not connected to an executable rig."}
-     if(o.mandibleRig==null)scene.generateMandibleRig(id)
-     val value=c.amount?:0f
-     scene.setMandibleMuscleActivation(id,c.target,value)
-     scene.setMandibleMuscleDrivenMode(id,true)
-     CharacterCommandExecutionResult(true,"Updated mandible muscle ${c.target} activation to ${(value*100f).toInt()}%.",c)
+    private fun color(t: String): Float3? = when {
+        has(t,"black","اسود") -> Float3(.015f,.012f,.01f)
+        has(t,"brown","بني","اسمر") -> Float3(.22f,.09f,.035f)
+        has(t,"blue","ازرق") -> Float3(.04f,.22f,.85f)
+        has(t,"green","اخضر") -> Float3(.08f,.48f,.18f)
+        has(t,"red","احمر") -> Float3(.75f,.04f,.035f)
+        has(t,"blonde","اشقر") -> Float3(.72f,.52f,.18f)
+        has(t,"white","ابيض") -> Float3(.92f,.92f,.92f)
+        has(t,"grey","gray","رمادي") -> Float3(.35f,.35f,.35f)
+        else -> null
     }
-    "material"->{
-     val current=o.material?:error("Character has no editable Material Component.")
-     if(c.operation=="color") {
-      o.material=current.copy(color=c.color?:error("Unsupported color."))
-      o.characterMaterialSet?.let{set->o.characterMaterialSet=set.copy(layers=set.layers.map{layer->
-       if(layer.materialName.contains("skin",true)||layer.materialName.contains("face",true))layer.copy(color=c.color!!)else layer
-      })}
-     } else {
-      val next=(current.roughness+(c.amount?:.1f)*.25f).coerceIn(.05f,1f)
-      require(next!=current.roughness){"Roughness is already at the requested limit."}
-      o.material=current.copy(roughness=next)
-     }
-     CharacterCommandExecutionResult(true,"Updated persistent PBR material component data.",c)
+    private fun sign(t: String) = if (has(t,"smaller","narrower","shorter","reduce","decrease","less","lower","قلل","صغر","اخفض","انقص","اقصر","اضيق")) -1f else 1f
+    private fun geoAmount(t: String, n: Pair<Float,String?>?): Float {
+        val m = when {
+            n == null -> if (has(t,"slightly","a little","قليلا","بشكل بسيط")) .12f else .2f
+            n.second == "%" -> (n.first/25f).coerceIn(.04f,1f)
+            n.second == "mm" -> (n.first/8f).coerceIn(.04f,1f)
+            n.second == "cm" -> (n.first/.8f).coerceIn(.04f,1f)
+            else -> (kotlin.math.abs(n.first)/100f).coerceIn(.04f,1f)
+        }
+        return m * sign(t)
     }
-    "hair"->{
-     val current=o.hairGroom?:error("No Hair Groom Component is attached to this character.")
-     val next=when(c.operation) {
-      "color"->{val x=c.color?:error("Unsupported hair color.");current.copy(settings=current.settings.copy(colorR=x.x,colorG=x.y,colorB=x.z))}
-      "length"->{require(current.guides.isNotEmpty()){"Hair groom has no editable guides."};val f=1f+(c.amount?:.2f);current.copy(settings=current.settings.copy(length=(current.settings.length*f).coerceIn(.02f,1.2f)),guides=current.guides.map{it.copy(length=(it.length*f).coerceIn(.005f,1.5f))})}
-      "flow"->HairGrooming.setFlowDirection(current,Vec3(0f,.05f,-1f))
-      else->error("Unsupported hair operation.")
-     }
-     require(next!=current){"Requested hair setting is already active."}
-     scene.setHairGrooming(id,next)
-     CharacterCommandExecutionResult(true,"Updated persistent hair groom settings and ${next.guides.size} guides.",c)
+    fun parse(raw: String): CharacterCommandIntent? {
+        val t=norm(raw); if(t.isBlank()) return null
+        val n=numeric(t); val v=n?.first; val pct=n?.second=="%"
+        val side=when {
+            has(t,"left","يسار","اليسرى","الايسر") -> "left"
+            has(t,"right","يمين","اليمنى","الايمن") -> "right"
+            else -> "both"
+        }
+        if(has(t,"hair","شعر")) {
+            val shade=color(t)
+            return when {
+                shade!=null -> CharacterCommandIntent("hair","color","hair",color=shade)
+                has(t,"longer","lengthen","length","اطول","طول الشعر","زد طول") ->
+                    CharacterCommandIntent("hair","length","hair",(v?.div(100f)?:.1f)*sign(t))
+                has(t,"shorter","shorten","اقصر","قصر الشعر") ->
+                    CharacterCommandIntent("hair","length","hair",-(v?.div(100f)?:.1f))
+                has(t,"backward","comb back","للخلف","الى الخلف") -> CharacterCommandIntent("hair","flow","hair")
+                else -> null
+            }
+        }
+        if(has(t,"masseter","temporalis","pterygoid","digastric","الماضغه","الصدغيه","الجناحيه","ذات البطنين","عضله","عضلات")) {
+            val id=when {
+                has(t,"masseter","الماضغه")->"masseter"
+                has(t,"temporalis","الصدغيه")->"temporalis"
+                has(t,"medial pterygoid","الجناحيه الانسيه")->"medial_pterygoid"
+                has(t,"lateral pterygoid","الجناحيه الوحشيه")->"lateral_pterygoid"
+                has(t,"digastric","ذات البطنين")->"digastric"
+                else->return CharacterCommandIntent("muscle","unsupported","facial-muscle")
+            }
+            val activation=when {
+                has(t,"relax","release","ارخ","استرخ")->0f
+                v!=null && pct->(v/100f).coerceIn(0f,1f)
+                else->1f
+            }
+            return CharacterCommandIntent("muscle","activation",id,activation,side=side)
+        }
+        if(has(t,"material","skin","roughness","metallic","glossy","matte","بشره","جلد","خشونه","خامة","لامع","مطفي")) {
+            val shade=color(t)
+            return when {
+                shade!=null->CharacterCommandIntent("material","color","skin",color=shade)
+                has(t,"roughness","خشونه","matte","مطفي")->CharacterCommandIntent("material","roughness","skin",geoAmount(t,n)*if(has(t,"glossy","لامع"))-1f else 1f)
+                has(t,"metallic","metalness")->CharacterCommandIntent("material","metallic","skin",(v?.div(100f)?:.1f)*sign(t))
+                else->null
+            }
+        }
+        if(has(t,"nose","انف")) {
+            val target=when {
+                has(t,"nostril","nostrils","منخر","فتحه الانف","فتحتي الانف")->"nostril-width"
+                has(t,"bridge","جسر")->"nose-bridge"
+                has(t,"projection","protrusion","tip","طرف","بروز","بارز")->"nose-projection"
+                else->"nose-width"
+            }
+            return CharacterCommandIntent("nose","deform",target,geoAmount(t,n),side=side)
+        }
+        if(has(t,"eyes","eye","عين","عيون")) {
+            val target=when {
+                has(t,"spacing","distance","apart","المسافه","التباعد","بين العينين")->"eye-spacing"
+                has(t,"height","higher","lower","ارتفاع","ارفع العين")->"eye-height"
+                has(t,"size","bigger","larger","smaller","حجم","اكبر","اصغر")->"eye-size"
+                else->return null
+            }
+            return CharacterCommandIntent("eyes","deform",target,geoAmount(t,n),side=side)
+        }
+        if(has(t,"jaw","mandible","فك","الفك")) {
+            if(has(t,"open","opening","افتح","فتح")) return CharacterCommandIntent("jaw","open","mandible",(v?:15f).coerceIn(0f,35f),unit="degrees")
+            if(has(t,"close","اغلق","اقفل")) return CharacterCommandIntent("jaw","open","mandible",0f,unit="degrees")
+            if(has(t,"angle","زاويه")) return CharacterCommandIntent("jaw","unsupported","jaw-angle")
+            return CharacterCommandIntent("jaw","deform","jaw-width",geoAmount(t,n))
+        }
+        if(has(t,"face","وجه","cheek","خد","وجنه","chin","ذقن","forehead","جبهه","lips","شفاه","شفه")) {
+            val target=when {
+                has(t,"cheekbone","cheek bone","عظم الخد","عظام الخد")->"cheekbone"
+                has(t,"cheek","خد","وجنه")->"cheek"
+                has(t,"chin","ذقن") && has(t,"width","عرض")->"chin-width"
+                has(t,"chin","ذقن")->"chin"
+                has(t,"forehead","جبهه")->"forehead"
+                has(t,"lip","شفاه","شفه")->"lips"
+                has(t,"length","longer","shorter","طول","اطول","اقصر")->"face-length"
+                else->"face-width"
+            }
+            return CharacterCommandIntent("face","deform",target,geoAmount(t,n),side=side)
+        }
+        return null
     }
-    else->error("Unsupported command domain.")
-   }
-  }catch(e:Exception){CharacterCommandExecutionResult(false,"Command rejected: "+(e.message?:e.javaClass.simpleName),c)}
- }
+
+    fun execute(raw: String, scene: GameObjectScene, id: String?): CharacterCommandExecutionResult {
+        if(id.isNullOrBlank()) return CharacterCommandExecutionResult(false,"Select a character before issuing a command.")
+        val character=scene.find(id)?.takeIf { it.type==GameObjectType.CHARACTER && it.parentId==null }
+            ?: return CharacterCommandExecutionResult(false,"Selected character root is not present in the isolated session.")
+        val command=parse(raw) ?: return CharacterCommandExecutionResult(false,"Unknown or unsupported command. Specify a supported face, nose, eye, jaw, masticatory-muscle, material or groomed-hair operation.")
+        return try {
+            when(command.domain) {
+                "face","nose","eyes","jaw" -> {
+                    val control=when(command.target) {
+                        "face-width"->CharacterMeshControl.HEAD_WIDTH
+                        "face-length"->CharacterMeshControl.FACE_LENGTH
+                        "cheek"->CharacterMeshControl.CHEEK_FULLNESS
+                        "cheekbone"->CharacterMeshControl.CHEEKBONE_PROMINENCE
+                        "chin"->CharacterMeshControl.CHIN_PROJECTION
+                        "chin-width"->CharacterMeshControl.CHIN_WIDTH
+                        "forehead"->CharacterMeshControl.FOREHEAD_HEIGHT
+                        "lips"->CharacterMeshControl.LIP_FULLNESS
+                        "nose-width"->CharacterMeshControl.NOSE_WIDTH
+                        "nose-projection"->CharacterMeshControl.NOSE_PROJECTION
+                        "nose-bridge"->CharacterMeshControl.NOSE_BRIDGE_HEIGHT
+                        "nostril-width"->CharacterMeshControl.NOSTRIL_WIDTH
+                        "eye-spacing"->CharacterMeshControl.EYE_SPACING
+                        "eye-size"->CharacterMeshControl.EYE_SIZE
+                        "eye-height"->CharacterMeshControl.EYE_HEIGHT
+                        "jaw-width"->CharacterMeshControl.JAW_WIDTH
+                        else->error("Unsupported geometric target: "+command.target)
+                    }
+                    val before=character.editableMesh?:error("Character has no editable mesh.")
+                    val after=scene.deformCharacterMesh(id,mapOf(control to (command.amount?:.2f)))
+                    require(after.vertices!=before.vertices) { "The requested control produced no geometric change." }
+                    CharacterCommandExecutionResult(true,"Applied "+command.target+" deformation to "+after.vertices.size+" vertices; mesh topology was retained.",command)
+                }
+                "jaw" -> {
+                    require(command.operation=="open") { "Unsupported jaw operation." }
+                    if(character.mandibleRig==null) scene.generateMandibleRig(id)
+                    val rig=character.mandibleRig?:error("Mandible rig generation failed.")
+                    val before=character.editableMesh?.vertices?:error("Character has no editable mesh.")
+                    val fraction=Math.toRadians((command.amount?:15f).toDouble()).toFloat()/rig.maximumOpeningRadians
+                    scene.setMandibleControls(id,character.mandibleControls.copy(opening=fraction.coerceIn(0f,1f)))
+                    require(character.editableMesh?.vertices!=before) { "Jaw motion produced no geometry change." }
+                    CharacterCommandExecutionResult(true,"Applied bilateral mandible opening through the TMJ rig.",command)
+                }
+                "muscle" -> {
+                    require(command.operation=="activation") { "This muscle is not connected to an executable rig." }
+                    if(character.mandibleRig==null) scene.generateMandibleRig(id)
+                    scene.setMandibleMuscleActivation(id,command.target,command.amount?:0f)
+                    scene.setMandibleMuscleDrivenMode(id,true)
+                    CharacterCommandExecutionResult(true,"Updated "+command.target+" activation to "+(((command.amount?:0f)*100f).toInt())+"% through the mandible muscle solver.",command)
+                }
+                "material" -> {
+                    val current=character.material?:error("Character has no editable Material Component.")
+                    val updated=when(command.operation) {
+                        "color"->current.copy(color=command.color?:error("Unsupported material color."))
+                        "roughness"->current.copy(roughness=(current.roughness+(command.amount?:.1f)*.25f).coerceIn(.05f,1f))
+                        "metallic"->current.copy(metallic=(current.metallic+(command.amount?:.1f)).coerceIn(0f,1f))
+                        else->error("Unsupported material operation.")
+                    }
+                    require(updated!=current) { "Requested material value is already active or at its limit." }
+                    character.material=updated
+                    character.characterMaterialSet?.let { set ->
+                        if(command.operation=="color") character.characterMaterialSet=set.copy(layers=set.layers.map { layer ->
+                            if(layer.materialName.contains("skin",true)||layer.materialName.contains("face",true)) layer.copy(color=command.color!!) else layer
+                        })
+                    }
+                    CharacterCommandExecutionResult(true,"Updated persistent PBR material data on the selected character.",command)
+                }
+                "hair" -> {
+                    val current=character.hairGroom?:error("No Hair Groom Component is attached to this character.")
+                    val next=when(command.operation) {
+                        "color"->{val c=command.color?:error("Unsupported hair color.");current.copy(settings=current.settings.copy(colorR=c.x,colorG=c.y,colorB=c.z))}
+                        "length"->{
+                            require(current.guides.isNotEmpty()) { "Hair groom has no editable guides." }
+                            val fraction=(command.amount?:.1f).coerceIn(-.8f,1.5f)
+                            val factor=(1f+fraction).coerceIn(.2f,2.5f)
+                            current.copy(settings=current.settings.copy(length=(current.settings.length*factor).coerceIn(.02f,1.2f)),
+                                guides=current.guides.map { it.copy(length=(it.length*factor).coerceIn(.005f,1.5f) ) })
+                        }
+                        "flow"->HairGrooming.setFlowDirection(current,Vec3(0f,.05f,-1f))
+                        else->error("Unsupported hair grooming operation.")
+                    }
+                    require(next!=current) { "Requested hair setting is already active." }
+                    scene.setHairGrooming(id,next)
+                    CharacterCommandExecutionResult(true,"Updated persistent hair grooming data for "+next.guides.size+" guides.",command)
+                }
+                else->error("Unsupported command domain.")
+            }
+        } catch(failure: Exception) {
+            CharacterCommandExecutionResult(false,"Command rejected: "+(failure.message?:failure.javaClass.simpleName),command)
+        }
+    }
 }

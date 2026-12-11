@@ -1,31 +1,77 @@
 package com.devimpact.gamestudio.desktop
+
 import com.devimpact.gamestudio.core.*
 import org.junit.Assert.*
 import org.junit.Test
 
 class CharacterNaturalLanguageCommandEngineTest {
- @Test fun parsesArabicAndEnglishTargets() {
-  assertEquals("nose-width",CharacterNaturalLanguageCommandEngine.parse("اجعل الأنف أعرض بنسبة 10%")?.target)
-  assertEquals("nose-projection",CharacterNaturalLanguageCommandEngine.parse("reduce nose projection")?.target)
-  assertEquals("eye-spacing",CharacterNaturalLanguageCommandEngine.parse("increase distance between eyes")?.target)
-  assertEquals("jaw",CharacterNaturalLanguageCommandEngine.parse("make the jaw wider")?.target)
-  assertEquals("chin",CharacterNaturalLanguageCommandEngine.parse("اجعل الذقن أكثر بروزاً")?.target)
- }
- @Test fun executesLocalizedDeformationWithoutChangingOtherCharacter() {
-  val scene=GameObjectScene();val first=scene.create(GameObjectType.CHARACTER,"First");val second=scene.create(GameObjectType.CHARACTER,"Second")
-  val untouched=second.editableMesh?.vertices
-  val result=CharacterNaturalLanguageCommandEngine.execute("make the nose wider by 10%",scene,first.id)
-  assertTrue(result.message,result.accepted)
-  assertEquals(untouched,scene.find(second.id)?.editableMesh?.vertices)
- }
- @Test fun rejectsMissingHairAndUnwiredFacialMuscles() {
-  val scene=GameObjectScene();val c=scene.create(GameObjectType.CHARACTER,"Test")
-  assertFalse(CharacterNaturalLanguageCommandEngine.execute("make hair longer 20%",scene,c.id).accepted)
-  assertFalse(CharacterNaturalLanguageCommandEngine.execute("activate zygomaticus 40%",scene,c.id).accepted)
- }
- @Test fun materialCommandChangesPbrData() {
-  val scene=GameObjectScene();val c=scene.create(GameObjectType.CHARACTER,"Test");val before=c.material
-  val result=CharacterNaturalLanguageCommandEngine.execute("make skin blue",scene,c.id)
-  assertTrue(result.message,result.accepted);assertNotEquals(before,c.material)
- }
+    @Test fun parsesArabicAndEnglishTargetsAndUnits() {
+        assertEquals("nose-width", CharacterNaturalLanguageCommandEngine.parse("اجعل الأنف أعرض بنسبة 10%")?.target)
+        assertEquals("nose-projection", CharacterNaturalLanguageCommandEngine.parse("reduce nose projection")?.target)
+        assertEquals("nostril-width", CharacterNaturalLanguageCommandEngine.parse("صغّر فتحتي الأنف")?.target)
+        assertEquals("nose-bridge", CharacterNaturalLanguageCommandEngine.parse("raise the nose bridge by 2 mm")?.target)
+        assertEquals("eye-spacing", CharacterNaturalLanguageCommandEngine.parse("increase distance between eyes")?.target)
+        assertEquals("eye-size", CharacterNaturalLanguageCommandEngine.parse("make eyes larger 5%")?.target)
+        assertEquals("jaw-width", CharacterNaturalLanguageCommandEngine.parse("make the jaw wider")?.target)
+        assertEquals("chin", CharacterNaturalLanguageCommandEngine.parse("اجعل الذقن أكثر بروزاً")?.target)
+        assertEquals("face-length", CharacterNaturalLanguageCommandEngine.parse("increase face length")?.target)
+    }
+
+    @Test fun executesLocalizedDeformationWithoutChangingOtherCharacter() {
+        val scene = GameObjectScene()
+        val first = scene.create(GameObjectType.CHARACTER, "First")
+        val second = scene.create(GameObjectType.CHARACTER, "Second")
+        val firstBefore = first.editableMesh?.vertices
+        val untouched = second.editableMesh?.vertices
+        val result = CharacterNaturalLanguageCommandEngine.execute("make the nose wider by 10%", scene, first.id)
+        assertTrue(result.message, result.accepted)
+        assertNotEquals(firstBefore, scene.find(first.id)?.editableMesh?.vertices)
+        assertEquals(untouched, scene.find(second.id)?.editableMesh?.vertices)
+    }
+
+    @Test fun rejectsMissingHairAndUnsupportedFacialExpressionMuscles() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Test")
+        assertFalse(CharacterNaturalLanguageCommandEngine.execute("make hair longer 20%", scene, character.id).accepted)
+        assertFalse(CharacterNaturalLanguageCommandEngine.execute("activate zygomaticus 40%", scene, character.id).accepted)
+    }
+
+    @Test fun materialCommandChangesPersistentPbrData() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Test")
+        val before = character.material
+        val result = CharacterNaturalLanguageCommandEngine.execute("make skin blue", scene, character.id)
+        assertTrue(result.message, result.accepted)
+        assertNotEquals(before, character.material)
+        assertEquals(Float3(.04f, .22f, .85f), character.material?.color)
+    }
+
+    @Test fun hairCommandsChangeActualGuideAndGroomSettings() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Hair")
+        val guide = HairGroomGuide(0f, 1.7f, 0f, 0f, 1f, 0f, .2f)
+        scene.setHairGrooming(character.id, HairGroomComponent(guides = listOf(guide)))
+        val before = scene.find(character.id)!!.hairGroom!!
+        val result = CharacterNaturalLanguageCommandEngine.execute("make hair longer 20%", scene, character.id)
+        assertTrue(result.message, result.accepted)
+        val after = scene.find(character.id)!!.hairGroom!!
+        assertTrue(after.guides.single().length > before.guides.single().length)
+        assertTrue(after.settings.length > before.settings.length)
+    }
+
+    @Test fun masticatoryMuscleCommandsDriveTheMandibleSolver() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Jaw")
+        scene.generateMandibleRig(character.id)
+        val before = character.editableMesh?.vertices
+        val result = CharacterNaturalLanguageCommandEngine.execute("activate masseter 40%", scene, character.id)
+        assertTrue(result.message, result.accepted)
+        assertTrue(character.mandibleMuscleDriven)
+        assertEquals(.4f, character.mandibleMuscleActivations["masseter"] ?: -1f, .0001f)
+        assertNotEquals(before, character.editableMesh?.vertices)
+    }
+
+    @Test fun refusesCommandsWithoutASelectedCharacter() {
+        assertFalse(CharacterNaturalLanguageCommandEngine.execute("make the nose wider", GameObjectScene(), null).accepted)
+    }
 }

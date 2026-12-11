@@ -26,7 +26,7 @@ class CharacterAssetPackageStoreTest {
             val sculpted = MeshSculpting.applyBrush(
                 MeshSculpting.createFromPrimitive(GameObjectType.CUBE, 8),
                 center = Float3(0f, 0f, 0.5f), radius = 0.8f, strength = 0.12f,
-                brush = SculptBrush.INFLATE
+                brush = MeshSculptBrush.INFLATE
             )
             val bindings = listOf(CharacterMaterialAssetBinding(CharacterMaterialSlot.BASE_COLOR, "textures/cloth.bin"))
             val eyeMotion = EyeMotionControls(yawLeftDegrees = 12f, pitchRightDegrees = -6f, blinkLeft = 0.5f)

@@ -99,6 +99,8 @@ internal class GltfDesktopRenderer {
     fun iblStatus(): DesktopIblProcessor.Status = pbrPipeline.iblStatus()
 
     fun hdrStatus(): String = pbrPipeline.hdrStatus()
+    fun setHdrEnabled(enabled: Boolean) = pbrPipeline.setHdrEnabled(enabled)
+    fun isHdrEnabled(): Boolean = pbrPipeline.isHdrEnabled()
 
     /** Uploads/reuses a named dynamic GPU buffer. The caller owns the key until releaseMeshBuffer(). */
     fun uploadMeshBuffer(key: String, target: Int, data: ByteBuffer, usage: Int = org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW): Int =

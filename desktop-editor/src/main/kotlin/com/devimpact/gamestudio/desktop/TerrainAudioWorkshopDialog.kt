@@ -258,7 +258,7 @@ internal fun TerrainAudioWorkshopDialog(
         onStatus(result)
     }
 
-    Dialog(onDismissRequest = onDismiss, title = "Terrain, Surface & Audio Workshop") {
+    Dialog(onDismissRequest = onDismiss) {
         Surface {
             Column(Modifier.widthIn(min = 760.dp, max = 1100.dp).heightIn(min = 560.dp, max = 820.dp).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {

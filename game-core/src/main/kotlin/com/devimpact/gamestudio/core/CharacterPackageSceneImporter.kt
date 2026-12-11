@@ -32,11 +32,17 @@ object CharacterPackageSceneImporter {
         existingDocument: GameObjectSceneDocument = GameObjectSceneDocument(),
         position: Float3 = Float3(1.25f, 0f, -5f)
     ): CharacterPackageSceneImportResult {
+        val definition = when (val outcome = CharacterSchemaMigrationService.migrate(loaded.manifest.definition)) {
+            is CharacterSchemaMigrationOutcome.Success -> outcome.result.definition
+            is CharacterSchemaMigrationOutcome.Failure -> throw IllegalArgumentException(
+                "Character package schema migration failed: ${outcome.errors.joinToString("; ")}"
+            )
+        }
         val storedMesh = loaded.editableMesh
         val editable = storedMesh ?: editableMeshFromModel(loaded.model)
         val scene = GameObjectScene(existingDocument)
-        val character = scene.create(GameObjectType.CHARACTER, loaded.manifest.definition.name)
-        scene.characterDefinitions = scene.characterDefinitions + (character.id to loaded.manifest.definition)
+        val character = scene.create(GameObjectType.CHARACTER, definition.name)
+        scene.characterDefinitions = scene.characterDefinitions + (character.id to definition)
         character.transform = character.transform.copy(position = position)
         scene.setEditableMesh(character.id, editable)
 

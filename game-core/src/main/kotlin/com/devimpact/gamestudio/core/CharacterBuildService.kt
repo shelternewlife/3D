@@ -18,6 +18,8 @@ data class CharacterDefinition(
     val appearance: CharacterAppearanceDefinition = CharacterAppearanceDefinition(),
     val morphWeights: Map<String, Float> = emptyMap(),
     val tags: Set<String> = emptySet(),
+    /** Stable, persisted association with the character's skeleton profile. */
+    val skeletonProfile: CharacterSkeletonProfileReference? = null,
     /** Persisted weighted facial deformation rig bound to the character's editable mesh. */
     val facialRig: FacialRigComponent? = null,
     /** Immutable bind surface used to reevaluate facial controls without cumulative deformation. */
@@ -31,7 +33,7 @@ data class CharacterDefinition(
     val anatomicalFacialActionUnits: Map<String, Float> = emptyMap()
 ) {
     companion object {
-        const val CURRENT_SCHEMA_VERSION = 1
+        const val CURRENT_SCHEMA_VERSION = 2
     }
 }
 

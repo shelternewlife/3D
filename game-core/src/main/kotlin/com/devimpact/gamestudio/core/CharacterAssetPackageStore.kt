@@ -96,9 +96,15 @@ object CharacterAssetPackageStore {
         muscleAttachments: List<MuscleAttachment> = emptyList(),
         muscleSettings: MuscleSimulationSettings = MuscleSimulationSettings()
     ): File {
-        val validation = CharacterBuildService.validate(definition)
+        val canonicalDefinition = when (val migration = CharacterSchemaMigrationService.migrate(definition)) {
+            is CharacterSchemaMigrationOutcome.Success -> migration.result.definition
+            is CharacterSchemaMigrationOutcome.Failure -> throw IllegalArgumentException(
+                "Character schema migration failed before package save: ${migration.errors.joinToString("; ")}"
+            )
+        }
+        val validation = CharacterBuildService.validate(canonicalDefinition)
         require(validation.isValid) { validation.errors.joinToString("; ") }
-        val buildCheck = CharacterBuildService.build(definition)
+        val buildCheck = CharacterBuildService.build(canonicalDefinition)
         require(buildCheck is CharacterBuildResult.Success) {
             (buildCheck as? CharacterBuildResult.Failure)?.errors?.joinToString("; ") ?: "Character mesh generation failed."
         }
@@ -137,7 +143,7 @@ object CharacterAssetPackageStore {
             "Every saved surface attachment must have an anatomical definition."
         }
         val manifest = CharacterAssetManifest(
-            definition = definition,
+            definition = canonicalDefinition,
             assets = normalizedAssets.map { (path, bytes) ->
                 CharacterAssetFile(path, bytes.size.toLong(), sha256(bytes))
             },
@@ -213,7 +219,14 @@ object CharacterAssetPackageStore {
         }
 
         val manifestBytes = entries[MANIFEST_PATH] ?: error("Character package manifest is missing.")
-        val manifest = json.decodeFromString<CharacterAssetManifest>(manifestBytes.toString(Charsets.UTF_8))
+        val decodedManifest = json.decodeFromString<CharacterAssetManifest>(manifestBytes.toString(Charsets.UTF_8))
+        val canonicalDefinition = when (val migration = CharacterSchemaMigrationService.migrate(decodedManifest.definition)) {
+            is CharacterSchemaMigrationOutcome.Success -> migration.result.definition
+            is CharacterSchemaMigrationOutcome.Failure -> error(
+                "Character package schema migration failed: ${migration.errors.joinToString("; ")}"
+            )
+        }
+        val manifest = decodedManifest.copy(definition = canonicalDefinition)
         require(manifest.format == CharacterAssetManifest.FORMAT_ID) { "Unsupported character package format." }
         require(manifest.formatVersion in 1..CharacterAssetManifest.FORMAT_VERSION) {
             "Unsupported character package version: ${manifest.formatVersion}."

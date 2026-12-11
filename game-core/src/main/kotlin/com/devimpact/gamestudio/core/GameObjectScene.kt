@@ -4303,22 +4303,36 @@ object GameObjectSceneStore {
 
     fun loadFrom(source: File): GameObjectScene {
         require(source.isFile) { "Scene file does not exist." }
-        return GameObjectScene(json.decodeFromString<GameObjectSceneDocument>(source.readText(Charsets.UTF_8)))
+        return GameObjectScene(decodeDocument(source.readText(Charsets.UTF_8)))
     }
 
     fun readDocument(source: File): GameObjectSceneDocument {
         require(source.isFile) { "Scene file does not exist." }
-        return json.decodeFromString(source.readText(Charsets.UTF_8))
+        return decodeDocument(source.readText(Charsets.UTF_8))
     }
 
-    /** Decode the exact same versioned scene format used by desktop project files. */
+    /** Decode and migrate persisted character definitions without modifying the source file. */
     fun decodeDocument(jsonText: String): GameObjectSceneDocument {
         require(jsonText.isNotBlank()) { "Scene document is empty." }
         require(jsonText.length <= 64 * 1024 * 1024) { "Scene document exceeds the 64 MiB import limit." }
-        return json.decodeFromString(jsonText)
+        return migrateCharacterDefinitions(json.decodeFromString<GameObjectSceneDocument>(jsonText))
     }
 
-    /** Encode a scene for transfer to Android, Desktop or another GPlatform installation. */
+    /** Encode only canonical current-schema character definitions. */
     fun encodeDocument(document: GameObjectSceneDocument): String =
-        json.encodeToString(document)
+        json.encodeToString(migrateCharacterDefinitions(document))
+
+    private fun migrateCharacterDefinitions(document: GameObjectSceneDocument): GameObjectSceneDocument {
+        if (document.characterDefinitions.isEmpty()) return document
+        val migrated = document.characterDefinitions.mapValues { (_, definition) ->
+            when (val outcome = CharacterSchemaMigrationService.migrate(definition)) {
+                is CharacterSchemaMigrationOutcome.Success -> outcome.result.definition
+                is CharacterSchemaMigrationOutcome.Failure -> throw IllegalArgumentException(
+                    "Character '${definition.id}' schema migration failed: ${outcome.errors.joinToString("; ")}"
+                )
+            }
+        }
+        return if (migrated == document.characterDefinitions) document
+        else document.copy(characterDefinitions = migrated)
+    }
 }

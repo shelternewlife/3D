@@ -189,6 +189,26 @@ class CharacterAssetPackageStoreTest {
         }
     }
 
+    @Test fun packageSaveMigratesLegacyDefinitionAndPersistsSkeletonProfileReference() {
+        val directory = createTempDir(prefix = "gplatform-schema-package-")
+        try {
+            val legacyFile = File(directory, "legacy.gcharacter")
+            val legacy = definition().copy(schemaVersion = 1)
+            CharacterAssetPackageStore.save(legacyFile, legacy)
+            val migrated = CharacterAssetPackageStore.load(legacyFile)
+            assertEquals(CharacterDefinition.CURRENT_SCHEMA_VERSION, migrated.manifest.definition.schemaVersion)
+            assertNull(migrated.manifest.definition.skeletonProfile)
+
+            val profiledFile = File(directory, "profiled.gcharacter")
+            val profiled = definition().copy(skeletonProfile = CharacterSkeletonProfiles.HUMAN)
+            CharacterAssetPackageStore.save(profiledFile, profiled)
+            val restored = CharacterAssetPackageStore.load(profiledFile)
+            assertEquals(CharacterSkeletonProfiles.HUMAN, restored.manifest.definition.skeletonProfile)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
     @Test fun saveRejectsUnsafeAssetPaths() {
         val directory = createTempDir(prefix = "gplatform-character-")
         try {

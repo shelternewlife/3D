@@ -1,6 +1,7 @@
 package com.devimpact.gamestudio.desktop
 
 import com.devimpact.gamestudio.core.GameObjectSceneDocument
+import com.devimpact.gamestudio.core.GltfImporter
 import java.io.File
 import java.net.URI
 import java.security.MessageDigest

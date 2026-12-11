@@ -245,7 +245,7 @@ class SportsAviationSpaceRuntimeTest {
         val runtime = CombatPlatformerVrRuntime()
         runtime.startDefenseStage(2)
         val wave = runtime.startNextWave()
-        assertEquals(1, wave.number)
+        assertEquals(1, wave.waveState.number)
         repeat(8) { runtime.advanceDefense(0.25f) }
         val state = runtime.snapshot().defense
         assertTrue(state.waveState.spawned > 0)

@@ -39,9 +39,9 @@ class PlantDispersalSystemTest {
     @Test fun dispersalModesRespectDistanceAndWaterConnectivity() {
         val s = PlantDispersalSystem().apply {
             registerProfile(PlantSpreadSpeciesProfile("reed", 0f, 100f,
-                preferredBiomes = mapOf(EnvironmentBiome.WETLAND to 1f)))
-            addPatch(PlantSpreadPatch("a", EnvironmentBiome.WETLAND, 0f, 0f, 100f))
-            addPatch(PlantSpreadPatch("b", EnvironmentBiome.WETLAND, 0f, 30f, 100f, waterConnected = false))
+                preferredBiomes = mapOf(EnvironmentBiome.BEACH to 1f)))
+            addPatch(PlantSpreadPatch("a", EnvironmentBiome.BEACH, 0f, 0f, 100f))
+            addPatch(PlantSpreadPatch("b", EnvironmentBiome.BEACH, 0f, 30f, 100f, waterConnected = false))
             addPopulation("a", PlantSpreadPopulation("parent", "reed", 1f, 100f))
             addSeeds("reed", "a", "b", 10f, PlantSpreadMode.WATER)
         }

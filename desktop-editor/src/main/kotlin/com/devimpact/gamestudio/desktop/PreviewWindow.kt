@@ -1134,13 +1134,13 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                     ).forEach { (chain, endName) ->
                         Button(onClick = {
                             runCatching {
-                                canvas.solveRigLimbIk(chain.first.second, chain.first.third, endName,
+                                canvas.solveRigLimbIk(chain.second, chain.third, endName,
                                     ikTargetXUi.toFloatOrNull() ?: error("Enter a valid IK target X."),
                                     ikTargetYUi.toFloatOrNull() ?: error("Enter a valid IK target Y."),
                                     ikTargetZUi.toFloatOrNull() ?: error("Enter a valid IK target Z."))
                                 brushSettingsError = null
                             }.onFailure { brushSettingsError = it.message }
-                        }) { Text(chain.first.first) }
+                        }) { Text(chain.first) }
                     }
                 }
                 Text("HUMAN MOTION LIBRARY — install real keyframed skeletal clips on the selected humanoid rig")

@@ -44,7 +44,8 @@ internal object CharacterValidationValidatorRegistry {
         DiagnosticValidatorDescriptor("morph.weights", DiagnosticCategory.MORPH, "Morph IDs, active weights and base topology.", "Morph state"),
         DiagnosticValidatorDescriptor("facial.blend-shapes", DiagnosticCategory.MORPH, "Facial blend-shape delta arrays and bind correspondence.", "FacialBlendShapeComponent"),
         DiagnosticValidatorDescriptor("materials.range", DiagnosticCategory.MATERIALS, "PBR values and material index ranges.", "CharacterMaterialSetComponent"),
-        DiagnosticValidatorDescriptor("textures.signature", DiagnosticCategory.TEXTURES, "Embedded PNG/JPEG signatures (not full image decoding).", "Embedded texture bytes"),
+        DiagnosticValidatorDescriptor("textures.signature", DiagnosticCategory.TEXTURES, "Embedded PNG/JPEG signatures.", "Embedded texture bytes"),
+        DiagnosticValidatorDescriptor("textures.decode", DiagnosticCategory.TEXTURES, "Full embedded image decoding with resource limits.", "Embedded texture bytes", true),
         DiagnosticValidatorDescriptor("animation.bones", DiagnosticCategory.ANIMATION, "Rig animation track targets and clip timing.", "RigAnimationComponent"),
         DiagnosticValidatorDescriptor("dependencies.references", DiagnosticCategory.ASSET_DEPENDENCIES, "Accessory and weapon target and bone references.", "Attachment metadata"),
         DiagnosticValidatorDescriptor("document.format", DiagnosticCategory.DOCUMENT, "In-memory scene document format version.", "GameObjectSceneDocument")
@@ -362,12 +363,20 @@ internal object CharacterValidationEngine {
                             if(data.isEmpty() || (!png && !jpg)) add("textures.signature","INVALID_TEXTURE_SIGNATURE",
                                 "Invalid embedded texture payload","Texture is empty or does not have a PNG/JPEG file signature.",
                                 DiagnosticSeverity.WARNING,DiagnosticCategory.TEXTURES,obj,"material=" + layer.materialName +
-                                "; slot=" + slot + "; bytes=" + data.size,"PNG/JPEG signature","unrecognized",
-                                "Re-import the image; this signature check is not a full image decode.")
+                                "; slot=" + slot + "; bytes=" + data.size,"PNG/JPEG signature","unrecognized","Re-import the image.")
+                            else {
+                                val decoded = TexturePayloadDecoder.decode(data)
+                                if (!decoded.success) add("textures.decode","TEXTURE_DECODE_FAILED",
+                                    "Texture decoding failed","Recognized image signature but full pixel decoding failed.",
+                                    DiagnosticSeverity.ERROR,DiagnosticCategory.TEXTURES,obj,
+                                    "material=" + layer.materialName + "; slot=" + slot + "; reason=" + decoded.message,
+                                    "Fully decodable PNG/JPEG",decoded.message,"Re-export or re-import the source image.")
+                            }
                         }
                 }
                 check("materials.range",DiagnosticCategory.MATERIALS,set.layers.size,"PBR parameters and material index ranges inspected.")
-                check("textures.signature",DiagnosticCategory.TEXTURES,set.layers.size,"Embedded image byte signatures inspected; image decoding is not claimed.")
+                check("textures.signature",DiagnosticCategory.TEXTURES,set.layers.size,"Embedded image signatures inspected.")
+                check("textures.decode",DiagnosticCategory.TEXTURES,set.layers.size,"Embedded image payloads fully decoded with bounded dimensions.")
             }
             obj.accessory?.characterId?.let { targetId ->
                 val target = byId[targetId]

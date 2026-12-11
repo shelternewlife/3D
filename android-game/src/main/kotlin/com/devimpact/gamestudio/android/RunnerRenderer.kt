@@ -1310,6 +1310,7 @@ class RunnerRenderer(
         val previousViewport = IntArray(4)
         GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, previousFramebuffer, 0)
         GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, previousViewport, 0)
+        try {
         val center = Vec3(frame.player.position.x, frame.player.position.y, frame.player.position.z - 38f)
         val directionLength = kotlin.math.sqrt(sunDirection.x * sunDirection.x + sunDirection.y * sunDirection.y + sunDirection.z * sunDirection.z).coerceAtLeast(0.001f)
         val dx = sunDirection.x / directionLength
@@ -1466,10 +1467,15 @@ class RunnerRenderer(
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
-        GLES30.glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3])
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
+        } finally {
+            // Keep the caller's render target (notably the HDR scene FBO) intact
+            // even if a caster upload or draw fails part-way through the shadow pass.
+            GLES30.glDisable(GLES30.GL_POLYGON_OFFSET_FILL)
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
+            GLES30.glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3])
+        }
     }
 
     private fun syncImportedModel() {

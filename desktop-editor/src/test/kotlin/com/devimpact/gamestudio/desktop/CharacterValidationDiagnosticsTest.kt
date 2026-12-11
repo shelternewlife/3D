@@ -50,6 +50,22 @@ class CharacterValidationDiagnosticsTest {
         assertTrue(report.notVerifiable.any { it.contains("general body skeleton") })
     }
 
+    @Test fun unrelatedFindingDoesNotFailSiblingValidatorInSameCategory() {
+        val character = GameObject(
+            name = "",
+            type = GameObjectType.CHARACTER,
+            mesh = MeshComponent(GameObjectType.CUBE),
+            editableMesh = mesh()
+        )
+        val report = CharacterValidationEngine.validate(
+            GameObjectSceneDocument(objects = listOf(character)),
+            "validator-isolation",
+            1L
+        )
+        assertTrue(report.issues.any { it.validatorId == "character.name" && it.code == "EMPTY_NAME" })
+        assertEquals("PASS", report.checks.single { it.id == "character.ids" }.status)
+    }
+
     @Test fun diagnosticReportCanBeSerializedAsJson() {
         val character = GameObject(
             name = "JSON",

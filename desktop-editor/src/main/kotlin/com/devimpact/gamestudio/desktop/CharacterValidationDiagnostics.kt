@@ -160,8 +160,29 @@ internal object CharacterValidationEngine {
         }
         fun check(id: String, category: DiagnosticCategory, count: Int, summary: String) {
             require(CharacterValidationValidatorRegistry.find(id) != null) { "Unregistered diagnostic validator: $id" }
-            val hasIssues = issues.any { it.validatorId == id || (it.category == category && it.severity != DiagnosticSeverity.NOT_VERIFIED) }
-            checks += DiagnosticCheck(id, category, if (hasIssues) "ISSUES" else "PASS", count, summary)
+            // Several detailed findings intentionally use more specific issue IDs than the
+            // stable validator IDs. Associate those IDs explicitly; category-wide matching
+            // incorrectly made an unrelated validator fail whenever a sibling check found
+            // an issue in the same category (for example, an empty name failing ID checks).
+            val relatedIssueIds = when (id) {
+                "character.ids" -> setOf("character.name", "character.root")
+                "structure.parent" -> setOf("structure.cycle")
+                "mesh.geometry" -> setOf("mesh.presence", "mesh.uv")
+                "mesh.topology" -> setOf("mesh.indices")
+                "skinning.weights" -> setOf("skinning.bind")
+                "facial.skeleton" -> setOf("facial.bind", "facial.skinning")
+                "morph.weights" -> setOf("morph.topology")
+                "materials.range" -> setOf("materials.values")
+                "animation.bones" -> setOf("animation.time")
+                else -> emptySet()
+            }
+            val related = issues.filter { it.validatorId == id || it.validatorId in relatedIssueIds }
+            val status = when {
+                related.any { it.severity in setOf(DiagnosticSeverity.CRITICAL, DiagnosticSeverity.ERROR, DiagnosticSeverity.WARNING) } -> "ISSUES"
+                related.any { it.severity == DiagnosticSeverity.NOT_VERIFIED } -> "NOT_VERIFIED"
+                else -> "PASS"
+            }
+            checks += DiagnosticCheck(id, category, status, count, summary)
         }
         val objects = document.objects
         val byId = objects.associateBy { it.id }

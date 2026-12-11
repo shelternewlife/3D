@@ -77,7 +77,7 @@ object IosXcodeProjectGenerator {
         File(projectBundle, "project.pbxproj").writeText(pbx(name, bundleId, version, repo.canonicalPath, buildNumber), Charsets.UTF_8)
         val schemeDir = File(projectBundle, "xcshareddata/xcschemes").apply { mkdirs() }
         File(schemeDir, "$name.xcscheme").writeText(sharedScheme(name), Charsets.UTF_8)
-        File(appDir, "README-iOS.md").writeText(readme(name, bundleId, orientation, hasManifest), Charsets.UTF_8)
+        File(appDir, "README-iOS.md").writeText(readme(name, bundleId, orientation, hasManifest, root.absolutePath), Charsets.UTF_8)
         File(appDir, "build-ios.sh").writeText(buildScript(name), Charsets.UTF_8)
         File(appDir, "build-ios.sh").setExecutable(true)
         File(appDir, ".gitignore").writeText("build/\nDerivedData/\n*.xcuserstate\nxcuserdata/\n", Charsets.UTF_8)
@@ -300,7 +300,7 @@ struct GameRootView: View {
     @State private var rewardCount = 0
     var body: some View {
         ZStack(alignment: .top) {
-            NativeGameView(runtime: $runtime, score: $score, coins: $coins, speed: $speed, gameOver: $gameOver).ignoresSafeArea()
+            NativeGameView(runtime: ${'.ignoresSafeArea()
             VStack(spacing: 10) {
                 HStack(spacing: 18) {
                     Label("Score: \(score)", systemImage: "star.fill")
@@ -542,7 +542,1317 @@ case "${'$'}MODE" in
     ;;
 esac
 """
-    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean): String {
+    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean, sourceRoot: String): String {
+        val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."
+        return """
+# $name — iPhone and iPad Xcode project
+
+Bundle identifier: $bundle
+Supported devices: iPhone and iPad (TARGETED_DEVICE_FAMILY = 1,2)
+Orientation: $orientation
+Minimum deployment: iOS 15+
+Rendering and physics: SceneKit. Audio: SceneKit and AVFoundation.
+
+Open $name.xcodeproj in Xcode on macOS. Choose an iPhone or iPad simulator and Build. Device signing requires selecting your Apple Development Team in Signing & Capabilities. This generator does not create Apple certificates or provisioning profiles.
+
+This generated host includes the local DevImpactNativeRuntime Swift Package and links the Kotlin Multiplatform DevImpactSharedEngine static framework. Xcode resolves the local package from Packages/DevImpactNativeRuntime. A pre-build phase invokes the Gradle KMP link task for the selected simulator/device architecture, copies the resulting framework into Frameworks, and links it to the app target. Swift imports both modules, creates IosGameSession, forwards touch actions into the shared engine, advances it on SceneKit render frames, and displays score/coins/speed/game-over values from the shared snapshot.
+
+The generated project uses the source repository at: $sourceRoot. Keep that repository available at this path when building, and install Gradle plus Xcode command-line tools on macOS. The KMP framework is rebuilt for the active SDK/configuration; no prebuilt or placeholder framework is committed. $sceneStatus
+Run ./build-ios.sh on macOS with Xcode command-line tools installed.
+""".trimIndent()+"\n"
+    }
+}
+}runtime, score: ${'.ignoresSafeArea()
+            VStack(spacing: 10) {
+                HStack(spacing: 18) {
+                    Label("Score: \(score)", systemImage: "star.fill")
+                    Label("Coins: \(coins)", systemImage: "circle.fill")
+                    Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                    if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
+                }
+                .font(.caption.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if ads.rewardedEnabled && ads.isReady {
+                    Button("Watch ad for reward (+1)") { ads.showRewarded { rewardCount += 1 } }.buttonStyle(.borderedProminent)
+                }
+                if ads.rewardedInterstitialEnabled && ads.isReady {
+                    Button("Watch rewarded interstitial") { ads.showRewardedInterstitial { rewardCount += 1 } }.buttonStyle(.bordered)
+                }
+                if ads.privacyOptionsRequired {
+                    Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
+                }
+                if ads.nativeEnabled, let nativeAd = ads.nativeAd {
+                    DevImpactNativeAdCard(nativeAd: nativeAd).frame(maxWidth: 520).frame(height: 280)
+                }
+                if ads.bannerEnabled && ads.isReady {
+                    DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
+                }
+                if rewardCount > 0 { Text("Ad rewards earned: \(rewardCount)").font(.caption2) }
+            }.padding(.top, 12).padding(.bottom, 4)
+        }
+        .task { ads.start() }
+        .onChange(of: scenePhase) { phase in
+            runtime?.setApplicationActive(phase == .active)
+            if phase == .active { ads.showAppOpenIfAvailable() }
+        }
+        .onChange(of: gameOver) { ended in if ended { ads.showInterstitial() } }
+    }
+}
+struct NativeGameView: UIViewRepresentable {
+    @Binding var runtime: DevImpactSceneRuntime?
+    @Binding var score: Int
+    @Binding var coins: Int
+    @Binding var speed: Float
+    @Binding var gameOver: Bool
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> SCNView {
+        let coordinator = context.coordinator
+        let nativeRuntime = coordinator.runtime
+        runtime = nativeRuntime
+        let view = nativeRuntime.view
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
+            do { try nativeRuntime.loadManifest(at: manifest) }
+            catch { nativeRuntime.onRuntimeError?(error.localizedDescription) }
+        }
+        nativeRuntime.onAction = { [weak coordinator] action in
+            guard let coordinator else { return }
+            coordinator.session.applyAction(action: action)
+        }
+        nativeRuntime.onEngineHUDUpdate = { newScore, newCoins, newSpeed, isGameOver in
+            DispatchQueue.main.async {
+                score = newScore
+                coins = newCoins
+                speed = newSpeed
+                gameOver = isGameOver
+            }
+        }
+        nativeRuntime.startEngineLoop { deltaSeconds in
+            coordinator.session.updateSnapshotJson(deltaSeconds: deltaSeconds)
+        }
+        nativeRuntime.setApplicationActive(true)
+        return view
+    }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.stopEngineLoop()
+        coordinator.runtime.dispose()
+    }
+    final class Coordinator {
+        let runtime = DevImpactSceneRuntime()
+        let session = IosGameSession()
+    }
+}
+""".trimIndent()
+
+    private fun infoPlist(title: String, orientation: String, version: String, adMob: Properties): String {
+        val adsEnabled = adMob.getProperty("admob.ios.enabled", "false").toBoolean()
+        val testMode = adMob.getProperty("admob.testMode", "true").toBoolean()
+        val appId = adMob.getProperty("admob.ios.appId", "").trim().ifBlank { "ca-app-pub-3940256099942544~1458002511" }
+        fun enabled(key: String) = adMob.getProperty("admob.ios.$key.enabled", "false").toBoolean()
+        fun unit(key: String, testId: String): String = if (testMode) testId else adMob.getProperty("admob.ios.$key.unitId", "").trim()
+        val adsPlist = """
+<key>GADApplicationIdentifier</key><string>${xml(if (adsEnabled && !testMode) appId else "ca-app-pub-3940256099942544~1458002511")}</string>
+<key>DevImpactAdMobEnabled</key><${if (adsEnabled) "true" else "false"}/>
+<key>DevImpactAdMobTestMode</key><${if (testMode) "true" else "false"}/>
+<key>DevImpactAdMobBannerEnabled</key><${if (enabled("banner")) "true" else "false"}/>
+<key>DevImpactAdMobBannerUnitId</key><string>${xml(unit("banner", "ca-app-pub-3940256099942544/2435281174"))}</string>
+<key>DevImpactAdMobInterstitialEnabled</key><${if (enabled("interstitial")) "true" else "false"}/>
+<key>DevImpactAdMobInterstitialUnitId</key><string>${xml(unit("interstitial", "ca-app-pub-3940256099942544/4411468910"))}</string>
+<key>DevImpactAdMobRewardedEnabled</key><${if (enabled("rewarded")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedUnitId</key><string>${xml(unit("rewarded", "ca-app-pub-3940256099942544/1712485313"))}</string>
+<key>DevImpactAdMobRewardedInterstitialEnabled</key><${if (enabled("rewardedInterstitial")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
+<key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
+<key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>DevImpactAdMobNativeEnabled</key><${if (enabled("native")) "true" else "false"}/>
+<key>DevImpactAdMobNativeUnitId</key><string>${xml(unit("native", "ca-app-pub-3940256099942544/3986624511"))}</string>
+<key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
+""".trimIndent()
+        val phone = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        val pad = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>${xml(title)}</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>1</string>
+$adsPlist
+<key>LSRequiresIPhoneOS</key><true/>
+<key>MinimumOSVersion</key><string>15.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+<key>UISupportedInterfaceOrientations</key><array>$phone</array>
+<key>UISupportedInterfaceOrientations~ipad</key><array>$pad</array>
+<key>UIRequiresFullScreen</key><false/>
+</dict></plist>
+"""
+    }
+    private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String, buildNumber: Int): String {
+        val ids = (1..50).associateWith { "%024X".format(it) }
+        fun id(n: Int) = ids.getValue(n)
+        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
+            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; "DevImpactSharedEngine.framework" -> "wrapper.framework"; else -> "sourcecode.swift" }
+            val path = if (n == 18) "Frameworks/$p" else p
+            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $path; sourceTree = \"<group>\"; };"
+        }
+        val frameworkBuildScript = """
+set -euo pipefail
+ROOT="${'$'}DEVIMPACT_SOURCE_ROOT"
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "Gradle is required to build the DevImpactSharedEngine KMP framework." >&2
+  exit 1
+fi
+case "${'$'}PLATFORM_NAME" in
+  iphonesimulator)
+    if [[ " ${'$'}ARCHS " == *" arm64 "* ]]; then TARGET=iosSimulatorArm64; else TARGET=iosX64; fi
+    ;;
+  iphoneos) TARGET=iosArm64 ;;
+  *) echo "Unsupported Apple platform: ${'$'}PLATFORM_NAME" >&2; exit 1 ;;
+esac
+case "${'$'}CONFIGURATION" in Debug) GRADLE_CONFIGURATION=debug ;; Release) GRADLE_CONFIGURATION=release ;; *) echo "Unsupported configuration: ${'$'}CONFIGURATION" >&2; exit 1 ;; esac
+(cd "${'$'}ROOT" && gradle ":ios-runtime:link${'$'}{CONFIGURATION}Framework${'$'}TARGET")
+SOURCE_FRAMEWORK="${'$'}ROOT/ios-runtime/build/bin/${'$'}TARGET/${'$'}{GRADLE_CONFIGURATION}Framework/DevImpactSharedEngine.framework"
+DEST_FRAMEWORK="${'$'}SRCROOT/Frameworks/DevImpactSharedEngine.framework"
+if [[ ! -d "${'$'}SOURCE_FRAMEWORK" ]]; then echo "KMP framework output not found: ${'$'}SOURCE_FRAMEWORK" >&2; exit 1; fi
+rm -rf "${'$'}DEST_FRAMEWORK"
+mkdir -p "$(dirname "${'$'}DEST_FRAMEWORK")"
+ditto "${'$'}SOURCE_FRAMEWORK" "${'$'}DEST_FRAMEWORK"
+echo "Linked KMP framework for ${'$'}TARGET (${'$'}CONFIGURATION)."
+""".trimIndent()
+        return """
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+$refs
+${id(20)} = {isa = PBXBuildFile; fileRef = ${id(10)}; };
+${id(21)} = {isa = PBXBuildFile; fileRef = ${id(11)}; };
+${id(23)} = {isa = PBXBuildFile; fileRef = ${id(14)}; };
+${id(24)} = {isa = PBXBuildFile; fileRef = ${id(15)}; };
+${id(25)} = {isa = PBXBuildFile; fileRef = ${id(18)}; };
+${id(26)} = {isa = PBXBuildFile; productRef = ${id(43)}; };
+${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},${id(18)},); sourceTree = "<group>"; };
+${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},); name = Sources; path = $name; sourceTree = "<group>"; };
+${id(3)} = {isa = PBXGroup; children = (${id(13)},${id(14)},${id(15)},); name = Resources; path = $name; sourceTree = "<group>"; };
+${id(16)} = {isa = PBXGroup; children = (${id(17)},); name = Products; sourceTree = "<group>"; };
+${id(17)} = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $name.app; sourceTree = BUILT_PRODUCTS_DIR; };
+${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(41)},${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; packageProductDependencies = (${id(43)},); productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
+${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(32)} = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (${id(23)},${id(24)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (${id(25)},${id(26)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(41)} = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Build and link KMP framework"; outputPaths = ("$(SRCROOT)/Frameworks/DevImpactSharedEngine.framework"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = ${pbxString(frameworkBuildScript)}; };
+${id(42)} = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DevImpactNativeRuntime; };
+${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; productName = DevImpactNativeRuntime; };
+${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
+${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
+${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = $buildNumber; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+}; rootObject = ${id(34)}; }
+""".trimIndent()+"\n"
+    }
+
+    private fun pbxString(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun sharedScheme(name: String) = """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries>
+  <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="00000000000000000000001E" BuildableName="$name.app" BlueprintName="$name" ReferencedContainer="container:$name.xcodeproj"/></BuildActionEntry>
+ </BuildActionEntries></BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
+ <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
+ <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+"""
+    private fun buildScript(name: String) = """#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+MODE="${'$'}{1:-simulator}"
+case "${'$'}MODE" in
+  simulator)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+    ;;
+  device)
+    echo "Configure a valid Apple Team, signing identity and provisioning profile in Xcode before a signed device build." >&2
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData build
+    ;;
+  archive)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -archivePath "build/$name.xcarchive" archive
+    ;;
+  *)
+    echo "Usage: ./build-ios.sh [simulator|device|archive]" >&2
+    exit 2
+    ;;
+esac
+"""
+    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean, sourceRoot: String): String {
+        val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."
+        return """
+# $name — iPhone and iPad Xcode project
+
+Bundle identifier: $bundle
+Supported devices: iPhone and iPad (TARGETED_DEVICE_FAMILY = 1,2)
+Orientation: $orientation
+Minimum deployment: iOS 15+
+Rendering and physics: SceneKit. Audio: SceneKit and AVFoundation.
+
+Open $name.xcodeproj in Xcode on macOS. Choose an iPhone or iPad simulator and Build. Device signing requires selecting your Apple Development Team in Signing & Capabilities. This generator does not create Apple certificates or provisioning profiles.
+
+This generated host includes the local DevImpactNativeRuntime Swift Package and links the Kotlin Multiplatform DevImpactSharedEngine static framework. Xcode resolves the local package from Packages/DevImpactNativeRuntime. A pre-build phase invokes the Gradle KMP link task for the selected simulator/device architecture, copies the resulting framework into Frameworks, and links it to the app target. Swift imports both modules, creates IosGameSession, forwards touch actions into the shared engine, advances it on SceneKit render frames, and displays score/coins/speed/game-over values from the shared snapshot.
+
+The generated project uses the source repository at: $sourceRoot. Keep that repository available at this path when building, and install Gradle plus Xcode command-line tools on macOS. The KMP framework is rebuilt for the active SDK/configuration; no prebuilt or placeholder framework is committed. $sceneStatus
+Run ./build-ios.sh on macOS with Xcode command-line tools installed.
+""".trimIndent()+"\n"
+    }
+}
+}score, coins: ${'.ignoresSafeArea()
+            VStack(spacing: 10) {
+                HStack(spacing: 18) {
+                    Label("Score: \(score)", systemImage: "star.fill")
+                    Label("Coins: \(coins)", systemImage: "circle.fill")
+                    Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                    if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
+                }
+                .font(.caption.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if ads.rewardedEnabled && ads.isReady {
+                    Button("Watch ad for reward (+1)") { ads.showRewarded { rewardCount += 1 } }.buttonStyle(.borderedProminent)
+                }
+                if ads.rewardedInterstitialEnabled && ads.isReady {
+                    Button("Watch rewarded interstitial") { ads.showRewardedInterstitial { rewardCount += 1 } }.buttonStyle(.bordered)
+                }
+                if ads.privacyOptionsRequired {
+                    Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
+                }
+                if ads.nativeEnabled, let nativeAd = ads.nativeAd {
+                    DevImpactNativeAdCard(nativeAd: nativeAd).frame(maxWidth: 520).frame(height: 280)
+                }
+                if ads.bannerEnabled && ads.isReady {
+                    DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
+                }
+                if rewardCount > 0 { Text("Ad rewards earned: \(rewardCount)").font(.caption2) }
+            }.padding(.top, 12).padding(.bottom, 4)
+        }
+        .task { ads.start() }
+        .onChange(of: scenePhase) { phase in
+            runtime?.setApplicationActive(phase == .active)
+            if phase == .active { ads.showAppOpenIfAvailable() }
+        }
+        .onChange(of: gameOver) { ended in if ended { ads.showInterstitial() } }
+    }
+}
+struct NativeGameView: UIViewRepresentable {
+    @Binding var runtime: DevImpactSceneRuntime?
+    @Binding var score: Int
+    @Binding var coins: Int
+    @Binding var speed: Float
+    @Binding var gameOver: Bool
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> SCNView {
+        let coordinator = context.coordinator
+        let nativeRuntime = coordinator.runtime
+        runtime = nativeRuntime
+        let view = nativeRuntime.view
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
+            do { try nativeRuntime.loadManifest(at: manifest) }
+            catch { nativeRuntime.onRuntimeError?(error.localizedDescription) }
+        }
+        nativeRuntime.onAction = { [weak coordinator] action in
+            guard let coordinator else { return }
+            coordinator.session.applyAction(action: action)
+        }
+        nativeRuntime.onEngineHUDUpdate = { newScore, newCoins, newSpeed, isGameOver in
+            DispatchQueue.main.async {
+                score = newScore
+                coins = newCoins
+                speed = newSpeed
+                gameOver = isGameOver
+            }
+        }
+        nativeRuntime.startEngineLoop { deltaSeconds in
+            coordinator.session.updateSnapshotJson(deltaSeconds: deltaSeconds)
+        }
+        nativeRuntime.setApplicationActive(true)
+        return view
+    }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.stopEngineLoop()
+        coordinator.runtime.dispose()
+    }
+    final class Coordinator {
+        let runtime = DevImpactSceneRuntime()
+        let session = IosGameSession()
+    }
+}
+""".trimIndent()
+
+    private fun infoPlist(title: String, orientation: String, version: String, adMob: Properties): String {
+        val adsEnabled = adMob.getProperty("admob.ios.enabled", "false").toBoolean()
+        val testMode = adMob.getProperty("admob.testMode", "true").toBoolean()
+        val appId = adMob.getProperty("admob.ios.appId", "").trim().ifBlank { "ca-app-pub-3940256099942544~1458002511" }
+        fun enabled(key: String) = adMob.getProperty("admob.ios.$key.enabled", "false").toBoolean()
+        fun unit(key: String, testId: String): String = if (testMode) testId else adMob.getProperty("admob.ios.$key.unitId", "").trim()
+        val adsPlist = """
+<key>GADApplicationIdentifier</key><string>${xml(if (adsEnabled && !testMode) appId else "ca-app-pub-3940256099942544~1458002511")}</string>
+<key>DevImpactAdMobEnabled</key><${if (adsEnabled) "true" else "false"}/>
+<key>DevImpactAdMobTestMode</key><${if (testMode) "true" else "false"}/>
+<key>DevImpactAdMobBannerEnabled</key><${if (enabled("banner")) "true" else "false"}/>
+<key>DevImpactAdMobBannerUnitId</key><string>${xml(unit("banner", "ca-app-pub-3940256099942544/2435281174"))}</string>
+<key>DevImpactAdMobInterstitialEnabled</key><${if (enabled("interstitial")) "true" else "false"}/>
+<key>DevImpactAdMobInterstitialUnitId</key><string>${xml(unit("interstitial", "ca-app-pub-3940256099942544/4411468910"))}</string>
+<key>DevImpactAdMobRewardedEnabled</key><${if (enabled("rewarded")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedUnitId</key><string>${xml(unit("rewarded", "ca-app-pub-3940256099942544/1712485313"))}</string>
+<key>DevImpactAdMobRewardedInterstitialEnabled</key><${if (enabled("rewardedInterstitial")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
+<key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
+<key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>DevImpactAdMobNativeEnabled</key><${if (enabled("native")) "true" else "false"}/>
+<key>DevImpactAdMobNativeUnitId</key><string>${xml(unit("native", "ca-app-pub-3940256099942544/3986624511"))}</string>
+<key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
+""".trimIndent()
+        val phone = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        val pad = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>${xml(title)}</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>1</string>
+$adsPlist
+<key>LSRequiresIPhoneOS</key><true/>
+<key>MinimumOSVersion</key><string>15.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+<key>UISupportedInterfaceOrientations</key><array>$phone</array>
+<key>UISupportedInterfaceOrientations~ipad</key><array>$pad</array>
+<key>UIRequiresFullScreen</key><false/>
+</dict></plist>
+"""
+    }
+    private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String, buildNumber: Int): String {
+        val ids = (1..50).associateWith { "%024X".format(it) }
+        fun id(n: Int) = ids.getValue(n)
+        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
+            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; "DevImpactSharedEngine.framework" -> "wrapper.framework"; else -> "sourcecode.swift" }
+            val path = if (n == 18) "Frameworks/$p" else p
+            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $path; sourceTree = \"<group>\"; };"
+        }
+        val frameworkBuildScript = """
+set -euo pipefail
+ROOT="${'$'}DEVIMPACT_SOURCE_ROOT"
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "Gradle is required to build the DevImpactSharedEngine KMP framework." >&2
+  exit 1
+fi
+case "${'$'}PLATFORM_NAME" in
+  iphonesimulator)
+    if [[ " ${'$'}ARCHS " == *" arm64 "* ]]; then TARGET=iosSimulatorArm64; else TARGET=iosX64; fi
+    ;;
+  iphoneos) TARGET=iosArm64 ;;
+  *) echo "Unsupported Apple platform: ${'$'}PLATFORM_NAME" >&2; exit 1 ;;
+esac
+case "${'$'}CONFIGURATION" in Debug) GRADLE_CONFIGURATION=debug ;; Release) GRADLE_CONFIGURATION=release ;; *) echo "Unsupported configuration: ${'$'}CONFIGURATION" >&2; exit 1 ;; esac
+(cd "${'$'}ROOT" && gradle ":ios-runtime:link${'$'}{CONFIGURATION}Framework${'$'}TARGET")
+SOURCE_FRAMEWORK="${'$'}ROOT/ios-runtime/build/bin/${'$'}TARGET/${'$'}{GRADLE_CONFIGURATION}Framework/DevImpactSharedEngine.framework"
+DEST_FRAMEWORK="${'$'}SRCROOT/Frameworks/DevImpactSharedEngine.framework"
+if [[ ! -d "${'$'}SOURCE_FRAMEWORK" ]]; then echo "KMP framework output not found: ${'$'}SOURCE_FRAMEWORK" >&2; exit 1; fi
+rm -rf "${'$'}DEST_FRAMEWORK"
+mkdir -p "$(dirname "${'$'}DEST_FRAMEWORK")"
+ditto "${'$'}SOURCE_FRAMEWORK" "${'$'}DEST_FRAMEWORK"
+echo "Linked KMP framework for ${'$'}TARGET (${'$'}CONFIGURATION)."
+""".trimIndent()
+        return """
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+$refs
+${id(20)} = {isa = PBXBuildFile; fileRef = ${id(10)}; };
+${id(21)} = {isa = PBXBuildFile; fileRef = ${id(11)}; };
+${id(23)} = {isa = PBXBuildFile; fileRef = ${id(14)}; };
+${id(24)} = {isa = PBXBuildFile; fileRef = ${id(15)}; };
+${id(25)} = {isa = PBXBuildFile; fileRef = ${id(18)}; };
+${id(26)} = {isa = PBXBuildFile; productRef = ${id(43)}; };
+${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},${id(18)},); sourceTree = "<group>"; };
+${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},); name = Sources; path = $name; sourceTree = "<group>"; };
+${id(3)} = {isa = PBXGroup; children = (${id(13)},${id(14)},${id(15)},); name = Resources; path = $name; sourceTree = "<group>"; };
+${id(16)} = {isa = PBXGroup; children = (${id(17)},); name = Products; sourceTree = "<group>"; };
+${id(17)} = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $name.app; sourceTree = BUILT_PRODUCTS_DIR; };
+${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(41)},${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; packageProductDependencies = (${id(43)},); productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
+${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(32)} = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (${id(23)},${id(24)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (${id(25)},${id(26)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(41)} = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Build and link KMP framework"; outputPaths = ("$(SRCROOT)/Frameworks/DevImpactSharedEngine.framework"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = ${pbxString(frameworkBuildScript)}; };
+${id(42)} = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DevImpactNativeRuntime; };
+${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; productName = DevImpactNativeRuntime; };
+${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
+${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
+${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = $buildNumber; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+}; rootObject = ${id(34)}; }
+""".trimIndent()+"\n"
+    }
+
+    private fun pbxString(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun sharedScheme(name: String) = """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries>
+  <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="00000000000000000000001E" BuildableName="$name.app" BlueprintName="$name" ReferencedContainer="container:$name.xcodeproj"/></BuildActionEntry>
+ </BuildActionEntries></BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
+ <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
+ <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+"""
+    private fun buildScript(name: String) = """#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+MODE="${'$'}{1:-simulator}"
+case "${'$'}MODE" in
+  simulator)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+    ;;
+  device)
+    echo "Configure a valid Apple Team, signing identity and provisioning profile in Xcode before a signed device build." >&2
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData build
+    ;;
+  archive)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -archivePath "build/$name.xcarchive" archive
+    ;;
+  *)
+    echo "Usage: ./build-ios.sh [simulator|device|archive]" >&2
+    exit 2
+    ;;
+esac
+"""
+    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean, sourceRoot: String): String {
+        val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."
+        return """
+# $name — iPhone and iPad Xcode project
+
+Bundle identifier: $bundle
+Supported devices: iPhone and iPad (TARGETED_DEVICE_FAMILY = 1,2)
+Orientation: $orientation
+Minimum deployment: iOS 15+
+Rendering and physics: SceneKit. Audio: SceneKit and AVFoundation.
+
+Open $name.xcodeproj in Xcode on macOS. Choose an iPhone or iPad simulator and Build. Device signing requires selecting your Apple Development Team in Signing & Capabilities. This generator does not create Apple certificates or provisioning profiles.
+
+This generated host includes the local DevImpactNativeRuntime Swift Package and links the Kotlin Multiplatform DevImpactSharedEngine static framework. Xcode resolves the local package from Packages/DevImpactNativeRuntime. A pre-build phase invokes the Gradle KMP link task for the selected simulator/device architecture, copies the resulting framework into Frameworks, and links it to the app target. Swift imports both modules, creates IosGameSession, forwards touch actions into the shared engine, advances it on SceneKit render frames, and displays score/coins/speed/game-over values from the shared snapshot.
+
+The generated project uses the source repository at: $sourceRoot. Keep that repository available at this path when building, and install Gradle plus Xcode command-line tools on macOS. The KMP framework is rebuilt for the active SDK/configuration; no prebuilt or placeholder framework is committed. $sceneStatus
+Run ./build-ios.sh on macOS with Xcode command-line tools installed.
+""".trimIndent()+"\n"
+    }
+}
+}coins, speed: ${'.ignoresSafeArea()
+            VStack(spacing: 10) {
+                HStack(spacing: 18) {
+                    Label("Score: \(score)", systemImage: "star.fill")
+                    Label("Coins: \(coins)", systemImage: "circle.fill")
+                    Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                    if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
+                }
+                .font(.caption.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if ads.rewardedEnabled && ads.isReady {
+                    Button("Watch ad for reward (+1)") { ads.showRewarded { rewardCount += 1 } }.buttonStyle(.borderedProminent)
+                }
+                if ads.rewardedInterstitialEnabled && ads.isReady {
+                    Button("Watch rewarded interstitial") { ads.showRewardedInterstitial { rewardCount += 1 } }.buttonStyle(.bordered)
+                }
+                if ads.privacyOptionsRequired {
+                    Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
+                }
+                if ads.nativeEnabled, let nativeAd = ads.nativeAd {
+                    DevImpactNativeAdCard(nativeAd: nativeAd).frame(maxWidth: 520).frame(height: 280)
+                }
+                if ads.bannerEnabled && ads.isReady {
+                    DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
+                }
+                if rewardCount > 0 { Text("Ad rewards earned: \(rewardCount)").font(.caption2) }
+            }.padding(.top, 12).padding(.bottom, 4)
+        }
+        .task { ads.start() }
+        .onChange(of: scenePhase) { phase in
+            runtime?.setApplicationActive(phase == .active)
+            if phase == .active { ads.showAppOpenIfAvailable() }
+        }
+        .onChange(of: gameOver) { ended in if ended { ads.showInterstitial() } }
+    }
+}
+struct NativeGameView: UIViewRepresentable {
+    @Binding var runtime: DevImpactSceneRuntime?
+    @Binding var score: Int
+    @Binding var coins: Int
+    @Binding var speed: Float
+    @Binding var gameOver: Bool
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> SCNView {
+        let coordinator = context.coordinator
+        let nativeRuntime = coordinator.runtime
+        runtime = nativeRuntime
+        let view = nativeRuntime.view
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
+            do { try nativeRuntime.loadManifest(at: manifest) }
+            catch { nativeRuntime.onRuntimeError?(error.localizedDescription) }
+        }
+        nativeRuntime.onAction = { [weak coordinator] action in
+            guard let coordinator else { return }
+            coordinator.session.applyAction(action: action)
+        }
+        nativeRuntime.onEngineHUDUpdate = { newScore, newCoins, newSpeed, isGameOver in
+            DispatchQueue.main.async {
+                score = newScore
+                coins = newCoins
+                speed = newSpeed
+                gameOver = isGameOver
+            }
+        }
+        nativeRuntime.startEngineLoop { deltaSeconds in
+            coordinator.session.updateSnapshotJson(deltaSeconds: deltaSeconds)
+        }
+        nativeRuntime.setApplicationActive(true)
+        return view
+    }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.stopEngineLoop()
+        coordinator.runtime.dispose()
+    }
+    final class Coordinator {
+        let runtime = DevImpactSceneRuntime()
+        let session = IosGameSession()
+    }
+}
+""".trimIndent()
+
+    private fun infoPlist(title: String, orientation: String, version: String, adMob: Properties): String {
+        val adsEnabled = adMob.getProperty("admob.ios.enabled", "false").toBoolean()
+        val testMode = adMob.getProperty("admob.testMode", "true").toBoolean()
+        val appId = adMob.getProperty("admob.ios.appId", "").trim().ifBlank { "ca-app-pub-3940256099942544~1458002511" }
+        fun enabled(key: String) = adMob.getProperty("admob.ios.$key.enabled", "false").toBoolean()
+        fun unit(key: String, testId: String): String = if (testMode) testId else adMob.getProperty("admob.ios.$key.unitId", "").trim()
+        val adsPlist = """
+<key>GADApplicationIdentifier</key><string>${xml(if (adsEnabled && !testMode) appId else "ca-app-pub-3940256099942544~1458002511")}</string>
+<key>DevImpactAdMobEnabled</key><${if (adsEnabled) "true" else "false"}/>
+<key>DevImpactAdMobTestMode</key><${if (testMode) "true" else "false"}/>
+<key>DevImpactAdMobBannerEnabled</key><${if (enabled("banner")) "true" else "false"}/>
+<key>DevImpactAdMobBannerUnitId</key><string>${xml(unit("banner", "ca-app-pub-3940256099942544/2435281174"))}</string>
+<key>DevImpactAdMobInterstitialEnabled</key><${if (enabled("interstitial")) "true" else "false"}/>
+<key>DevImpactAdMobInterstitialUnitId</key><string>${xml(unit("interstitial", "ca-app-pub-3940256099942544/4411468910"))}</string>
+<key>DevImpactAdMobRewardedEnabled</key><${if (enabled("rewarded")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedUnitId</key><string>${xml(unit("rewarded", "ca-app-pub-3940256099942544/1712485313"))}</string>
+<key>DevImpactAdMobRewardedInterstitialEnabled</key><${if (enabled("rewardedInterstitial")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
+<key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
+<key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>DevImpactAdMobNativeEnabled</key><${if (enabled("native")) "true" else "false"}/>
+<key>DevImpactAdMobNativeUnitId</key><string>${xml(unit("native", "ca-app-pub-3940256099942544/3986624511"))}</string>
+<key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
+""".trimIndent()
+        val phone = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        val pad = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>${xml(title)}</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>1</string>
+$adsPlist
+<key>LSRequiresIPhoneOS</key><true/>
+<key>MinimumOSVersion</key><string>15.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+<key>UISupportedInterfaceOrientations</key><array>$phone</array>
+<key>UISupportedInterfaceOrientations~ipad</key><array>$pad</array>
+<key>UIRequiresFullScreen</key><false/>
+</dict></plist>
+"""
+    }
+    private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String, buildNumber: Int): String {
+        val ids = (1..50).associateWith { "%024X".format(it) }
+        fun id(n: Int) = ids.getValue(n)
+        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
+            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; "DevImpactSharedEngine.framework" -> "wrapper.framework"; else -> "sourcecode.swift" }
+            val path = if (n == 18) "Frameworks/$p" else p
+            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $path; sourceTree = \"<group>\"; };"
+        }
+        val frameworkBuildScript = """
+set -euo pipefail
+ROOT="${'$'}DEVIMPACT_SOURCE_ROOT"
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "Gradle is required to build the DevImpactSharedEngine KMP framework." >&2
+  exit 1
+fi
+case "${'$'}PLATFORM_NAME" in
+  iphonesimulator)
+    if [[ " ${'$'}ARCHS " == *" arm64 "* ]]; then TARGET=iosSimulatorArm64; else TARGET=iosX64; fi
+    ;;
+  iphoneos) TARGET=iosArm64 ;;
+  *) echo "Unsupported Apple platform: ${'$'}PLATFORM_NAME" >&2; exit 1 ;;
+esac
+case "${'$'}CONFIGURATION" in Debug) GRADLE_CONFIGURATION=debug ;; Release) GRADLE_CONFIGURATION=release ;; *) echo "Unsupported configuration: ${'$'}CONFIGURATION" >&2; exit 1 ;; esac
+(cd "${'$'}ROOT" && gradle ":ios-runtime:link${'$'}{CONFIGURATION}Framework${'$'}TARGET")
+SOURCE_FRAMEWORK="${'$'}ROOT/ios-runtime/build/bin/${'$'}TARGET/${'$'}{GRADLE_CONFIGURATION}Framework/DevImpactSharedEngine.framework"
+DEST_FRAMEWORK="${'$'}SRCROOT/Frameworks/DevImpactSharedEngine.framework"
+if [[ ! -d "${'$'}SOURCE_FRAMEWORK" ]]; then echo "KMP framework output not found: ${'$'}SOURCE_FRAMEWORK" >&2; exit 1; fi
+rm -rf "${'$'}DEST_FRAMEWORK"
+mkdir -p "$(dirname "${'$'}DEST_FRAMEWORK")"
+ditto "${'$'}SOURCE_FRAMEWORK" "${'$'}DEST_FRAMEWORK"
+echo "Linked KMP framework for ${'$'}TARGET (${'$'}CONFIGURATION)."
+""".trimIndent()
+        return """
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+$refs
+${id(20)} = {isa = PBXBuildFile; fileRef = ${id(10)}; };
+${id(21)} = {isa = PBXBuildFile; fileRef = ${id(11)}; };
+${id(23)} = {isa = PBXBuildFile; fileRef = ${id(14)}; };
+${id(24)} = {isa = PBXBuildFile; fileRef = ${id(15)}; };
+${id(25)} = {isa = PBXBuildFile; fileRef = ${id(18)}; };
+${id(26)} = {isa = PBXBuildFile; productRef = ${id(43)}; };
+${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},${id(18)},); sourceTree = "<group>"; };
+${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},); name = Sources; path = $name; sourceTree = "<group>"; };
+${id(3)} = {isa = PBXGroup; children = (${id(13)},${id(14)},${id(15)},); name = Resources; path = $name; sourceTree = "<group>"; };
+${id(16)} = {isa = PBXGroup; children = (${id(17)},); name = Products; sourceTree = "<group>"; };
+${id(17)} = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $name.app; sourceTree = BUILT_PRODUCTS_DIR; };
+${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(41)},${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; packageProductDependencies = (${id(43)},); productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
+${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(32)} = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (${id(23)},${id(24)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (${id(25)},${id(26)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(41)} = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Build and link KMP framework"; outputPaths = ("$(SRCROOT)/Frameworks/DevImpactSharedEngine.framework"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = ${pbxString(frameworkBuildScript)}; };
+${id(42)} = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DevImpactNativeRuntime; };
+${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; productName = DevImpactNativeRuntime; };
+${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
+${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
+${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = $buildNumber; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+}; rootObject = ${id(34)}; }
+""".trimIndent()+"\n"
+    }
+
+    private fun pbxString(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun sharedScheme(name: String) = """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries>
+  <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="00000000000000000000001E" BuildableName="$name.app" BlueprintName="$name" ReferencedContainer="container:$name.xcodeproj"/></BuildActionEntry>
+ </BuildActionEntries></BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
+ <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
+ <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+"""
+    private fun buildScript(name: String) = """#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+MODE="${'$'}{1:-simulator}"
+case "${'$'}MODE" in
+  simulator)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+    ;;
+  device)
+    echo "Configure a valid Apple Team, signing identity and provisioning profile in Xcode before a signed device build." >&2
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData build
+    ;;
+  archive)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -archivePath "build/$name.xcarchive" archive
+    ;;
+  *)
+    echo "Usage: ./build-ios.sh [simulator|device|archive]" >&2
+    exit 2
+    ;;
+esac
+"""
+    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean, sourceRoot: String): String {
+        val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."
+        return """
+# $name — iPhone and iPad Xcode project
+
+Bundle identifier: $bundle
+Supported devices: iPhone and iPad (TARGETED_DEVICE_FAMILY = 1,2)
+Orientation: $orientation
+Minimum deployment: iOS 15+
+Rendering and physics: SceneKit. Audio: SceneKit and AVFoundation.
+
+Open $name.xcodeproj in Xcode on macOS. Choose an iPhone or iPad simulator and Build. Device signing requires selecting your Apple Development Team in Signing & Capabilities. This generator does not create Apple certificates or provisioning profiles.
+
+This generated host includes the local DevImpactNativeRuntime Swift Package and links the Kotlin Multiplatform DevImpactSharedEngine static framework. Xcode resolves the local package from Packages/DevImpactNativeRuntime. A pre-build phase invokes the Gradle KMP link task for the selected simulator/device architecture, copies the resulting framework into Frameworks, and links it to the app target. Swift imports both modules, creates IosGameSession, forwards touch actions into the shared engine, advances it on SceneKit render frames, and displays score/coins/speed/game-over values from the shared snapshot.
+
+The generated project uses the source repository at: $sourceRoot. Keep that repository available at this path when building, and install Gradle plus Xcode command-line tools on macOS. The KMP framework is rebuilt for the active SDK/configuration; no prebuilt or placeholder framework is committed. $sceneStatus
+Run ./build-ios.sh on macOS with Xcode command-line tools installed.
+""".trimIndent()+"\n"
+    }
+}
+}speed, gameOver: ${'.ignoresSafeArea()
+            VStack(spacing: 10) {
+                HStack(spacing: 18) {
+                    Label("Score: \(score)", systemImage: "star.fill")
+                    Label("Coins: \(coins)", systemImage: "circle.fill")
+                    Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                    if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
+                }
+                .font(.caption.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if ads.rewardedEnabled && ads.isReady {
+                    Button("Watch ad for reward (+1)") { ads.showRewarded { rewardCount += 1 } }.buttonStyle(.borderedProminent)
+                }
+                if ads.rewardedInterstitialEnabled && ads.isReady {
+                    Button("Watch rewarded interstitial") { ads.showRewardedInterstitial { rewardCount += 1 } }.buttonStyle(.bordered)
+                }
+                if ads.privacyOptionsRequired {
+                    Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
+                }
+                if ads.nativeEnabled, let nativeAd = ads.nativeAd {
+                    DevImpactNativeAdCard(nativeAd: nativeAd).frame(maxWidth: 520).frame(height: 280)
+                }
+                if ads.bannerEnabled && ads.isReady {
+                    DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
+                }
+                if rewardCount > 0 { Text("Ad rewards earned: \(rewardCount)").font(.caption2) }
+            }.padding(.top, 12).padding(.bottom, 4)
+        }
+        .task { ads.start() }
+        .onChange(of: scenePhase) { phase in
+            runtime?.setApplicationActive(phase == .active)
+            if phase == .active { ads.showAppOpenIfAvailable() }
+        }
+        .onChange(of: gameOver) { ended in if ended { ads.showInterstitial() } }
+    }
+}
+struct NativeGameView: UIViewRepresentable {
+    @Binding var runtime: DevImpactSceneRuntime?
+    @Binding var score: Int
+    @Binding var coins: Int
+    @Binding var speed: Float
+    @Binding var gameOver: Bool
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> SCNView {
+        let coordinator = context.coordinator
+        let nativeRuntime = coordinator.runtime
+        runtime = nativeRuntime
+        let view = nativeRuntime.view
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
+            do { try nativeRuntime.loadManifest(at: manifest) }
+            catch { nativeRuntime.onRuntimeError?(error.localizedDescription) }
+        }
+        nativeRuntime.onAction = { [weak coordinator] action in
+            guard let coordinator else { return }
+            coordinator.session.applyAction(action: action)
+        }
+        nativeRuntime.onEngineHUDUpdate = { newScore, newCoins, newSpeed, isGameOver in
+            DispatchQueue.main.async {
+                score = newScore
+                coins = newCoins
+                speed = newSpeed
+                gameOver = isGameOver
+            }
+        }
+        nativeRuntime.startEngineLoop { deltaSeconds in
+            coordinator.session.updateSnapshotJson(deltaSeconds: deltaSeconds)
+        }
+        nativeRuntime.setApplicationActive(true)
+        return view
+    }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.stopEngineLoop()
+        coordinator.runtime.dispose()
+    }
+    final class Coordinator {
+        let runtime = DevImpactSceneRuntime()
+        let session = IosGameSession()
+    }
+}
+""".trimIndent()
+
+    private fun infoPlist(title: String, orientation: String, version: String, adMob: Properties): String {
+        val adsEnabled = adMob.getProperty("admob.ios.enabled", "false").toBoolean()
+        val testMode = adMob.getProperty("admob.testMode", "true").toBoolean()
+        val appId = adMob.getProperty("admob.ios.appId", "").trim().ifBlank { "ca-app-pub-3940256099942544~1458002511" }
+        fun enabled(key: String) = adMob.getProperty("admob.ios.$key.enabled", "false").toBoolean()
+        fun unit(key: String, testId: String): String = if (testMode) testId else adMob.getProperty("admob.ios.$key.unitId", "").trim()
+        val adsPlist = """
+<key>GADApplicationIdentifier</key><string>${xml(if (adsEnabled && !testMode) appId else "ca-app-pub-3940256099942544~1458002511")}</string>
+<key>DevImpactAdMobEnabled</key><${if (adsEnabled) "true" else "false"}/>
+<key>DevImpactAdMobTestMode</key><${if (testMode) "true" else "false"}/>
+<key>DevImpactAdMobBannerEnabled</key><${if (enabled("banner")) "true" else "false"}/>
+<key>DevImpactAdMobBannerUnitId</key><string>${xml(unit("banner", "ca-app-pub-3940256099942544/2435281174"))}</string>
+<key>DevImpactAdMobInterstitialEnabled</key><${if (enabled("interstitial")) "true" else "false"}/>
+<key>DevImpactAdMobInterstitialUnitId</key><string>${xml(unit("interstitial", "ca-app-pub-3940256099942544/4411468910"))}</string>
+<key>DevImpactAdMobRewardedEnabled</key><${if (enabled("rewarded")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedUnitId</key><string>${xml(unit("rewarded", "ca-app-pub-3940256099942544/1712485313"))}</string>
+<key>DevImpactAdMobRewardedInterstitialEnabled</key><${if (enabled("rewardedInterstitial")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
+<key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
+<key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>DevImpactAdMobNativeEnabled</key><${if (enabled("native")) "true" else "false"}/>
+<key>DevImpactAdMobNativeUnitId</key><string>${xml(unit("native", "ca-app-pub-3940256099942544/3986624511"))}</string>
+<key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
+""".trimIndent()
+        val phone = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        val pad = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>${xml(title)}</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>1</string>
+$adsPlist
+<key>LSRequiresIPhoneOS</key><true/>
+<key>MinimumOSVersion</key><string>15.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+<key>UISupportedInterfaceOrientations</key><array>$phone</array>
+<key>UISupportedInterfaceOrientations~ipad</key><array>$pad</array>
+<key>UIRequiresFullScreen</key><false/>
+</dict></plist>
+"""
+    }
+    private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String, buildNumber: Int): String {
+        val ids = (1..50).associateWith { "%024X".format(it) }
+        fun id(n: Int) = ids.getValue(n)
+        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
+            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; "DevImpactSharedEngine.framework" -> "wrapper.framework"; else -> "sourcecode.swift" }
+            val path = if (n == 18) "Frameworks/$p" else p
+            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $path; sourceTree = \"<group>\"; };"
+        }
+        val frameworkBuildScript = """
+set -euo pipefail
+ROOT="${'$'}DEVIMPACT_SOURCE_ROOT"
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "Gradle is required to build the DevImpactSharedEngine KMP framework." >&2
+  exit 1
+fi
+case "${'$'}PLATFORM_NAME" in
+  iphonesimulator)
+    if [[ " ${'$'}ARCHS " == *" arm64 "* ]]; then TARGET=iosSimulatorArm64; else TARGET=iosX64; fi
+    ;;
+  iphoneos) TARGET=iosArm64 ;;
+  *) echo "Unsupported Apple platform: ${'$'}PLATFORM_NAME" >&2; exit 1 ;;
+esac
+case "${'$'}CONFIGURATION" in Debug) GRADLE_CONFIGURATION=debug ;; Release) GRADLE_CONFIGURATION=release ;; *) echo "Unsupported configuration: ${'$'}CONFIGURATION" >&2; exit 1 ;; esac
+(cd "${'$'}ROOT" && gradle ":ios-runtime:link${'$'}{CONFIGURATION}Framework${'$'}TARGET")
+SOURCE_FRAMEWORK="${'$'}ROOT/ios-runtime/build/bin/${'$'}TARGET/${'$'}{GRADLE_CONFIGURATION}Framework/DevImpactSharedEngine.framework"
+DEST_FRAMEWORK="${'$'}SRCROOT/Frameworks/DevImpactSharedEngine.framework"
+if [[ ! -d "${'$'}SOURCE_FRAMEWORK" ]]; then echo "KMP framework output not found: ${'$'}SOURCE_FRAMEWORK" >&2; exit 1; fi
+rm -rf "${'$'}DEST_FRAMEWORK"
+mkdir -p "$(dirname "${'$'}DEST_FRAMEWORK")"
+ditto "${'$'}SOURCE_FRAMEWORK" "${'$'}DEST_FRAMEWORK"
+echo "Linked KMP framework for ${'$'}TARGET (${'$'}CONFIGURATION)."
+""".trimIndent()
+        return """
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+$refs
+${id(20)} = {isa = PBXBuildFile; fileRef = ${id(10)}; };
+${id(21)} = {isa = PBXBuildFile; fileRef = ${id(11)}; };
+${id(23)} = {isa = PBXBuildFile; fileRef = ${id(14)}; };
+${id(24)} = {isa = PBXBuildFile; fileRef = ${id(15)}; };
+${id(25)} = {isa = PBXBuildFile; fileRef = ${id(18)}; };
+${id(26)} = {isa = PBXBuildFile; productRef = ${id(43)}; };
+${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},${id(18)},); sourceTree = "<group>"; };
+${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},); name = Sources; path = $name; sourceTree = "<group>"; };
+${id(3)} = {isa = PBXGroup; children = (${id(13)},${id(14)},${id(15)},); name = Resources; path = $name; sourceTree = "<group>"; };
+${id(16)} = {isa = PBXGroup; children = (${id(17)},); name = Products; sourceTree = "<group>"; };
+${id(17)} = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $name.app; sourceTree = BUILT_PRODUCTS_DIR; };
+${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(41)},${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; packageProductDependencies = (${id(43)},); productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
+${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(32)} = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (${id(23)},${id(24)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (${id(25)},${id(26)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(41)} = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Build and link KMP framework"; outputPaths = ("$(SRCROOT)/Frameworks/DevImpactSharedEngine.framework"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = ${pbxString(frameworkBuildScript)}; };
+${id(42)} = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DevImpactNativeRuntime; };
+${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; productName = DevImpactNativeRuntime; };
+${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
+${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
+${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = $buildNumber; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+}; rootObject = ${id(34)}; }
+""".trimIndent()+"\n"
+    }
+
+    private fun pbxString(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun sharedScheme(name: String) = """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries>
+  <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="00000000000000000000001E" BuildableName="$name.app" BlueprintName="$name" ReferencedContainer="container:$name.xcodeproj"/></BuildActionEntry>
+ </BuildActionEntries></BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
+ <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
+ <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+"""
+    private fun buildScript(name: String) = """#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+MODE="${'$'}{1:-simulator}"
+case "${'$'}MODE" in
+  simulator)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+    ;;
+  device)
+    echo "Configure a valid Apple Team, signing identity and provisioning profile in Xcode before a signed device build." >&2
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData build
+    ;;
+  archive)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -archivePath "build/$name.xcarchive" archive
+    ;;
+  *)
+    echo "Usage: ./build-ios.sh [simulator|device|archive]" >&2
+    exit 2
+    ;;
+esac
+"""
+    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean, sourceRoot: String): String {
+        val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."
+        return """
+# $name — iPhone and iPad Xcode project
+
+Bundle identifier: $bundle
+Supported devices: iPhone and iPad (TARGETED_DEVICE_FAMILY = 1,2)
+Orientation: $orientation
+Minimum deployment: iOS 15+
+Rendering and physics: SceneKit. Audio: SceneKit and AVFoundation.
+
+Open $name.xcodeproj in Xcode on macOS. Choose an iPhone or iPad simulator and Build. Device signing requires selecting your Apple Development Team in Signing & Capabilities. This generator does not create Apple certificates or provisioning profiles.
+
+This generated host includes the local DevImpactNativeRuntime Swift Package and links the Kotlin Multiplatform DevImpactSharedEngine static framework. Xcode resolves the local package from Packages/DevImpactNativeRuntime. A pre-build phase invokes the Gradle KMP link task for the selected simulator/device architecture, copies the resulting framework into Frameworks, and links it to the app target. Swift imports both modules, creates IosGameSession, forwards touch actions into the shared engine, advances it on SceneKit render frames, and displays score/coins/speed/game-over values from the shared snapshot.
+
+The generated project uses the source repository at: $sourceRoot. Keep that repository available at this path when building, and install Gradle plus Xcode command-line tools on macOS. The KMP framework is rebuilt for the active SDK/configuration; no prebuilt or placeholder framework is committed. $sceneStatus
+Run ./build-ios.sh on macOS with Xcode command-line tools installed.
+""".trimIndent()+"\n"
+    }
+}
+}gameOver).ignoresSafeArea()
+            VStack(spacing: 10) {
+                HStack(spacing: 18) {
+                    Label("Score: \(score)", systemImage: "star.fill")
+                    Label("Coins: \(coins)", systemImage: "circle.fill")
+                    Label(String(format: "Speed: %.1f", speed), systemImage: "speedometer")
+                    if gameOver { Text("GAME OVER").bold().foregroundColor(.red) }
+                }
+                .font(.caption.bold()).padding(12).background(.ultraThinMaterial, in: Capsule())
+                Spacer()
+                if ads.rewardedEnabled && ads.isReady {
+                    Button("Watch ad for reward (+1)") { ads.showRewarded { rewardCount += 1 } }.buttonStyle(.borderedProminent)
+                }
+                if ads.rewardedInterstitialEnabled && ads.isReady {
+                    Button("Watch rewarded interstitial") { ads.showRewardedInterstitial { rewardCount += 1 } }.buttonStyle(.bordered)
+                }
+                if ads.privacyOptionsRequired {
+                    Button("Privacy options") { Task { await ads.showPrivacyOptions() } }.buttonStyle(.bordered)
+                }
+                if ads.nativeEnabled, let nativeAd = ads.nativeAd {
+                    DevImpactNativeAdCard(nativeAd: nativeAd).frame(maxWidth: 520).frame(height: 280)
+                }
+                if ads.bannerEnabled && ads.isReady {
+                    DevImpactBannerView(adUnitID: ads.bannerUnitID).frame(height: 60)
+                }
+                if rewardCount > 0 { Text("Ad rewards earned: \(rewardCount)").font(.caption2) }
+            }.padding(.top, 12).padding(.bottom, 4)
+        }
+        .task { ads.start() }
+        .onChange(of: scenePhase) { phase in
+            runtime?.setApplicationActive(phase == .active)
+            if phase == .active { ads.showAppOpenIfAvailable() }
+        }
+        .onChange(of: gameOver) { ended in if ended { ads.showInterstitial() } }
+    }
+}
+struct NativeGameView: UIViewRepresentable {
+    @Binding var runtime: DevImpactSceneRuntime?
+    @Binding var score: Int
+    @Binding var coins: Int
+    @Binding var speed: Float
+    @Binding var gameOver: Bool
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeUIView(context: Context) -> SCNView {
+        let coordinator = context.coordinator
+        let nativeRuntime = coordinator.runtime
+        runtime = nativeRuntime
+        let view = nativeRuntime.view
+        view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        if let manifest = Bundle.main.url(forResource: "scene", withExtension: "json", subdirectory: "ProjectAssets") {
+            do { try nativeRuntime.loadManifest(at: manifest) }
+            catch { nativeRuntime.onRuntimeError?(error.localizedDescription) }
+        }
+        nativeRuntime.onAction = { [weak coordinator] action in
+            guard let coordinator else { return }
+            coordinator.session.applyAction(action: action)
+        }
+        nativeRuntime.onEngineHUDUpdate = { newScore, newCoins, newSpeed, isGameOver in
+            DispatchQueue.main.async {
+                score = newScore
+                coins = newCoins
+                speed = newSpeed
+                gameOver = isGameOver
+            }
+        }
+        nativeRuntime.startEngineLoop { deltaSeconds in
+            coordinator.session.updateSnapshotJson(deltaSeconds: deltaSeconds)
+        }
+        nativeRuntime.setApplicationActive(true)
+        return view
+    }
+    func updateUIView(_ uiView: SCNView, context: Context) {}
+    static func dismantleUIView(_ uiView: SCNView, coordinator: Coordinator) {
+        coordinator.runtime.stopEngineLoop()
+        coordinator.runtime.dispose()
+    }
+    final class Coordinator {
+        let runtime = DevImpactSceneRuntime()
+        let session = IosGameSession()
+    }
+}
+""".trimIndent()
+
+    private fun infoPlist(title: String, orientation: String, version: String, adMob: Properties): String {
+        val adsEnabled = adMob.getProperty("admob.ios.enabled", "false").toBoolean()
+        val testMode = adMob.getProperty("admob.testMode", "true").toBoolean()
+        val appId = adMob.getProperty("admob.ios.appId", "").trim().ifBlank { "ca-app-pub-3940256099942544~1458002511" }
+        fun enabled(key: String) = adMob.getProperty("admob.ios.$key.enabled", "false").toBoolean()
+        fun unit(key: String, testId: String): String = if (testMode) testId else adMob.getProperty("admob.ios.$key.unitId", "").trim()
+        val adsPlist = """
+<key>GADApplicationIdentifier</key><string>${xml(if (adsEnabled && !testMode) appId else "ca-app-pub-3940256099942544~1458002511")}</string>
+<key>DevImpactAdMobEnabled</key><${if (adsEnabled) "true" else "false"}/>
+<key>DevImpactAdMobTestMode</key><${if (testMode) "true" else "false"}/>
+<key>DevImpactAdMobBannerEnabled</key><${if (enabled("banner")) "true" else "false"}/>
+<key>DevImpactAdMobBannerUnitId</key><string>${xml(unit("banner", "ca-app-pub-3940256099942544/2435281174"))}</string>
+<key>DevImpactAdMobInterstitialEnabled</key><${if (enabled("interstitial")) "true" else "false"}/>
+<key>DevImpactAdMobInterstitialUnitId</key><string>${xml(unit("interstitial", "ca-app-pub-3940256099942544/4411468910"))}</string>
+<key>DevImpactAdMobRewardedEnabled</key><${if (enabled("rewarded")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedUnitId</key><string>${xml(unit("rewarded", "ca-app-pub-3940256099942544/1712485313"))}</string>
+<key>DevImpactAdMobRewardedInterstitialEnabled</key><${if (enabled("rewardedInterstitial")) "true" else "false"}/>
+<key>DevImpactAdMobRewardedInterstitialUnitId</key><string>${xml(unit("rewardedInterstitial", "ca-app-pub-3940256099942544/6978759866"))}</string>
+<key>DevImpactAdMobAppOpenEnabled</key><${if (enabled("appOpen")) "true" else "false"}/>
+<key>DevImpactAdMobAppOpenUnitId</key><string>${xml(unit("appOpen", "ca-app-pub-3940256099942544/5575463023"))}</string>
+<key>DevImpactAdMobNativeEnabled</key><${if (enabled("native")) "true" else "false"}/>
+<key>DevImpactAdMobNativeUnitId</key><string>${xml(unit("native", "ca-app-pub-3940256099942544/3986624511"))}</string>
+<key>SKAdNetworkItems</key><array><dict><key>SKAdNetworkIdentifier</key><string>cstr6suwn9.skadnetwork</string></dict></array>
+""".trimIndent()
+        val phone = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        val pad = when(orientation) {
+            "portrait" -> "<string>UIInterfaceOrientationPortrait</string>"
+            "landscape" -> "<string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+            else -> "<string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string>"
+        }
+        return """<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleDisplayName</key><string>${xml(title)}</string>
+<key>CFBundleExecutable</key><string>$(EXECUTABLE_NAME)</string>
+<key>CFBundleIdentifier</key><string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+<key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>1</string>
+$adsPlist
+<key>LSRequiresIPhoneOS</key><true/>
+<key>MinimumOSVersion</key><string>15.0</string>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UILaunchScreen</key><dict/>
+<key>UIApplicationSupportsIndirectInputEvents</key><true/>
+<key>UISupportedInterfaceOrientations</key><array>$phone</array>
+<key>UISupportedInterfaceOrientations~ipad</key><array>$pad</array>
+<key>UIRequiresFullScreen</key><false/>
+</dict></plist>
+"""
+    }
+    private fun xml(s: String) = s.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+
+    private fun pbx(name: String, bundle: String, version: String, sourceRoot: String, buildNumber: Int): String {
+        val ids = (1..50).associateWith { "%024X".format(it) }
+        fun id(n: Int) = ids.getValue(n)
+        val refs = listOf(10 to "App.swift",11 to "ContentView.swift",13 to "Info.plist",14 to "Assets.xcassets",15 to "ProjectAssets",18 to "DevImpactSharedEngine.framework").joinToString("\n") { (n,p) ->
+            val type = when(p) { "Info.plist" -> "text.plist.xml"; "Assets.xcassets" -> "folder.assetcatalog"; "ProjectAssets" -> "folder"; "DevImpactSharedEngine.framework" -> "wrapper.framework"; else -> "sourcecode.swift" }
+            val path = if (n == 18) "Frameworks/$p" else p
+            "${id(n)} = {isa = PBXFileReference; lastKnownFileType = $type; path = $path; sourceTree = \"<group>\"; };"
+        }
+        val frameworkBuildScript = """
+set -euo pipefail
+ROOT="${'$'}DEVIMPACT_SOURCE_ROOT"
+if ! command -v gradle >/dev/null 2>&1; then
+  echo "Gradle is required to build the DevImpactSharedEngine KMP framework." >&2
+  exit 1
+fi
+case "${'$'}PLATFORM_NAME" in
+  iphonesimulator)
+    if [[ " ${'$'}ARCHS " == *" arm64 "* ]]; then TARGET=iosSimulatorArm64; else TARGET=iosX64; fi
+    ;;
+  iphoneos) TARGET=iosArm64 ;;
+  *) echo "Unsupported Apple platform: ${'$'}PLATFORM_NAME" >&2; exit 1 ;;
+esac
+case "${'$'}CONFIGURATION" in Debug) GRADLE_CONFIGURATION=debug ;; Release) GRADLE_CONFIGURATION=release ;; *) echo "Unsupported configuration: ${'$'}CONFIGURATION" >&2; exit 1 ;; esac
+(cd "${'$'}ROOT" && gradle ":ios-runtime:link${'$'}{CONFIGURATION}Framework${'$'}TARGET")
+SOURCE_FRAMEWORK="${'$'}ROOT/ios-runtime/build/bin/${'$'}TARGET/${'$'}{GRADLE_CONFIGURATION}Framework/DevImpactSharedEngine.framework"
+DEST_FRAMEWORK="${'$'}SRCROOT/Frameworks/DevImpactSharedEngine.framework"
+if [[ ! -d "${'$'}SOURCE_FRAMEWORK" ]]; then echo "KMP framework output not found: ${'$'}SOURCE_FRAMEWORK" >&2; exit 1; fi
+rm -rf "${'$'}DEST_FRAMEWORK"
+mkdir -p "$(dirname "${'$'}DEST_FRAMEWORK")"
+ditto "${'$'}SOURCE_FRAMEWORK" "${'$'}DEST_FRAMEWORK"
+echo "Linked KMP framework for ${'$'}TARGET (${'$'}CONFIGURATION)."
+""".trimIndent()
+        return """
+// !$*UTF8*$!
+{ archiveVersion = 1; classes = {}; objectVersion = 56; objects = {
+$refs
+${id(20)} = {isa = PBXBuildFile; fileRef = ${id(10)}; };
+${id(21)} = {isa = PBXBuildFile; fileRef = ${id(11)}; };
+${id(23)} = {isa = PBXBuildFile; fileRef = ${id(14)}; };
+${id(24)} = {isa = PBXBuildFile; fileRef = ${id(15)}; };
+${id(25)} = {isa = PBXBuildFile; fileRef = ${id(18)}; };
+${id(26)} = {isa = PBXBuildFile; productRef = ${id(43)}; };
+${id(1)} = {isa = PBXGroup; children = (${id(2)},${id(3)},${id(16)},${id(18)},); sourceTree = "<group>"; };
+${id(2)} = {isa = PBXGroup; children = (${id(10)},${id(11)},); name = Sources; path = $name; sourceTree = "<group>"; };
+${id(3)} = {isa = PBXGroup; children = (${id(13)},${id(14)},${id(15)},); name = Resources; path = $name; sourceTree = "<group>"; };
+${id(16)} = {isa = PBXGroup; children = (${id(17)},); name = Products; sourceTree = "<group>"; };
+${id(17)} = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = $name.app; sourceTree = BUILT_PRODUCTS_DIR; };
+${id(30)} = {isa = PBXNativeTarget; buildConfigurationList = ${id(38)}; buildPhases = (${id(41)},${id(31)},${id(32)},${id(33)},); buildRules = (); dependencies = (); name = $name; packageProductDependencies = (${id(43)},); productName = $name; productReference = ${id(17)}; productType = "com.apple.product-type.application"; };
+${id(31)} = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (${id(20)},${id(21)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(32)} = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (${id(23)},${id(24)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(33)} = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (${id(25)},${id(26)},); runOnlyForDeploymentPostprocessing = 0; };
+${id(41)} = {isa = PBXShellScriptBuildPhase; buildActionMask = 2147483647; files = (); inputPaths = (); name = "Build and link KMP framework"; outputPaths = ("$(SRCROOT)/Frameworks/DevImpactSharedEngine.framework"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = ${pbxString(frameworkBuildScript)}; };
+${id(42)} = {isa = XCLocalSwiftPackageReference; relativePath = Packages/DevImpactNativeRuntime; };
+${id(43)} = {isa = XCSwiftPackageProductDependency; package = ${id(42)}; productName = DevImpactNativeRuntime; };
+${id(34)} = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600; TargetAttributes = {${id(30)} = {CreatedOnToolsVersion = 16.0; }; }; }; buildConfigurationList = ${id(39)}; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en,Base,); mainGroup = ${id(1)}; packageReferences = (${id(42)},); productRefGroup = ${id(16)}; targets = (${id(30)},); };
+${id(35)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Debug; };
+${id(36)} = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 15.0; SDKROOT = iphoneos; }; name = Release; };
+${id(37)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = $buildNumber; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Debug; };
+${id(40)} = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; CODE_SIGN_STYLE = Automatic; CURRENT_PROJECT_VERSION = 1; DEVIMPACT_SOURCE_ROOT = ${pbxString(sourceRoot)}; FRAMEWORK_SEARCH_PATHS = "$(inherited) $(SRCROOT)/Frameworks"; GENERATE_INFOPLIST_FILE = NO; INFOPLIST_FILE = $name/Info.plist; IPHONEOS_DEPLOYMENT_TARGET = 15.0; MARKETING_VERSION = $version; PRODUCT_BUNDLE_IDENTIFIER = $bundle; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO; }; name = Release; };
+${id(38)} = {isa = XCConfigurationList; buildConfigurations = (${id(37)},${id(40)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+${id(39)} = {isa = XCConfigurationList; buildConfigurations = (${id(35)},${id(36)},); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+}; rootObject = ${id(34)}; }
+""".trimIndent()+"\n"
+    }
+
+    private fun pbxString(value: String): String =
+        "\"" + value.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    private fun sharedScheme(name: String) = """<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion="1600" version="1.7">
+ <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES"><BuildActionEntries>
+  <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES"><BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="00000000000000000000001E" BuildableName="$name.app" BlueprintName="$name" ReferencedContainer="container:$name.xcodeproj"/></BuildActionEntry>
+ </BuildActionEntries></BuildAction>
+ <TestAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" shouldUseLaunchSchemeArgsEnv="YES"/>
+ <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES"/>
+ <ProfileAction buildConfiguration="Release" shouldUseLaunchSchemeArgsEnv="YES" savedToolIdentifier="" useCustomWorkingDirectory="NO" debugDocumentVersioning="YES"/>
+ <AnalyzeAction buildConfiguration="Debug"/><ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES"/>
+</Scheme>
+"""
+    private fun buildScript(name: String) = """#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+MODE="${'$'}{1:-simulator}"
+case "${'$'}MODE" in
+  simulator)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+    ;;
+  device)
+    echo "Configure a valid Apple Team, signing identity and provisioning profile in Xcode before a signed device build." >&2
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData build
+    ;;
+  archive)
+    xcodebuild -project "$name.xcodeproj" -scheme "$name" -configuration Release -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData -archivePath "build/$name.xcarchive" archive
+    ;;
+  *)
+    echo "Usage: ./build-ios.sh [simulator|device|archive]" >&2
+    exit 2
+    ;;
+esac
+"""
+    private fun readme(name: String, bundle: String, orientation: String, hasManifest: Boolean, sourceRoot: String): String {
         val sceneStatus = if (hasManifest) "The main GameObject scene or explicit iOS manifest is converted/copied and loaded. Primitive geometry, hierarchy, transforms, PBR base materials, rigid-body settings, transform keyframes, and audio cues are mapped to the native runtime. Custom scripts, skeletal skinning, cloth, particles, advanced constraints, and complete game-specific input logic still require native/shared adapters." else "No native manifest or scenes/main.scene.json was found. The host starts with an empty default SceneKit scene. Add a scene through the editor and regenerate to include it."
         return """
 # $name — iPhone and iPad Xcode project

@@ -35,6 +35,7 @@ internal class GlslPbrPipeline {
     private val iblProcessor = DesktopIblProcessor()
     private val hdrTarget = DesktopHdrRenderTarget()
     private var hdrOutputActive = false
+    private var hdrEnabled = true
     private var initialized = false
     private var available = false
     private var shadowAvailable = false
@@ -73,7 +74,9 @@ internal class GlslPbrPipeline {
     }
 
     fun iblStatus(): DesktopIblProcessor.Status = iblProcessor.status()
-    fun beginHdrScene(): Boolean { hdrOutputActive = hdrTarget.begin(); return hdrOutputActive }
+    fun setHdrEnabled(enabled: Boolean) { hdrEnabled = enabled }
+    fun isHdrEnabled(): Boolean = hdrEnabled && hdrTarget.status().startsWith("READY")
+    fun beginHdrScene(): Boolean { hdrOutputActive = hdrEnabled && hdrTarget.begin(); return hdrOutputActive }
     fun endHdrScene() { if (hdrOutputActive) hdrTarget.end(exposure, toneMappingMode.shaderValue); hdrOutputActive = false }
     fun hdrStatus(): String = hdrTarget.status()
 

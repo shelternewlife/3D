@@ -90,7 +90,7 @@ private data class PrefabAsset(
     val objects: List<GameObject>
 )
 
-private data class GltfImportResult(
+internal data class GltfImportResult(
     val directory: File, val modelFile: File, val primitiveCount: Int, val vertexCount: Int,
     val triangleCount: Int, val materialCount: Int, val textureCount: Int,
     val animationCount: Int, val warnings: List<String>

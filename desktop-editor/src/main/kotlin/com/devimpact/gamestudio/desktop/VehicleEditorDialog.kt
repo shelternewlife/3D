@@ -195,7 +195,7 @@ internal fun VehicleEditorDialog(
                                     audioRuntime.startEngine(throttle)
                                     onStatus("Engine audio preview started.")
                                 }) { Text("Start engine sound") }
-                                OutlinedButton(onClick={audioRuntime.stopEngine}) { Text("Stop engine") }
+                                OutlinedButton(onClick={audioRuntime.stopEngine()}) { Text("Stop engine") }
                             }
                             Text("Engine throttle audio: " + "%.2f".format(throttle))
                             Slider(throttle,{ throttle=it; audioRuntime.setThrottle(it) },valueRange=0f..1f)

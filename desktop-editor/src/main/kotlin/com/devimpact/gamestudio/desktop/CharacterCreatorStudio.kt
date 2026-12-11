@@ -154,128 +154,107 @@ private fun CharacterCreatorStudioContent() {
             Button(onClick = { saveSession() }, enabled = rootCharacter != null) { Text("Save Session") }
         }
         HorizontalDivider(color = Color(0xFF343B46))
-        Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Card(Modifier.width(225.dp).fillMaxHeight(), colors = CardDefaults.cardColors(containerColor = Color(0xFF202630))) {
-                Column(Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("CHARACTER HIERARCHY", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    if (sceneDocument.objects.isEmpty()) {
-                        Text("No character loaded.", color = Color(0xFFADB7C5))
-                    } else {
-                        sceneDocument.objects.forEach { item ->
+        DockingWorkspace(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            panelDefinitions = listOf(
+                DockPanelSpec("hierarchy", "Scene Hierarchy") {
+                    Column(Modifier.fillMaxSize().background(Color(0xFF202630)).padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("CHARACTER HIERARCHY", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        if (sceneDocument.objects.isEmpty()) Text("No character loaded.", color = Color(0xFFADB7C5))
+                        else sceneDocument.objects.forEach { item ->
                             val selected = item.id == selectedCharacterId
-                            TextButton(
-                                onClick = { if (item.type == GameObjectType.CHARACTER && item.parentId == null) selectedCharacterId = item.id },
+                            TextButton(onClick = { if (item.type == GameObjectType.CHARACTER && item.parentId == null) selectedCharacterId = item.id },
                                 modifier = Modifier.fillMaxWidth(),
-                                colors = if (selected) ButtonDefaults.textButtonColors(containerColor = Color(0xFF34465D)) else ButtonDefaults.textButtonColors()
-                            ) {
+                                colors = if (selected) ButtonDefaults.textButtonColors(containerColor = Color(0xFF34465D)) else ButtonDefaults.textButtonColors()) {
                                 Column(Modifier.fillMaxWidth()) {
                                     Text(item.name, color = Color.White, maxLines = 1)
                                     Text(if (item.parentId == null) "Character root" else "Attached component", color = Color(0xFFADB7C5), style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
+                        Spacer(Modifier.weight(1f))
+                        Text("SESSION", color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        Text(if (rootCharacter == null) "Empty" else "Character isolated", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
                     }
-                    Spacer(Modifier.weight(1f))
-                    Text("SESSION", color = Color.White, style = MaterialTheme.typography.labelLarge)
-                    Text(if (rootCharacter == null) "Empty" else "Character isolated", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                }
-            }
-            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(rootCharacter?.name ?: "3D Character Viewport", color = Color.White, style = MaterialTheme.typography.titleMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = {
-                            viewportSequence++
-                            viewportCommand = Triple("FRAME_ALL", null, viewportSequence)
-                        }) { Text("Frame All") }
-                        OutlinedButton(onClick = {
-                            selectedCharacterId?.let { id ->
-                                viewportSequence++
-                                viewportCommand = Triple("FRAME_SELECTED", id, viewportSequence)
+                },
+                DockPanelSpec("viewport", "3D Viewport") {
+                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(rootCharacter?.name ?: "3D Character Viewport", color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                OutlinedButton(onClick = { viewportSequence++; viewportCommand = Triple("FRAME_ALL", null, viewportSequence) }) { Text("Frame All") }
+                                OutlinedButton(onClick = {
+                                    selectedCharacterId?.let { id -> viewportSequence++; viewportCommand = Triple("FRAME_SELECTED", id, viewportSequence) }
+                                }, enabled = rootCharacter != null) { Text("Focus") }
                             }
-                        }, enabled = rootCharacter != null) { Text("Focus") }
-                    }
-                }
-                Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0D1117))) {
-                    EmbeddedPreview(
-                        spec = null,
-                        gameObjectScene = sceneDocument,
-                        characterCommand = null,
-                        audioCommand = null,
-                        viewportCommand = viewportCommand,
-                        runCommand = null,
-                        sceneOnly = true,
-                        editorCameraControls = true,
-                        selectedObjectId = selectedCharacterId,
-                        onSceneChange = { changed ->
-                            if (changed != sceneDocument) {
-                                commitDocument(changed, "Committed character mesh edit to the isolated sculpting session.")
+                        }
+                        Box(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF0D1117))) {
+                            EmbeddedPreview(spec = null, gameObjectScene = sceneDocument, characterCommand = null, audioCommand = null,
+                                viewportCommand = viewportCommand, runCommand = null, sceneOnly = true, editorCameraControls = true,
+                                selectedObjectId = selectedCharacterId,
+                                onSceneChange = { changed -> if (changed != sceneDocument) commitDocument(changed, "Committed character mesh edit to the isolated sculpting session.") },
+                                onSelectObject = { id ->
+                                    val selected = sceneDocument.objects.firstOrNull { it.id == id }
+                                    if (selected?.type == GameObjectType.CHARACTER && selected.parentId == null) selectedCharacterId = id
+                                })
+                        }
+                        Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF202630))) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                Text("NATURAL LANGUAGE COMMAND EDITOR", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(value = commandText, onValueChange = { commandText = it }, modifier = Modifier.fillMaxWidth(),
+                                    minLines = 2, maxLines = 4, placeholder = { Text("Example: make the character 10% taller") },
+                                    label = { Text("Describe a character-only change") })
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(commandResult?.description ?: "Commands are validated against the currently implemented capabilities.",
+                                        color = if (commandResult?.accepted == false) Color(0xFFFFB4AB) else Color(0xFFADB7C5),
+                                        style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                    Button(onClick = { applyNaturalLanguageCommand(commandText) }, enabled = rootCharacter != null && commandText.isNotBlank()) { Text("Apply Command") }
+                                }
+                                commandResult?.intent?.let { intent ->
+                                    Text("Parsed intent: " + intent.domain + " / " + intent.operation + " / " + intent.target +
+                                        if (intent.side == "both") "" else " (" + intent.side + ")",
+                                        color = Color(0xFF8FC7FF), style = MaterialTheme.typography.labelSmall)
+                                }
                             }
-                        },
-                        onSelectObject = { id ->
-                            val selected = sceneDocument.objects.firstOrNull { it.id == id }
-                            if (selected?.type == GameObjectType.CHARACTER && selected.parentId == null) selectedCharacterId = id
-                        }
-                    )
-                }
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF202630))) {
-                    Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text("NATURAL LANGUAGE COMMAND EDITOR", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                        OutlinedTextField(
-                            value = commandText,
-                            onValueChange = { commandText = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 2,
-                            maxLines = 4,
-                            placeholder = { Text("Example: make the character 10% taller") },
-                            label = { Text("Describe a character-only change") }
-                        )
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text(commandResult?.description ?: "Commands are validated against the currently implemented capabilities.", color = if (commandResult?.accepted == false) Color(0xFFFFB4AB) else Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                            Button(onClick = { applyNaturalLanguageCommand(commandText) }, enabled = rootCharacter != null && commandText.isNotBlank()) { Text("Apply Command") }
-                        }
-                        commandResult?.intent?.let { intent ->
-                            Text("Parsed intent: " + intent.domain + " / " + intent.operation + " / " + intent.target +
-                                if (intent.side == "both") "" else " (" + intent.side + ")",
-                                color = Color(0xFF8FC7FF), style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                }
-            }
-            Card(Modifier.width(260.dp).fillMaxHeight(), colors = CardDefaults.cardColors(containerColor = Color(0xFF202630))) {
-                Column(Modifier.fillMaxSize().padding(10.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("PROPERTIES", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    if (rootCharacter == null) {
-                        Text("Create or import a character to inspect its properties.", color = Color(0xFFADB7C5))
-                    } else {
-                        Text(rootCharacter.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
-                        Text("Type: ${rootCharacter.type}", color = Color(0xFFADB7C5))
-                        Text("Position: ${rootCharacter.transform.position}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                        Text("Rotation: ${rootCharacter.transform.rotationDegrees}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                        Text("Scale: ${rootCharacter.transform.scale}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                        Text("Mesh vertices: ${rootCharacter.editableMesh?.vertices?.size ?: 0}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                        Text("Components: mesh=${rootCharacter.mesh != null}, material=${rootCharacter.material != null}, rig=${rootCharacter.autoRig != null}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Divider(color = Color(0xFF343B46))
-                    Text("TOOLS", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    Text("Move / Rotate / Scale are available through the viewport inspector and typed commands. Advanced sculpt, facial and material operations are exposed by the existing Character Definition editor where supported.", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = { showBuilder = true }, modifier = Modifier.fillMaxWidth()) { Text("Open Character Tools") }
-                    OutlinedButton(onClick = { showMorphTargets = true }, enabled = rootCharacter?.editableMesh != null, modifier = Modifier.fillMaxWidth()) { Text("Morph Targets") }
-                    Text("HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    history.takeLast(8).forEachIndexed { index, _ ->
-                        Text("${history.size - minOf(8, history.size) + index + 1}. ${if (index == history.takeLast(8).lastIndex) "Current state" else "Character edit"}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                    }
-                    Text("COMMAND HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
-                    if (commandHistory.isEmpty()) {
-                        Text("No commands executed in this session.", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        commandHistory.take(8).forEach { entry ->
+                },
+                DockPanelSpec("properties", "Properties Inspector") {
+                    Column(Modifier.fillMaxSize().background(Color(0xFF202630)).padding(10.dp).verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("PROPERTIES", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        if (rootCharacter == null) Text("Create or import a character to inspect its properties.", color = Color(0xFFADB7C5))
+                        else {
+                            Text(rootCharacter.name, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                            Text("Type: \${rootCharacter.type}", color = Color(0xFFADB7C5))
+                            Text("Position: \${rootCharacter.transform.position}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                            Text("Rotation: \${rootCharacter.transform.rotationDegrees}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                            Text("Scale: \${rootCharacter.transform.scale}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                            Text("Mesh vertices: \${rootCharacter.editableMesh?.vertices?.size ?: 0}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                            Text("Components: mesh=\${rootCharacter.mesh != null}, material=\${rootCharacter.material != null}, rig=\${rootCharacter.autoRig != null}",
+                                color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Divider(color = Color(0xFF343B46))
+                        Text("TOOLS", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        Text("Move / Rotate / Scale are available through the viewport inspector and typed commands. Advanced sculpt, facial and material operations are exposed by the existing Character Definition editor where supported.",
+                            color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                        OutlinedButton(onClick = { showBuilder = true }, modifier = Modifier.fillMaxWidth()) { Text("Open Character Tools") }
+                        OutlinedButton(onClick = { showMorphTargets = true }, enabled = rootCharacter?.editableMesh != null, modifier = Modifier.fillMaxWidth()) { Text("Morph Targets") }
+                        Text("HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        history.takeLast(8).forEachIndexed { index, _ ->
+                            Text("\${history.size - minOf(8, history.size) + index + 1}. \${if (index == history.takeLast(8).lastIndex) "Current state" else "Character edit"}",
+                                color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                        }
+                        Text("COMMAND HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                        if (commandHistory.isEmpty()) Text("No commands executed in this session.", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                        else commandHistory.take(8).forEach { entry ->
                             Text(entry, color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall, maxLines = 3)
                         }
                     }
                 }
-            }
-        }
+            )
+        )
         Text(status, color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
     }
 

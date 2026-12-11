@@ -2523,7 +2523,7 @@ private class EmbeddedGameCanvas(
     private fun screenRay(x: Int, y: Int): EditorRay? {
         val camera=lastEditorCamera ?: return null
         val aspect=width.toFloat()/height.coerceAtLeast(1)
-        val forward=normalize(sub(camera.target,camera.position))
+        val forward=normalize(sub(Float3(camera.target.x,camera.target.y,camera.target.z),Float3(camera.position.x,camera.position.y,camera.position.z)))
         val right=normalize(cross(forward,Float3(0f,1f,0f)))
         val up=normalize(cross(right,forward))
         val tangent=kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*.5)).toFloat()
@@ -2572,7 +2572,7 @@ private class EmbeddedGameCanvas(
 
     private fun projectToScreen(point: Float3): Pair<Float,Float>? {
         val camera=lastEditorCamera ?: return null
-        val forward=normalize(sub(camera.target,camera.position))
+        val forward=normalize(sub(Float3(camera.target.x,camera.target.y,camera.target.z),Float3(camera.position.x,camera.position.y,camera.position.z)))
         val right=normalize(cross(forward,Float3(0f,1f,0f)))
         val up=normalize(cross(right,forward))
         val relative=sub(point,Float3(camera.position.x,camera.position.y,camera.position.z))
@@ -2804,7 +2804,7 @@ private class EmbeddedGameCanvas(
                 val component = graph.find(id)?.hairGroom ?: return
                 val guide = component.guides.firstOrNull { it.id == guideId } ?: return
                 val objects = doc.objects.associateBy { it.id }
-                val forward = normalize(sub(camera.target,camera.position))
+                val forward = normalize(sub(Float3(camera.target.x,camera.target.y,camera.target.z),Float3(camera.position.x,camera.position.y,camera.position.z)))
                 val right = normalize(cross(forward,Float3(0f,1f,0f)))
                 val up = normalize(cross(right,forward))
                 val worldRoot = worldPoint(id,Float3(guide.rootX,guide.rootY,guide.rootZ),objects)
@@ -2857,7 +2857,7 @@ private class EmbeddedGameCanvas(
                 val start=dragStartMesh ?: return
                 if(dragStartVertices.isEmpty()) return
                 val camera=lastEditorCamera ?: return
-                val forward=normalize(sub(camera.target,camera.position))
+                val forward=normalize(sub(Float3(camera.target.x,camera.target.y,camera.target.z),Float3(camera.position.x,camera.position.y,camera.position.z)))
                 val right=normalize(cross(forward,Float3(0f,1f,0f)))
                 val up=normalize(cross(right,forward))
                 val worldPerPixel=2f*dragStartDepth*kotlin.math.tan(Math.toRadians(camera.fieldOfViewDegrees.toDouble()*.5)).toFloat()/height.coerceAtLeast(1)

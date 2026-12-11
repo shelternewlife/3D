@@ -43,7 +43,7 @@ class BodyPhysicsConstraintTest {
         val result=BodyPhysicsConstraintSolver.solve(animated,settings,initial.state,0.1f)
         val delta=kotlin.math.abs(result.rig.bones[arm].rotationDegrees.z-initial.rig.bones[arm].rotationDegrees.z)
         assertTrue("A 90 degree request must be rate limited to at most 9 degrees in 0.1s",delta<=9.01f)
-        assertTrue(result.state.maximumAngularSpeedViolationDegrees>0f)
+        assertTrue(result.state.maximumAngularSpeedViolationDegreesPerSecond>0f)
         assertEquals(source.bones.size,result.state.angularVelocities.size)
     }
 

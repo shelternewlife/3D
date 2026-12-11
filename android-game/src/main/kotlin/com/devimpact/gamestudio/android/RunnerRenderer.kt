@@ -278,6 +278,15 @@ class RunnerRenderer(
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        // EGL may recreate the context with new object-name space. Never delete or
+        // reuse handles from the lost context; all shadow objects are rebuilt below.
+        shadowProgram = 0
+        shadowFramebuffer = 0
+        shadowDepthTexture = 0
+        shadowModelLocation = -1
+        shadowLightVpLocation = -1
+        shadowSkinningLocation = -1
+        shadowJointMatricesLocation = -1
         hdrRenderTarget.contextLost()
         val sky = engine.settings.skyColor
         GLES30.glClearColor(sky.x, sky.y, sky.z, 1f)
@@ -1295,7 +1304,13 @@ class RunnerRenderer(
 
     private fun renderShadowMap(frame: EngineSnapshot, replayFrame: com.devimpact.gamestudio.core.ReplayFrame?, sunDirection: Vec3) {
         if (shadowFramebuffer == 0 || shadowProgram == 0) return
-        val center = Vec3(0f, 0f, -38f)
+        // Preserve the active scene target: the caller may already be rendering
+        // into the HDR framebuffer rather than the default surface framebuffer.
+        val previousFramebuffer = IntArray(1)
+        val previousViewport = IntArray(4)
+        GLES30.glGetIntegerv(GLES30.GL_FRAMEBUFFER_BINDING, previousFramebuffer, 0)
+        GLES30.glGetIntegerv(GLES30.GL_VIEWPORT, previousViewport, 0)
+        val center = Vec3(frame.player.position.x, frame.player.position.y, frame.player.position.z - 38f)
         val directionLength = kotlin.math.sqrt(sunDirection.x * sunDirection.x + sunDirection.y * sunDirection.y + sunDirection.z * sunDirection.z).coerceAtLeast(0.001f)
         val dx = sunDirection.x / directionLength
         val dy = sunDirection.y / directionLength
@@ -1305,6 +1320,16 @@ class RunnerRenderer(
         val lightView = FloatArray(16)
         val lightProjection = FloatArray(16)
         Matrix.setLookAtM(lightView, 0, eye.x, eye.y, eye.z, center.x, center.y, center.z, 0f, 1f, 0f)
+        // Snap the light-space frustum center to shadow texels. This prevents
+        // sub-texel player/camera movement from continuously shifting the map.
+        val lightCenter = FloatArray(4)
+        Matrix.multiplyMV(lightCenter, 0, lightView, 0,
+            floatArrayOf(center.x, center.y, center.z, 1f), 0)
+        val worldUnitsPerTexel = 68f / shadowResolution.toFloat()
+        val snappedX = kotlin.math.round(lightCenter[0] / worldUnitsPerTexel) * worldUnitsPerTexel
+        val snappedY = kotlin.math.round(lightCenter[1] / worldUnitsPerTexel) * worldUnitsPerTexel
+        lightView[12] += snappedX - lightCenter[0]
+        lightView[13] += snappedY - lightCenter[1]
         Matrix.orthoM(lightProjection, 0, -34f, 34f, -34f, 34f, 1f, 190f)
         Matrix.multiplyMM(lightViewProjection, 0, lightProjection, 0, lightView, 0)
 
@@ -1441,8 +1466,8 @@ class RunnerRenderer(
         GLES30.glDisableVertexAttribArray(0)
         GLES30.glBindBuffer(GLES30.GL_ARRAY_BUFFER, 0)
         GLES30.glBindBuffer(GLES30.GL_ELEMENT_ARRAY_BUFFER, 0)
-        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
-        GLES30.glViewport(0, 0, surfaceWidth, surfaceHeight)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, previousFramebuffer[0])
+        GLES30.glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3])
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_SRC_ALPHA, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }

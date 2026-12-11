@@ -32,6 +32,7 @@ internal class GlslPbrPipeline {
     private var shadowFramebuffer = 0
     private var shadowTexture = 0
     private var environmentTexture = 0
+    private val iblProcessor = DesktopIblProcessor()
     private var initialized = false
     private var available = false
     private var shadowAvailable = false
@@ -226,6 +227,12 @@ internal class GlslPbrPipeline {
         uniform1i("uHasEmissive", if (emissive != 0) 1 else 0)
         bindTexture(5, environmentTexture, "uEnvironmentMap", environmentTexture != 0)
         bindTexture(6, shadowTexture, "uShadowMap", shadowAvailable)
+        val iblReady = iblProcessor.status().ready
+        if (iblReady) iblProcessor.bind(10, 11, 12)
+        uniform1i("uIrradianceMap", 10)
+        uniform1i("uPrefilteredMap", 11)
+        uniform1i("uBrdfLut", 12)
+        uniform1i("uHasIbl", if (iblReady) 1 else 0)
         uniform1i("uHasEnvironment", if (environmentTexture != 0) 1 else 0)
         uniform1i("uHasShadow", if (shadowAvailable && shadowFrameValid) 1 else 0)
         uniformMatrix4("uLightViewProjection", lightViewProjection)
@@ -279,9 +286,10 @@ internal class GlslPbrPipeline {
 
     fun endMaterial() {
         if (!available) return
-        for (unit in 9 downTo 0) {
+        for (unit in 12 downTo 0) {
             glActiveTexture(GL_TEXTURE0 + unit)
             glBindTexture(GL_TEXTURE_2D, 0)
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
         }
         glActiveTexture(GL_TEXTURE0)
         glUseProgram(0)
@@ -303,11 +311,17 @@ internal class GlslPbrPipeline {
         data.flip()
         glTexImage2D(GL_TEXTURE_2D, 0, 0x881B, decoded.width, decoded.height, 0, GL_RGB, GL_FLOAT, data)
         glBindTexture(GL_TEXTURE_2D, 0)
+        val generated = iblProcessor.generate(id)
         if (environmentTexture != 0) glDeleteTextures(environmentTexture)
         environmentTexture = id
+        if (!generated) {
+            // Keep the linear HDR equirectangular texture as an explicit legacy fallback;
+            // diagnostics expose that the complete split-sum IBL preprocessing failed.
+        }
     }
 
     fun dispose() {
+        iblProcessor.close()
         if (pbrProgram != 0) glDeleteProgram(pbrProgram)
         if (depthProgram != 0) glDeleteProgram(depthProgram)
         if (shadowFramebuffer != 0 && GL.getCapabilities().GL_EXT_framebuffer_object) glDeleteFramebuffersEXT(shadowFramebuffer)
@@ -547,6 +561,7 @@ internal class GlslPbrPipeline {
         """.trimIndent()
         private val PBR_FRAGMENT = """
             #version 120
+            #extension GL_ARB_shader_texture_lod : enable
             uniform vec3 uBaseColor;
             uniform vec3 uEmissive;
             uniform vec3 uSubsurfaceColor;
@@ -577,7 +592,11 @@ internal class GlslPbrPipeline {
             uniform sampler2D uOcclusionMap;
             uniform sampler2D uEmissiveMap;
             uniform sampler2D uEnvironmentMap;
+            uniform samplerCube uIrradianceMap;
+            uniform samplerCube uPrefilteredMap;
+            uniform sampler2D uBrdfLut;
             uniform sampler2D uShadowMap;
+            uniform int uHasIbl;
             varying vec3 vNormal;
             varying vec3 vViewPosition;
             varying vec2 vUvBase;
@@ -665,11 +684,20 @@ internal class GlslPbrPipeline {
                 float wrap = max((dot(-N, L) + 0.42) / 1.42, 0.0);
                 vec3 subsurface = uSubsurfaceColor * pow(wrap, 2.0) * (1.0 - metallic) * uSubsurface * 0.85 * uSunIntensity;
                 vec3 ambient = albedo * (0.012 + uSkyAmbientIntensity * 0.065);
-                if (uHasEnvironment == 1) {
-                    vec3 irradiance = texture2D(uEnvironmentMap, environmentUv(N)).rgb;
+                if (uHasIbl == 1) {
+                    vec3 diffuseIrradiance = textureCube(uIrradianceMap, N).rgb;
                     vec3 reflected = reflect(-V, N);
-                    vec3 radiance = texture2D(uEnvironmentMap, environmentUv(reflected)).rgb;
-                    ambient += (albedo * irradiance * (1.0 - metallic) + radiance * F) * uEnvironmentIntensity;
+                    vec3 prefilteredRadiance = textureCubeLodARB(uPrefilteredMap, reflected, roughness * 4.0).rgb;
+                    vec2 integratedBrdf = texture2D(uBrdfLut, vec2(nDotV, roughness)).rg;
+                    vec3 viewFresnel = fresnelSchlick(nDotV, f0);
+                    vec3 diffuseWeight = (vec3(1.0) - viewFresnel) * (1.0 - metallic);
+                    vec3 specularIbl = prefilteredRadiance * (f0 * integratedBrdf.x + integratedBrdf.y);
+                    ambient += (diffuseWeight * albedo * diffuseIrradiance / PI + specularIbl) * uEnvironmentIntensity;
+                } else if (uHasEnvironment == 1) {
+                    vec3 irradianceFallback = texture2D(uEnvironmentMap, environmentUv(N)).rgb;
+                    vec3 reflected = reflect(-V, N);
+                    vec3 radianceFallback = texture2D(uEnvironmentMap, environmentUv(reflected)).rgb;
+                    ambient += (albedo * irradianceFallback * (1.0 - metallic) + radianceFallback * F) * uEnvironmentIntensity;
                 }
                 float ao = uHasOcclusion == 1 ? texture2D(uOcclusionMap, vUvOcclusion).r : 1.0;
                 ambient *= mix(1.0, ao, uOcclusionStrength);

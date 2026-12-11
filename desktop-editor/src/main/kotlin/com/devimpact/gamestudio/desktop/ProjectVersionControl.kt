@@ -29,7 +29,7 @@ internal class ProjectVersionControl(projectDirectory:File) {
     fun createSnapshot(label:String):ProjectVersion {
         val records=scan()
         val latest=listVersions().lastOrNull()?.let { readSnapshot(it.id) }
-        if(latest!=null && latest.records==records) return latest
+        if(latest!=null && latest.records==records) return latest.version
         require(history.exists() || history.mkdirs()) { "Could not create project history folder." }
         val id=UUID.randomUUID().toString()
         val staging=File(history,".staging-$id")

@@ -34,9 +34,19 @@ internal class DesktopIblProcessor : AutoCloseable {
         val previousViewport = IntArray(4)
         val previousFramebuffer = IntArray(1)
         val previousActiveTexture = IntArray(1)
+        val previousProgram = IntArray(1)
         glGetIntegerv(GL_VIEWPORT, previousViewport)
         glGetIntegerv(GL_FRAMEBUFFER_BINDING_EXT, previousFramebuffer)
         glGetIntegerv(GL_ACTIVE_TEXTURE, previousActiveTexture)
+        glGetIntegerv(GL_CURRENT_PROGRAM, previousProgram)
+        val depthWasEnabled = glIsEnabled(GL_DEPTH_TEST)
+        val cullWasEnabled = glIsEnabled(GL_CULL_FACE)
+        val blendWasEnabled = glIsEnabled(GL_BLEND)
+        val scissorWasEnabled = glIsEnabled(GL_SCISSOR_TEST)
+        glDisable(GL_DEPTH_TEST)
+        glDisable(GL_CULL_FACE)
+        glDisable(GL_BLEND)
+        glDisable(GL_SCISSOR_TEST)
         error = null
         faces = 0
         return try {
@@ -56,6 +66,7 @@ internal class DesktopIblProcessor : AutoCloseable {
             renderCube(environment, 128, 1, convertProgram) { p, _ -> bind2d(p, "uEquirectangularMap", 0, hdrEquirectangularTexture) }
             glBindTexture(GL_TEXTURE_CUBE_MAP, environment)
             glGenerateMipmapEXT(GL_TEXTURE_CUBE_MAP)
+            glTexParameteri(GL_TEXTURE_CUBE_MAP, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
             glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
             renderCube(irradiance, 32, 1, irradianceProgram) { p, _ -> bindCube(p, "uEnvironmentMap", 0, environment) }
             renderCube(prefiltered, 128, 5, prefilterProgram) { p, mip ->
@@ -74,7 +85,11 @@ internal class DesktopIblProcessor : AutoCloseable {
             glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, previousFramebuffer[0])
             glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3])
             glActiveTexture(previousActiveTexture[0])
-            glUseProgram(0)
+            glUseProgram(previousProgram[0])
+            if (depthWasEnabled) glEnable(GL_DEPTH_TEST) else glDisable(GL_DEPTH_TEST)
+            if (cullWasEnabled) glEnable(GL_CULL_FACE) else glDisable(GL_CULL_FACE)
+            if (blendWasEnabled) glEnable(GL_BLEND) else glDisable(GL_BLEND)
+            if (scissorWasEnabled) glEnable(GL_SCISSOR_TEST) else glDisable(GL_SCISSOR_TEST)
         }
     }
 

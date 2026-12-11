@@ -73,9 +73,9 @@ class MedicalAdvancedCareSystemTest {
         assertEquals(4, ids.size)
         assertTrue(ids.all { scene.find(it) != null })
         assertNotNull(scene.find(ids[1])!!.editableMesh)
-        runtime.advance(scene, procedure.copy(elapsedSeconds = 15f))
+        runtime.advance(scene, procedure.copy(remainingSeconds = 15f))
         assertNotNull(scene.find(ids[3]))
-        runtime.advance(scene, procedure.copy(elapsedSeconds = 30f, status = OrganProcedureStatus.COMPLETED))
+        runtime.advance(scene, procedure.copy(remainingSeconds = 30f, status = OrganProcedureStatus.COMPLETED))
         assertNull(scene.find(ids[3]))
         assertNotNull(scene.find(ids[1]))
     }

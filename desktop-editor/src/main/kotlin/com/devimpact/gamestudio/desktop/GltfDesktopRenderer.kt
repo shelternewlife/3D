@@ -154,20 +154,23 @@ internal class GltfDesktopRenderer {
             compareBy<Int> { index -> primitivesByMesh[model.nodes[index].meshIndex].orEmpty().any { it.material.alpha < 0.999f } }
                 .thenByDescending { index -> pose.worldMatrices[index].getOrElse(14) { 0f } }
         )
-        drawOrder.forEach { nodeIndex ->
-            val node = model.nodes[nodeIndex]
-            val meshIndex = node.meshIndex ?: return@forEach
-            val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
-            matrix.put(pose.worldMatrices[nodeIndex]).flip()
-            glPushMatrix()
-            glMultMatrixf(matrix)
-            val palette = pose.skinMatrices(nodeIndex)
-            primitivesByMesh[meshIndex].orEmpty().forEach { primitive ->
-                drawPrimitive(primitive, palette, pose.morphWeights(nodeIndex))
+        try {
+            drawOrder.forEach { nodeIndex ->
+                val node = model.nodes[nodeIndex]
+                val meshIndex = node.meshIndex ?: return@forEach
+                val matrix = ByteBuffer.allocateDirect(16 * 4).order(ByteOrder.nativeOrder()).asFloatBuffer()
+                matrix.put(pose.worldMatrices[nodeIndex]).flip()
+                glPushMatrix()
+                glMultMatrixf(matrix)
+                val palette = pose.skinMatrices(nodeIndex)
+                primitivesByMesh[meshIndex].orEmpty().forEach { primitive ->
+                    drawPrimitive(primitive, palette, pose.morphWeights(nodeIndex))
+                }
+                glPopMatrix()
             }
-            glPopMatrix()
+        } finally {
+            if (hdrActive) pbrPipeline.endHdrScene()
         }
-        if (hdrActive) pbrPipeline.endHdrScene()
         endGpuMeasurement(gpuQuery)
     }
 

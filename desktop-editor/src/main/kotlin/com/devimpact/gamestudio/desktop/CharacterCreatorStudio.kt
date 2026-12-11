@@ -67,6 +67,7 @@ private fun CharacterCreatorStudioContent() {
     var sceneDocument by remember { mutableStateOf(emptyDocument) }
     var selectedCharacterId by remember { mutableStateOf<String?>(null) }
     var showBuilder by remember { mutableStateOf(false) }
+    var showMorphTargets by remember { mutableStateOf(false) }
     var commandText by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("No character loaded. Create a character or import a .gcharacter package to begin.") }
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
@@ -113,15 +114,15 @@ private fun CharacterCreatorStudioContent() {
         val amount = ((percentage ?: 10f) / 100f).coerceIn(0.01f, 2f)
         val old = target.transform
         val scale = when {
-            listOf("taller", "increase height", "increase the height", "heighten").any(normalized::contains) ->
+            listOf("taller", "increase height", "increase the height", "heighten", "أطول", "زيادة الارتفاع", "ارفع ارتفاع").any(normalized::contains) ->
                 old.scale.copy(y = (old.scale.y * (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("shorter", "reduce height", "decrease height").any(normalized::contains) ->
+            listOf("shorter", "reduce height", "decrease height", "أقصر", "خفض الارتفاع", "قلل الارتفاع").any(normalized::contains) ->
                 old.scale.copy(y = (old.scale.y / (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("wider", "broader", "increase width", "widen").any(normalized::contains) ->
+            listOf("wider", "broader", "increase width", "widen", "أعرض", "أوسع", "زيادة العرض", "وسّع الشخصية").any(normalized::contains) ->
                 old.scale.copy(x = (old.scale.x * (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("narrower", "reduce width", "decrease width").any(normalized::contains) ->
+            listOf("narrower", "reduce width", "decrease width", "أضيق", "تقليل العرض", "ضيّق الشخصية").any(normalized::contains) ->
                 old.scale.copy(x = (old.scale.x / (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("reset proportions", "reset transform", "restore original scale").any(normalized::contains) ->
+            listOf("reset proportions", "reset transform", "restore original scale", "أعد التناسب", "إعادة ضبط التحويل").any(normalized::contains) ->
                 Float3(1f, 1f, 1f)
             else -> {
                 val reason = "Unsupported command. This initial command engine supports character-level height and width scaling only; facial, anatomical, mesh, material and hair commands are not falsely reported as executed."
@@ -279,6 +280,7 @@ private fun CharacterCreatorStudioContent() {
                     Text("TOOLS", color = Color.White, style = MaterialTheme.typography.titleSmall)
                     Text("Move / Rotate / Scale are available through the viewport inspector and typed commands. Advanced sculpt, facial and material operations are exposed by the existing Character Definition editor where supported.", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { showBuilder = true }, modifier = Modifier.fillMaxWidth()) { Text("Open Character Tools") }
+                    OutlinedButton(onClick = { showMorphTargets = true }, enabled = rootCharacter?.editableMesh != null, modifier = Modifier.fillMaxWidth()) { Text("Morph Targets") }
                     Text("HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
                     history.takeLast(8).forEachIndexed { index, _ ->
                         Text("${history.size - minOf(8, history.size) + index + 1}. ${if (index == history.takeLast(8).lastIndex) "Current state" else "Character edit"}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
@@ -287,6 +289,28 @@ private fun CharacterCreatorStudioContent() {
             }
         }
         Text(status, color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (showMorphTargets) {
+        MorphTargetsDialog(
+            initial = rootCharacter?.morphWeights ?: emptyMap(),
+            onDismiss = { showMorphTargets = false },
+            onApply = { weights ->
+                runCatching {
+                    val targetId = selectedCharacterId ?: error("Select a character before applying morph targets.")
+                    val isolated = GameObjectScene(sceneDocument)
+                    val target = isolated.find(targetId) ?: error("The selected character no longer exists.")
+                    require(target.type == GameObjectType.CHARACTER && target.parentId == null) {
+                        "Morph targets can only be applied to the selected character root."
+                    }
+                    val deformed = isolated.applyMorphTargets(targetId, weights)
+                    commitDocument(isolated.document(), "Applied ${weights.count { it.value > 0f }} morph target(s) to the isolated character mesh (${deformed.vertices.size} vertices).")
+                }.onFailure {
+                    status = "Morph target operation failed without changing the game scene: ${it.message ?: it.javaClass.simpleName}"
+                }
+                showMorphTargets = false
+            }
+        )
     }
 
     if (showBuilder) {

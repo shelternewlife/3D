@@ -69,19 +69,20 @@ internal class VehicleGamepadRuntime : AutoCloseable {
     private val state: GLFWGamepadState? = if (initialized) runCatching { GLFWGamepadState.calloc() }.getOrNull() else null
 
     fun poll(): VehicleGamepadSnapshot {
-        if (!initialized || state == null) return VehicleGamepadSnapshot()
+        if (!initialized) return VehicleGamepadSnapshot()
+        val gamepadState = state ?: return VehicleGamepadSnapshot()
         return runCatching {
             GLFW.glfwPollEvents()
             for (joystick in GLFW.GLFW_JOYSTICK_1..GLFW.GLFW_JOYSTICK_LAST) {
                 if (!GLFW.glfwJoystickPresent(joystick)) continue
-                if (!GLFW.glfwGetGamepadState(joystick, state)) continue
+                if (!GLFW.glfwGetGamepadState(joystick, gamepadState)) continue
                 val name = GLFW.glfwGetGamepadName(joystick) ?: GLFW.glfwGetJoystickName(joystick) ?: "Gamepad"
-                val leftX = axis(state.axes(GLFW.GLFW_GAMEPAD_AXIS_LEFT_X))
+                val leftX = axis(gamepadState.axes(GLFW.GLFW_GAMEPAD_AXIS_LEFT_X))
                 val leftTrigger = ((state.axes(GLFW.GLFW_GAMEPAD_AXIS_LEFT_TRIGGER) + 1f) * 0.5f).coerceIn(0f, 1f)
                 val rightTrigger = ((state.axes(GLFW.GLFW_GAMEPAD_AXIS_RIGHT_TRIGGER) + 1f) * 0.5f).coerceIn(0f, 1f)
                 val rightX = axis(state.axes(GLFW.GLFW_GAMEPAD_AXIS_RIGHT_X))
                 val rightY = axis(state.axes(GLFW.GLFW_GAMEPAD_AXIS_RIGHT_Y))
-                val reverse = state.buttons(GLFW.GLFW_GAMEPAD_BUTTON_B).toInt() == GLFW.GLFW_PRESS
+                val reverse = gamepadState.buttons(GLFW.GLFW_GAMEPAD_BUTTON_B).toInt() == GLFW.GLFW_PRESS
                 val brakeButton = state.buttons(GLFW.GLFW_GAMEPAD_BUTTON_A).toInt() == GLFW.GLFW_PRESS
                 return VehicleGamepadSnapshot(name, leftX, rightTrigger, leftTrigger, rightX, rightY, reverse, brakeButton)
             }

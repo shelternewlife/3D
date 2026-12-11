@@ -142,7 +142,7 @@ class CharacterScaleVariationTest {
                 moved.footPlantState?.leftContact,
                 moved.footPlantState?.rightContact
             )
-            assertTrue(body.name, "expected at least one ground contact", contacts.isNotEmpty())
+            assertTrue("${body.name}: expected at least one ground contact", contacts.isNotEmpty())
             assertTrue(body.name, contacts.all { it.distance.isFinite() && it.normalWorld.y > 0.5f })
         }
     }

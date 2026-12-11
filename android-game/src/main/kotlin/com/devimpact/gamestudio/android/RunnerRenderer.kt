@@ -46,6 +46,13 @@ import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 import kotlin.math.sin
 
+/** Output transfer applied after linear-light tone mapping. */
+enum class GlesToneMappingMode(val shaderValue: Int) {
+    ACES(0),
+    REINHARD(1),
+    CLAMP(2)
+}
+
 /** OpenGL ES 3 renderer driven by the shared, JVM-tested game simulation. */
 class RunnerRenderer(
     private val engine: EndlessRunnerEngine,
@@ -71,6 +78,10 @@ class RunnerRenderer(
     private var environmentSamplerLocation = -1
     private var environmentEnabledLocation = -1
     private var environmentIntensityLocation = -1
+    private var exposureLocation = -1
+    private var toneMappingModeLocation = -1
+    @Volatile private var requestedExposure = 1f
+    @Volatile private var requestedToneMappingMode = GlesToneMappingMode.ACES
     @Volatile private var environmentCubemapTexture = 0
     @Volatile private var environmentReflectionIntensity = 0.65f
     private val skyAtmosphere = GlesSkyAtmosphere()
@@ -173,6 +184,18 @@ class RunnerRenderer(
         require(textureId >= 0 && intensity.isFinite() && intensity in 0f..4f)
         environmentCubemapTexture = textureId
         environmentReflectionIntensity = intensity
+    }
+
+    /**
+     * Configure final linear-light exposure and tone mapping.
+     * The values are published safely and applied on the GL render thread.
+     * This controls the output transform; it does not claim that the default
+     * framebuffer is a floating-point HDR target.
+     */
+    fun setToneMapping(exposure: Float = 1f, mode: GlesToneMappingMode = GlesToneMappingMode.ACES) {
+        require(exposure.isFinite() && exposure in 0f..16f)
+        requestedExposure = exposure
+        requestedToneMappingMode = mode
     }
 
     /** Emit a real simulated burst; returned count is the number accepted by the bounded particle pool. */
@@ -363,6 +386,8 @@ class RunnerRenderer(
             uniform samplerCube uEnvironmentMap;
             uniform int uHasEnvironmentMap;
             uniform float uEnvironmentIntensity;
+            uniform float uExposure;
+            uniform int uToneMappingMode;
             out vec4 fragColor;
             uniform int uTextureUvSet[5];
             uniform mat3 uTextureTransform[5];
@@ -375,8 +400,28 @@ class RunnerRenderer(
             vec2 textureUv(int slot) {
                 return (uTextureTransform[slot] * vec3(selectUv(uTextureUvSet[slot]), 1.0)).xy;
             }
-            vec3 srgbToLinear(vec3 c) { return pow(max(c, vec3(0.0)), vec3(2.2)); }
-            vec3 linearToSrgb(vec3 c) { return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2)); }
+            vec3 srgbToLinear(vec3 c) {
+                c = max(c, vec3(0.0));
+                vec3 low = c / 12.92;
+                vec3 high = pow((c + 0.055) / 1.055, vec3(2.4));
+                return mix(high, low, lessThanEqual(c, vec3(0.04045)));
+            }
+            vec3 linearToSrgb(vec3 c) {
+                c = max(c, vec3(0.0));
+                vec3 low = c * 12.92;
+                vec3 high = 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055;
+                return mix(high, low, lessThanEqual(c, vec3(0.0031308)));
+            }
+            vec3 applyToneMapping(vec3 linearColor) {
+                vec3 exposed = max(linearColor * uExposure, vec3(0.0));
+                if (uToneMappingMode == 0) {
+                    // ACES fitted curve, evaluated in linear light.
+                    return clamp((exposed * (2.51 * exposed + 0.03)) /
+                        (exposed * (2.43 * exposed + 0.59) + 0.14), 0.0, 1.0);
+                }
+                if (uToneMappingMode == 1) return exposed / (vec3(1.0) + exposed);
+                return clamp(exposed, 0.0, 1.0);
+            }
             float calculateShadow(vec3 normal, vec3 lightDirection) {
                 if (uShadowsEnabled == 0 || vShadowCoord.w <= 0.0) return 1.0;
                 vec3 projected = vShadowCoord.xyz / vShadowCoord.w;
@@ -456,7 +501,8 @@ class RunnerRenderer(
                     vec3 reflectionFresnel = f0 + (1.0 - f0) * pow(1.0 - ndotv, 5.0);
                     color += environmentRadiance * reflectionFresnel * uEnvironmentIntensity * (0.22 + metallic * 0.78);
                 }
-                fragColor = vec4(linearToSrgb(color), uColor.a * baseSample.a * vVertexColor.a);
+                vec3 displayLinear = applyToneMapping(color);
+                fragColor = vec4(linearToSrgb(displayLinear), uColor.a * baseSample.a * vVertexColor.a);
             }
         """.trimIndent())
         program = GLES30.glCreateProgram()
@@ -490,6 +536,8 @@ class RunnerRenderer(
         environmentSamplerLocation = GLES30.glGetUniformLocation(program, "uEnvironmentMap")
         environmentEnabledLocation = GLES30.glGetUniformLocation(program, "uHasEnvironmentMap")
         environmentIntensityLocation = GLES30.glGetUniformLocation(program, "uEnvironmentIntensity")
+        exposureLocation = GLES30.glGetUniformLocation(program, "uExposure")
+        toneMappingModeLocation = GLES30.glGetUniformLocation(program, "uToneMappingMode")
         createShadowTarget(shadowResolution)
 
         val cube = floatArrayOf(
@@ -678,6 +726,8 @@ class RunnerRenderer(
         if (environmentSamplerLocation >= 0) GLES30.glUniform1i(environmentSamplerLocation, 6)
         if (environmentEnabledLocation >= 0) GLES30.glUniform1i(environmentEnabledLocation, if (environmentCubemapTexture != 0) 1 else 0)
         if (environmentIntensityLocation >= 0) GLES30.glUniform1f(environmentIntensityLocation, environmentReflectionIntensity)
+        if (exposureLocation >= 0) GLES30.glUniform1f(exposureLocation, requestedExposure)
+        if (toneMappingModeLocation >= 0) GLES30.glUniform1i(toneMappingModeLocation, requestedToneMappingMode.shaderValue)
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
         if (sunDirectionLocation >= 0) GLES30.glUniform3f(sunDirectionLocation,
             skyLighting.sunDirection.x, skyLighting.sunDirection.y, skyLighting.sunDirection.z)

@@ -102,48 +102,16 @@ private fun CharacterCreatorStudioContent() {
 
     fun applyNaturalLanguageCommand(raw: String) {
         val selectedId = selectedCharacterId
-        val target = sceneDocument.objects.firstOrNull { it.id == selectedId && it.type == GameObjectType.CHARACTER && it.parentId == null }
-        if (target == null) {
-            commandResult = CharacterStudioCommandResult(false, "Select or create a character before issuing an editing command.")
-            status = commandResult!!.description
-            return
-        }
-        val normalized = raw.trim().lowercase()
-        if (normalized.isBlank()) return
-        val percentage = Regex("""(\d+(?:\.\d+)?)\s*%?""").find(normalized)?.groupValues?.get(1)?.toFloatOrNull()
-        val amount = ((percentage ?: 10f) / 100f).coerceIn(0.01f, 2f)
-        val old = target.transform
-        val scale = when {
-            listOf("taller", "increase height", "increase the height", "heighten", "أطول", "زيادة الارتفاع", "ارفع ارتفاع").any(normalized::contains) ->
-                old.scale.copy(y = (old.scale.y * (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("shorter", "reduce height", "decrease height", "أقصر", "خفض الارتفاع", "قلل الارتفاع").any(normalized::contains) ->
-                old.scale.copy(y = (old.scale.y / (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("wider", "broader", "increase width", "widen", "أعرض", "أوسع", "زيادة العرض", "وسّع الشخصية").any(normalized::contains) ->
-                old.scale.copy(x = (old.scale.x * (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("narrower", "reduce width", "decrease width", "أضيق", "تقليل العرض", "ضيّق الشخصية").any(normalized::contains) ->
-                old.scale.copy(x = (old.scale.x / (1f + amount)).coerceIn(0.05f, 20f))
-            listOf("reset proportions", "reset transform", "restore original scale", "أعد التناسب", "إعادة ضبط التحويل").any(normalized::contains) ->
-                Float3(1f, 1f, 1f)
-            else -> {
-                val reason = "Unsupported command. This initial command engine supports character-level height and width scaling only; facial, anatomical, mesh, material and hair commands are not falsely reported as executed."
-                commandResult = CharacterStudioCommandResult(false, reason)
-                status = reason
-                return
-            }
-        }
-        runCatching {
-            val isolated = GameObjectScene(sceneDocument)
-            isolated.setTransform(selectedId, old.copy(scale = scale))
-            commitDocument(isolated.document(), "Applied a character-only transform. The live game scene and other characters were not modified.")
-            commandResult = CharacterStudioCommandResult(true, "Applied to ${target.name}: scale ${old.scale} → $scale.")
+        val isolated = GameObjectScene(sceneDocument)
+        val result = CharacterNaturalLanguageCommandEngine.execute(raw, isolated, selectedId)
+        commandResult = CharacterStudioCommandResult(result.accepted, result.message)
+        status = result.message
+        if (result.accepted) {
+            commitDocument(isolated.document(), result.message)
             viewportSequence++
             viewportCommand = Triple("FRAME_SELECTED", selectedId, viewportSequence)
-        }.onFailure {
-            commandResult = CharacterStudioCommandResult(false, "Command rejected; no character data was changed: ${it.message ?: it.javaClass.simpleName}")
-            status = commandResult!!.description
         }
     }
-
     fun saveSession() {
         if (selectedCharacterId == null) {
             status = "There is no character session to save."

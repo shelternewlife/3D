@@ -1,29 +1,55 @@
 plugins {
- id("com.android.application") version "8.9.1" apply false
- id("org.jetbrains.kotlin.android") version "2.1.20" apply false
- id("org.jetbrains.kotlin.jvm") version "2.1.20" apply false
- id("org.jetbrains.kotlin.multiplatform") version "2.1.20" apply false
- id("org.jetbrains.compose") version "1.8.0" apply false
- id("org.jetbrains.kotlin.plugin.compose") version "2.1.20" apply false
- id("org.jetbrains.kotlin.plugin.serialization") version "2.1.20" apply false
- id("com.github.ben-manes.versions") version "0.52.0"
+    id("org.jetbrains.kotlin.jvm")
+    id("org.jetbrains.compose")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
 }
 
+kotlin { jvmToolchain(17) }
 
-allprojects {
-    dependencyLocking {
-        lockAllConfigurations()
+dependencies {
+    implementation(project(":game-core"))
+    implementation(compose.desktop.currentOs)
+    implementation(compose.material3)
+    implementation(compose.materialIconsExtended)
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+    testImplementation("junit:junit:4.13.2")
+
+    // LWJGLX provides the AWTGLCanvas / GLData integration used by the
+    // embedded preview. Its published POM can propagate the unresolved
+    // ${lwjgl.natives} classifier; exclude its LWJGL modules and declare
+    // the exact compile/runtime artifacts below for this Windows build.
+    implementation("org.lwjglx:lwjgl3-awt:0.2.4") {
+        exclude(group = "org.lwjgl")
     }
+
+    implementation("org.lwjgl:lwjgl:3.4.2")
+    implementation("org.lwjgl:lwjgl-glfw:3.4.2")
+    implementation("org.lwjgl:lwjgl-opengl:3.4.2")
+    // JAWT bindings are a separate LWJGL module in 3.4.x; lwjgl3-awt references
+    // org.lwjgl.system.jawt.JAWT, so the core lwjgl artifact alone is insufficient.
+    implementation("org.lwjgl:lwjgl-jawt:3.4.2")
+    runtimeOnly("com.crashinvaders.basisu:basisu-wrapper:1.1.2:natives-desktop")
+
+    runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-windows")
+    runtimeOnly("org.lwjgl:lwjgl:3.4.2:natives-linux")
+    runtimeOnly("org.lwjgl:lwjgl-glfw:3.4.2:natives-linux")
+    runtimeOnly("org.lwjgl:lwjgl-opengl:3.4.2:natives-linux")
 }
 
-// Resolve every resolvable project configuration so --write-locks can persist
-// a complete lock state for the configurations used by this multi-module build.
-tasks.register("resolveAndLockAll") {
-    doFirst {
-        project.rootProject.allprojects.forEach { targetProject ->
-            targetProject.configurations
-                .filter { it.isCanBeResolved }
-                .forEach { it.resolve() }
+compose.desktop {
+    application {
+        mainClass = "com.devimpact.gamestudio.desktop.MainKt"
+        nativeDistributions {
+            targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Exe, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Deb, org.jetbrains.compose.desktop.application.dsl.TargetFormat.Rpm)
+            packageName = "GPlatform"
+            packageVersion = providers.gradleProperty("devimpactVersion").orElse("0.1.0").get()
+            // LWJGL 3.4.x uses sun.misc.Unsafe for its default MemoryUtil backend
+            // on Java 17. jlink cannot infer this reflective dependency, so the
+            // packaged runtime must explicitly include jdk.unsupported.
+            modules("jdk.unsupported")
         }
     }
 }

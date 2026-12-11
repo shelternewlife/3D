@@ -88,6 +88,16 @@ internal class GltfDesktopRenderer {
         pbrPipeline.setToneMapping(exposure, mode)
     }
 
+    fun setIblEnabled(enabled: Boolean) {
+        pbrPipeline.setIblEnabled(enabled)
+    }
+
+    fun setEnvironmentIntensity(intensity: Float) {
+        pbrPipeline.setEnvironmentIntensity(intensity)
+    }
+
+    fun iblStatus(): DesktopIblProcessor.Status = pbrPipeline.iblStatus()
+
     /** Uploads/reuses a named dynamic GPU buffer. The caller owns the key until releaseMeshBuffer(). */
     fun uploadMeshBuffer(key: String, target: Int, data: ByteBuffer, usage: Int = org.lwjgl.opengl.GL15.GL_DYNAMIC_DRAW): Int =
         meshBuffers.upload(key, target, data, usage)

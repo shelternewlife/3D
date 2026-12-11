@@ -5,6 +5,9 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.background
+import com.devimpact.gamestudio.core.GameSpec
+import com.devimpact.gamestudio.core.GameObjectSceneDocument
 import java.awt.EventQueue
 import java.io.File
 import java.util.concurrent.TimeUnit

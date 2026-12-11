@@ -9,7 +9,7 @@ internal class GameplaySceneEventBridge {
         val source: String,
         val target: Target,
         val runtime: GameplayScriptRuntime,
-        val pluginApiRevision: Int,
+        val pluginApiRevision: Long,
         var lastSceneInputTransform: ObjectTransform?,
         var lastOutputTransform: ObjectTransform? = null,
         var started: Boolean = false,

@@ -82,6 +82,11 @@ class RunnerRenderer(
     private var toneMappingModeLocation = -1
     private var hdrOutputLocation = -1
     private val hdrRenderTarget = GlesHdrRenderTarget()
+    @Volatile private var requestedHdrEnabled = true
+
+    fun setHdrEnabled(enabled: Boolean) { requestedHdrEnabled = enabled }
+    fun isHdrEnabled(): Boolean = requestedHdrEnabled && hdrRenderTarget.status().startsWith("READY")
+    fun hdrStatus(): String = if (requestedHdrEnabled) hdrRenderTarget.status() else "DISABLED"
     @Volatile private var requestedExposure = 1f
     @Volatile private var requestedToneMappingMode = GlesToneMappingMode.ACES
     @Volatile private var environmentCubemapTexture = 0
@@ -716,7 +721,7 @@ class RunnerRenderer(
         )
         Matrix.multiplyMM(viewProjection, 0, projection, 0, view, 0)
 
-        val hdrFrameActive = hdrRenderTarget.begin(surfaceWidth, surfaceHeight)
+        val hdrFrameActive = requestedHdrEnabled && hdrRenderTarget.begin(surfaceWidth, surfaceHeight)
         if (!hdrFrameActive) GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
         val skyLighting = environmentRuntime.advance(dt)
         if (requestedShadowResolution != shadowResolution) createShadowTarget(requestedShadowResolution)

@@ -15,6 +15,7 @@ class CharacterNaturalLanguageCommandEngineTest {
         assertEquals("jaw-width", CharacterNaturalLanguageCommandEngine.parse("make the jaw wider")?.target)
         assertEquals("chin", CharacterNaturalLanguageCommandEngine.parse("اجعل الذقن أكثر بروزاً")?.target)
         assertEquals("face-length", CharacterNaturalLanguageCommandEngine.parse("increase face length")?.target)
+        assertEquals("left", CharacterNaturalLanguageCommandEngine.parse("raise left eye height")?.side)
     }
 
     @Test fun executesLocalizedDeformationWithoutChangingOtherCharacter() {
@@ -68,6 +69,16 @@ class CharacterNaturalLanguageCommandEngineTest {
         assertTrue(result.message, result.accepted)
         assertTrue(character.mandibleMuscleDriven)
         assertEquals(.4f, character.mandibleMuscleActivations["masseter"] ?: -1f, .0001f)
+        assertNotEquals(before, character.editableMesh?.vertices)
+    }
+
+    @Test fun jawOpeningUsesTheMandibleRig() {
+        val scene = GameObjectScene()
+        val character = scene.create(GameObjectType.CHARACTER, "Jaw")
+        val before = character.editableMesh?.vertices
+        val result = CharacterNaturalLanguageCommandEngine.execute("open jaw 15 degrees", scene, character.id)
+        assertTrue(result.message, result.accepted)
+        assertNotNull(character.mandibleRig)
         assertNotEquals(before, character.editableMesh?.vertices)
     }
 

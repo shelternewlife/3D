@@ -73,6 +73,7 @@ private fun CharacterCreatorStudioContent() {
     var viewportCommand by remember { mutableStateOf<Triple<String, String?, Long>?>(null) }
     var viewportSequence by remember { mutableLongStateOf(0L) }
     var commandResult by remember { mutableStateOf<CharacterStudioCommandResult?>(null) }
+    val commandHistory = remember { mutableStateListOf<String>() }
     val history = remember { mutableStateListOf<GameObjectSceneDocument>(emptyDocument) }
     var historyIndex by remember { mutableIntStateOf(0) }
 
@@ -105,6 +106,8 @@ private fun CharacterCreatorStudioContent() {
         val isolated = GameObjectScene(sceneDocument)
         val result = CharacterNaturalLanguageCommandEngine.execute(raw, isolated, selectedId)
         commandResult = CharacterStudioCommandResult(result.accepted, result.message)
+        commandHistory.add(0, raw.trim() + " — " + result.message)
+        while (commandHistory.size > 20) commandHistory.removeAt(commandHistory.lastIndex)
         status = result.message
         if (result.accepted) {
             commitDocument(isolated.document(), result.message)
@@ -227,6 +230,11 @@ private fun CharacterCreatorStudioContent() {
                             Text(commandResult?.description ?: "Commands are validated against the currently implemented capabilities.", color = if (commandResult?.accepted == false) Color(0xFFFFB4AB) else Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                             Button(onClick = { applyNaturalLanguageCommand(commandText) }, enabled = rootCharacter != null && commandText.isNotBlank()) { Text("Apply Command") }
                         }
+                        commandResult?.intent?.let { intent ->
+                            Text("Parsed intent: " + intent.domain + " / " + intent.operation + " / " + intent.target +
+                                if (intent.side == "both") "" else " (" + intent.side + ")",
+                                color = Color(0xFF8FC7FF), style = MaterialTheme.typography.labelSmall)
+                        }
                     }
                 }
             }
@@ -252,6 +260,14 @@ private fun CharacterCreatorStudioContent() {
                     Text("HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
                     history.takeLast(8).forEachIndexed { index, _ ->
                         Text("${history.size - minOf(8, history.size) + index + 1}. ${if (index == history.takeLast(8).lastIndex) "Current state" else "Character edit"}", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("COMMAND HISTORY", color = Color.White, style = MaterialTheme.typography.titleSmall)
+                    if (commandHistory.isEmpty()) {
+                        Text("No commands executed in this session.", color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        commandHistory.take(8).forEach { entry ->
+                            Text(entry, color = Color(0xFFADB7C5), style = MaterialTheme.typography.bodySmall, maxLines = 3)
+                        }
                     }
                 }
             }

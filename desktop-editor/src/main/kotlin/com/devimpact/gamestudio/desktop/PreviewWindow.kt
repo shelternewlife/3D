@@ -21,8 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.awaitEachGesture
-import androidx.compose.ui.input.pointer.awaitPointerEvent
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.awt.SwingPanel
 import com.devimpact.gamestudio.core.*
@@ -420,9 +419,6 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
     var footIkWeightUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var groundedUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("1.0") }
     var ikChainUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Thigh_L,Shin_L,Foot_L") }
-    var ikTargetXUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
-    var ikTargetYUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.2") }
-    var ikTargetZUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0.0") }
     var ikBindingIndexUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("0") }
     var blendLayerNameUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("UpperBody") }
     var blendLayerClipUi by remember(canvas) { androidx.compose.runtime.mutableStateOf("Walk") }
@@ -684,9 +680,6 @@ fun EmbeddedPreview(spec: GameSpec?, gameObjectScene: GameObjectSceneDocument, c
                                 structuralStiffness = clothStructuralUi.toFloatOrNull() ?: error("Structural stiffness must be numeric."),
                                 shearStiffness = clothShearUi.toFloatOrNull() ?: error("Shear stiffness must be numeric."),
                                 bendStiffness = clothBendUi.toFloatOrNull() ?: error("Bend stiffness must be numeric."),
-                                wrinkleIntensity = clothWrinkleIntensityUi.toFloatOrNull() ?: error("Wrinkle intensity must be numeric."),
-                                wrinkleFrequency = clothWrinkleFrequencyUi.toFloatOrNull() ?: error("Wrinkle frequency must be numeric."),
-                                wrinkleStiffness = clothWrinkleStiffnessUi.toFloatOrNull() ?: error("Wrinkle stiffness must be numeric."),
                                 wrinkleIntensity = clothWrinkleIntensityUi.toFloatOrNull() ?: error("Wrinkle intensity must be numeric."),
                                 wrinkleFrequency = clothWrinkleFrequencyUi.toFloatOrNull() ?: error("Wrinkle frequency must be numeric."),
                                 wrinkleStiffness = clothWrinkleStiffnessUi.toFloatOrNull() ?: error("Wrinkle stiffness must be numeric."),

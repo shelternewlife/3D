@@ -49,15 +49,19 @@ internal class DesktopIblProcessor : AutoCloseable {
             prefilterProgram = program(VERTEX, PREFILTER)
             brdfProgram = program(VERTEX, BRDF)
             fbo = glGenFramebuffersEXT()
-            environment = cubemap(128, 1)
+            environment = cubemap(128, 8)
             irradiance = cubemap(32, 1)
             prefiltered = cubemap(128, 5)
             lut = texture2d(128)
             renderCube(environment, 128, 1, convertProgram) { p, _ -> bind2d(p, "uEquirectangularMap", 0, hdrEquirectangularTexture) }
+            glBindTexture(GL_TEXTURE_CUBE_MAP, environment)
+            glGenerateMipmapEXT(GL_TEXTURE_CUBE_MAP)
+            glBindTexture(GL_TEXTURE_CUBE_MAP, 0)
             renderCube(irradiance, 32, 1, irradianceProgram) { p, _ -> bindCube(p, "uEnvironmentMap", 0, environment) }
             renderCube(prefiltered, 128, 5, prefilterProgram) { p, mip ->
                 bindCube(p, "uEnvironmentMap", 0, environment)
                 f1(p, "uRoughness", mip / 4f)
+                f1(p, "uSourceResolution", 128f)
             }
             renderLut()
             ready = true
@@ -188,11 +192,11 @@ internal class DesktopIblProcessor : AutoCloseable {
         private val PREFILTER = """
             #version 120
             #extension GL_ARB_shader_texture_lod : enable
-            uniform samplerCube uEnvironmentMap; uniform int uFace; uniform float uRoughness; varying vec2 vUv; const float PI=3.14159265359;
+            uniform samplerCube uEnvironmentMap; uniform int uFace; uniform float uRoughness; uniform float uSourceResolution; varying vec2 vUv; const float PI=3.14159265359;
             """ + FACE + """
             float radicalInverse(float b){ float r=0.0; float inv=0.5; for(int i=0;i<16;i++){ r+=mod(b,2.0)*inv; b=floor(b*0.5); inv*=0.5; } return r; }
             vec3 sampleGGX(vec2 Xi,vec3 N,float rough){ float a=max(rough*rough,0.001); float phi=2.0*PI*Xi.x; float ct=sqrt((1.0-Xi.y)/(1.0+(a*a-1.0)*Xi.y)); float st=sqrt(max(0.0,1.0-ct*ct)); vec3 H=vec3(cos(phi)*st,sin(phi)*st,ct); vec3 up=abs(N.z)<0.999?vec3(0.0,0.0,1.0):vec3(1.0,0.0,0.0); vec3 T=normalize(cross(up,N)); return normalize(T*H.x+cross(N,T)*H.y+N*H.z); }
-            void main(){ vec3 N=faceDir(uFace,vUv*2.0-1.0); vec3 V=N; if(uRoughness<0.001){ gl_FragColor=vec4(textureCube(uEnvironmentMap,N).rgb,1.0); return; } vec3 sum=vec3(0.0); float weight=0.0; const int S=128; for(int i=0;i<S;i++){ vec2 Xi=vec2(float(i)/float(S),radicalInverse(float(i))); vec3 H=sampleGGX(Xi,N,uRoughness); vec3 L=normalize(2.0*dot(V,H)*H-V); float nl=max(dot(N,L),0.0); if(nl>0.0){ sum+=textureCube(uEnvironmentMap,L).rgb*nl; weight+=nl; } } gl_FragColor=vec4(sum/max(weight,0.0001),1.0); }
+            void main(){ vec3 N=faceDir(uFace,vUv*2.0-1.0); vec3 V=N; if(uRoughness<0.001){ gl_FragColor=vec4(textureCube(uEnvironmentMap,N).rgb,1.0); return; } vec3 sum=vec3(0.0); float weight=0.0; const int S=128; for(int i=0;i<S;i++){ vec2 Xi=vec2(float(i)/float(S),radicalInverse(float(i))); vec3 H=sampleGGX(Xi,N,uRoughness); vec3 L=normalize(2.0*dot(V,H)*H-V); float nl=max(dot(N,L),0.0); if(nl>0.0){ float nh=max(dot(N,H),0.0); float vh=max(dot(V,H),0.0001); float a=uRoughness*uRoughness; float a2=a*a; float d=a2/max(PI*pow(nh*nh*(a2-1.0)+1.0,2.0),0.0001); float pdf=max(d*nh/(4.0*vh),0.0001); float sampleSA=1.0/(float(S)*pdf); float texelSA=4.0*PI/(6.0*uSourceResolution*uSourceResolution); float sourceMip=max(0.0,0.5*log2(sampleSA/texelSA)); sum+=textureCubeLodARB(uEnvironmentMap,L,sourceMip).rgb*nl; weight+=nl; } } gl_FragColor=vec4(sum/max(weight,0.0001),1.0); }
         """
         private val BRDF = """
             #version 120

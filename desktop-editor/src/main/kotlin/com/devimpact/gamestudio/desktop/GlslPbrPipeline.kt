@@ -33,6 +33,8 @@ internal class GlslPbrPipeline {
     private var shadowTexture = 0
     private var environmentTexture = 0
     private val iblProcessor = DesktopIblProcessor()
+    private val hdrTarget = DesktopHdrRenderTarget()
+    private var hdrOutputActive = false
     private var initialized = false
     private var available = false
     private var shadowAvailable = false
@@ -71,6 +73,9 @@ internal class GlslPbrPipeline {
     }
 
     fun iblStatus(): DesktopIblProcessor.Status = iblProcessor.status()
+    fun beginHdrScene(): Boolean { hdrOutputActive = hdrTarget.begin(); return hdrOutputActive }
+    fun endHdrScene() { if (hdrOutputActive) hdrTarget.end(exposure, toneMappingMode.shaderValue); hdrOutputActive = false }
+    fun hdrStatus(): String = hdrTarget.status()
 
     fun initialize(): Boolean {
         if (initialized) return available
@@ -250,6 +255,7 @@ internal class GlslPbrPipeline {
         uniform1f("uEnvironmentIntensity", if (environmentTexture != 0) environmentIntensity else 0.12f)
         uniform1f("uExposure", exposure)
         uniform1i("uToneMappingMode", toneMappingMode.shaderValue)
+        uniform1i("uHdrOutput", if (hdrOutputActive) 1 else 0)
         glActiveTexture(GL_TEXTURE0)
     }
 
@@ -332,6 +338,8 @@ internal class GlslPbrPipeline {
     }
 
     fun dispose() {
+        hdrTarget.close()
+        hdrOutputActive = false
         iblProcessor.close()
         if (pbrProgram != 0) glDeleteProgram(pbrProgram)
         if (depthProgram != 0) glDeleteProgram(depthProgram)
@@ -590,6 +598,7 @@ internal class GlslPbrPipeline {
             uniform float uSkyAmbientIntensity;
             uniform float uExposure;
             uniform int uToneMappingMode;
+            uniform int uHdrOutput;
             uniform int uHasBaseColor;
             uniform int uHasMetallicRoughness;
             uniform int uHasNormal;
@@ -714,23 +723,21 @@ internal class GlslPbrPipeline {
                 ambient *= mix(1.0, ao, uOcclusionStrength);
                 vec3 emissive = uEmissive;
                 if (uHasEmissive == 1) emissive *= pow(max(texture2D(uEmissiveMap, vUvEmissive).rgb, vec3(0.0)), vec3(2.2));
-                vec3 color = (direct + moonDirect + ambient + subsurface + emissive);
-                color = max(color * uExposure, vec3(0.0));
-                if (uToneMappingMode == 0) {
-                    color = clamp((color * (2.51 * color + 0.03)) /
-                        (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
-                } else if (uToneMappingMode == 1) {
-                    color = color / (color + vec3(1.0));
+                vec3 color = max(direct + moonDirect + ambient + subsurface + emissive, vec3(0.0));
+                if (uHdrOutput == 1) {
+                    gl_FragColor = vec4(color, uAlpha * baseSample.a);
                 } else {
-                    color = clamp(color, 0.0, 1.0);
+                    color = max(color * uExposure, vec3(0.0));
+                    if (uToneMappingMode == 0) color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
+                    else if (uToneMappingMode == 1) color = color / (color + vec3(1.0));
+                    else color = clamp(color, 0.0, 1.0);
+                    vec3 srgbLow = color * 12.92;
+                    vec3 srgbHigh = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
+                    vec3 srgb = vec3(color.r <= 0.0031308 ? srgbLow.r : srgbHigh.r,
+                        color.g <= 0.0031308 ? srgbLow.g : srgbHigh.g,
+                        color.b <= 0.0031308 ? srgbLow.b : srgbHigh.b);
+                    gl_FragColor = vec4(srgb, uAlpha * baseSample.a);
                 }
-                vec3 srgbLow = color * 12.92;
-                vec3 srgbHigh = 1.055 * pow(color, vec3(1.0 / 2.4)) - 0.055;
-                vec3 srgb = vec3(
-                    color.r <= 0.0031308 ? srgbLow.r : srgbHigh.r,
-                    color.g <= 0.0031308 ? srgbLow.g : srgbHigh.g,
-                    color.b <= 0.0031308 ? srgbLow.b : srgbHigh.b);
-                gl_FragColor = vec4(srgb, uAlpha * baseSample.a);
             }
         """.trimIndent()
     }
